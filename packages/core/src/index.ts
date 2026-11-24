@@ -35,8 +35,8 @@ export interface Session {
   createdAt: number
 }
 
-/** Runtime state of a session's process. Not persisted. */
-export type SessionStatus = 'not-started' | 'running' | 'exited'
+export * from './status.ts'
+export * from './claudeHooks.ts'
 
 export interface GridLayout {
   cols: number
