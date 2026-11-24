@@ -1,0 +1,25 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { OyakataApi } from '../shared/api'
+
+const api: OyakataApi = {
+  platform: process.platform,
+  loadState: () => ipcRenderer.invoke('state:load'),
+  saveState: (state) => ipcRenderer.invoke('state:save', state),
+  pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
+  write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
+  resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
+  kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
+  onData: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, data: string) => listener(id, data)
+    ipcRenderer.on('pty:data', handler)
+    return () => ipcRenderer.removeListener('pty:data', handler)
+  },
+  onExit: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, code: number) => listener(id, code)
+    ipcRenderer.on('pty:exit', handler)
+    return () => ipcRenderer.removeListener('pty:exit', handler)
+  },
+}
+
+contextBridge.exposeInMainWorld('oyakata', api)

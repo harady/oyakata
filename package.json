@@ -1,0 +1,14 @@
+{
+  "name": "oyakata",
+  "private": true,
+  "description": "A desktop workbench for running coding agents from any vendor, side by side.",
+  "license": "MIT",
+  "packageManager": "pnpm@10.30.3",
+  "scripts": {
+    "dev": "pnpm --filter @oyakata/desktop dev",
+    "build": "pnpm --filter @oyakata/desktop build",
+    "start": "pnpm --filter @oyakata/desktop start",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

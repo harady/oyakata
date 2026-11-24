@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early design. Nothing is usable yet.
+> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Chat view, approval detection and usage are not built yet.
 
 ## Why
 
@@ -36,6 +36,37 @@ For Claude Code in particular, Oyakata starts the official `claude` CLI. It does
 ## Platform
 
 Windows first, then macOS and Linux.
+
+## Development
+
+Requirements: Node.js 22 or later and pnpm 10.
+
+```bash
+pnpm install
+pnpm dev          # run the app with hot reload
+pnpm test         # unit tests
+pnpm typecheck
+pnpm build
+```
+
+If the app fails to start because the Electron binary is missing, run `node apps/desktop/node_modules/electron/install.js` once.
+
+The agent CLIs are not bundled. Install and sign in to the ones you want (`claude`, `codex`, `grok`, ...) so that they run from a normal terminal first.
+
+Environment variables for development and testing:
+
+| Variable | Effect |
+|---|---|
+| `OYAKATA_USER_DATA` | Use a separate data folder instead of your real one. |
+| `OYAKATA_SCREENSHOT` | Save a PNG of the window a few seconds after load, then quit. |
+| `OYAKATA_SCREENSHOT_CLICK` | Before the screenshot, click the button whose label starts with this text. |
+
+### Layout
+
+```
+apps/desktop/        Electron app: main (processes, storage), preload (bridge), renderer (UI)
+packages/core/       Sessions, workbenches and layout. Pure functions, unit tested.
+```
 
 ## License
 
