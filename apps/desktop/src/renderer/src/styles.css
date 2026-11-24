@@ -13,6 +13,10 @@
   --done-soft: #e2f4e8;
   --off: #8a7f74;
   --off-soft: #efeae3;
+  --work: #6a4fb3;
+  --work-soft: #eee8fa;
+  --ask: #b3261e;
+  --ask-soft: #fde4e1;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   font-size: 13px;
   color: var(--ink);
@@ -61,14 +65,22 @@ button { cursor: pointer; }
 .s-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-meta { display: flex; gap: 6px; align-items: center; }
 .s-shown { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vendor { color: var(--muted); font-size: 11px; }
+.vendor { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .s-remove { border: 0; background: transparent; color: var(--muted); padding: 0 6px; border-radius: 6px; }
 .s-remove:hover { background: var(--panel); color: var(--ink); }
 
-.status { display: inline-flex; align-items: center; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.status { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.st-icon { font-size: 10px; line-height: 1; }
 .st-running { background: var(--run-soft); color: var(--run); }
-.st-exited { background: var(--done-soft); color: var(--done); }
-.st-not-started { background: var(--off-soft); color: var(--off); }
+.st-working { background: var(--work-soft); color: var(--work); }
+.st-needs-approval { background: var(--ask); color: #fff; }
+.st-waiting { background: var(--done-soft); color: var(--done); }
+.st-exited, .st-not-started { background: var(--off-soft); color: var(--off); }
+
+.wb-badge { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.wb-badge.approval { background: var(--ask); color: #fff; }
+.wb-badge.waiting { background: var(--done-soft); color: var(--done); }
+.wb.on .wb-badge { box-shadow: 0 0 0 1px #fff; }
 
 .grid { display: grid; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }
 .pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }

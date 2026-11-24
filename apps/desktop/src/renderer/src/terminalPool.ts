@@ -8,7 +8,7 @@
 
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
-import { vendorById, type Session, type SessionStatus } from '@oyakata/core'
+import { nextStatus, vendorById, type Session, type SessionStatus, type StatusEvent } from '@oyakata/core'
 
 interface Entry {
   term: Terminal
@@ -42,8 +42,16 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (!e) return
     e.term.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`)
-    setStatus(id, 'exited')
+    apply(id, { kind: 'exited' })
   })
+  window.oyakata.onAgentEvent((event) => apply(event.sessionId, { kind: 'hook', hook: event }))
+}
+
+function apply(id: string, event: StatusEvent): void {
+  const e = entries.get(id)
+  if (!e) return
+  const next = nextStatus(e.status, event)
+  if (next !== e.status) setStatus(id, next)
 }
 
 function setStatus(id: string, status: SessionStatus): void {
@@ -69,7 +77,11 @@ function ensure(session: Session): Entry {
   const host = document.createElement('div')
   host.className = 'term-host'
   poolElement().appendChild(host)
-  term.onData((data) => window.oyakata.write(session.id, data))
+  term.onData((data) => {
+    window.oyakata.write(session.id, data)
+    // A lone Escape or Ctrl+C declines a prompt or interrupts the turn.
+    if (data === '\x1b' || data === '\x03') apply(session.id, { kind: 'user-interrupt' })
+  })
   term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
   e = { term, fit, host, status: 'not-started', opened: false }
   entries.set(session.id, e)
@@ -77,9 +89,10 @@ function ensure(session: Session): Entry {
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
-  setStatus(session.id, 'running')
+  apply(session.id, { kind: 'spawned' })
   const res = await window.oyakata.spawn({
     sessionId: session.id,
+    vendor: session.vendor,
     cwd: session.cwd,
     command: vendorById(session.vendor).command,
     cols: e.term.cols,
@@ -87,7 +100,7 @@ async function start(session: Session, e: Entry): Promise<void> {
   })
   if (!res.ok) {
     e.term.write(`\x1b[31mCould not start: ${res.error}\x1b[0m\r\n`)
-    setStatus(session.id, 'exited')
+    apply(session.id, { kind: 'exited' })
   }
 }
 

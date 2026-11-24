@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   activeWorkbench,
   addSession,
+  attentionLabel,
   addWorkbench,
   assignPane,
   createInitialState,
@@ -13,8 +14,11 @@ import {
   renameWorkbench,
   setActiveWorkbench,
   setGrid,
+  STATUS_LABEL,
+  STATUS_SHORT_LABEL,
   vendorById,
   VENDORS,
+  workbenchAttention,
   workbenchesShowing,
   type AppState,
   type Session,
@@ -22,12 +26,6 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
-
-const STATUS_LABEL: Record<SessionStatus, string> = {
-  'not-started': 'Not started',
-  running: 'Running',
-  exited: 'Exited',
-}
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
@@ -55,7 +53,12 @@ export function App() {
 
   return (
     <div className="app">
-      <TopBar state={state} update={update} onSwitch={() => setFocusedPane(0)} />
+      <TopBar
+        state={state}
+        statusOf={(id) => statuses[id] ?? terminals.statusOf(id)}
+        update={update}
+        onSwitch={() => setFocusedPane(0)}
+      />
       <div className="body">
         <Sidebar
           state={state}
@@ -91,7 +94,12 @@ export function App() {
   )
 }
 
-function TopBar(props: { state: AppState; update: (fn: (s: AppState) => AppState) => void; onSwitch: () => void }) {
+function TopBar(props: {
+  state: AppState
+  statusOf: (sessionId: string) => SessionStatus
+  update: (fn: (s: AppState) => AppState) => void
+  onSwitch: () => void
+}) {
   const { state, update } = props
   const [editing, setEditing] = useState<string | null>(null)
   const wb = activeWorkbench(state)
@@ -128,6 +136,7 @@ function TopBar(props: { state: AppState; update: (fn: (s: AppState) => AppState
               onDoubleClick={() => setEditing(w.id)}
             >
               {w.name}
+              <AttentionBadge summary={workbenchAttention(w, props.statusOf)} />
               {state.workbenches.length > 1 && w.id === state.activeWorkbenchId && (
                 <span
                   className="wb-x"
@@ -243,7 +252,7 @@ function Sidebar(props: {
               <button className="session" onClick={() => props.onShow(s.id)} title="Show in the focused pane">
                 <span className="s-title">{s.title}</span>
                 <span className="s-meta">
-                  <span className={`status st-${status}`}>{STATUS_LABEL[status]}</span>
+                  <StatusBadge status={status} />
                   <span className="vendor">{vendorById(s.vendor).label}</span>
                 </span>
                 <span className="s-shown">{shownIn.length ? `In: ${shownIn.join(', ')}` : 'Not in any workbench'}</span>
@@ -262,6 +271,42 @@ function Sidebar(props: {
         })}
       </ul>
     </aside>
+  )
+}
+
+const STATUS_ICON: Record<SessionStatus, string> = {
+  'not-started': '○',
+  running: '●',
+  working: '◐',
+  'needs-approval': '!',
+  waiting: '✓',
+  exited: '■',
+}
+
+/** Status in words, color and a shape, so it never relies on color alone. */
+function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
+  const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
+  return (
+    <span className={`status st-${props.status}`} title={STATUS_LABEL[props.status]}>
+      <span className="st-icon" aria-hidden="true">
+        {STATUS_ICON[props.status]}
+      </span>
+      {label}
+    </span>
+  )
+}
+
+/** Count of sessions in a workbench that need the user. */
+function AttentionBadge(props: { summary: { needsApproval: number; waiting: number } }) {
+  const label = attentionLabel(props.summary)
+  if (!label) return null
+  const { needsApproval, waiting } = props.summary
+  return (
+    <span className={`wb-badge ${needsApproval ? 'approval' : 'waiting'}`} title={label} aria-label={label}>
+      {needsApproval ? `! ${needsApproval}` : ''}
+      {needsApproval && waiting ? ' · ' : ''}
+      {waiting ? `✓ ${waiting}` : ''}
+    </span>
   )
 }
 
@@ -304,7 +349,7 @@ function Pane(props: {
             <span className="p-folder" title={session.cwd}>
               {folderName(session.cwd)}
             </span>
-            <span className={`status st-${props.status}`}>{STATUS_LABEL[props.status]}</span>
+            <StatusBadge status={props.status} short />
             {props.status === 'exited' && (
               <button className="mini" onClick={() => terminals.restart(session)}>
                 Restart

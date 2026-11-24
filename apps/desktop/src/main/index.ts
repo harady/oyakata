@@ -1,13 +1,16 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
-import type { SpawnRequest } from '../shared/api'
+import { claudeHookSettings, quoteShellArg } from '@oyakata/core'
+import type { AgentEvent, SpawnRequest } from '../shared/api'
+import { startHookServer, type HookServer } from './hookServer'
 
 const ptys = new Map<string, IPty>()
 let mainWindow: BrowserWindow | null = null
+let hookServer: HookServer | null = null
 
 // Development and test hooks:
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
@@ -28,6 +31,32 @@ function shellFor(command: string): { file: string; args: string[] } {
   }
   const sh = process.env.SHELL || '/bin/bash'
   return command ? { file: sh, args: ['-l', '-c', `${command}; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+}
+
+/** Per-session settings files for agent hooks. Recreated on every launch. */
+function hooksDir(): string {
+  return join(app.getPath('userData'), 'session-hooks')
+}
+
+function hookSettingsPath(sessionId: string): string {
+  return join(hooksDir(), `${sessionId.replace(/[^\w-]/g, '_')}.json`)
+}
+
+/**
+ * Adds status hooks to a vendor command. For Claude Code this writes a
+ * settings file for this session only and passes it with `--settings`, so the
+ * user's own settings files are never touched.
+ */
+function withStatusHooks(req: SpawnRequest): string {
+  if (req.vendor !== 'claude' || !req.command || !hookServer) return req.command
+  const file = hookSettingsPath(req.sessionId)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify(claudeHookSettings(hookServer.endpointFor(req.sessionId)), null, 2), 'utf8')
+  return `${req.command} --settings ${quoteShellArg(file, process.platform)}`
+}
+
+function removeHookSettings(sessionId: string): void {
+  rmSync(hookSettingsPath(sessionId), { force: true })
 }
 
 function send(channel: string, ...args: unknown[]): void {
@@ -60,7 +89,7 @@ function registerIpc(): void {
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest) => {
     if (ptys.has(req.sessionId)) return { ok: true }
     const cwd = existsSync(req.cwd) ? req.cwd : homedir()
-    const { file, args } = shellFor(req.command)
+    const { file, args } = shellFor(withStatusHooks(req))
     try {
       const p = pty.spawn(file, args, {
         name: 'xterm-256color',
@@ -72,7 +101,10 @@ function registerIpc(): void {
       ptys.set(req.sessionId, p)
       p.onData((data) => send('pty:data', req.sessionId, data))
       p.onExit(({ exitCode }) => {
+        // A restart may already have replaced this process; only clean up our own.
+        if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
+        removeHookSettings(req.sessionId)
         send('pty:exit', req.sessionId, exitCode)
       })
       return { ok: true }
@@ -92,6 +124,7 @@ function registerIpc(): void {
   ipcMain.on('pty:kill', (_e, sessionId: string) => {
     ptys.get(sessionId)?.kill()
     ptys.delete(sessionId)
+    removeHookSettings(sessionId)
   })
 }
 
@@ -144,7 +177,15 @@ function createWindow(): void {
   })
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // Settings files left behind by a crash point at a port that no longer exists.
+  rmSync(hooksDir(), { recursive: true, force: true })
+  try {
+    hookServer = await startHookServer((event: AgentEvent) => send('agent:event', event))
+  } catch (err) {
+    // Sessions still run; they just report no status beyond running and exited.
+    console.error('Could not start the status hook server:', err)
+  }
   registerIpc()
   createWindow()
   app.on('activate', () => {
@@ -155,6 +196,8 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   for (const p of ptys.values()) p.kill()
   ptys.clear()
+  hookServer?.close()
+  rmSync(hooksDir(), { recursive: true, force: true })
 })
 
 app.on('window-all-closed', () => {

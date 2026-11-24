@@ -1,13 +1,23 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
+import type { AgentHookEvent, VendorId } from '@oyakata/core'
+
 export interface SpawnRequest {
   sessionId: string
+  vendor: VendorId
   cwd: string
   /** Command to start inside the user's shell. Empty starts a plain shell. */
   command: string
   cols: number
   rows: number
+}
+
+/** A status hook reported by an agent running in a session. */
+export interface AgentEvent extends AgentHookEvent {
+  sessionId: string
+  /** The vendor's own session ID, when the event carries one. */
+  vendorSessionId?: string
 }
 
 export interface OyakataApi {
@@ -21,4 +31,5 @@ export interface OyakataApi {
   kill(sessionId: string): void
   onData(listener: (sessionId: string, data: string) => void): () => void
   onExit(listener: (sessionId: string, exitCode: number) => void): () => void
+  onAgentEvent(listener: (event: AgentEvent) => void): () => void
 }

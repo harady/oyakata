@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { OyakataApi } from '../shared/api'
+import type { AgentEvent, OyakataApi } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -19,6 +19,11 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, code: number) => listener(id, code)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
+  },
+  onAgentEvent: (listener) => {
+    const handler = (_e: IpcRendererEvent, event: AgentEvent) => listener(event)
+    ipcRenderer.on('agent:event', handler)
+    return () => ipcRenderer.removeListener('agent:event', handler)
   },
 }
 

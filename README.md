@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Chat view, approval detection and usage are not built yet.
+> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code sessions show whether they are working, need approval or are waiting for you. Chat view, status for other vendors and usage are not built yet.
 
 ## Why
 
@@ -32,6 +32,10 @@ See [docs/requirements.md](docs/requirements.md) for the full list.
 Oyakata runs each vendor's **official CLI**, signed in with your own account. It does not resell tokens or proxy any vendor's API.
 
 For Claude Code in particular, Oyakata starts the official `claude` CLI. It does not pass a claude.ai subscription login through the Claude Agent SDK, because Anthropic does not allow third-party products to offer claude.ai login or rate limits without prior approval.
+
+### Status hooks
+
+To know whether a Claude Code session is working, needs approval or is waiting for you, Oyakata starts it as `claude --settings <file>`, where the file is generated for that session only. It adds HTTP hooks that post Claude Code's hook events to a local endpoint inside the app (127.0.0.1 only, random port, secret path). Your own `~/.claude/settings.json` is never changed, your own hooks keep running, and the file is deleted when the session ends.
 
 ## Platform
 
