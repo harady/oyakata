@@ -1,0 +1,42 @@
+# Oyakata
+
+**A desktop workbench for running coding agents from any vendor, side by side.**
+
+*Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
+
+> Status: early design. Nothing is usable yet.
+
+## Why
+
+Today's agent tools make you choose between two compromises.
+
+- **Vendor apps** let you arrange sessions freely, but they only run their own vendor's agent.
+- **Multi-agent ADEs** run every vendor's CLI, but tie the screen to a single worktree. You can't put a session from another project, or another worktree, next to the one you are watching.
+
+Oyakata takes the good half of each.
+
+## Core ideas
+
+- **The session is the unit.** Each session knows which folder it runs in. A worktree is just one of its properties, not the container for your screen.
+- **Every vendor is a first-class citizen.** Claude Code, Codex, Grok Build and Antigravity get the same tabs, splits, status display and (later) chat view.
+- **Free layout.** Split the window any way you like and put any session in any pane, whatever project it belongs to.
+- **Workbenches.** Save a named set of tabs and its layout for each kind of work, and switch between sets in one click. Switching changes only what you see. Sessions keep running in the background, and one session can appear in several workbenches.
+- **Status you can read at a glance.** "Working", "needs your approval" and "done, waiting for you" are shown on the tab, in the message box and per workbench, in words as well as color.
+- **One place for usage.** Subscription usage and remaining quota for each vendor, on one screen, where the vendor provides a way to read it.
+- **Simple settings.** A short, grouped settings screen. No wall of options, and no JSON to hand-edit.
+
+See [docs/requirements.md](docs/requirements.md) for the full list.
+
+## How agents are run
+
+Oyakata runs each vendor's **official CLI**, signed in with your own account. It does not resell tokens or proxy any vendor's API.
+
+For Claude Code in particular, Oyakata starts the official `claude` CLI. It does not pass a claude.ai subscription login through the Claude Agent SDK, because Anthropic does not allow third-party products to offer claude.ai login or rate limits without prior approval.
+
+## Platform
+
+Windows first, then macOS and Linux.
+
+## License
+
+[MIT](LICENSE)

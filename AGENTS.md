@@ -1,0 +1,29 @@
+# AGENTS.md
+
+Instructions for AI coding agents working in this repository. `CLAUDE.md` imports this file.
+
+## What this is
+
+Oyakata is a desktop workbench for running coding agents from any vendor side by side. Read [README.md](README.md) and [docs/requirements.md](docs/requirements.md) before making changes.
+
+## This is a public, open-source repository
+
+Everything committed here is public. Never commit:
+
+- personal names, company names or internal nicknames;
+- internal URLs, private repository names or links to private dashboards;
+- absolute local paths, such as `C:\Users\<name>\...`;
+- API keys, tokens, `.env` files or credentials of any kind;
+- screenshots or logs that show real account data, real usage numbers or private project names;
+- names of unrelated private projects used as examples. Use neutral examples such as "frontend", "api" or "docs".
+
+If a task needs context that is private, keep it out of the repository and describe it in generic terms.
+
+## Working rules
+
+- Write code, comments, documentation and commit messages in English.
+- Keep commits small and explain *why* in the message.
+- Stage specific paths. Never use `git add -A`.
+- Run official vendor CLIs. Never resell tokens, proxy vendor APIs, or pass a claude.ai subscription login through the Claude Agent SDK.
+- Prefer copying the behavior of existing vendor desktop apps over inventing new interactions.
+- When borrowing code from other MIT-licensed projects, keep their copyright notice and record the source in `THIRD-PARTY-NOTICES.md`.
