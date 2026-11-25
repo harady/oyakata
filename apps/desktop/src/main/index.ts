@@ -6,6 +6,7 @@ import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
 import { claudeHookSettings, quoteShellArg } from '@oyakata/core'
 import type { AgentEvent, SpawnRequest } from '../shared/api'
+import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 
 const ptys = new Map<string, IPty>()
@@ -100,11 +101,19 @@ function registerIpc(): void {
       })
       ptys.set(req.sessionId, p)
       p.onData((data) => send('pty:data', req.sessionId, data))
+      if (req.vendor === 'codex' && req.findVendorSession) {
+        watchCodexSession(
+          req.sessionId,
+          { cwd, startedAt: Date.now(), taken: req.takenVendorSessionIds ?? [] },
+          (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
+        )
+      }
       p.onExit(({ exitCode }) => {
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
         removeHookSettings(req.sessionId)
+        stopWatchingCodexSession(req.sessionId)
         send('pty:exit', req.sessionId, exitCode)
       })
       return { ok: true }
@@ -125,6 +134,7 @@ function registerIpc(): void {
     ptys.get(sessionId)?.kill()
     ptys.delete(sessionId)
     removeHookSettings(sessionId)
+    stopWatchingCodexSession(sessionId)
   })
 }
 
@@ -197,6 +207,7 @@ app.on('before-quit', () => {
   for (const p of ptys.values()) p.kill()
   ptys.clear()
   hookServer?.close()
+  stopAllCodexWatches()
   rmSync(hooksDir(), { recursive: true, force: true })
 })
 

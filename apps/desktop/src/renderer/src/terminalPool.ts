@@ -8,7 +8,14 @@
 
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
-import { nextStatus, vendorById, type Session, type SessionStatus, type StatusEvent } from '@oyakata/core'
+import {
+  conversationIdFromHook,
+  nextStatus,
+  planLaunch,
+  type Session,
+  type SessionStatus,
+  type StatusEvent,
+} from '@oyakata/core'
 
 interface Entry {
   term: Terminal
@@ -22,6 +29,9 @@ type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
 const statusListeners = new Set<StatusListener>()
+type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
+const vendorSessionListeners = new Set<VendorSessionListener>()
+let takenVendorSessionIds: () => string[] = () => []
 let pool: HTMLDivElement | null = null
 let wired = false
 
@@ -44,7 +54,13 @@ function wireIpc(): void {
     e.term.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`)
     apply(id, { kind: 'exited' })
   })
-  window.oyakata.onAgentEvent((event) => apply(event.sessionId, { kind: 'hook', hook: event }))
+  window.oyakata.onAgentEvent((event) => {
+    apply(event.sessionId, { kind: 'hook', hook: event })
+    // Claude Code: the conversation ID, once a prompt has created it (and again after /clear).
+    const conversationId = conversationIdFromHook(event)
+    if (conversationId) emitVendorSession(event.sessionId, conversationId)
+  })
+  window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
 }
 
 function apply(id: string, event: StatusEvent): void {
@@ -90,13 +106,18 @@ function ensure(session: Session): Entry {
 
 async function start(session: Session, e: Entry): Promise<void> {
   apply(session.id, { kind: 'spawned' })
+  const plan = planLaunch(session, crypto.randomUUID())
+  if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
+  if (plan.resumed) e.term.write(`\x1b[90m[resuming the previous conversation]\x1b[0m\r\n`)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
     cwd: session.cwd,
-    command: vendorById(session.vendor).command,
+    command: plan.command,
     cols: e.term.cols,
     rows: e.term.rows,
+    findVendorSession: session.vendor === 'codex' && !plan.resumed,
+    takenVendorSessionIds: takenVendorSessionIds().filter((id) => id !== session.vendorSessionId),
   })
   if (!res.ok) {
     e.term.write(`\x1b[31mCould not start: ${res.error}\x1b[0m\r\n`)
@@ -131,11 +152,32 @@ export function focusSession(sessionId: string): void {
   entries.get(sessionId)?.term.focus()
 }
 
-export function restart(session: Session): void {
+/**
+ * Stops and starts a session again. It resumes its conversation when one is
+ * known; with `fresh`, it starts a new conversation instead (the caller
+ * forgets the stored vendor ID).
+ */
+export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   const e = ensure(session)
   window.oyakata.kill(session.id)
   e.term.reset()
-  void start(session, e)
+  const { vendorSessionId: _forgotten, ...withoutId } = session
+  void start(options.fresh ? withoutId : session, e)
+}
+
+/** Tells the pool which vendor conversation IDs are already used by sessions. */
+export function setVendorSessionIdSource(source: () => string[]): void {
+  takenVendorSessionIds = source
+}
+
+/** Fires when a session's vendor conversation ID becomes known or changes. */
+export function onVendorSession(listener: VendorSessionListener): () => void {
+  vendorSessionListeners.add(listener)
+  return () => vendorSessionListeners.delete(listener)
+}
+
+function emitVendorSession(sessionId: string, vendorSessionId: string): void {
+  for (const l of vendorSessionListeners) l(sessionId, vendorSessionId)
 }
 
 /** Stops the process and forgets the terminal. */

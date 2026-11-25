@@ -11,6 +11,10 @@ export interface SpawnRequest {
   command: string
   cols: number
   rows: number
+  /** Codex: look for the conversation ID this fresh launch creates. */
+  findVendorSession?: boolean
+  /** Vendor conversation IDs that belong to other sessions. */
+  takenVendorSessionIds?: string[]
 }
 
 /** A status hook reported by an agent running in a session. */
@@ -32,4 +36,6 @@ export interface OyakataApi {
   onData(listener: (sessionId: string, data: string) => void): () => void
   onExit(listener: (sessionId: string, exitCode: number) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
+  /** The vendor conversation ID of a session was found (Codex). */
+  onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
 }

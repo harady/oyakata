@@ -25,6 +25,11 @@ const api: OyakataApi = {
     ipcRenderer.on('agent:event', handler)
     return () => ipcRenderer.removeListener('agent:event', handler)
   },
+  onVendorSession: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, vendorSessionId: string) => listener(id, vendorSessionId)
+    ipcRenderer.on('agent:vendor-session', handler)
+    return () => ipcRenderer.removeListener('agent:vendor-session', handler)
+  },
 }
 
 contextBridge.exposeInMainWorld('oyakata', api)

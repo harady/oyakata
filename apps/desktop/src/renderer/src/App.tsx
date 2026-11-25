@@ -3,6 +3,7 @@ import {
   activeWorkbench,
   addSession,
   attentionLabel,
+  canResume,
   addWorkbench,
   assignPane,
   createInitialState,
@@ -14,6 +15,7 @@ import {
   renameWorkbench,
   setActiveWorkbench,
   setGrid,
+  setVendorSessionId,
   STATUS_LABEL,
   STATUS_SHORT_LABEL,
   vendorById,
@@ -44,6 +46,16 @@ export function App() {
   useEffect(() => terminals.onStatus((id, s) => setStatuses((prev) => ({ ...prev, [id]: s }))), [])
 
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? fn(s) : s)), [])
+
+  // Remember each session's vendor conversation so the next launch resumes it.
+  const stateRef = useRef<AppState | null>(null)
+  stateRef.current = state
+  useEffect(() => {
+    terminals.setVendorSessionIdSource(() =>
+      (stateRef.current?.sessions ?? []).flatMap((s) => (s.vendorSessionId ? [s.vendorSessionId] : [])),
+    )
+    return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
+  }, [update])
 
   if (!state) return <div className="loading">Loading…</div>
 
@@ -86,6 +98,10 @@ export function App() {
               focused={i === paneIndex}
               onFocus={() => setFocusedPane(i)}
               onClear={() => update((s) => assignPane(s, wb.id, i, null))}
+              onStartFresh={(session) => {
+                update((s) => setVendorSessionId(s, session.id, null))
+                terminals.restart(session, { fresh: true })
+              }}
             />
           ))}
         </main>
@@ -316,6 +332,7 @@ function Pane(props: {
   focused: boolean
   onFocus: () => void
   onClear: () => void
+  onStartFresh: (session: Session) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const { session } = props
@@ -351,8 +368,25 @@ function Pane(props: {
             </span>
             <StatusBadge status={props.status} short />
             {props.status === 'exited' && (
-              <button className="mini" onClick={() => terminals.restart(session)}>
+              <button
+                className="mini"
+                title={session.vendorSessionId ? 'Start again and resume the conversation' : 'Start again'}
+                onClick={() => terminals.restart(session)}
+              >
                 Restart
+              </button>
+            )}
+            {session.vendorSessionId && canResume(session.vendor) && ['running', 'waiting', 'exited'].includes(props.status) && (
+              <button
+                className="mini"
+                title="Stop this conversation and start a new one in the same folder"
+                onClick={() => {
+                  if (confirm(`Start a new conversation in "${session.title}"? The current one will no longer be resumed here.`)) {
+                    props.onStartFresh(session)
+                  }
+                }}
+              >
+                New conversation
               </button>
             )}
             <button className="mini" aria-label="Remove from this pane" onClick={props.onClear}>

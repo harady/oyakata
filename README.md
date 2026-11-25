@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code sessions show whether they are working, need approval or are waiting for you. Chat view, status for other vendors and usage are not built yet.
+> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code sessions show whether they are working, need approval or are waiting for you, and Claude Code and Codex sessions resume their conversation after a restart. Chat view, status for other vendors and usage are not built yet.
 
 ## Why
 
@@ -36,6 +36,10 @@ For Claude Code in particular, Oyakata starts the official `claude` CLI. It does
 ### Status hooks
 
 To know whether a Claude Code session is working, needs approval or is waiting for you, Oyakata starts it as `claude --settings <file>`, where the file is generated for that session only. It adds HTTP hooks that post Claude Code's hook events to a local endpoint inside the app (127.0.0.1 only, random port, secret path). Your own `~/.claude/settings.json` is never changed, your own hooks keep running, and the file is deleted when the session ends.
+
+### Resume
+
+Each session remembers its vendor's conversation ID and resumes it the next time the app starts (`claude --resume <id>`, `codex resume <id>`, `grok --resume <id>`). For Codex, the ID is read from the session file Codex writes under `~/.codex/sessions` (or `$CODEX_HOME/sessions`). **New conversation** in the pane header starts over in the same folder.
 
 ## Platform
 
