@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  addSession,
+  conversationIdFromHook,
+  createInitialState,
+  parseCodexSessionMeta,
+  parseState,
+  pickCodexSession,
+  planLaunch,
+  sameFolder,
+  setVendorSessionId,
+  type Session,
+} from './index.ts'
+
+const ID = '6f1e2d3c-4b5a-4987-8765-0123456789ab'
+const NEW = '01a2107d-e304-7431-b729-441c8a4ce22a'
+
+function session(vendor: Session['vendor'], vendorSessionId?: string): Session {
+  return { id: 's_1', vendor, cwd: '/w', title: 't', createdAt: 0, ...(vendorSessionId ? { vendorSessionId } : {}) }
+}
+
+test('a session with a known conversation resumes it', () => {
+  assert.deepEqual(planLaunch(session('claude', ID), NEW), { command: `claude --resume ${ID}`, resumed: true })
+  assert.deepEqual(planLaunch(session('codex', ID), NEW), { command: `codex resume ${ID}`, resumed: true })
+  assert.deepEqual(planLaunch(session('grok', ID), NEW), { command: `grok --resume ${ID}`, resumed: true })
+})
+
+test('a new session starts fresh; only Grok gets an ID up front', () => {
+  assert.deepEqual(planLaunch(session('claude'), NEW), { command: 'claude', resumed: false })
+  assert.deepEqual(planLaunch(session('codex'), NEW), { command: 'codex', resumed: false })
+  assert.deepEqual(planLaunch(session('grok'), NEW), { command: `grok --session-id ${NEW}`, resumed: false, assignedId: NEW })
+  assert.deepEqual(planLaunch(session('shell', ID), NEW), { command: '', resumed: false })
+})
+
+test('anything that is not a plain ID never reaches the command line', () => {
+  const evil = `${ID}; rm -rf ~`
+  assert.equal(planLaunch(session('claude', evil), NEW).command, 'claude')
+  assert.equal(planLaunch(session('grok'), 'not-a-uuid').command, 'grok')
+  assert.equal(setVendorSessionId(createInitialState(), 's_1', evil).sessions.length, 0)
+  const raw = { ...createInitialState(), sessions: [session('claude', evil)] }
+  assert.equal(parseState(raw)!.sessions[0]!.vendorSessionId, undefined)
+  const ok = { ...createInitialState(), sessions: [session('claude', ID)] }
+  assert.equal(parseState(ok)!.sessions[0]!.vendorSessionId, ID)
+})
+
+test('only hooks that follow a prompt prove a Claude conversation exists', () => {
+  assert.equal(conversationIdFromHook({ name: 'UserPromptSubmit', vendorSessionId: ID }), ID)
+  assert.equal(conversationIdFromHook({ name: 'Stop', vendorSessionId: ID }), ID)
+  assert.equal(conversationIdFromHook({ name: 'Notification', notificationType: 'idle_prompt', vendorSessionId: ID }), null)
+  assert.equal(conversationIdFromHook({ name: 'SessionEnd', vendorSessionId: ID }), null)
+  assert.equal(conversationIdFromHook({ name: 'Stop' }), null)
+})
+
+test('setVendorSessionId stores, replaces and forgets', () => {
+  const { state, session: s } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
+  const stored = setVendorSessionId(state, s.id, ID)
+  assert.equal(stored.sessions[0]!.vendorSessionId, ID)
+  assert.equal(setVendorSessionId(stored, s.id, ID), stored, 'no change keeps the same object')
+  assert.equal(setVendorSessionId(stored, s.id, NEW).sessions[0]!.vendorSessionId, NEW)
+  assert.equal('vendorSessionId' in setVendorSessionId(stored, s.id, null).sessions[0]!, false)
+})
+
+test('Codex session files are matched to the launch that created them', () => {
+  const line = JSON.stringify({
+    timestamp: '2026-01-02T03:04:06.000Z',
+    type: 'session_meta',
+    payload: { id: NEW, cwd: 'C:\\Work\\API', timestamp: '2026-01-02T03:04:05.000Z' },
+  })
+  const meta = parseCodexSessionMeta(line)
+  assert.deepEqual(meta, { id: NEW, cwd: 'C:\\Work\\API', startedAt: Date.parse('2026-01-02T03:04:05.000Z') })
+  assert.equal(parseCodexSessionMeta('{"type":"response_item"}'), null)
+  assert.equal(parseCodexSessionMeta('not json'), null)
+
+  const launch = { cwd: 'c:/work/api/', startedAt: Date.parse('2026-01-02T03:04:04.000Z') }
+  const older = { id: ID, cwd: 'C:\\Work\\API', startedAt: launch.startedAt - 60_000 }
+  const elsewhere = { id: ID, cwd: 'C:\\Work\\docs', startedAt: launch.startedAt + 1000 }
+  assert.equal(pickCodexSession([older, elsewhere, meta!], launch, new Set(), 'win32')?.id, NEW)
+  assert.equal(pickCodexSession([meta!], launch, new Set([NEW]), 'win32'), null, 'taken by another session')
+  assert.equal(pickCodexSession([meta!], launch, new Set(), 'linux'), null, 'case matters outside Windows')
+})
+
+test('sameFolder ignores slashes, trailing separators and (on Windows) case', () => {
+  assert.ok(sameFolder('C:\\a\\B\\', 'c:/a/b', 'win32'))
+  assert.ok(!sameFolder('/a/B', '/a/b', 'darwin'))
+})

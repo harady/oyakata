@@ -33,10 +33,14 @@ export interface Session {
   cwd: string
   title: string
   createdAt: number
+  /** The vendor's own conversation ID, used to resume after a restart. */
+  vendorSessionId?: string
 }
 
 export * from './status.ts'
 export * from './claudeHooks.ts'
+export * from './resume.ts'
+import { isValidVendorSessionId } from './resume.ts'
 
 export interface GridLayout {
   cols: number
@@ -210,7 +214,13 @@ export function parseState(raw: unknown): AppState | null {
   const s = raw as Partial<AppState>
   if (s.version !== 1 || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
-  const ids = new Set(s.sessions.map((x) => x.id))
+  // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
+  const sessions = s.sessions.map((x) => {
+    if (x.vendorSessionId === undefined || isValidVendorSessionId(x.vendorSessionId)) return x
+    const { vendorSessionId: _dropped, ...rest } = x
+    return rest
+  })
+  const ids = new Set(sessions.map((x) => x.id))
   const workbenches = s.workbenches.map((w) => ({
     ...w,
     layout: { ...w.layout, panes: w.layout.panes.map((p) => (p !== null && ids.has(p) ? p : null)) },
@@ -218,5 +228,5 @@ export function parseState(raw: unknown): AppState | null {
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? s.activeWorkbenchId!
     : workbenches[0]!.id
-  return { version: 1, sessions: s.sessions, workbenches, activeWorkbenchId }
+  return { version: 1, sessions, workbenches, activeWorkbenchId }
 }

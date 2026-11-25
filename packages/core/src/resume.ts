@@ -1,0 +1,135 @@
+// Resume after restart.
+//
+// A session remembers the vendor's own conversation ID once a conversation is
+// known to exist. The next launch then resumes that conversation instead of
+// starting a new one:
+//
+//   Claude Code  `claude --resume <id>`  (ID from its hooks, once a prompt was sent)
+//   Codex        `codex resume <id>`     (ID from the session file Codex writes)
+//   Grok Build   `grok --resume <id>`    (ID assigned by the app with `--session-id`)
+//
+// Vendors without a resume command always start fresh.
+
+import type { AppState, Session, VendorId } from './index.ts'
+import { vendorById } from './index.ts'
+import type { AgentHookEvent } from './status.ts'
+
+/** Vendor IDs end up in a shell command, so only plain UUID-like IDs are accepted. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function isValidVendorSessionId(id: unknown): id is string {
+  return typeof id === 'string' && SESSION_ID.test(id)
+}
+
+export function canResume(vendor: VendorId): boolean {
+  return vendor === 'claude' || vendor === 'codex' || vendor === 'grok'
+}
+
+export interface LaunchPlan {
+  /** Command line to run in the session's shell. Empty starts a plain shell. */
+  command: string
+  /** True when the command continues an earlier conversation. */
+  resumed: boolean
+  /** A vendor session ID the app assigned for this launch and should store. */
+  assignedId?: string
+}
+
+/**
+ * Decides how to start a session. `newId` is a fresh UUID, used only by vendors
+ * that let the app choose the conversation ID up front.
+ */
+export function planLaunch(session: Session, newId: string): LaunchPlan {
+  const base = vendorById(session.vendor).command
+  const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  switch (session.vendor) {
+    case 'claude':
+      return id ? { command: `${base} --resume ${id}`, resumed: true } : { command: base, resumed: false }
+    case 'codex':
+      return id ? { command: `${base} resume ${id}`, resumed: true } : { command: base, resumed: false }
+    case 'grok':
+      if (id) return { command: `${base} --resume ${id}`, resumed: true }
+      if (!isValidVendorSessionId(newId)) return { command: base, resumed: false }
+      return { command: `${base} --session-id ${newId}`, resumed: false, assignedId: newId }
+    default:
+      return { command: base, resumed: false }
+  }
+}
+
+/**
+ * Claude Code only writes a conversation once a prompt is sent, so only hooks
+ * that happen after a prompt prove that `--resume <id>` will find it. Its
+ * idle reminder, for example, can fire before anything was said.
+ */
+const CONVERSATION_HOOKS = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'])
+
+export function conversationIdFromHook(event: AgentHookEvent & { vendorSessionId?: string }): string | null {
+  if (!CONVERSATION_HOOKS.has(event.name)) return null
+  return isValidVendorSessionId(event.vendorSessionId) ? event.vendorSessionId : null
+}
+
+/** Stores (or with `null`, forgets) the vendor conversation ID of a session. */
+export function setVendorSessionId(state: AppState, sessionId: string, vendorSessionId: string | null): AppState {
+  if (vendorSessionId !== null && !isValidVendorSessionId(vendorSessionId)) return state
+  let changed = false
+  const sessions = state.sessions.map((s) => {
+    if (s.id !== sessionId || (s.vendorSessionId ?? null) === vendorSessionId) return s
+    changed = true
+    const next: Session = { ...s }
+    if (vendorSessionId === null) delete next.vendorSessionId
+    else next.vendorSessionId = vendorSessionId
+    return next
+  })
+  return changed ? { ...state, sessions } : state
+}
+
+/** Compares folders the way the OS does: slashes and, on Windows, case do not matter. */
+export function sameFolder(a: string, b: string, platform: string): boolean {
+  const norm = (p: string) => {
+    const s = p.replace(/\\/g, '/').replace(/\/+$/, '')
+    return platform === 'win32' ? s.toLowerCase() : s
+  }
+  return norm(a) === norm(b)
+}
+
+export interface CodexSessionMeta {
+  id: string
+  cwd: string
+  /** Milliseconds since the epoch. */
+  startedAt: number
+}
+
+/** Reads the first line of a Codex session file (`rollout-*.jsonl`). */
+export function parseCodexSessionMeta(firstLine: string): CodexSessionMeta | null {
+  let line: unknown
+  try {
+    line = JSON.parse(firstLine)
+  } catch {
+    return null
+  }
+  if (!line || typeof line !== 'object') return null
+  const l = line as { type?: unknown; payload?: Record<string, unknown> }
+  if (l.type !== 'session_meta' || !l.payload) return null
+  const { id, cwd, timestamp } = l.payload
+  const startedAt = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN
+  if (!isValidVendorSessionId(id) || typeof cwd !== 'string' || Number.isNaN(startedAt)) return null
+  return { id, cwd, startedAt }
+}
+
+/**
+ * Picks the Codex conversation that a launch started: the earliest one in the
+ * same folder that began after the launch and is not already taken by
+ * another session.
+ */
+export function pickCodexSession(
+  candidates: CodexSessionMeta[],
+  launch: { cwd: string; startedAt: number },
+  taken: ReadonlySet<string>,
+  platform: string,
+): CodexSessionMeta | null {
+  // Allow a little clock slack between the app and the CLI.
+  const from = launch.startedAt - 2000
+  const matches = candidates
+    .filter((c) => c.startedAt >= from && !taken.has(c.id) && sameFolder(c.cwd, launch.cwd, platform))
+    .sort((x, y) => x.startedAt - y.startedAt)
+  return matches[0] ?? null
+}
