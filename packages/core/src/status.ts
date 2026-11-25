@@ -105,6 +105,8 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     case 'StopFailure':
     // Codex: the user interrupted the turn (Escape) or declined a prompt.
     case 'Interrupt':
+    // Grok Build: the turn ended without completing (interrupt, declined prompt, ...).
+    case 'StopCancelled':
       return 'waiting'
     case 'SessionEnd':
       // `/clear` ends one conversation and starts the next in the same process.

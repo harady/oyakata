@@ -39,7 +39,10 @@ export function claudeHookSettings(endpoint: string): { hooks: Record<string, un
   return { hooks }
 }
 
-/** Reads the parts of a Claude Code hook payload that matter for status. */
+/**
+ * Reads the parts of a hook payload that matter for status. Claude Code,
+ * Codex and Grok Build all send `hook_event_name`.
+ */
 export function parseClaudeHookPayload(
   eventFromUrl: string | null,
   body: unknown,
@@ -51,6 +54,8 @@ export function parseClaudeHookPayload(
   if (typeof b.notification_type === 'string') event.notificationType = b.notification_type
   if (typeof b.reason === 'string') event.reason = b.reason
   if (typeof b.session_id === 'string') event.vendorSessionId = b.session_id
+  // Grok Build sends camelCase fields next to Claude Code compatible ones.
+  else if (typeof b.sessionId === 'string') event.vendorSessionId = b.sessionId
   return event
 }
 

@@ -40,6 +40,7 @@ export interface Session {
 export * from './status.ts'
 export * from './claudeHooks.ts'
 export * from './codexHooks.ts'
+export * from './grokHooks.ts'
 export * from './resume.ts'
 import { isValidVendorSessionId } from './resume.ts'
 
