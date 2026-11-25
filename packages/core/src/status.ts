@@ -1,9 +1,10 @@
 // Session status: what a session is doing right now, as shown in the UI.
 //
 // The process layer only knows "started" and "exited". Vendors that report
-// more (Claude Code through its hooks) refine that into "working",
-// "needs approval" and "done, waiting for you". Vendors without such a
-// channel stay at "running".
+// more (Claude Code and Codex through their hooks) refine that into
+// "working", "needs approval" and "done, waiting for you". Vendors without
+// such a channel are estimated from terminal activity: "working" after a
+// prompt is sent, "quiet" once the output has stopped for a while.
 
 import type { AppState, GridLayout, Workbench } from './index.ts'
 
@@ -16,6 +17,11 @@ export type SessionStatus =
   | 'needs-approval'
   /** The agent finished its turn and is waiting for the next prompt. */
   | 'waiting'
+  /**
+   * Estimated from terminal activity: the output stopped after a prompt. The
+   * agent is probably done or asking something, but it did not say which.
+   */
+  | 'quiet'
   | 'exited'
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
@@ -24,6 +30,7 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   working: 'Working',
   'needs-approval': 'Needs approval',
   waiting: 'Done, waiting for you',
+  quiet: 'Quiet, may be waiting for you',
   exited: 'Exited',
 }
 
@@ -31,6 +38,7 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
 export const STATUS_SHORT_LABEL: Record<SessionStatus, string> = {
   ...STATUS_LABEL,
   waiting: 'Waiting for you',
+  quiet: 'Quiet',
 }
 
 /** Events that move a session between statuses. */
@@ -44,10 +52,16 @@ export type StatusEvent =
    * is the only sign that the agent stopped and is back at its input box.
    */
   | { kind: 'user-interrupt' }
+  /**
+   * Terminal activity, for vendors without hooks: `prompt` when the user
+   * presses Enter, `quiet` when the output has stopped for a while.
+   */
+  | { kind: 'activity'; activity: 'prompt' | 'quiet' }
 
 /**
- * A hook event reported by an agent. `name` is the vendor's event name; for
- * Claude Code these are its hook event names (`Stop`, `Notification`, ...).
+ * A hook event reported by an agent. `name` is the vendor's event name.
+ * Claude Code and Codex share most names (`UserPromptSubmit`, `PreToolUse`,
+ * `Stop`, ...); Codex adds `Interrupt`.
  */
 export interface AgentHookEvent {
   name: string
@@ -64,6 +78,10 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
   if (prev === 'exited' || prev === 'not-started') return prev
   if (event.kind === 'user-interrupt') {
     return prev === 'needs-approval' || prev === 'working' ? 'waiting' : prev
+  }
+  if (event.kind === 'activity') {
+    if (event.activity === 'prompt') return prev === 'needs-approval' ? prev : 'working'
+    return prev === 'working' ? 'quiet' : prev
   }
   const { name, notificationType, reason } = event.hook
   switch (name) {
@@ -85,6 +103,8 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
       return prev
     case 'Stop':
     case 'StopFailure':
+    // Codex: the user interrupted the turn (Escape) or declined a prompt.
+    case 'Interrupt':
       return 'waiting'
     case 'SessionEnd':
       // `/clear` ends one conversation and starts the next in the same process.
@@ -96,7 +116,7 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
 
 /** Statuses that ask the user to do something. */
 export function needsAttention(status: SessionStatus): boolean {
-  return status === 'needs-approval' || status === 'waiting'
+  return status === 'needs-approval' || status === 'waiting' || status === 'quiet'
 }
 
 export interface AttentionSummary {
@@ -117,7 +137,7 @@ export function workbenchAttention(
   for (const id of sessionsIn(workbench.layout)) {
     const s = statusOf(id)
     if (s === 'needs-approval') summary.needsApproval++
-    else if (s === 'waiting') summary.waiting++
+    else if (s === 'waiting' || s === 'quiet') summary.waiting++
   }
   return summary
 }
