@@ -17,6 +17,8 @@ const MAX_BODY = 1024 * 1024
 export interface HookServer {
   /** The URL a session's hooks should post to. */
   endpointFor(sessionId: string): string
+  /** The URL without a session, for hooks shared by several sessions. */
+  baseEndpoint(): string
   close(): void
 }
 
@@ -24,8 +26,9 @@ export async function startHookServer(onEvent: (event: AgentEvent) => void): Pro
   const secret = randomBytes(16).toString('hex')
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    const sessionId = url.searchParams.get('session')
-    if (req.method !== 'POST' || url.pathname !== `/hook/${secret}` || !sessionId) {
+    // Without a session, the renderer matches the event by the vendor's session ID (Grok Build).
+    const sessionId = url.searchParams.get('session') ?? ''
+    if (req.method !== 'POST' || url.pathname !== `/hook/${secret}`) {
       res.writeHead(404).end()
       return
     }
@@ -48,7 +51,10 @@ export async function startHookServer(onEvent: (event: AgentEvent) => void): Pro
         // Fall back to the event name in the URL.
       }
       const event = parseClaudeHookPayload(url.searchParams.get('event'), payload)
-      if (event) onEvent({ ...event, sessionId })
+      if (!event) return
+      const notification = url.searchParams.get('notification')
+      if (notification && !event.notificationType) event.notificationType = notification
+      onEvent({ ...event, sessionId })
     })
   })
   await new Promise<void>((resolve, reject) => {
@@ -57,6 +63,7 @@ export async function startHookServer(onEvent: (event: AgentEvent) => void): Pro
   })
   const { port } = server.address() as AddressInfo
   return {
+    baseEndpoint: () => `http://127.0.0.1:${port}/hook/${secret}`,
     endpointFor: (sessionId) => `http://127.0.0.1:${port}/hook/${secret}?session=${encodeURIComponent(sessionId)}`,
     close: () => server.close(),
   }

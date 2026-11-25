@@ -41,7 +41,11 @@ const entries = new Map<string, Entry>()
 const statusListeners = new Set<StatusListener>()
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
-let takenVendorSessionIds: () => string[] = () => []
+interface KnownVendorSession {
+  sessionId: string
+  vendorSessionId: string
+}
+let knownVendorSessions: () => KnownVendorSession[] = () => []
 let pool: HTMLDivElement | null = null
 let wired = false
 
@@ -71,10 +75,22 @@ function wireIpc(): void {
     apply(id, { kind: 'exited' })
   })
   window.oyakata.onAgentEvent((event) => {
-    apply(event.sessionId, { kind: 'hook', hook: event })
-    // Claude Code: the conversation ID, once a prompt has created it (and again after /clear).
+    // The vendor's session ID wins: Grok Build's shared hooks name no session.
+    const known = event.vendorSessionId
+      ? knownVendorSessions().find((k) => k.vendorSessionId === event.vendorSessionId)?.sessionId
+      : undefined
+    const id = known ?? event.sessionId
+    const e = id ? entries.get(id) : undefined
+    if (!id || !e) return
+    // Once a session's hooks report, they replace the activity estimate.
+    if (e.statusSource !== 'hooks') {
+      e.statusSource = 'hooks'
+      clearQuietTimer(e)
+    }
+    apply(id, { kind: 'hook', hook: event })
+    // The conversation ID, once a prompt has created it (and again after /clear).
     const conversationId = conversationIdFromHook(event)
-    if (conversationId) emitVendorSession(event.sessionId, conversationId)
+    if (conversationId) emitVendorSession(id, conversationId)
   })
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
 }
@@ -151,7 +167,9 @@ async function start(session: Session, e: Entry): Promise<void> {
     cols: e.term.cols,
     rows: e.term.rows,
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
-    takenVendorSessionIds: takenVendorSessionIds().filter((id) => id !== session.vendorSessionId),
+    takenVendorSessionIds: knownVendorSessions()
+      .filter((k) => k.sessionId !== session.id)
+      .map((k) => k.vendorSessionId),
   })
   if (res.ok) {
     e.statusSource = res.statusSource
@@ -202,9 +220,9 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   void start(options.fresh ? withoutId : session, e)
 }
 
-/** Tells the pool which vendor conversation IDs are already used by sessions. */
-export function setVendorSessionIdSource(source: () => string[]): void {
-  takenVendorSessionIds = source
+/** Tells the pool which vendor conversation ID each session has. */
+export function setVendorSessionIdSource(source: () => KnownVendorSession[]): void {
+  knownVendorSessions = source
 }
 
 /** Fires when a session's vendor conversation ID becomes known or changes. */

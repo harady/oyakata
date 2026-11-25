@@ -52,7 +52,9 @@ export function App() {
   stateRef.current = state
   useEffect(() => {
     terminals.setVendorSessionIdSource(() =>
-      (stateRef.current?.sessions ?? []).flatMap((s) => (s.vendorSessionId ? [s.vendorSessionId] : [])),
+      (stateRef.current?.sessions ?? []).flatMap((s) =>
+        s.vendorSessionId ? [{ sessionId: s.id, vendorSessionId: s.vendorSessionId }] : [],
+      ),
     )
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])

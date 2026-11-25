@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code and Codex sessions show whether they are working, need approval or are waiting for you; Grok Build and Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Chat view and usage are not built yet.
+> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Chat view and usage are not built yet.
 
 ## Why
 
@@ -39,7 +39,9 @@ To know whether a Claude Code session is working, needs approval or is waiting f
 
 Codex sessions get the same status through Codex's own hooks. Codex only runs command hooks, so Oyakata writes a small relay script for each session that posts the hook's JSON to the same local endpoint with `curl`. The hooks, and Codex's trust record for exactly these hooks, are passed as `-c` options on the command line. Nothing is written to `~/.codex`, and your own and your projects' hooks are still checked by Codex as usual. Codex prints a startup note that `-c` options make it run without its shared background server; the session itself works as usual.
 
-Grok Build supports hooks, but offers no way to add them for one session without changing your own config files, and Antigravity has not been checked yet. Their status is estimated from the terminal: **Working** after you press Enter, and **Quiet** once the output has stopped for a few seconds. Quiet means the agent stopped; it may be done or asking you something.
+Grok Build reads hooks only from files, so the first time you start a Grok Build session, Oyakata installs `oyakata-status.json` and a relay script (`oyakata-status-relay.cmd` or `.sh`) in `~/.grok/hooks` (or `$GROK_HOME/hooks`). The relay posts to Oyakata only while the app runs: the app writes its local endpoint to `oyakata-endpoint.txt` beside it and deletes that file when it quits. Without the file, the relay exits at once and Grok carries on. Grok runs your own hooks only in folders you have trusted, and while you have such a hook it asks about folder trust in each new folder. To remove the hooks, delete the three `oyakata-*` files.
+
+Antigravity has not been checked yet, so its status is estimated from the terminal: **Working** after you press Enter, and **Quiet** once the output has stopped for a few seconds. Quiet means the agent stopped; it may be done or asking you something. Grok Build sessions use the same estimate until their first hook arrives.
 
 ### Resume
 

@@ -25,6 +25,7 @@ export type StatusSource = 'hooks' | 'activity' | 'none'
 
 /** A status hook reported by an agent running in a session. */
 export interface AgentEvent extends AgentHookEvent {
+  /** Empty when the hook names no session; then `vendorSessionId` identifies it. */
   sessionId: string
   /** The vendor's own session ID, when the event carries one. */
   vendorSessionId?: string

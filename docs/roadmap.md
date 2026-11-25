@@ -29,7 +29,8 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 - Codex: status from Codex's own hooks (`UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `Stop`, `Interrupt`). Codex runs only command hooks, in the shell it uses for its own commands, so each session gets a relay script without arguments (`codex-hook.cmd` with `curl.exe` on Windows, `codex-hook.sh` with `curl` elsewhere) that posts the hook's JSON to the app's local endpoint. The hooks are passed as `-c hooks.<Event>=...`. Codex skips hooks it has not been told to trust, and it reads trust (`hooks.state.<key>.trusted_hash`) from `-c` too, so the app passes the hash of its own hooks for that launch. The hash is SHA-256 over the hook's normalized definition as sorted JSON, checked against hashes Codex 0.172 recorded. No file under `~/.codex` is written.
 - Codex hooks also carry the conversation ID, so the stored ID should now follow a new conversation started inside Codex from its next prompt on (not yet checked with `/new` in a real run). The session-file search remains as a fallback and stops once a hook names the conversation.
-- Grok Build and Antigravity: status estimated from terminal activity. Pressing Enter in the terminal means **Working**; no output for 4 seconds afterwards means **Quiet, may be waiting for you**. Codex falls back to the same estimate when its hooks cannot be set up.
+- Grok Build: a hook file installed once in `$GROK_HOME/hooks` (default `~/.grok/hooks`), because Grok reads hooks only from files and its `GROK_CONFIG` overlay drops them. The hooks start a relay script directly (`args: []`, no shell) for `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `StopFailure`, `StopCancelled` and the `permission_prompt` and `idle_prompt` notifications. The relay reads the endpoint from `oyakata-endpoint.txt`, which the app writes while it runs and deletes on quit, so outside Oyakata it does nothing. Grok can run hooks in one shared background process for all sessions, so the endpoint names no session and events are matched by Grok's `sessionId`, which the app assigns with `--session-id`. Events for Grok sessions the app does not know are dropped. Checked with `grok inspect` (all nine hooks load, no load errors) and with the relay fed sample events; not yet with a signed-in Grok.
+- Antigravity: status estimated from terminal activity. Pressing Enter in the terminal means **Working**; no output for 4 seconds afterwards means **Quiet, may be waiting for you**. Codex falls back to the same estimate when its hooks cannot be set up, and Grok Build uses it until its first hook arrives.
 - Workbench chips count Quiet sessions with the waiting ones.
 - `OYAKATA_STATUS_SOURCE=activity` skips hooks and uses the estimate for every agent vendor, for testing.
 
@@ -42,7 +43,6 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 5. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
 6. **Handoff between vendors** (req 7).
 7. Packaging and auto-update.
-8. **Grok Build hooks** (req 6). Grok Build supports HTTP hooks, but only from files: `~/.grok/hooks/*.json`, `~/.grok/config.toml` or the project. Its `GROK_CONFIG` overlay drops hooks. Real status for Grok needs a user-approved, one-time hook file that does nothing outside Oyakata.
 
 ## Known issues
 
@@ -50,6 +50,8 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Codex: `-c` options make Codex run without its shared background server, and it shows a startup warning saying so (`f2` in Codex lists it). The session works as usual.
 - Codex: the Needs approval status comes from the `PermissionRequest` hook, which has not been seen in a real run yet, because the test setup's Codex permissions never asked for approval. Working, Done and Interrupt were checked.
 - Codex hooks need `curl` (built into Windows 10 and later, macOS and most Linux distributions) and the `hooks` feature, which is on by default. If the app's data folder path contains a space or a quote, Codex falls back to the activity estimate.
+- Grok Build: hooks are not yet checked against a signed-in Grok. The status relies on its hook `sessionId` being the ID given with `--session-id`; if it is not, Grok sessions stay on the activity estimate. Grok runs user hooks only in trusted folders.
+- Grok Build: if two Oyakata instances run at once, the Grok relay reports to the one that started a Grok session last.
 - The activity estimate cannot tell "done" from "asking for approval": both are Quiet. A TUI that keeps redrawing while idle would stay Working.
 - "Waiting" is not cleared when you look at the session; it stays until the next prompt. There is no message box yet, so the status is not shown there.
 - If Claude Code is quit with `/exit`, the status becomes Exited while the shell in that pane stays open. Restart resumes the conversation.

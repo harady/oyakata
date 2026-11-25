@@ -9,6 +9,12 @@ import {
   claudeHookSettings,
   codexHookArgs,
   codexHookRelay,
+  GROK_ENDPOINT_FILE,
+  GROK_HOOK_FILE,
+  grokEndpoint,
+  grokHookFile,
+  grokRelayFileName,
+  grokRelayScript,
   conversationIdFromHook,
   quoteShellArg,
 } from '@oyakata/core'
@@ -61,9 +67,11 @@ const AGENT_VENDORS = new Set(['claude', 'codex', 'grok', 'antigravity'])
 
 /**
  * Adds status hooks to a vendor command and says where the status will come
- * from. Nothing is written to the vendors' own config files:
+ * from. Nothing is written to Claude Code's or Codex's config files:
  * - Claude Code: a settings file for this session, passed with `--settings`.
  * - Codex: `-c` overrides that point at a relay script for this session.
+ * - Grok Build: a hook file installed once in `$GROK_HOME/hooks` (with the
+ *   user's consent), which reaches this app only while it runs.
  * Other vendors, and these two when their hooks cannot be set up, fall back
  * to activity-based status.
  */
@@ -90,7 +98,55 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
     return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
   }
+  if (req.vendor === 'grok') installGrokHooks()
+  // Grok Build: the activity estimate until its first hook arrives (the renderer switches then).
   return fallback
+}
+
+function grokHooksDir(): string {
+  return join(process.env.GROK_HOME || join(homedir(), '.grok'), 'hooks')
+}
+
+/** The endpoint this app wrote for the Grok relay, removed again on quit. */
+let grokEndpointWritten: string | null = null
+
+function writeIfChanged(file: string, content: string): void {
+  if (existsSync(file) && readFileSync(file, 'utf8') === content) return
+  writeFileSync(file, content, 'utf8')
+}
+
+/**
+ * Installs Oyakata's Grok Build hook file and relay once (the user agreed to
+ * this; see `grokHooks.ts` in core), and points the relay at this app.
+ */
+function installGrokHooks(): void {
+  if (!hookServer) return
+  try {
+    const dir = grokHooksDir()
+    mkdirSync(dir, { recursive: true })
+    const relay = join(dir, grokRelayFileName(process.platform))
+    writeIfChanged(relay, grokRelayScript(process.platform))
+    if (process.platform !== 'win32') chmodSync(relay, 0o755)
+    writeIfChanged(join(dir, GROK_HOOK_FILE), `${JSON.stringify(grokHookFile(relay), null, 2)}\n`)
+    // No trailing newline: the Windows relay reads the first line with `set /p`.
+    const endpoint = grokEndpoint(hookServer.baseEndpoint())
+    writeFileSync(join(dir, GROK_ENDPOINT_FILE), endpoint, 'utf8')
+    grokEndpointWritten = endpoint
+  } catch (err) {
+    console.error('Could not install the Grok Build status hooks:', err)
+  }
+}
+
+/** Points the Grok relay nowhere, unless another Oyakata has taken it over since. */
+function removeGrokEndpoint(): void {
+  if (!grokEndpointWritten) return
+  const file = join(grokHooksDir(), GROK_ENDPOINT_FILE)
+  try {
+    if (readFileSync(file, 'utf8') === grokEndpointWritten) rmSync(file, { force: true })
+  } catch {
+    // Already gone.
+  }
+  grokEndpointWritten = null
 }
 
 function removeHookSettings(sessionId: string): void {
@@ -254,6 +310,7 @@ app.on('before-quit', () => {
   ptys.clear()
   hookServer?.close()
   stopAllCodexWatches()
+  removeGrokEndpoint()
   rmSync(hooksDir(), { recursive: true, force: true })
 })
 
