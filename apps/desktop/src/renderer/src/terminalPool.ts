@@ -16,6 +16,7 @@ import {
   type SessionStatus,
   type StatusEvent,
 } from '@oyakata/core'
+import type { StatusSource } from '../../shared/api'
 
 interface Entry {
   term: Terminal
@@ -23,7 +24,16 @@ interface Entry {
   host: HTMLDivElement
   status: SessionStatus
   opened: boolean
+  statusSource: StatusSource
+  quietTimer: ReturnType<typeof setTimeout> | null
 }
+
+/**
+ * Without hooks, a session counts as quiet once its terminal has printed
+ * nothing for this long after a prompt. Agent TUIs animate a spinner while
+ * they work, so a pause this long means the agent stopped.
+ */
+const QUIET_AFTER_MS = 4000
 
 type StatusListener = (sessionId: string, status: SessionStatus) => void
 
@@ -47,10 +57,16 @@ function poolElement(): HTMLDivElement {
 function wireIpc(): void {
   if (wired) return
   wired = true
-  window.oyakata.onData((id, data) => entries.get(id)?.term.write(data))
+  window.oyakata.onData((id, data) => {
+    const e = entries.get(id)
+    if (!e) return
+    e.term.write(data)
+    if (e.statusSource === 'activity' && e.status === 'working') armQuietTimer(id, e)
+  })
   window.oyakata.onExit((id, code) => {
     const e = entries.get(id)
     if (!e) return
+    clearQuietTimer(e)
     e.term.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`)
     apply(id, { kind: 'exited' })
   })
@@ -68,6 +84,19 @@ function apply(id: string, event: StatusEvent): void {
   if (!e) return
   const next = nextStatus(e.status, event)
   if (next !== e.status) setStatus(id, next)
+}
+
+function clearQuietTimer(e: Entry): void {
+  if (e.quietTimer) clearTimeout(e.quietTimer)
+  e.quietTimer = null
+}
+
+function armQuietTimer(id: string, e: Entry): void {
+  clearQuietTimer(e)
+  e.quietTimer = setTimeout(() => {
+    e.quietTimer = null
+    apply(id, { kind: 'activity', activity: 'quiet' })
+  }, QUIET_AFTER_MS)
 }
 
 function setStatus(id: string, status: SessionStatus): void {
@@ -97,9 +126,14 @@ function ensure(session: Session): Entry {
     window.oyakata.write(session.id, data)
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn.
     if (data === '\x1b' || data === '\x03') apply(session.id, { kind: 'user-interrupt' })
+    const entry = entries.get(session.id)
+    if (entry?.statusSource === 'activity' && data.includes('\r')) {
+      apply(session.id, { kind: 'activity', activity: 'prompt' })
+      if (entry.status === 'working') armQuietTimer(session.id, entry)
+    }
   })
   term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
-  e = { term, fit, host, status: 'not-started', opened: false }
+  e = { term, fit, host, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null }
   entries.set(session.id, e)
   return e
 }
@@ -119,7 +153,9 @@ async function start(session: Session, e: Entry): Promise<void> {
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
     takenVendorSessionIds: takenVendorSessionIds().filter((id) => id !== session.vendorSessionId),
   })
-  if (!res.ok) {
+  if (res.ok) {
+    e.statusSource = res.statusSource
+  } else {
     e.term.write(`\x1b[31mCould not start: ${res.error}\x1b[0m\r\n`)
     apply(session.id, { kind: 'exited' })
   }
@@ -160,6 +196,7 @@ export function focusSession(sessionId: string): void {
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   const e = ensure(session)
   window.oyakata.kill(session.id)
+  clearQuietTimer(e)
   e.term.reset()
   const { vendorSessionId: _forgotten, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e)
@@ -185,6 +222,7 @@ export function dispose(sessionId: string): void {
   const e = entries.get(sessionId)
   window.oyakata.kill(sessionId)
   if (!e) return
+  clearQuietTimer(e)
   e.term.dispose()
   e.host.remove()
   entries.delete(sessionId)

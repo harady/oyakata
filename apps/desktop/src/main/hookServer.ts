@@ -1,9 +1,10 @@
 // Local endpoint for agent status hooks.
 //
 // Listens on 127.0.0.1 only, on a random port, and accepts requests only on a
-// path that contains a random secret generated at startup. Each Claude Code
-// session started by the app gets a settings file that points its HTTP hooks
-// here (see `claudeHookSettings` in @oyakata/core).
+// path that contains a random secret generated at startup. Claude Code
+// sessions post here through HTTP hooks (see `claudeHookSettings` in
+// @oyakata/core); Codex sessions through a relay script (see `codexHookRelay`).
+// Both send the hook JSON with `hook_event_name` and `session_id`.
 
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
@@ -37,7 +38,7 @@ export async function startHookServer(onEvent: (event: AgentEvent) => void): Pro
       if (body.length > MAX_BODY) tooBig = true
     })
     req.on('end', () => {
-      // An empty 2xx response tells Claude Code the hook made no decision.
+      // An empty 2xx response tells the agent the hook made no decision.
       res.writeHead(204).end()
       if (tooBig) return
       let payload: unknown = null

@@ -75,6 +75,8 @@ button { cursor: pointer; }
 .st-working { background: var(--work-soft); color: var(--work); }
 .st-needs-approval { background: var(--ask); color: #fff; }
 .st-waiting { background: var(--done-soft); color: var(--done); }
+/* Estimated, so it looks lighter than a status the agent reported. */
+.st-quiet { background: transparent; color: var(--done); box-shadow: inset 0 0 0 1px var(--done); }
 .st-exited, .st-not-started { background: var(--off-soft); color: var(--off); }
 
 .wb-badge { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; white-space: nowrap; }

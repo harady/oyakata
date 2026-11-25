@@ -1,15 +1,24 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
-import { claudeHookSettings, quoteShellArg } from '@oyakata/core'
-import type { AgentEvent, SpawnRequest } from '../shared/api'
+import {
+  claudeHookSettings,
+  codexHookArgs,
+  codexHookRelay,
+  conversationIdFromHook,
+  quoteShellArg,
+} from '@oyakata/core'
+import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 
 const ptys = new Map<string, IPty>()
+/** Where each running session's status comes from, for a renderer that reconnects. */
+const statusSources = new Map<string, StatusSource>()
 let mainWindow: BrowserWindow | null = null
 let hookServer: HookServer | null = null
 
@@ -17,6 +26,7 @@ let hookServer: HookServer | null = null
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
 //   OYAKATA_SCREENSHOT   save a PNG of the window a few seconds after load, then quit
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
+//   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 
 function statePath(): string {
@@ -39,25 +49,52 @@ function hooksDir(): string {
   return join(app.getPath('userData'), 'session-hooks')
 }
 
-function hookSettingsPath(sessionId: string): string {
-  return join(hooksDir(), `${sessionId.replace(/[^\w-]/g, '_')}.json`)
+/** Each session's hook files live in a folder of their own. */
+function sessionHooksDir(sessionId: string): string {
+  return join(hooksDir(), sessionId.replace(/[^\w-]/g, '_'))
 }
 
+const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+/** Vendors whose status is estimated from terminal activity when there are no hooks. */
+const AGENT_VENDORS = new Set(['claude', 'codex', 'grok', 'antigravity'])
+
 /**
- * Adds status hooks to a vendor command. For Claude Code this writes a
- * settings file for this session only and passes it with `--settings`, so the
- * user's own settings files are never touched.
+ * Adds status hooks to a vendor command and says where the status will come
+ * from. Nothing is written to the vendors' own config files:
+ * - Claude Code: a settings file for this session, passed with `--settings`.
+ * - Codex: `-c` overrides that point at a relay script for this session.
+ * Other vendors, and these two when their hooks cannot be set up, fall back
+ * to activity-based status.
  */
-function withStatusHooks(req: SpawnRequest): string {
-  if (req.vendor !== 'claude' || !req.command || !hookServer) return req.command
-  const file = hookSettingsPath(req.sessionId)
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(claudeHookSettings(hookServer.endpointFor(req.sessionId)), null, 2), 'utf8')
-  return `${req.command} --settings ${quoteShellArg(file, process.platform)}`
+function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource } {
+  if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
+  const fallback = { command: req.command, statusSource: 'activity' as const }
+  if (!hookServer || process.env.OYAKATA_STATUS_SOURCE === 'activity') return fallback
+  const dir = sessionHooksDir(req.sessionId)
+  const endpoint = hookServer.endpointFor(req.sessionId)
+  if (req.vendor === 'claude') {
+    const file = join(dir, 'claude-settings.json')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, JSON.stringify(claudeHookSettings(endpoint), null, 2), 'utf8')
+    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks' }
+  }
+  if (req.vendor === 'codex') {
+    const relay = codexHookRelay(endpoint, process.platform)
+    const file = relay ? join(dir, relay.fileName) : null
+    const args = file ? codexHookArgs(file, process.platform, sha256Hex) : null
+    if (!relay || !file || !args) return fallback
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, relay.content, 'utf8')
+    if (process.platform !== 'win32') chmodSync(file, 0o755)
+    const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
+    return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
+  }
+  return fallback
 }
 
 function removeHookSettings(sessionId: string): void {
-  rmSync(hookSettingsPath(sessionId), { force: true })
+  rmSync(sessionHooksDir(sessionId), { recursive: true, force: true })
 }
 
 function send(channel: string, ...args: unknown[]): void {
@@ -88,9 +125,10 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest) => {
-    if (ptys.has(req.sessionId)) return { ok: true }
+    if (ptys.has(req.sessionId)) return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
     const cwd = existsSync(req.cwd) ? req.cwd : homedir()
-    const { file, args } = shellFor(withStatusHooks(req))
+    const { command, statusSource } = withStatusHooks(req)
+    const { file, args } = shellFor(command)
     try {
       const p = pty.spawn(file, args, {
         name: 'xterm-256color',
@@ -100,6 +138,7 @@ function registerIpc(): void {
         env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' } as Record<string, string>,
       })
       ptys.set(req.sessionId, p)
+      statusSources.set(req.sessionId, statusSource)
       p.onData((data) => send('pty:data', req.sessionId, data))
       if (req.vendor === 'codex' && req.findVendorSession) {
         watchCodexSession(
@@ -112,12 +151,14 @@ function registerIpc(): void {
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
+        statusSources.delete(req.sessionId)
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
         send('pty:exit', req.sessionId, exitCode)
       })
-      return { ok: true }
+      return { ok: true, statusSource }
     } catch (err) {
+      removeHookSettings(req.sessionId)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
@@ -133,6 +174,7 @@ function registerIpc(): void {
   ipcMain.on('pty:kill', (_e, sessionId: string) => {
     ptys.get(sessionId)?.kill()
     ptys.delete(sessionId)
+    statusSources.delete(sessionId)
     removeHookSettings(sessionId)
     stopWatchingCodexSession(sessionId)
   })
@@ -191,7 +233,11 @@ app.whenReady().then(async () => {
   // Settings files left behind by a crash point at a port that no longer exists.
   rmSync(hooksDir(), { recursive: true, force: true })
   try {
-    hookServer = await startHookServer((event: AgentEvent) => send('agent:event', event))
+    hookServer = await startHookServer((event: AgentEvent) => {
+      // Codex: once a hook names the conversation, the session-file search is not needed.
+      if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
+      send('agent:event', event)
+    })
   } catch (err) {
     // Sessions still run; they just report no status beyond running and exited.
     console.error('Could not start the status hook server:', err)

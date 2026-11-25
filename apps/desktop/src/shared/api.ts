@@ -17,6 +17,12 @@ export interface SpawnRequest {
   takenVendorSessionIds?: string[]
 }
 
+/**
+ * Where a session's status comes from: the vendor's hooks, an estimate from
+ * terminal activity, or nothing (plain shells).
+ */
+export type StatusSource = 'hooks' | 'activity' | 'none'
+
 /** A status hook reported by an agent running in a session. */
 export interface AgentEvent extends AgentHookEvent {
   sessionId: string
@@ -29,7 +35,7 @@ export interface OyakataApi {
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>
-  spawn(req: SpawnRequest): Promise<{ ok: true } | { ok: false; error: string }>
+  spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   kill(sessionId: string): void

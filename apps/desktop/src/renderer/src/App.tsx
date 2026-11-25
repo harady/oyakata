@@ -296,6 +296,7 @@ const STATUS_ICON: Record<SessionStatus, string> = {
   working: '◐',
   'needs-approval': '!',
   waiting: '✓',
+  quiet: '…',
   exited: '■',
 }
 
