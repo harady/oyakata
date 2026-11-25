@@ -11,3 +11,6 @@ release/
 Thumbs.db
 .scratch/
 coverage/
+
+# Private, per-machine instructions for Claude Code. Never commit.
+CLAUDE.local.md
