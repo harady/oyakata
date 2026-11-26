@@ -15,6 +15,7 @@ Guiding principle: **don't invent new interaction patterns.** Start from what th
 | 9 | Usage on one screen | Subscription usage and remaining quota for every vendor in one place, where the vendor offers a way to read it. | v0.2 |
 | 10 | Simple menus and settings | A short, grouped settings screen. No long lists of options and no hand-edited JSON. | v0.1 |
 | 11 | Vendor support at least on par with the best open-source ADEs | Whatever the best-known open-source ADEs support per vendor is the floor: chat view, model and effort selection, resume, signed-out detection, approval prompts. The bar rises as they improve. Deep support for the four vendors above first; other CLIs (Gemini, Cursor, OpenCode, ...) run in the terminal view and should be easy to add. | Launch: v0.1. Depth: v0.2 |
+| 12 | Always able to go back to the vendor's app | Oyakata never moves, copies or rewrites a vendor's conversations or settings, and keeps only its layout and session IDs. Any conversation can be continued in the vendor's own app at any time. Closing or removing Oyakata leaves the vendor apps working as before. | v0.1 (already holds) |
 
 ## Design notes
 
