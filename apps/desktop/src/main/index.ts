@@ -34,6 +34,7 @@ let hookServer: HookServer | null = null
 //   OYAKATA_SCREENSHOT   save a PNG of the window a few seconds after load, then quit
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
+//   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus
 
 /**
  * A development build has its own name and data folder, so it can run beside
@@ -47,6 +48,8 @@ if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_U
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), productName))
 const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
+
+const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
@@ -261,12 +264,20 @@ function createWindow(): void {
     minHeight: 500,
     title: isDevBuild ? `${productName} (development build)` : productName,
     backgroundColor: '#faf7f2',
+    // Automated tests: the window is placed far off screen, kept out of the
+    // taskbar and never takes focus, so nothing appears on the user's screen.
+    // It is still shown (inactive), because a window that is never shown stops painting.
+    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
       contextIsolation: true,
+      // A hidden window must keep rendering and running timers at full speed.
+      backgroundThrottling: !hiddenWindow,
     },
   })
+
+  if (hiddenWindow) mainWindow.once('ready-to-show', () => mainWindow?.showInactive())
 
   // Keep the window title, so a development build is told apart in the taskbar.
   mainWindow.on('page-title-updated', (e) => e.preventDefault())

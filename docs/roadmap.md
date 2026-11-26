@@ -44,15 +44,25 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Grok Build: each running Oyakata writes its own endpoint file (`oyakata-endpoint-<tag>.txt`, the tag differs per data folder), and the relay posts each event to all of them. Each app drops events for Grok sessions it did not start, so an installed copy and a development build no longer take the relay away from each other.
 - Checked on Windows 11: installed 0.0.2, found 0.0.3 on a local update server (`OYAKATA_UPDATE_URL`), showed the update button, and was 0.0.3 after quitting. A development build ran beside the installed copy with separate data. A second launch of the installed copy exited and left one window. The relay posted one event to two endpoints.
 
+## Done (free layout, req 3 and 8)
+
+- A workbench's view is a tree of splits with panes at the leaves (`packages/core/src/layout.ts`, unit tested). Splits run side by side or stacked and keep one size per child.
+- Drag the border between two panes to resize them. Each pane keeps at least 8% of its split.
+- Each pane header has **Split right**, **Split down** and **Close pane**. Closing a pane never stops its session; the session stays in the sidebar. Closing gives the pane's share to the rest and removes splits left with one child.
+- Drag a session from the sidebar, or a pane by its header, onto a pane. The middle shows it there (two panes swap sessions); an edge (the outer quarter) opens a new pane on that side, and a pane dragged out of its place is closed. While dragging, the target half is highlighted.
+- A new session fills the first empty pane, or opens beside the largest pane.
+- The grid buttons in the top bar (**Arrange** 1×1 … 4×2) re-arrange the sessions shown in the workbench as an even grid.
+- State saved by earlier versions (fixed grids) is converted on load. A layout that cannot be read is replaced by an empty two-pane layout; the sessions are kept.
+- `pnpm e2e` drives a build with Playwright, off screen (`OYAKATA_HIDDEN=1`), and checks: an old 2×2 grid was converted, a border drag moves it by the dragged distance, Split down, a sidebar drop on the right edge, a header drop in the middle (swap) and closing two empty panes give the expected trees, every pane keeps its terminal, the window never takes focus, and the layout comes back after a restart.
+
 ## Next, in order
 
-1. **Free layout** (req 3, 8). Replace grid presets with resizable splits; drag a session from the sidebar onto a pane edge. Follow the behavior of existing vendor desktop apps.
-2. **Vendor launch options** (req 11). Model and effort per session, signed-out detection, a configurable command per vendor (the Antigravity command name needs to be confirmed).
-3. **Settings screen** (req 10). Short, grouped, no JSON editing.
-4. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
-5. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-6. **Handoff between vendors** (req 7).
-7. **Code signing** for the installer, before inviting other users.
+1. **Vendor launch options** (req 11). Model and effort per session, signed-out detection, a configurable command per vendor (the Antigravity command name needs to be confirmed).
+2. **Settings screen** (req 10). Short, grouped, no JSON editing.
+3. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
+4. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+5. **Handoff between vendors** (req 7).
+6. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 

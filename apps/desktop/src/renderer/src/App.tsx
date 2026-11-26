@@ -1,21 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   addSession,
+  arrangeGrid,
   attentionLabel,
   canResume,
   addWorkbench,
-  assignPane,
+  closePane,
   createInitialState,
+  dropSession,
+  findPane,
   folderName,
   GRID_PRESETS,
+  panesOf,
   parseState,
   removeSession,
   removeWorkbench,
   renameWorkbench,
+  resizeSplit,
   setActiveWorkbench,
-  setGrid,
+  setPaneSession,
   setVendorSessionId,
+  splitPane,
+  updateLayout,
   STATUS_LABEL,
   STATUS_SHORT_LABEL,
   vendorById,
@@ -23,6 +30,8 @@ import {
   workbenchAttention,
   workbenchesShowing,
   type AppState,
+  type DropSide,
+  type LayoutNode,
   type Session,
   type SessionStatus,
   type VendorId,
@@ -30,10 +39,19 @@ import {
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 
+/** A session being dragged from the sidebar (no pane) or from a pane header. */
+interface DragSource {
+  sessionId: string
+  fromPaneId: string | null
+}
+
+const DRAG_TYPE = 'application/x-oyakata-session'
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
-  const [focusedPane, setFocusedPane] = useState(0)
+  const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
+  const [drag, setDrag] = useState<DragSource | null>(null)
 
   // Load once, then save every change (debounced).
   useEffect(() => {
@@ -64,52 +82,165 @@ export function App() {
 
   const wb = activeWorkbench(state)
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
-  const paneIndex = Math.min(focusedPane, wb.layout.panes.length - 1)
+  const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
+  const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+
+  const paneProps = {
+    sessionsById,
+    statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
+    focusedId,
+    drag,
+    onFocus: setFocusedPaneId,
+    onDragStart: setDrag,
+    onDragEnd: () => setDrag(null),
+    onDrop: (targetPaneId: string, side: DropSide) => {
+      if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
+      setFocusedPaneId(targetPaneId)
+      setDrag(null)
+    },
+    onSplit: (paneId: string, side: 'right' | 'bottom') => {
+      let created: string | null = null
+      changeLayout((l) => {
+        const r = splitPane(l, paneId, side)
+        created = r.paneId
+        return r.layout
+      })
+      if (created) setFocusedPaneId(created)
+    },
+    onClose: (paneId: string) => changeLayout((l) => closePane(l, paneId)),
+    onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
+    onStartFresh: (session: Session) => {
+      update((s) => setVendorSessionId(s, session.id, null))
+      terminals.restart(session, { fresh: true })
+    },
+  }
 
   return (
-    <div className="app">
+    <div className={`app ${drag ? 'dragging' : ''}`}>
       <TopBar
         state={state}
         statusOf={(id) => statuses[id] ?? terminals.statusOf(id)}
         update={update}
-        onSwitch={() => setFocusedPane(0)}
+        onSwitch={() => setFocusedPaneId(null)}
       />
       <div className="body">
         <Sidebar
           state={state}
           statuses={statuses}
           onCreate={(input) => update((s) => addSession(s, input).state)}
-          onShow={(id) => update((s) => assignPane(s, wb.id, paneIndex, id))}
+          onShow={(id) => changeLayout((l) => setPaneSession(l, focusedId, id))}
           onRemove={(id) => {
             terminals.dispose(id)
             update((s) => removeSession(s, id))
           }}
+          onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
+          onDragEnd={() => setDrag(null)}
         />
-        <main
-          className="grid"
-          style={{
-            gridTemplateColumns: `repeat(${wb.layout.cols}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${wb.layout.rows}, minmax(0, 1fr))`,
-          }}
-        >
-          {wb.layout.panes.map((sessionId, i) => (
-            <Pane
-              // Keying by workbench keeps pane identity stable within a workbench.
-              key={`${wb.id}:${i}`}
-              session={sessionId ? (sessionsById.get(sessionId) ?? null) : null}
-              status={sessionId ? (statuses[sessionId] ?? terminals.statusOf(sessionId)) : 'not-started'}
-              focused={i === paneIndex}
-              onFocus={() => setFocusedPane(i)}
-              onClear={() => update((s) => assignPane(s, wb.id, i, null))}
-              onStartFresh={(session) => {
-                update((s) => setVendorSessionId(s, session.id, null))
-                terminals.restart(session, { fresh: true })
-              }}
-            />
-          ))}
+        <main className="layout-root">
+          <LayoutView node={wb.layout} {...paneProps} />
         </main>
       </div>
     </div>
+  )
+}
+
+type PaneProps = {
+  sessionsById: Map<string, Session>
+  statusOf: (sessionId: string) => SessionStatus
+  focusedId: string
+  drag: DragSource | null
+  onFocus: (paneId: string) => void
+  onDragStart: (source: DragSource) => void
+  onDragEnd: () => void
+  onDrop: (paneId: string, side: DropSide) => void
+  onSplit: (paneId: string, side: 'right' | 'bottom') => void
+  onClose: (paneId: string) => void
+  onResize: (splitId: string, index: number, delta: number) => void
+  onStartFresh: (session: Session) => void
+}
+
+/** A split lays its children out with draggable borders between them; a pane shows a session. */
+function LayoutView(props: PaneProps & { node: LayoutNode }) {
+  const { node, ...rest } = props
+  if (node.kind === 'pane') {
+    const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
+    return (
+      <Pane
+        key={node.id}
+        paneId={node.id}
+        session={session}
+        status={session ? props.statusOf(session.id) : 'not-started'}
+        focused={node.id === props.focusedId}
+        drag={props.drag}
+        onFocus={() => props.onFocus(node.id)}
+        onDragStart={props.onDragStart}
+        onDragEnd={props.onDragEnd}
+        onDrop={(side) => props.onDrop(node.id, side)}
+        onSplit={(side) => props.onSplit(node.id, side)}
+        onClose={() => props.onClose(node.id)}
+        onStartFresh={props.onStartFresh}
+      />
+    )
+  }
+  return (
+    <div className={`split split-${node.direction}`}>
+      {node.children.map((child, i) => (
+        <SplitChild key={child.id} size={node.sizes[i]!}>
+          {i > 0 && (
+            <Divider
+              direction={node.direction}
+              onResize={(delta) => props.onResize(node.id, i - 1, delta)}
+            />
+          )}
+          <LayoutView node={child} {...rest} />
+        </SplitChild>
+      ))}
+    </div>
+  )
+}
+
+function SplitChild(props: { size: number; children: ReactNode }) {
+  return (
+    <div className="split-child" style={{ flex: `${props.size} 1 0` }}>
+      {props.children}
+    </div>
+  )
+}
+
+/** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
+function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number) => void }) {
+  const horizontal = props.direction === 'row'
+  const start = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const container = e.currentTarget.parentElement?.parentElement
+    if (!container) return
+    const rect = container.getBoundingClientRect()
+    const total = horizontal ? rect.width : rect.height
+    if (total <= 0) return
+    let last = horizontal ? e.clientX : e.clientY
+    document.body.classList.add(horizontal ? 'resizing-col' : 'resizing-row')
+    const move = (ev: MouseEvent) => {
+      const pos = horizontal ? ev.clientX : ev.clientY
+      if (pos === last) return
+      props.onResize((pos - last) / total)
+      last = pos
+    }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      document.body.classList.remove('resizing-col', 'resizing-row')
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  return (
+    <div
+      className={`divider divider-${props.direction}`}
+      role="separator"
+      aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+      title="Drag to resize"
+      onMouseDown={start}
+    />
   )
 }
 
@@ -217,12 +348,17 @@ function TopBar(props: {
           ＋
         </button>
       </nav>
-      <div className="layouts" aria-label="Layout">
+      <div className="layouts" aria-label="Arrange as a grid">
+        <span className="layouts-label">Arrange</span>
         {GRID_PRESETS.map((p) => (
           <button
             key={`${p.cols}x${p.rows}`}
-            className={`layout ${wb.layout.cols === p.cols && wb.layout.rows === p.rows ? 'on' : ''}`}
-            onClick={() => update((s) => setGrid(s, wb.id, p.cols, p.rows))}
+            className="layout"
+            title={`Arrange the sessions shown here as ${p.cols}×${p.rows}`}
+            onClick={() => {
+              update((s) => arrangeGrid(s, wb.id, p.cols, p.rows))
+              props.onSwitch()
+            }}
           >
             {p.cols}×{p.rows}
           </button>
@@ -238,6 +374,8 @@ function Sidebar(props: {
   onCreate: (input: { vendor: VendorId; cwd: string; title?: string }) => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
+  onDragStart: (id: string) => void
+  onDragEnd: () => void
 }) {
   const [creating, setCreating] = useState(false)
   const [vendor, setVendor] = useState<VendorId>('claude')
@@ -300,7 +438,18 @@ function Sidebar(props: {
           const shownIn = workbenchesShowing(props.state, s.id)
           return (
             <li key={s.id}>
-              <button className="session" onClick={() => props.onShow(s.id)} title="Show in the focused pane">
+              <button
+                className="session"
+                onClick={() => props.onShow(s.id)}
+                title="Click to show in the focused pane, or drag onto a pane (edges open a new pane)"
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(DRAG_TYPE, s.id)
+                  e.dataTransfer.effectAllowed = 'move'
+                  props.onDragStart(s.id)
+                }}
+                onDragEnd={props.onDragEnd}
+              >
                 <span className="s-title">{s.title}</span>
                 <span className="s-meta">
                   <StatusBadge status={status} />
@@ -362,15 +511,38 @@ function AttentionBadge(props: { summary: { needsApproval: number; waiting: numb
   )
 }
 
+/** Which part of a pane the pointer is over: an edge (within a quarter of it) or the middle. */
+function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSide {
+  if (!allowEdges) return 'center'
+  const r = e.currentTarget.getBoundingClientRect()
+  const x = (e.clientX - r.left) / r.width
+  const y = (e.clientY - r.top) / r.height
+  const edges: [DropSide, number][] = [
+    ['left', x],
+    ['right', 1 - x],
+    ['top', y],
+    ['bottom', 1 - y],
+  ]
+  const [side, distance] = edges.reduce((a, b) => (b[1] < a[1] ? b : a))
+  return distance < 0.25 ? side : 'center'
+}
+
 function Pane(props: {
+  paneId: string
   session: Session | null
   status: SessionStatus
   focused: boolean
+  drag: DragSource | null
   onFocus: () => void
-  onClear: () => void
+  onDragStart: (source: DragSource) => void
+  onDragEnd: () => void
+  onDrop: (side: DropSide) => void
+  onSplit: (side: 'right' | 'bottom') => void
+  onClose: () => void
   onStartFresh: (session: Session) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
+  const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const { session } = props
 
   // Move the session's terminal into this pane while it is shown.
@@ -386,9 +558,33 @@ function Pane(props: {
     }
   }, [session])
 
+  useEffect(() => {
+    if (!props.drag) setDropSide(null)
+  }, [props.drag])
+
+  const isSource = props.drag?.fromPaneId === props.paneId
+  const paneButtons = (
+    <>
+      <button className="mini icon" title="Split right" aria-label="Split right" onClick={() => props.onSplit('right')}>
+        ◫
+      </button>
+      <button className="mini icon" title="Split down" aria-label="Split down" onClick={() => props.onSplit('bottom')}>
+        ⊟
+      </button>
+      <button
+        className="mini icon"
+        title={session ? 'Close this pane (the session keeps running)' : 'Close this pane'}
+        aria-label="Close pane"
+        onClick={props.onClose}
+      >
+        ×
+      </button>
+    </>
+  )
+
   return (
     <section
-      className={`pane ${props.focused ? 'focused' : ''}`}
+      className={`pane ${props.focused ? 'focused' : ''} ${isSource ? 'drag-source' : ''}`}
       onMouseDown={() => {
         props.onFocus()
         if (session) terminals.focusSession(session.id)
@@ -396,7 +592,17 @@ function Pane(props: {
     >
       {session ? (
         <>
-          <header className="pane-head">
+          <header
+            className="pane-head"
+            draggable
+            title="Drag to move this session to another pane"
+            onDragStart={(e) => {
+              e.dataTransfer.setData(DRAG_TYPE, session.id)
+              e.dataTransfer.effectAllowed = 'move'
+              props.onDragStart({ sessionId: session.id, fromPaneId: props.paneId })
+            }}
+            onDragEnd={props.onDragEnd}
+          >
             <span className="vendor-tag">{vendorById(session.vendor).label}</span>
             <span className="p-title">{session.title}</span>
             <span className="p-folder" title={session.cwd}>
@@ -425,15 +631,41 @@ function Pane(props: {
                 New conversation
               </button>
             )}
-            <button className="mini" aria-label="Remove from this pane" onClick={props.onClear}>
-              ×
-            </button>
+            {paneButtons}
           </header>
           <div className="pane-body" ref={bodyRef} />
         </>
       ) : (
-        <div className="pane-empty">
-          {props.focused ? 'Pick a session in the sidebar, or start a new one.' : 'Click to focus this pane.'}
+        <>
+          <header className="pane-head empty">
+            <span className="p-folder">Empty pane</span>
+            {paneButtons}
+          </header>
+          <div className="pane-empty">
+            {props.focused
+              ? 'Pick a session in the sidebar, or drag one here.'
+              : 'Click to focus this pane, or drag a session here.'}
+          </div>
+        </>
+      )}
+      {props.drag && !isSource && (
+        // Covers the terminal while dragging, so the drop lands here and not in xterm.
+        <div
+          className="drop-target"
+          onDragOver={(e) => {
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            const side = dropSideAt(e, session !== null)
+            if (side !== dropSide) setDropSide(side)
+          }}
+          onDragLeave={() => setDropSide(null)}
+          onDrop={(e) => {
+            e.preventDefault()
+            props.onDrop(dropSideAt(e, session !== null))
+            setDropSide(null)
+          }}
+        >
+          {dropSide && <div className={`drop-zone zone-${dropSide}`} />}
         </div>
       )}
     </section>

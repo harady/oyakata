@@ -10,6 +10,7 @@
     "start": "pnpm --filter @oyakata/desktop start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "dist": "pnpm --filter @oyakata/desktop dist"
+    "dist": "pnpm --filter @oyakata/desktop dist",
+    "e2e": "pnpm --filter @oyakata/desktop e2e"
   }
 }

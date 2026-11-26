@@ -1,8 +1,8 @@
 // Core model for Oyakata.
 //
 // The key design rule: a *session* owns its process and folder, while a
-// *workbench* only owns a view (a name and a grid of pane slots that point at
-// session IDs). Switching workbenches re-arranges views. It never restarts or
+// *workbench* only owns a view (a name and a layout tree whose panes point at
+// session IDs, see layout.ts). Switching workbenches re-arranges views. It never restarts or
 // stops a session, and one session may appear in several workbenches.
 
 export type VendorId = 'claude' | 'codex' | 'grok' | 'antigravity' | 'shell'
@@ -42,28 +42,35 @@ export * from './claudeHooks.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './resume.ts'
+export * from './layout.ts'
+export { newId } from './ids.ts'
+import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
-
-export interface GridLayout {
-  cols: number
-  rows: number
-  /** One slot per pane, row-major. A slot holds a session ID or null. */
-  panes: (string | null)[]
-}
+import {
+  gridLayout,
+  keepKnownSessions,
+  panesOf,
+  parseLayout,
+  placeSession,
+  sessionsInLayout,
+  clearSession,
+  type LayoutNode,
+} from './layout.ts'
 
 export interface Workbench {
   id: string
   name: string
-  layout: GridLayout
+  layout: LayoutNode
 }
 
 export interface AppState {
-  version: 1
+  version: 2
   sessions: Session[]
   workbenches: Workbench[]
   activeWorkbenchId: string
 }
 
+/** Quick arrangements offered in the top bar. */
 export const GRID_PRESETS: readonly { cols: number; rows: number }[] = [
   { cols: 1, rows: 1 },
   { cols: 2, rows: 1 },
@@ -72,17 +79,9 @@ export const GRID_PRESETS: readonly { cols: number; rows: number }[] = [
   { cols: 4, rows: 2 },
 ]
 
-export function newId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-}
-
-export function emptyLayout(cols = 2, rows = 1): GridLayout {
-  return { cols, rows, panes: Array.from({ length: cols * rows }, () => null) }
-}
-
 export function createInitialState(): AppState {
-  const wb: Workbench = { id: newId('wb'), name: 'Main', layout: emptyLayout() }
-  return { version: 1, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id }
+  const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1) }
+  return { version: 2, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id }
 }
 
 export function activeWorkbench(state: AppState): Workbench {
@@ -93,8 +92,13 @@ function mapWorkbench(state: AppState, id: string, fn: (w: Workbench) => Workben
   return { ...state, workbenches: state.workbenches.map((w) => (w.id === id ? fn(w) : w)) }
 }
 
+/** Changes one workbench's layout with a function from layout.ts. */
+export function updateLayout(state: AppState, workbenchId: string, fn: (layout: LayoutNode) => LayoutNode): AppState {
+  return mapWorkbench(state, workbenchId, (w) => ({ ...w, layout: fn(w.layout) }))
+}
+
 export function addWorkbench(state: AppState, name: string): AppState {
-  const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: emptyLayout() }
+  const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: gridLayout(2, 1) }
   return { ...state, workbenches: [...state.workbenches, wb], activeWorkbenchId: wb.id }
 }
 
@@ -119,48 +123,12 @@ export function setActiveWorkbench(state: AppState, id: string): AppState {
 }
 
 /**
- * Changes the grid size. Sessions already placed keep their order; if the new
- * grid is smaller, the overflow is dropped from this view (the sessions keep running).
+ * Re-arranges a workbench as an even grid. The sessions it shows keep their
+ * order; if the grid has fewer panes, the rest are no longer shown there (they
+ * keep running).
  */
-export function resizeGrid(layout: GridLayout, cols: number, rows: number): GridLayout {
-  const placed = layout.panes.filter((p): p is string => p !== null)
-  const panes: (string | null)[] = Array.from({ length: cols * rows }, (_, i) => placed[i] ?? null)
-  return { cols, rows, panes }
-}
-
-export function setGrid(state: AppState, workbenchId: string, cols: number, rows: number): AppState {
-  return mapWorkbench(state, workbenchId, (w) => ({ ...w, layout: resizeGrid(w.layout, cols, rows) }))
-}
-
-/** Puts a session into a pane. A session appears at most once per workbench. */
-export function assignPane(
-  state: AppState,
-  workbenchId: string,
-  paneIndex: number,
-  sessionId: string | null,
-): AppState {
-  return mapWorkbench(state, workbenchId, (w) => {
-    if (paneIndex < 0 || paneIndex >= w.layout.panes.length) return w
-    const panes = w.layout.panes.map((p) => (sessionId !== null && p === sessionId ? null : p))
-    panes[paneIndex] = sessionId
-    return { ...w, layout: { ...w.layout, panes } }
-  })
-}
-
-/** Places a session in the first empty pane of a workbench, growing the grid if it is full. */
-export function placeInFirstEmptyPane(state: AppState, workbenchId: string, sessionId: string): AppState {
-  const wb = state.workbenches.find((w) => w.id === workbenchId)
-  if (!wb) return state
-  if (wb.layout.panes.includes(sessionId)) return state
-  let index = wb.layout.panes.indexOf(null)
-  let next = state
-  if (index === -1) {
-    const bigger = GRID_PRESETS.find((p) => p.cols * p.rows > wb.layout.panes.length)
-    if (!bigger) return state
-    next = setGrid(state, workbenchId, bigger.cols, bigger.rows)
-    index = wb.layout.panes.length
-  }
-  return assignPane(next, workbenchId, index, sessionId)
+export function arrangeGrid(state: AppState, workbenchId: string, cols: number, rows: number): AppState {
+  return updateLayout(state, workbenchId, (layout) => gridLayout(cols, rows, sessionsInLayout(layout)))
 }
 
 export function addSession(
@@ -175,7 +143,7 @@ export function addSession(
     createdAt: Date.now(),
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: placeInFirstEmptyPane(withSession, state.activeWorkbenchId, session.id), session }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeSession(l, session.id)), session }
 }
 
 export function renameSession(state: AppState, id: string, title: string): AppState {
@@ -189,16 +157,13 @@ export function removeSession(state: AppState, id: string): AppState {
   return {
     ...state,
     sessions: state.sessions.filter((s) => s.id !== id),
-    workbenches: state.workbenches.map((w) => ({
-      ...w,
-      layout: { ...w.layout, panes: w.layout.panes.map((p) => (p === id ? null : p)) },
-    })),
+    workbenches: state.workbenches.map((w) => ({ ...w, layout: clearSession(w.layout, id) })),
   }
 }
 
 /** Names of the workbenches that show a session. */
 export function workbenchesShowing(state: AppState, sessionId: string): string[] {
-  return state.workbenches.filter((w) => w.layout.panes.includes(sessionId)).map((w) => w.name)
+  return state.workbenches.filter((w) => sessionsInLayout(w.layout).includes(sessionId)).map((w) => w.name)
 }
 
 export function folderName(path: string): string {
@@ -210,25 +175,50 @@ function defaultTitle(vendor: VendorId, cwd: string): string {
   return `${vendorById(vendor).label} · ${folderName(cwd)}`
 }
 
-/** Validates state loaded from disk. Returns null if it is unusable. */
+/** A layout saved by v0.0.1 and v0.0.2: a fixed grid with one slot per pane. */
+function migrateGrid(raw: unknown): LayoutNode | null {
+  const g = raw as { cols?: unknown; rows?: unknown; panes?: unknown } | null
+  if (!g || typeof g.cols !== 'number' || typeof g.rows !== 'number' || !Array.isArray(g.panes)) return null
+  const cols = Math.min(Math.max(Math.floor(g.cols), 1), 8)
+  const rows = Math.min(Math.max(Math.floor(g.rows), 1), 8)
+  return gridLayout(cols, rows, g.panes.map((p) => (typeof p === 'string' ? p : null)))
+}
+
+/** A layout with every node ID used once, or null. */
+function usableLayout(raw: unknown): LayoutNode | null {
+  const layout = parseLayout(raw)
+  if (!layout) return null
+  const ids: string[] = []
+  const walk = (n: LayoutNode): void => {
+    ids.push(n.id)
+    if (n.kind === 'split') n.children.forEach(walk)
+  }
+  walk(layout)
+  return new Set(ids).size === ids.length && panesOf(layout).length > 0 ? layout : null
+}
+
+/**
+ * Validates state loaded from disk. Returns null if it is unusable. State
+ * saved before free layout (version 1, fixed grids) is converted.
+ */
 export function parseState(raw: unknown): AppState | null {
   if (!raw || typeof raw !== 'object') return null
-  const s = raw as Partial<AppState>
-  if (s.version !== 1 || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
+  const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown }
+  if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
-  const sessions = s.sessions.map((x) => {
+  const sessions = (s.sessions as Session[]).map((x) => {
     if (x.vendorSessionId === undefined || isValidVendorSessionId(x.vendorSessionId)) return x
     const { vendorSessionId: _dropped, ...rest } = x
     return rest
   })
   const ids = new Set(sessions.map((x) => x.id))
-  const workbenches = s.workbenches.map((w) => ({
-    ...w,
-    layout: { ...w.layout, panes: w.layout.panes.map((p) => (p !== null && ids.has(p) ? p : null)) },
-  }))
+  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown }[]).map((w) => {
+    const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
+    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids) }
+  })
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
-    ? s.activeWorkbenchId!
+    ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
-  return { version: 1, sessions, workbenches, activeWorkbenchId }
+  return { version: 2, sessions, workbenches, activeWorkbenchId }
 }

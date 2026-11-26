@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
@@ -11,7 +11,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "dist": "electron-vite build && electron-builder --win --publish never",
-    "release": "electron-vite build && electron-builder --win --publish always"
+    "release": "electron-vite build && electron-builder --win --publish always",
+    "e2e": "node e2e/layout.e2e.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.12",
@@ -28,6 +29,7 @@
     "electron": "45.2.3",
     "electron-builder": "26.18.1",
     "electron-vite": "6.0.0",
+    "playwright-core": "1.65.0",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "typescript": "6.0.3",

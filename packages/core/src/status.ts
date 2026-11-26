@@ -6,7 +6,8 @@
 // such a channel are estimated from terminal activity: "working" after a
 // prompt is sent, "quiet" once the output has stopped for a while.
 
-import type { AppState, GridLayout, Workbench } from './index.ts'
+import type { AppState, Workbench } from './index.ts'
+import { sessionsInLayout } from './layout.ts'
 
 export type SessionStatus =
   | 'not-started'
@@ -126,17 +127,13 @@ export interface AttentionSummary {
   waiting: number
 }
 
-function sessionsIn(layout: GridLayout): string[] {
-  return [...new Set(layout.panes.filter((p): p is string => p !== null))]
-}
-
 /** Counts the sessions shown in a workbench that need the user. */
 export function workbenchAttention(
   workbench: Workbench,
   statusOf: (sessionId: string) => SessionStatus,
 ): AttentionSummary {
   const summary: AttentionSummary = { needsApproval: 0, waiting: 0 }
-  for (const id of sessionsIn(workbench.layout)) {
+  for (const id of sessionsInLayout(workbench.layout)) {
     const s = statusOf(id)
     if (s === 'needs-approval') summary.needsApproval++
     else if (s === 'waiting' || s === 'quiet') summary.waiting++

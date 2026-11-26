@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early foundation (v0.0.2). Installs on Windows and updates itself. You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Chat view and usage are not built yet.
+> Status: early foundation (v0.0.3). Installs on Windows and updates itself. You can open sessions in any folder, split the window freely (drag borders, drop sessions on pane edges) and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Chat view and usage are not built yet.
 
 ## Why
 
@@ -68,7 +68,10 @@ pnpm test         # unit tests
 pnpm typecheck
 pnpm build
 pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
+pnpm e2e          # drive a build through the layout with Playwright (run pnpm build first)
 ```
+
+`pnpm e2e` runs the app off screen: no window appears, focus is never taken and the real mouse is not used, so it can run while you work. Screenshots go to `.scratch/e2e/`.
 
 `pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
 
@@ -85,13 +88,14 @@ Environment variables for development and testing:
 | `OYAKATA_USER_DATA` | Use a separate data folder instead of your real one. |
 | `OYAKATA_SCREENSHOT` | Save a PNG of the window a few seconds after load, then quit. |
 | `OYAKATA_SCREENSHOT_CLICK` | Before the screenshot, click the button whose label starts with this text. |
+| `OYAKATA_HIDDEN=1` | Keep the window off screen, out of the taskbar and unable to take focus (for automated checks). |
 | `OYAKATA_UPDATE_URL` | Installed app only: check this server for updates instead of GitHub Releases (a folder with electron-builder's `latest.yml` and installer). |
 
 ### Layout
 
 ```
 apps/desktop/        Electron app: main (processes, storage), preload (bridge), renderer (UI)
-packages/core/       Sessions, workbenches and layout. Pure functions, unit tested.
+packages/core/       Sessions, workbenches and the layout tree. Pure functions, unit tested.
 ```
 
 ## License

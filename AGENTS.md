@@ -27,3 +27,12 @@ If a task needs context that is private, keep it out of the repository and descr
 - Run official vendor CLIs. Never resell tokens, proxy vendor APIs, or pass a claude.ai subscription login through the Claude Agent SDK.
 - Prefer copying the behavior of existing vendor desktop apps over inventing new interactions.
 - When borrowing code from other MIT-licensed projects, keep their copyright notice and record the source in `THIRD-PARTY-NOTICES.md`.
+
+## Checking your changes without disturbing the user
+
+The person you work for is usually using the same computer, often with an installed Oyakata open. When you run the app to check a change:
+
+- Never show a window or take focus. Run with `OYAKATA_HIDDEN=1` (the window stays off screen, out of the taskbar and unfocusable), and drive it through Playwright, whose input goes to the page and never moves the real mouse.
+- Use `pnpm build && pnpm e2e` for the layout checks, and copy its pattern for new ones. Capture screenshots from Electron (`webContents.capturePage()` after `invalidate()`), not through CDP.
+- Use a temporary data folder (`OYAKATA_USER_DATA`), never the user's real state.
+- Stop every process you started before you finish.
