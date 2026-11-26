@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early foundation (v0.0.1). You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Chat view and usage are not built yet.
+> Status: early foundation (v0.0.2). Installs on Windows and updates itself. You can open sessions in any folder, arrange them in a grid and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Chat view and usage are not built yet.
 
 ## Why
 
@@ -39,13 +39,19 @@ To know whether a Claude Code session is working, needs approval or is waiting f
 
 Codex sessions get the same status through Codex's own hooks. Codex only runs command hooks, so Oyakata writes a small relay script for each session that posts the hook's JSON to the same local endpoint with `curl`. The hooks, and Codex's trust record for exactly these hooks, are passed as `-c` options on the command line. Nothing is written to `~/.codex`, and your own and your projects' hooks are still checked by Codex as usual. Codex prints a startup note that `-c` options make it run without its shared background server; the session itself works as usual.
 
-Grok Build reads hooks only from files, so the first time you start a Grok Build session, Oyakata installs `oyakata-status.json` and a relay script (`oyakata-status-relay.cmd` or `.sh`) in `~/.grok/hooks` (or `$GROK_HOME/hooks`). The relay posts to Oyakata only while the app runs: the app writes its local endpoint to `oyakata-endpoint.txt` beside it and deletes that file when it quits. Without the file, the relay exits at once and Grok carries on. Grok runs your own hooks only in folders you have trusted, and while you have such a hook it asks about folder trust in each new folder. To remove the hooks, delete the three `oyakata-*` files.
+Grok Build reads hooks only from files, so the first time you start a Grok Build session, Oyakata installs `oyakata-status.json` and a relay script (`oyakata-status-relay.cmd` or `.sh`) in `~/.grok/hooks` (or `$GROK_HOME/hooks`). The relay posts to Oyakata only while the app runs: each running Oyakata writes its local endpoint to its own `oyakata-endpoint-<tag>.txt` beside it and deletes that file when it quits, and the relay posts each event to every such file. Without one, the relay exits at once and Grok carries on. Grok runs your own hooks only in folders you have trusted, and while you have such a hook it asks about folder trust in each new folder. To remove the hooks, delete the `oyakata-*` files there.
 
 Antigravity has not been checked yet, so its status is estimated from the terminal: **Working** after you press Enter, and **Quiet** once the output has stopped for a few seconds. Quiet means the agent stopped; it may be done or asking you something. Grok Build sessions use the same estimate until their first hook arrives.
 
 ### Resume
 
 Each session remembers its vendor's conversation ID and resumes it the next time the app starts (`claude --resume <id>`, `codex resume <id>`, `grok --resume <id>`). For Codex, the ID is read from the session file Codex writes under `~/.codex/sessions` (or `$CODEX_HOME/sessions`). **New conversation** in the pane header starts over in the same folder.
+
+## Install and update
+
+Windows: run `Oyakata-Setup-<version>.exe`. It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
+
+The installed app checks for a new version at launch and every few hours, and downloads it in the background. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata, or right away if you press the button. Your sessions resume after the restart.
 
 ## Platform
 
@@ -61,7 +67,12 @@ pnpm dev          # run the app with hot reload
 pnpm test         # unit tests
 pnpm typecheck
 pnpm build
+pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
 ```
+
+`pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
+
+Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the installer and publishes it to GitHub Releases, where installed copies find it.
 
 If the app fails to start because the Electron binary is missing, run `node apps/desktop/node_modules/electron/install.js` once.
 
@@ -74,6 +85,7 @@ Environment variables for development and testing:
 | `OYAKATA_USER_DATA` | Use a separate data folder instead of your real one. |
 | `OYAKATA_SCREENSHOT` | Save a PNG of the window a few seconds after load, then quit. |
 | `OYAKATA_SCREENSHOT_CLICK` | Before the screenshot, click the button whose label starts with this text. |
+| `OYAKATA_UPDATE_URL` | Installed app only: check this server for updates instead of GitHub Releases (a folder with electron-builder's `latest.yml` and installer). |
 
 ### Layout
 

@@ -9,6 +9,7 @@
     "build": "pnpm --filter @oyakata/desktop build",
     "start": "pnpm --filter @oyakata/desktop start",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "dist": "pnpm --filter @oyakata/desktop dist"
   }
 }

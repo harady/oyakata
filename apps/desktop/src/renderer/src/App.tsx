@@ -27,6 +27,7 @@ import {
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
+import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 
 export function App() {
@@ -112,6 +113,38 @@ export function App() {
   )
 }
 
+/** The app name, a mark on development builds, and a prompt when an update is ready. */
+function Brand() {
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [update, setUpdate] = useState<UpdateStatus>({ kind: 'none' })
+  useEffect(() => {
+    void window.oyakata.appInfo().then(setInfo)
+    void window.oyakata.updateStatus().then(setUpdate)
+    return window.oyakata.onUpdateStatus(setUpdate)
+  }, [])
+  return (
+    <>
+      <span className="brand" title={info ? `Version ${info.version}` : undefined}>
+        Oyakata
+      </span>
+      {info?.isDevBuild && (
+        <span className="dev-mark" title="Running from source. Its data is kept apart from the installed app.">
+          Dev
+        </span>
+      )}
+      {update.kind === 'ready' && (
+        <button
+          className="update-ready"
+          title="Sessions resume after the restart. Otherwise the update is installed when you quit."
+          onClick={() => window.oyakata.restartToUpdate()}
+        >
+          Update {update.version} ready · Restart
+        </button>
+      )}
+    </>
+  )
+}
+
 function TopBar(props: {
   state: AppState
   statusOf: (sessionId: string) => SessionStatus
@@ -124,7 +157,7 @@ function TopBar(props: {
 
   return (
     <header className="topbar">
-      <span className="brand">Oyakata</span>
+      <Brand />
       <nav className="workbenches" aria-label="Workbenches">
         {state.workbenches.map((w) =>
           editing === w.id ? (

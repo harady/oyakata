@@ -1,8 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { AgentEvent, OyakataApi } from '../shared/api'
+import type { AgentEvent, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  updateStatus: () => ipcRenderer.invoke('update:status'),
+  onUpdateStatus: (listener) => {
+    const handler = (_e: IpcRendererEvent, status: UpdateStatus) => listener(status)
+    ipcRenderer.on('update:status', handler)
+    return () => ipcRenderer.removeListener('update:status', handler)
+  },
+  restartToUpdate: () => ipcRenderer.send('update:restart'),
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),

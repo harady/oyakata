@@ -9,18 +9,19 @@ import {
   claudeHookSettings,
   codexHookArgs,
   codexHookRelay,
-  GROK_ENDPOINT_FILE,
   GROK_HOOK_FILE,
   grokEndpoint,
+  grokEndpointFileName,
   grokHookFile,
   grokRelayFileName,
   grokRelayScript,
   conversationIdFromHook,
   quoteShellArg,
 } from '@oyakata/core'
-import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
+import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
+import { restartToUpdate, startUpdater, updateStatus } from './updater'
 
 const ptys = new Map<string, IPty>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -33,7 +34,19 @@ let hookServer: HookServer | null = null
 //   OYAKATA_SCREENSHOT   save a PNG of the window a few seconds after load, then quit
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
+
+/**
+ * A development build has its own name and data folder, so it can run beside
+ * an installed Oyakata without touching its state. Only one Oyakata runs per
+ * data folder; a second launch focuses the first one.
+ */
+const isDevBuild = !app.isPackaged
+const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
+app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
+else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), productName))
+const isFirstInstance = app.requestSingleInstanceLock()
+if (!isFirstInstance) app.quit()
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
@@ -107,8 +120,13 @@ function grokHooksDir(): string {
   return join(process.env.GROK_HOME || join(homedir(), '.grok'), 'hooks')
 }
 
-/** The endpoint this app wrote for the Grok relay, removed again on quit. */
+/** This app's endpoint file for the Grok relay, removed again on quit. */
 let grokEndpointWritten: string | null = null
+
+/** Names this app's Grok endpoint file; differs per data folder. */
+function grokEndpointPath(): string {
+  return join(grokHooksDir(), grokEndpointFileName(sha256Hex(app.getPath('userData')).slice(0, 8)))
+}
 
 function writeIfChanged(file: string, content: string): void {
   if (existsSync(file) && readFileSync(file, 'utf8') === content) return
@@ -129,23 +147,18 @@ function installGrokHooks(): void {
     if (process.platform !== 'win32') chmodSync(relay, 0o755)
     writeIfChanged(join(dir, GROK_HOOK_FILE), `${JSON.stringify(grokHookFile(relay), null, 2)}\n`)
     // No trailing newline: the Windows relay reads the first line with `set /p`.
-    const endpoint = grokEndpoint(hookServer.baseEndpoint())
-    writeFileSync(join(dir, GROK_ENDPOINT_FILE), endpoint, 'utf8')
-    grokEndpointWritten = endpoint
+    const file = grokEndpointPath()
+    writeFileSync(file, grokEndpoint(hookServer.baseEndpoint()), 'utf8')
+    grokEndpointWritten = file
   } catch (err) {
     console.error('Could not install the Grok Build status hooks:', err)
   }
 }
 
-/** Points the Grok relay nowhere, unless another Oyakata has taken it over since. */
+/** Stops the Grok relay from posting to this app. Other running Oyakatas keep their own files. */
 function removeGrokEndpoint(): void {
   if (!grokEndpointWritten) return
-  const file = join(grokHooksDir(), GROK_ENDPOINT_FILE)
-  try {
-    if (readFileSync(file, 'utf8') === grokEndpointWritten) rmSync(file, { force: true })
-  } catch {
-    // Already gone.
-  }
+  rmSync(grokEndpointWritten, { force: true })
   grokEndpointWritten = null
 }
 
@@ -158,6 +171,10 @@ function send(channel: string, ...args: unknown[]): void {
 }
 
 function registerIpc(): void {
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild }))
+  ipcMain.handle('update:status', () => updateStatus())
+  ipcMain.on('update:restart', () => restartToUpdate())
+
   ipcMain.handle('state:load', () => {
     try {
       return existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
@@ -242,7 +259,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 800,
     minHeight: 500,
-    title: 'Oyakata',
+    title: isDevBuild ? `${productName} (development build)` : productName,
     backgroundColor: '#faf7f2',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -250,6 +267,9 @@ function createWindow(): void {
       contextIsolation: true,
     },
   })
+
+  // Keep the window title, so a development build is told apart in the taskbar.
+  mainWindow.on('page-title-updated', (e) => e.preventDefault())
 
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -285,7 +305,14 @@ function createWindow(): void {
   })
 }
 
+app.on('second-instance', () => {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.focus()
+})
+
 app.whenReady().then(async () => {
+  if (!isFirstInstance) return
   // Settings files left behind by a crash point at a port that no longer exists.
   rmSync(hooksDir(), { recursive: true, force: true })
   try {
@@ -300,12 +327,14 @@ app.whenReady().then(async () => {
   }
   registerIpc()
   createWindow()
+  startUpdater((status) => send('update:status', status))
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
 app.on('before-quit', () => {
+  if (!isFirstInstance) return
   for (const p of ptys.values()) p.kill()
   ptys.clear()
   hookServer?.close()

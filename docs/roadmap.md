@@ -34,6 +34,16 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Workbench chips count Quiet sessions with the waiting ones.
 - `OYAKATA_STATUS_SOURCE=activity` skips hooks and uses the estimate for every agent vendor, for testing.
 
+## Done (install, updates and a separate development build)
+
+- `pnpm dist` builds a Windows installer (`apps/desktop/dist/Oyakata-Setup-<version>.exe`, electron-builder, NSIS). It installs for the current user only, so neither the install nor later updates ask for administrator rights.
+- Installed copies check GitHub Releases at launch and every four hours (electron-updater), download a newer version in the background and show **Update x.y.z ready · Restart** in the top bar. The app never restarts on its own: the update is installed when you quit, or when you press the button. Sessions resume after the restart.
+- The installer is not code-signed yet. Windows SmartScreen asks once when you open the installer you downloaded with a browser. Updates are downloaded by the app itself, so they carry no "downloaded from the internet" mark and are not stopped by SmartScreen (checked: the downloaded update has no `Zone.Identifier`).
+- `.github/workflows/release.yml` builds and publishes a release when a `v*` tag matching the app version is pushed.
+- A development build (`pnpm dev`) runs as **Oyakata Dev**, with its own data folder (`%APPDATA%\Oyakata Dev`), its own window title and a **Dev** mark in the top bar, so it can run beside an installed Oyakata without touching its state. Only one Oyakata runs per data folder; a second launch focuses the first.
+- Grok Build: each running Oyakata writes its own endpoint file (`oyakata-endpoint-<tag>.txt`, the tag differs per data folder), and the relay posts each event to all of them. Each app drops events for Grok sessions it did not start, so an installed copy and a development build no longer take the relay away from each other.
+- Checked on Windows 11: installed 0.0.2, found 0.0.3 on a local update server (`OYAKATA_UPDATE_URL`), showed the update button, and was 0.0.3 after quitting. A development build ran beside the installed copy with separate data. A second launch of the installed copy exited and left one window. The relay posted one event to two endpoints.
+
 ## Next, in order
 
 1. **Free layout** (req 3, 8). Replace grid presets with resizable splits; drag a session from the sidebar onto a pane edge. Follow the behavior of existing vendor desktop apps.
@@ -42,7 +52,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 4. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
 5. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
 6. **Handoff between vendors** (req 7).
-7. Packaging and auto-update.
+7. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 
@@ -51,7 +61,6 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Codex: the Needs approval status comes from the `PermissionRequest` hook, which has not been seen in a real run yet, because the test setup's Codex permissions never asked for approval. Working, Done and Interrupt were checked.
 - Codex hooks need `curl` (built into Windows 10 and later, macOS and most Linux distributions) and the `hooks` feature, which is on by default. If the app's data folder path contains a space or a quote, Codex falls back to the activity estimate.
 - Grok Build: hooks are not yet checked against a signed-in Grok. The status relies on its hook `sessionId` being the ID given with `--session-id`; if it is not, Grok sessions stay on the activity estimate. Grok runs user hooks only in trusted folders.
-- Grok Build: if two Oyakata instances run at once, the Grok relay reports to the one that started a Grok session last.
 - The activity estimate cannot tell "done" from "asking for approval": both are Quiet. A TUI that keeps redrawing while idle would stay Working.
 - "Waiting" is not cleared when you look at the session; it stays until the next prompt. There is no message box yet, so the status is not shown there.
 - If Claude Code is quit with `/exit`, the status becomes Exited while the shell in that pane stays open. Restart resumes the conversation.

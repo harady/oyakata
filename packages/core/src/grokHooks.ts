@@ -5,48 +5,71 @@
 // user's consent, the app installs one hook file there once. It runs a small
 // relay script that does nothing unless Oyakata is running:
 //
-// - While the app runs, it writes its endpoint to `oyakata-endpoint.txt`
-//   beside the relay, and deletes the file when it quits.
-// - The relay posts the hook's JSON to that endpoint, or exits quietly when
-//   the file is missing or the app does not answer.
+// - While the app runs, it writes its endpoint to `oyakata-endpoint-<tag>.txt`
+//   beside the relay, and deletes the file when it quits. The tag differs per
+//   data folder, so an installed Oyakata and a development build can run at
+//   the same time without taking the relay away from each other.
+// - The relay posts the hook's JSON to every endpoint file it finds, or exits
+//   quietly when there is none or no app answers. Each app drops events for
+//   Grok sessions it did not start.
 //
 // Grok may run hooks in a shared background process for all its sessions, so
 // the endpoint names no Oyakata session. The app matches events to sessions
 // by Grok's session ID, which it assigns itself with `--session-id`.
 
 export const GROK_HOOK_FILE = 'oyakata-status.json'
-export const GROK_ENDPOINT_FILE = 'oyakata-endpoint.txt'
+/** Endpoint files start with this; the relay reads every `oyakata-endpoint*.txt`. */
+export const GROK_ENDPOINT_PREFIX = 'oyakata-endpoint'
+
+/** The endpoint file of one Oyakata, named by a tag of its data folder. */
+export function grokEndpointFileName(tag: string): string {
+  return `${GROK_ENDPOINT_PREFIX}-${tag.replace(/[^\w-]/g, '_')}.txt`
+}
 
 export function grokRelayFileName(platform: string): string {
   return platform === 'win32' ? 'oyakata-status-relay.cmd' : 'oyakata-status-relay.sh'
 }
 
-/** The relay script. Its optional first argument is a notification type. */
+/**
+ * The relay script. Its optional first argument is a notification type. curl
+ * reads the event from stdin once and posts it to every URL it is given.
+ */
 export function grokRelayScript(platform: string): string {
   if (platform === 'win32') {
     return [
       '@echo off',
-      'rem Installed by Oyakata. Posts Grok hook events to Oyakata while it runs; does nothing otherwise.',
-      `set "OYAKATA_URL_FILE=%~dp0${GROK_ENDPOINT_FILE}"`,
-      'if not exist "%OYAKATA_URL_FILE%" exit /b 0',
-      'set "OYAKATA_URL="',
-      'set /p OYAKATA_URL=<"%OYAKATA_URL_FILE%"',
-      'if not defined OYAKATA_URL exit /b 0',
-      'if not "%~1"=="" set "OYAKATA_URL=%OYAKATA_URL%&notification=%~1"',
-      'curl.exe -s -m 3 -o NUL -X POST -H "Content-Type: application/json" --data-binary @- "%OYAKATA_URL%"',
+      'rem Installed by Oyakata. Posts Grok hook events to every running Oyakata; does nothing otherwise.',
+      'setlocal EnableDelayedExpansion',
+      'set "OYAKATA_URLS="',
+      `for %%F in ("%~dp0${GROK_ENDPOINT_PREFIX}*.txt") do (`,
+      '  set "OYAKATA_URL="',
+      '  set /p OYAKATA_URL=<"%%~F"',
+      '  if defined OYAKATA_URL (',
+      '    if not "%~1"=="" set "OYAKATA_URL=!OYAKATA_URL!&notification=%~1"',
+      '    set OYAKATA_URLS=!OYAKATA_URLS! "!OYAKATA_URL!"',
+      '  )',
+      ')',
+      'if not defined OYAKATA_URLS exit /b 0',
+      'curl.exe -s -m 3 -X POST -H "Content-Type: application/json" --data-binary @- !OYAKATA_URLS! >NUL 2>&1',
       'exit /b 0',
       '',
     ].join('\r\n')
   }
   return [
     '#!/bin/sh',
-    '# Installed by Oyakata. Posts Grok hook events to Oyakata while it runs; does nothing otherwise.',
-    `f="$(dirname "$0")/${GROK_ENDPOINT_FILE}"`,
-    '[ -f "$f" ] || exit 0',
-    'url=$(head -n 1 "$f")',
-    '[ -n "$url" ] || exit 0',
-    '[ -n "$1" ] && url="$url&notification=$1"',
-    `curl -s -m 3 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- "$url" >/dev/null 2>&1`,
+    '# Installed by Oyakata. Posts Grok hook events to every running Oyakata; does nothing otherwise.',
+    'n="$1"',
+    'dir=$(dirname "$0")',
+    'set --',
+    `for f in "$dir"/${GROK_ENDPOINT_PREFIX}*.txt; do`,
+    '  [ -f "$f" ] || continue',
+    '  url=$(head -n 1 "$f")',
+    '  [ -n "$url" ] || continue',
+    '  [ -n "$n" ] && url="$url&notification=$n"',
+    '  set -- "$@" "$url"',
+    'done',
+    '[ $# -gt 0 ] || exit 0',
+    `curl -s -m 3 -X POST -H 'Content-Type: application/json' --data-binary @- "$@" >/dev/null 2>&1`,
     'exit 0',
     '',
   ].join('\n')

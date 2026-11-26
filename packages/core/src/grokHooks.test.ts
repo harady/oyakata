@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  GROK_ENDPOINT_FILE,
+  GROK_ENDPOINT_PREFIX,
+  grokEndpointFileName,
   grokEndpoint,
   grokHookFile,
   grokRelayFileName,
@@ -34,11 +35,17 @@ test('the hook file starts the relay directly for each turn event and two notifi
   assert.deepEqual((file.hooks.Notification![0] as { hooks: { args: string[] }[] }).hooks[0]!.args, ['permission_prompt'])
 })
 
-test('the relay reads the endpoint file beside it and always exits quietly', () => {
+test('each Oyakata has its own endpoint file', () => {
+  assert.equal(grokEndpointFileName('a1b2c3d4'), 'oyakata-endpoint-a1b2c3d4.txt')
+  assert.equal(grokEndpointFileName('x/y z'), 'oyakata-endpoint-x_y_z.txt')
+  assert.ok(grokEndpointFileName('a').startsWith(GROK_ENDPOINT_PREFIX))
+})
+
+test('the relay posts to every endpoint file beside it and always exits quietly', () => {
   const win = grokRelayScript('win32')
   assert.equal(grokRelayFileName('win32'), 'oyakata-status-relay.cmd')
-  assert.ok(win.includes(`%~dp0${GROK_ENDPOINT_FILE}`))
-  assert.ok(win.includes('if not exist "%OYAKATA_URL_FILE%" exit /b 0'))
+  assert.ok(win.includes(`%~dp0${GROK_ENDPOINT_PREFIX}*.txt`))
+  assert.ok(win.includes('if not defined OYAKATA_URLS exit /b 0'))
   assert.ok(win.trimEnd().endsWith('exit /b 0'))
   assert.ok(win.includes('\r\n'))
   const sh = grokRelayScript('linux')

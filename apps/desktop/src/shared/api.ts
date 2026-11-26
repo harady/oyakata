@@ -31,8 +31,25 @@ export interface AgentEvent extends AgentHookEvent {
   vendorSessionId?: string
 }
 
+export interface AppInfo {
+  version: string
+  /** Running from source (`pnpm dev`), not an installed copy. */
+  isDevBuild: boolean
+}
+
+/** Where an update stands. Only installed copies check for updates. */
+export type UpdateStatus =
+  | { kind: 'none' }
+  | { kind: 'downloading'; percent: number }
+  | { kind: 'ready'; version: string }
+
 export interface OyakataApi {
   platform: string
+  appInfo(): Promise<AppInfo>
+  updateStatus(): Promise<UpdateStatus>
+  onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** Quits, installs the downloaded update and starts the new version. */
+  restartToUpdate(): void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>

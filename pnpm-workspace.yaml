@@ -6,3 +6,7 @@ onlyBuiltDependencies:
   - electron
   - esbuild
   - node-pty
+
+ignoredBuiltDependencies:
+  # Squirrel installer support pulled in by electron-builder; the NSIS target does not need it.
+  - electron-winstaller

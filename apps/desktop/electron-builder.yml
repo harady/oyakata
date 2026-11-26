@@ -1,0 +1,31 @@
+# Installer and update files for the desktop app (electron-builder).
+# Build locally with `pnpm dist` (writes to apps/desktop/dist, publishes nothing).
+# Releases are built by .github/workflows/release.yml when a `v*` tag is pushed.
+appId: io.github.harady.oyakata
+productName: Oyakata
+# The package is named @oyakata/desktop in the workspace; installed, it is plain "oyakata"
+# (install folder, updater cache folder).
+extraMetadata:
+  name: oyakata
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+# node-pty ships N-API prebuilds and starts helper executables (conpty), which
+# cannot run from inside the asar archive.
+npmRebuild: false
+asarUnpack:
+  - node_modules/node-pty/**
+win:
+  target: nsis
+  artifactName: Oyakata-Setup-${version}.${ext}
+nsis:
+  # Installs for the current user only, so updates never ask for administrator rights.
+  oneClick: true
+  perMachine: false
+publish:
+  provider: github
+  owner: harady
+  repo: oyakata
+  releaseType: release

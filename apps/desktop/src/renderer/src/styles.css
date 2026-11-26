@@ -32,6 +32,8 @@ button { cursor: pointer; }
 
 .topbar { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--side); }
 .brand { font-weight: 800; letter-spacing: .02em; margin-right: 4px; }
+.dev-mark { font-size: 11px; font-weight: 800; color: #fff; background: #b4532a; border-radius: 4px; padding: 1px 6px; margin-left: -8px; }
+.update-ready { font-size: 12px; font-weight: 700; color: #fff; background: #2f7d4f; border: 0; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 .workbenches { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
 .wb { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 3px 12px; display: inline-flex; gap: 6px; align-items: center; }
 .wb.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }

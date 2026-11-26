@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
@@ -9,9 +9,12 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "dist": "electron-vite build && electron-builder --win --publish never",
+    "release": "electron-vite build && electron-builder --win --publish always"
   },
   "dependencies": {
+    "electron-updater": "6.8.12",
     "node-pty": "1.1.0"
   },
   "devDependencies": {
@@ -23,6 +26,7 @@
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "electron": "45.2.3",
+    "electron-builder": "26.18.1",
     "electron-vite": "6.0.0",
     "react": "19.1.10",
     "react-dom": "19.1.10",
