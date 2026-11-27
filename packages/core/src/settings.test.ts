@@ -8,6 +8,7 @@ import {
   resolvedTheme,
   setNewSessionDefaults,
   terminalFontSize,
+  installsUpdatesOnQuit,
   themeSetting,
   updateSettings,
 } from './index.ts'
@@ -72,4 +73,13 @@ test('an update folder is kept, cleared when empty, and read back from disk', ()
   state = updateSettings(state, { updateFolder: '' })
   assert.equal('updateFolder' in state.settings!, false)
   assert.equal(updateSettings(createInitialState(), { updateFolder: 'a\nb' }).settings!.updateFolder, undefined)
+})
+
+test('a downloaded update is installed on quit unless turned off', () => {
+  const fresh = createInitialState()
+  assert.equal(installsUpdatesOnQuit(fresh.settings), true)
+  const off = updateSettings(fresh, { installUpdatesOnQuit: false })
+  assert.equal(installsUpdatesOnQuit(parseState(JSON.parse(JSON.stringify(off))).settings), false)
+  const on = updateSettings(off, { installUpdatesOnQuit: true })
+  assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
 })

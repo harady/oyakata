@@ -69,6 +69,8 @@ export interface OyakataApi {
   checkForUpdates(): void
   /** Where updates come from: a folder on this computer, or GitHub Releases when null. */
   setUpdateFolder(folder: string | null): void
+  /** Whether a downloaded update is installed when Oyakata quits. */
+  setInstallUpdatesOnQuit(on: boolean): void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>

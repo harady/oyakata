@@ -36,6 +36,13 @@ export interface AppSettings {
    * this computer, before they are released.
    */
   updateFolder?: string
+  /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
+  installUpdatesOnQuit?: false
+}
+
+/** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
+export function installsUpdatesOnQuit(settings: AppSettings | undefined): boolean {
+  return settings?.installUpdatesOnQuit !== false
 }
 
 /** A usable folder path, or undefined. */
@@ -84,7 +91,7 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>>,
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>> & { installUpdatesOnQuit?: boolean },
 ): AppState {
   const next: AppSettings = { ...state.settings }
   if ('theme' in patch) {
@@ -104,6 +111,10 @@ export function updateSettings(
     const folder = cleanFolder(patch.updateFolder)
     if (folder) next.updateFolder = folder
     else delete next.updateFolder
+  }
+  if ('installUpdatesOnQuit' in patch) {
+    if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
+    else delete next.installUpdatesOnQuit
   }
   return { ...state, settings: next }
 }
@@ -161,6 +172,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
+  if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}

@@ -4,7 +4,8 @@
 //   newer version in the background.
 // - It never restarts on its own: the update is installed when the user quits
 //   Oyakata, or when they choose "Restart to update". Sessions resume after
-//   the restart from their vendor conversation IDs.
+//   the restart from their vendor conversation IDs. Installing on quit can be
+//   turned off in settings, leaving only the button.
 // - Updates come from GitHub Releases, or from a folder on this computer when
 //   the Update folder setting names one (builds made locally, before they are
 //   released). The folder is served to electron-updater over a loopback-only
@@ -30,6 +31,7 @@ const isTestRun = process.env.OYAKATA_HIDDEN === '1'
 let status: UpdateStatus = { kind: 'none' }
 let notify: (status: UpdateStatus) => void = () => {}
 let started = false
+let installOnQuit = true
 let folder: string | undefined
 let folderServer: { server: Server; folder: string; url: string } | null = null
 /** The source changed while a check was running: check again when it ends. */
@@ -132,13 +134,24 @@ export function setUpdateFolder(next: string | undefined): void {
   else void checkForUpdates()
 }
 
-export function startUpdater(onStatus: (status: UpdateStatus) => void, initialFolder: string | undefined): void {
+/** The "Install updates when quitting" setting. The Restart button works either way. */
+export function setInstallOnQuit(on: boolean): void {
+  installOnQuit = on
+  if (started) autoUpdater.autoInstallOnAppQuit = on && !isTestRun
+}
+
+export function startUpdater(
+  onStatus: (status: UpdateStatus) => void,
+  initialFolder: string | undefined,
+  initialInstallOnQuit: boolean,
+): void {
   if (!app.isPackaged) return
+  installOnQuit = initialInstallOnQuit
   notify = onStatus
   folder = initialFolder
   started = true
   autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = !isTestRun
+  autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
   autoUpdater.on('update-available', (info) => set({ kind: 'downloading', version: info.version, percent: 0 }))
   autoUpdater.on('download-progress', (p) => {
     if (status.kind === 'downloading') set({ ...status, percent: Math.round(p.percent) })

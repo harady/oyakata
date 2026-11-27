@@ -80,7 +80,13 @@ try {
   check('the version is shown', /^\d+\.\d+\.\d+$/.test(await modal.locator('.update-version').innerText()))
   check('a development build says it does not update', /Development builds do not update/.test(await modal.locator('.update-status').innerText()))
   check('updates come from GitHub Releases at first', (await modal.locator('.update-source').innerText()) === 'GitHub Releases')
+  const onQuit = modal.getByRole('checkbox', { name: 'Install a downloaded update' })
+  check('updates are installed on quit at first', await onQuit.isChecked())
   await shot('settings-1-general.png')
+  await onQuit.uncheck()
+  await page.waitForTimeout(600)
+  check('turning it off is saved', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.installUpdatesOnQuit === false)
+  await onQuit.check()
 
   // Theme: the app, the terminals and the window frame turn dark at once.
   const lightBg = await termBackground()

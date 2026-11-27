@@ -261,6 +261,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .update-row > button { white-space: nowrap; }
 .update-source { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .setting-note { font-size: 12px; margin-top: 6px; }
+.setting .check { display: inline-flex; align-items: center; gap: 6px; justify-self: start; cursor: pointer; }
 .defaults-row { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 10px 0 0; }
 .defaults-row legend { font-weight: 700; padding: 0 4px; }
 .defaults-row label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }

@@ -19,7 +19,9 @@ import {
   quoteShellArg,
   cleanCommand,
   cleanFolder,
+  installsUpdatesOnQuit,
   parseSettings,
+  type AppSettings,
   hasLaunchOptions,
   sessionEnv,
   type ApprovalAnswer,
@@ -31,7 +33,7 @@ import { unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
-import { checkForUpdates, restartToUpdate, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
+import { checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
 
 const ptys = new Map<string, IPty>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -65,12 +67,12 @@ function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
 }
 
-/** The Update folder setting as saved, read before the window loads so the first check uses it. */
-function savedUpdateFolder(): string | undefined {
+/** The update settings as saved, read before the window loads so the first check uses them. */
+function savedSettings(): AppSettings {
   try {
-    return parseSettings(JSON.parse(readFileSync(statePath(), 'utf8'))?.settings).updateFolder
+    return parseSettings(JSON.parse(readFileSync(statePath(), 'utf8'))?.settings)
   } catch {
-    return undefined
+    return {}
   }
 }
 
@@ -202,6 +204,7 @@ function registerIpc(): void {
   ipcMain.on('update:restart', () => restartToUpdate())
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
+  ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
 
   ipcMain.handle('state:load', () => {
     try {
@@ -395,7 +398,8 @@ app.whenReady().then(async () => {
   }
   registerIpc()
   createWindow()
-  startUpdater((status) => send('update:status', status), savedUpdateFolder())
+  const saved = savedSettings()
+  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

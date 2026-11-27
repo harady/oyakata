@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import {
   defaultVendor,
   hasLaunchOptions,
+  installsUpdatesOnQuit,
   newSessionDefaults,
   setNewSessionDefaults,
   setVendorCommand,
@@ -127,7 +128,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
   )
 }
 
-function statusText(status: UpdateStatus, info: AppInfo | null): string {
+function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean): string {
   switch (status.kind) {
     case 'none':
       return info?.isDevBuild ? 'Development builds do not update.' : ''
@@ -138,7 +139,7 @@ function statusText(status: UpdateStatus, info: AppInfo | null): string {
     case 'downloading':
       return `Downloading ${status.version}… ${status.percent}%`
     case 'ready':
-      return `${status.version} is ready. It is installed when you restart or quit.`
+      return `${status.version} is ready. It is installed when you restart${onQuit ? ' or quit' : ''}.`
     case 'failed':
       return status.message
   }
@@ -154,6 +155,11 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
     return window.oyakata.onUpdateStatus(setStatus)
   }, [])
   const folder = props.settings?.updateFolder
+  const onQuit = installsUpdatesOnQuit(props.settings)
+  const setOnQuit = (on: boolean) => {
+    props.update((s) => updateSettings(s, { installUpdatesOnQuit: on }))
+    window.oyakata.setInstallUpdatesOnQuit(on)
+  }
   const setFolder = (updateFolder: string | null) => {
     props.update((s) => updateSettings(s, { updateFolder: updateFolder ?? undefined }))
     window.oyakata.setUpdateFolder(updateFolder)
@@ -171,7 +177,7 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
         <div className="update-row">
           <span className="update-version">{info?.version ?? ''}</span>
           <span className="hint update-status" role="status">
-            {statusText(status, info)}
+            {statusText(status, info, onQuit)}
           </span>
           {status.kind === 'ready' ? (
             <button className="primary" onClick={() => window.oyakata.restartToUpdate()}>
@@ -200,8 +206,15 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           )}
         </div>
       </div>
+      <div className="setting">
+        <span className="setting-name">When you quit</span>
+        <label className="check">
+          <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
+          Install a downloaded update
+        </label>
+      </div>
       <p className="hint setting-note">
-        A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.
+        Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.
       </p>
     </>
   )
