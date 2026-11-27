@@ -1,57 +1,163 @@
-// Updates for the installed app, from GitHub Releases (electron-updater).
+// Updates for the installed app (electron-updater).
 //
 // - The installed app checks at launch and every few hours, and downloads a
 //   newer version in the background.
 // - It never restarts on its own: the update is installed when the user quits
 //   Oyakata, or when they choose "Restart to update". Sessions resume after
 //   the restart from their vendor conversation IDs.
+// - Updates come from GitHub Releases, or from a folder on this computer when
+//   the Update folder setting names one (builds made locally, before they are
+//   released). The folder is served to electron-updater over a loopback-only
+//   HTTP server, so downloads are checked against `latest.yml` as usual.
 // - Development builds never check.
+// - Automated test runs (OYAKATA_HIDDEN=1) check and download but never
+//   install: the installer always writes to the real install folder, so a test
+//   copy that quit with an update downloaded would replace the installed app.
 // - OYAKATA_UPDATE_URL points the check at another server that serves
 //   electron-builder's `latest.yml` and installer (for testing or self-hosting).
 
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import { createReadStream, statSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { basename, join } from 'node:path'
 import type { UpdateStatus } from '../shared/api'
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
+const isTestRun = process.env.OYAKATA_HIDDEN === '1'
 
 let status: UpdateStatus = { kind: 'none' }
+let notify: (status: UpdateStatus) => void = () => {}
+let started = false
+let folder: string | undefined
+let folderServer: { server: Server; folder: string; url: string } | null = null
+/** The source changed while a check was running: check again when it ends. */
+let recheck = false
+
+/** Read through a call, so TypeScript does not narrow it across awaits and events. */
+const current = (): UpdateStatus => status
 
 export function updateStatus(): UpdateStatus {
   return status
 }
 
-export function startUpdater(notify: (status: UpdateStatus) => void): void {
-  if (!app.isPackaged) return
-  const set = (next: UpdateStatus): void => {
-    status = next
-    notify(next)
+function set(next: UpdateStatus): void {
+  status = next
+  notify(next)
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/** A short reason for the settings page; electron-updater's messages run to many lines. */
+function shortReason(err: unknown): string {
+  const text = messageOf(err)
+  if (/ENOENT|404|Cannot find/i.test(text)) {
+    return folder ? 'No update files in the update folder yet.' : 'No release found.'
   }
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/i.test(text)) return 'Could not reach the update server.'
+  return (text.split('\n')[0] ?? '').slice(0, 200)
+}
+
+/** Serves the update folder's files (by name only) to this computer. */
+function serveFolder(dir: string): Promise<string> {
+  if (folderServer?.folder === dir) return Promise.resolve(folderServer.url)
+  closeFolderServer()
+  const server = createServer((req, res) => {
+    const name = basename(decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname))
+    const file = join(dir, name)
+    let size: number
+    try {
+      const stat = statSync(file)
+      if (!stat.isFile() || !/\.(yml|exe|blockmap)$/i.test(name)) throw new Error('not served')
+      size = stat.size
+    } catch {
+      res.writeHead(404).end()
+      return
+    }
+    res.writeHead(200, { 'Content-Length': size, 'Cache-Control': 'no-store' })
+    createReadStream(file).pipe(res)
+  })
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+      folderServer = { server, folder: dir, url }
+      resolve(url)
+    })
+  })
+}
+
+function closeFolderServer(): void {
+  folderServer?.server.close()
+  folderServer = null
+}
+
+async function useSource(): Promise<void> {
   const url = process.env.OYAKATA_UPDATE_URL
   if (url) autoUpdater.setFeedURL({ provider: 'generic', url })
+  else if (folder) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(folder) })
+  else {
+    closeFolderServer()
+    // The same place as `publish` in electron-builder.yml.
+    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release' })
+  }
+}
+
+/** Checks now. The result arrives as a status. */
+export async function checkForUpdates(): Promise<void> {
+  if (!started || current().kind === 'ready' || current().kind === 'checking' || current().kind === 'downloading') return
+  set({ kind: 'checking' })
+  try {
+    await useSource()
+    const result = await autoUpdater.checkForUpdates()
+    // A newer version starts downloading; its progress and end arrive as events.
+    if (!result?.isUpdateAvailable && current().kind === 'checking') set({ kind: 'up-to-date', checkedAt: Date.now() })
+  } catch (err) {
+    console.error('Update check failed:', messageOf(err))
+    if (current().kind !== 'ready') set({ kind: 'failed', message: shortReason(err) })
+  }
+  if (recheck) {
+    recheck = false
+    if (current().kind !== 'ready' && current().kind !== 'downloading') void checkForUpdates()
+  }
+}
+
+/** The Update folder setting changed (or was read at launch). Checks again from the new place. */
+export function setUpdateFolder(next: string | undefined): void {
+  if (next === folder) return
+  folder = next
+  if (!started || status.kind === 'ready' || status.kind === 'downloading') return
+  if (status.kind === 'checking') recheck = true
+  else void checkForUpdates()
+}
+
+export function startUpdater(onStatus: (status: UpdateStatus) => void, initialFolder: string | undefined): void {
+  if (!app.isPackaged) return
+  notify = onStatus
+  folder = initialFolder
+  started = true
   autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.autoInstallOnAppQuit = !isTestRun
+  autoUpdater.on('update-available', (info) => set({ kind: 'downloading', version: info.version, percent: 0 }))
   autoUpdater.on('download-progress', (p) => {
-    if (status.kind !== 'ready') set({ kind: 'downloading', percent: Math.round(p.percent) })
+    if (status.kind === 'downloading') set({ ...status, percent: Math.round(p.percent) })
   })
   autoUpdater.on('update-downloaded', (info) => set({ kind: 'ready', version: info.version }))
   autoUpdater.on('error', (err) => {
-    // No network, no release yet, or a private repository: try again later.
-    console.error('Update check failed:', err.message)
-    if (status.kind === 'downloading') set({ kind: 'none' })
+    console.error('Update failed:', err.message)
+    if (status.kind === 'downloading') set({ kind: 'failed', message: shortReason(err) })
   })
-  const check = (): void => {
-    if (status.kind === 'ready') return
-    autoUpdater.checkForUpdates().catch((err: unknown) => {
-      console.error('Update check failed:', err instanceof Error ? err.message : String(err))
-    })
-  }
-  check()
-  setInterval(check, CHECK_EVERY_MS).unref()
+  void checkForUpdates()
+  setInterval(() => void checkForUpdates(), CHECK_EVERY_MS).unref()
 }
 
 /** Quits, installs the downloaded update and starts the new version. */
 export function restartToUpdate(): void {
-  if (status.kind !== 'ready') return
+  if (status.kind !== 'ready' || isTestRun) return
   autoUpdater.quitAndInstall(true, true)
+}
+
+export function stopUpdater(): void {
+  closeFolderServer()
 }

@@ -1,7 +1,7 @@
 // App-wide settings. They are few and grouped, and only Oyakata's own: a
 // vendor's own settings are never read or written here (requirement 12).
 //
-//   General       theme, terminal text size
+//   General       theme, terminal text size, where updates come from
 //   New sessions  which agent the form starts with, and each agent's default
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
@@ -30,6 +30,19 @@ export interface AppSettings {
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
   commands?: Partial<Record<VendorId, string>>
+  /**
+   * A folder holding electron-builder's output (`latest.yml` and the
+   * installer) to update from instead of GitHub Releases. For builds made on
+   * this computer, before they are released.
+   */
+  updateFolder?: string
+}
+
+/** A usable folder path, or undefined. */
+export function cleanFolder(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const folder = value.trim()
+  return folder && folder.length <= 1024 && !/[\0\r\n]/.test(folder) ? folder : undefined
 }
 
 function isVendorId(value: unknown): value is VendorId {
@@ -71,7 +84,7 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor'>>,
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>>,
 ): AppState {
   const next: AppSettings = { ...state.settings }
   if ('theme' in patch) {
@@ -86,6 +99,11 @@ export function updateSettings(
   if ('defaultVendor' in patch) {
     if (isVendorId(patch.defaultVendor) && patch.defaultVendor !== 'claude') next.defaultVendor = patch.defaultVendor
     else delete next.defaultVendor
+  }
+  if ('updateFolder' in patch) {
+    const folder = cleanFolder(patch.updateFolder)
+    if (folder) next.updateFolder = folder
+    else delete next.updateFolder
   }
   return { ...state, settings: next }
 }
@@ -141,6 +159,8 @@ export function parseSettings(raw: unknown): AppSettings {
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
+  const folder = cleanFolder(r.updateFolder)
+  if (folder) settings.updateFolder = folder
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}

@@ -12,6 +12,8 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  checkForUpdates: () => ipcRenderer.send('update:check'),
+  setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),

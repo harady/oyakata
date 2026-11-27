@@ -76,6 +76,10 @@ try {
   check('settings have three groups', groups.join(',') === 'General,New sessions,Agents', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   check('the theme follows the system at first', (await modal.getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
+  // Updates: a development build shows its version and never checks.
+  check('the version is shown', /^\d+\.\d+\.\d+$/.test(await modal.locator('.update-version').innerText()))
+  check('a development build says it does not update', /Development builds do not update/.test(await modal.locator('.update-status').innerText()))
+  check('updates come from GitHub Releases at first', (await modal.locator('.update-source').innerText()) === 'GitHub Releases')
   await shot('settings-1-general.png')
 
   // Theme: the app, the terminals and the window frame turn dark at once.

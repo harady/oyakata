@@ -18,6 +18,8 @@ import {
   conversationIdFromHook,
   quoteShellArg,
   cleanCommand,
+  cleanFolder,
+  parseSettings,
   hasLaunchOptions,
   sessionEnv,
   type ApprovalAnswer,
@@ -29,7 +31,7 @@ import { unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
-import { restartToUpdate, startUpdater, updateStatus } from './updater'
+import { checkForUpdates, restartToUpdate, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
 
 const ptys = new Map<string, IPty>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -61,6 +63,15 @@ const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
+}
+
+/** The Update folder setting as saved, read before the window loads so the first check uses it. */
+function savedUpdateFolder(): string | undefined {
+  try {
+    return parseSettings(JSON.parse(readFileSync(statePath(), 'utf8'))?.settings).updateFolder
+  } catch {
+    return undefined
+  }
 }
 
 /** Starts the vendor CLI inside the user's shell, so PATH and shims resolve as in a terminal. */
@@ -189,6 +200,8 @@ function registerIpc(): void {
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild }))
   ipcMain.handle('update:status', () => updateStatus())
   ipcMain.on('update:restart', () => restartToUpdate())
+  ipcMain.on('update:check', () => void checkForUpdates())
+  ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
 
   ipcMain.handle('state:load', () => {
     try {
@@ -382,7 +395,7 @@ app.whenReady().then(async () => {
   }
   registerIpc()
   createWindow()
-  startUpdater((status) => send('update:status', status))
+  startUpdater((status) => send('update:status', status), savedUpdateFolder())
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -397,6 +410,7 @@ app.on('before-quit', () => {
   stopAllCodexWatches()
   unwatchAllChats()
   removeGrokEndpoint()
+  stopUpdater()
   rmSync(hooksDir(), { recursive: true, force: true })
 })
 

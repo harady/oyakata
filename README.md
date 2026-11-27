@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early foundation (v0.0.8). Installs on Windows and updates itself. You can open sessions in any folder, split the window freely (drag borders, drop sessions on pane edges) and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Each session can start with a chosen model, effort and permission mode, changed later from the chip at the bottom right of its pane, and the app shows whether each vendor CLI is installed and signed in. Settings cover a light or dark theme, terminal text size and defaults for new sessions. Claude Code sessions can also be shown as a chat, with Markdown tables and images, next to their terminal, and their permission prompts can be answered there. The app uses a neutral palette, and each pane is framed in its agent's color. Usage is not built yet.
+> Status: early foundation (v0.0.9). Installs on Windows and updates itself. You can open sessions in any folder, split the window freely (drag borders, drop sessions on pane edges) and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Each session can start with a chosen model, effort and permission mode, changed later from the chip at the bottom right of its pane, and the app shows whether each vendor CLI is installed and signed in. Settings cover a light or dark theme, terminal text size and defaults for new sessions. Claude Code sessions can also be shown as a chat, with Markdown tables and images, next to their terminal, and their permission prompts can be answered there. The app uses a neutral palette, and each pane is framed in its agent's color. Usage is not built yet.
 
 ## Why
 
@@ -52,6 +52,8 @@ Each session remembers its vendor's conversation ID and resumes it the next time
 Windows: run `Oyakata-Setup-<version>.exe`. It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
 
 The installed app checks for a new version at launch and every few hours, and downloads it in the background. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata, or right away if you press the button. Your sessions resume after the restart.
+
+Settings → General → **Updates** shows your version and has **Check for updates**. **Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it.
 
 ## Platform
 

@@ -63,3 +63,13 @@ test('settings survive a save and load, and broken values are dropped', () => {
   tampered.settings.newSessionDefaults = { claude: { model: '$(evil)' }, shell: { model: 'x' } }
   assert.deepEqual(parseState(tampered)!.settings, { commands: {} })
 })
+
+test('an update folder is kept, cleared when empty, and read back from disk', () => {
+  let state = updateSettings(createInitialState(), { updateFolder: '  /builds/oyakata  ' })
+  assert.equal(state.settings!.updateFolder, '/builds/oyakata')
+  const saved = parseState(JSON.parse(JSON.stringify(state)))
+  assert.equal(saved.settings!.updateFolder, '/builds/oyakata')
+  state = updateSettings(state, { updateFolder: '' })
+  assert.equal('updateFolder' in state.settings!, false)
+  assert.equal(updateSettings(createInitialState(), { updateFolder: 'a\nb' }).settings!.updateFolder, undefined)
+})

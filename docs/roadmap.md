@@ -116,6 +116,13 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Not offered: answering with a changed input, or a reason for declining. A declined request tells the agent "The user declined this in Oyakata."
 - `e2e/chat.e2e.mjs` has the stand-in agent ask through the real hook and checks Yes with a suggestion, No, and answering in the terminal instead. Also checked once by hand against the real Claude Code (haiku): Yes from the chat created the file.
 
+## Done (updates from a folder, and a check-now button)
+
+- Settings → General → **Updates** shows the version, where updates come from, what the last check found (up to date, downloading, ready, or why it failed) and **Check for updates**. When an update is ready, **Restart to update** is there as well as in the top bar.
+- **Update from** can name a folder on this computer instead of GitHub Releases: a folder holding `pnpm dist` output (`latest.yml`, the installer and its blockmap). This is for trying your own builds in your installed copy before they are released, while the development build keeps running apart. The app serves the folder to electron-updater on a loopback-only port, so the download is still checked against `latest.yml`.
+- Automated test runs (`OYAKATA_HIDDEN=1`) check and download but never install. The installer always writes to the real install folder, so a test copy that quit with an update downloaded would otherwise replace the installed app.
+- Checked with the packaged build in temporary folders (data, updater cache, update folder): it found a newer version in the folder, downloaded it and offered the restart; an empty folder and GitHub Releases (no release yet) say so.
+
 ## Next, in order
 
 1. **Chat view for Codex**, through its own session files or `codex app-server`.

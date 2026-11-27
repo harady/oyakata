@@ -50,9 +50,13 @@ export interface AppInfo {
 
 /** Where an update stands. Only installed copies check for updates. */
 export type UpdateStatus =
+  /** Not checked (development builds never check). */
   | { kind: 'none' }
-  | { kind: 'downloading'; percent: number }
+  | { kind: 'checking' }
+  | { kind: 'up-to-date'; checkedAt: number }
+  | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
+  | { kind: 'failed'; message: string }
 
 export interface OyakataApi {
   platform: string
@@ -61,6 +65,10 @@ export interface OyakataApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
+  /** Checks for an update now. The result arrives through onUpdateStatus. */
+  checkForUpdates(): void
+  /** Where updates come from: a folder on this computer, or GitHub Releases when null. */
+  setUpdateFolder(folder: string | null): void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>

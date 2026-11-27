@@ -23,6 +23,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
+import type { AppInfo, UpdateStatus } from '../../shared/api'
 
 type Update = (fn: (s: AppState) => AppState) => void
 
@@ -121,6 +122,87 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           )}
         </div>
       </div>
+      <UpdateSettings settings={props.settings} update={props.update} />
+    </>
+  )
+}
+
+function statusText(status: UpdateStatus, info: AppInfo | null): string {
+  switch (status.kind) {
+    case 'none':
+      return info?.isDevBuild ? 'Development builds do not update.' : ''
+    case 'checking':
+      return 'Checking for updates…'
+    case 'up-to-date':
+      return 'Up to date.'
+    case 'downloading':
+      return `Downloading ${status.version}… ${status.percent}%`
+    case 'ready':
+      return `${status.version} is ready. It is installed when you restart or quit.`
+    case 'failed':
+      return status.message
+  }
+}
+
+/** The version, where updates come from, and a check-now button. */
+function UpdateSettings(props: { settings: AppSettings | undefined; update: Update }) {
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [status, setStatus] = useState<UpdateStatus>({ kind: 'none' })
+  useEffect(() => {
+    void window.oyakata.appInfo().then(setInfo)
+    void window.oyakata.updateStatus().then(setStatus)
+    return window.oyakata.onUpdateStatus(setStatus)
+  }, [])
+  const folder = props.settings?.updateFolder
+  const setFolder = (updateFolder: string | null) => {
+    props.update((s) => updateSettings(s, { updateFolder: updateFolder ?? undefined }))
+    window.oyakata.setUpdateFolder(updateFolder)
+  }
+  const choose = async () => {
+    const picked = await window.oyakata.pickFolder()
+    if (picked) setFolder(picked)
+  }
+  const busy = status.kind === 'checking' || status.kind === 'downloading'
+  return (
+    <>
+      <h3 className="setting-group">Updates</h3>
+      <div className="setting">
+        <span className="setting-name">Version</span>
+        <div className="update-row">
+          <span className="update-version">{info?.version ?? ''}</span>
+          <span className="hint update-status" role="status">
+            {statusText(status, info)}
+          </span>
+          {status.kind === 'ready' ? (
+            <button className="primary" onClick={() => window.oyakata.restartToUpdate()}>
+              Restart to update
+            </button>
+          ) : (
+            !info?.isDevBuild && (
+              <button disabled={busy} onClick={() => window.oyakata.checkForUpdates()}>
+                Check for updates
+              </button>
+            )
+          )}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name">Update from</span>
+        <div className="update-row">
+          <span className="update-source" title={folder}>
+            {folder ?? 'GitHub Releases'}
+          </span>
+          <button onClick={() => void choose()}>{folder ? 'Change folder…' : 'Use a folder…'}</button>
+          {folder && (
+            <button className="link" onClick={() => setFolder(null)}>
+              Use GitHub Releases
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="hint setting-note">
+        A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.
+      </p>
     </>
   )
 }

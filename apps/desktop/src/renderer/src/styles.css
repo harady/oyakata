@@ -252,6 +252,15 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .stepper button:disabled { opacity: .4; cursor: default; }
 .stepper output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
 .link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+.setting-group { font-size: 13px; margin: 20px 0 2px; }
+.update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.update-row > button:not(.primary):not(.link) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
+.update-row > button:disabled { opacity: .5; cursor: default; }
+.update-version { font-weight: 700; font-variant-numeric: tabular-nums; }
+.update-status { flex: 1 1 160px; min-width: 0; font-size: 12px; }
+.update-row > button { white-space: nowrap; }
+.update-source { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.setting-note { font-size: 12px; margin-top: 6px; }
 .defaults-row { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 10px 0 0; }
 .defaults-row legend { font-weight: 700; padding: 0 4px; }
 .defaults-row label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
