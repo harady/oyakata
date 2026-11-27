@@ -64,3 +64,32 @@ export function quoteShellArg(value: string, platform: string): string {
   if (platform === 'win32') return `'${value.replace(/'/g, "''")}'` // PowerShell
   return `'${value.replace(/'/g, `'\\''`)}'` // POSIX sh
 }
+
+/**
+ * Variables that describe a Claude Code session the app itself was started
+ * from (for example from a terminal inside Claude Code). Passed on, they make
+ * every Claude Code started here think it is that session's child, which
+ * turns its conversation saving off. Settings the user chose on purpose, such
+ * as `CLAUDE_CODE_USE_BEDROCK`, are kept.
+ */
+const PARENT_SESSION_VARS = new Set([
+  'CLAUDECODE',
+  'CLAUDE_CODE_CHILD_SESSION',
+  'CLAUDE_CODE_CHILD_NOTES_DIR',
+  'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_HOST_SESSION_ID',
+  'CLAUDE_CODE_SESSION_ATTENDED',
+  'CLAUDE_CODE_ENTRYPOINT',
+  'CLAUDE_CODE_MESSAGING_SOCKET',
+  'CLAUDE_CODE_MESSAGING_TOKEN',
+  'CLAUDE_PID',
+])
+
+/** The environment for a session: the app's own, without a parent Claude Code session's markers. */
+export function sessionEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined && !PARENT_SESSION_VARS.has(key)) out[key] = value
+  }
+  return out
+}

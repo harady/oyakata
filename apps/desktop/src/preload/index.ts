@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { ChatEntry } from '@oyakata/core'
 import type { AgentEvent, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -16,6 +17,13 @@ const api: OyakataApi = {
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   checkAgent: (vendor, command, force) => ipcRenderer.invoke('agent:check', vendor, command, force === true),
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
+  watchChat: (sessionId, vendorSessionId) => ipcRenderer.invoke('chat:watch', sessionId, vendorSessionId),
+  unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
+  onChatEntries: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean) => listener(id, entries, reset)
+    ipcRenderer.on('chat:entries', handler)
+    return () => ipcRenderer.removeListener('chat:entries', handler)
+  },
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),

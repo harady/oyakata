@@ -89,14 +89,31 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Settings live in `packages/core/src/settings.ts` (unit tested). A value equal to the default is not stored, so a later change of a default reaches everyone who never picked one. Broken values in the saved file are dropped on load.
 - `e2e/settings.e2e.mjs` checks the groups, that Dark turns the app, a terminal and the window frame dark, that the text size reaches the terminal, that everything is saved at once, and that the New session form starts from the defaults.
 
+## Done (chat view for Claude Code, req 4)
+
+- A Claude Code pane has a **Terminal | Chat** switch in its header. Both are views of the same running `claude`: switching never restarts it, and the choice is kept with the session.
+- How it works (`packages/core/src/chat.ts`, `apps/desktop/src/main/chatWatch.ts`):
+  - The chat reads the conversation file that Claude Code itself writes (`~/.claude/projects/<folder>/<session id>.jsonl`, or under `CLAUDE_CONFIG_DIR`), read only, following it as it grows. Subagent lines, Claude Code's bookkeeping and text it injects are left out.
+  - The message box pastes the message into the agent's terminal, as a user would (a bracketed paste, then Enter). Control characters are removed first, so a message cannot press keys.
+  - The interactive, unmodified `claude` keeps running in the terminal under the user's own login. Oyakata does not use `-p` or the Agent SDK, and never handles the sign-in. Anthropic's terms allow end users to run the unmodified binary with their own subscription; they route products built on Claude's programmatic interfaces to API keys. Orca offers the same kind of view ("a transcript view over an agent running in a terminal") next to its Agent SDK chat.
+- Shown as in the Claude desktop app: the user's messages in bubbles on the right, answers as Markdown with tables, code and links (`react-markdown` with GitHub-flavored Markdown; raw HTML is shown as text), pasted images, and tool calls as one line each (✓ done, ✕ failed, ◐ running) that open to show their output (cut at 4,000 characters).
+- The message box: Enter sends, Shift+Enter starts a new line, and Enter while an input method is composing (Japanese, for example) only confirms the text. Above it: **Working…** with **Stop** (Esc to the agent), **Needs approval** with **Show terminal**, and a note when the agent is not running.
+- Sessions no longer inherit the markers of a Claude Code session the app was started from (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION` and similar), which turned conversation saving off. Settings such as `CLAUDE_CODE_USE_BEDROCK` are kept.
+- `e2e/chat.e2e.mjs` runs a stand-in agent that writes a conversation file and answers in its terminal. It checks the history (bubbles, image, tool call, table, bold), that subagent lines are left out, Shift+Enter, that a sent message reaches the agent and its answer appears once, and switching back to the terminal. Also checked once by hand against the real Claude Code 2.1 (haiku): a message typed in the chat was answered and shown.
+
 ## Next, in order
 
-1. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
-2. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-3. **Handoff between vendors** (req 7).
-4. **Code signing** for the installer, before inviting other users.
+1. **Approvals in the chat view.** Answer Claude Code's permission prompts from the chat (Approve, Decline), likely through its `PermissionRequest` hook, as Orca does for terminal sessions.
+2. **Chat view for Codex**, through its own session files or `codex app-server`.
+3. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+4. **Handoff between vendors** (req 7).
+5. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
+
+- Chat view: an answer appears block by block as Claude Code saves it, not word by word.
+- Chat view: a new Claude Code session gets its conversation ID with its first message, so its chat fills in from then on. The file's format is Claude Code's own and undocumented; a line that cannot be read is skipped.
+- Chat view: approvals, `/` commands with menus and other interactive prompts are answered in the terminal for now.
 
 - With the Dark theme, the window shows the light background for a moment while it opens, before the saved settings are read.
 
@@ -112,7 +129,6 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The activity estimate cannot tell "done" from "asking for approval": both are Quiet. A TUI that keeps redrawing while idle would stay Working.
 - "Waiting" is not cleared when you look at the session; it stays until the next prompt. There is no message box yet, so the status is not shown there.
 - If Claude Code is quit with `/exit`, the status becomes Exited while the shell in that pane stays open. Restart resumes the conversation.
-- If the app is started from a terminal that is itself inside a Claude Code session, child sessions inherit its environment (for example `CLAUDE_CODE_CHILD_SESSION`) and Claude Code turns transcript saving off. Starting the app normally is not affected.
 - Codex without hooks: the conversation ID is found only for the first conversation of a launch, so a new conversation started inside Codex (for example `/new`) is not followed, and two Codex sessions started in the same folder within a few seconds could have their IDs swapped. With hooks, the ID comes from the hooks instead.
 - Codex may show its own update prompt when it starts. Oyakata does not answer it; whatever you choose there is up to Codex.
 - If a stored conversation was deleted on the vendor side, the resume fails in the terminal. Use New conversation.

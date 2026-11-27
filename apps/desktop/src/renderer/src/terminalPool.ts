@@ -9,6 +9,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import {
+  chatInput,
   conversationIdFromHook,
   nextStatus,
   planLaunch,
@@ -229,6 +230,14 @@ export function detach(sessionId: string): void {
   if (e && e.host.parentElement !== poolElement()) poolElement().appendChild(e.host)
 }
 
+/** After the terminal was hidden (by the chat view): fit it to its pane and redraw every row. */
+export function showSession(sessionId: string): void {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened) return
+  safeFit(e)
+  e.term.refresh(0, e.term.rows - 1)
+}
+
 export function fitSession(sessionId: string): void {
   const e = entries.get(sessionId)
   if (e) safeFit(e)
@@ -236,6 +245,28 @@ export function fitSession(sessionId: string): void {
 
 export function focusSession(sessionId: string): void {
   entries.get(sessionId)?.term.focus()
+}
+
+/** Delay between the pasted message and Enter, so the agent has taken in the paste first. */
+const SUBMIT_AFTER_MS = 120
+
+/**
+ * Sends a message from the chat view's message box to the agent, exactly as
+ * if it were pasted into the terminal and Enter pressed. Returns false when
+ * the session's terminal is not running.
+ */
+export function sendMessage(sessionId: string, text: string): boolean {
+  const e = entries.get(sessionId)
+  const clean = chatInput(text)
+  if (!e || !e.opened || !clean || e.status === 'not-started' || e.status === 'exited') return false
+  e.term.paste(clean)
+  setTimeout(() => e.term.input('\r', true), SUBMIT_AFTER_MS)
+  return true
+}
+
+/** Esc in the agent's terminal: interrupts its turn or declines a prompt. */
+export function sendEscape(sessionId: string): void {
+  entries.get(sessionId)?.term.input('\x1b', true)
 }
 
 /**

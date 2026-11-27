@@ -1,0 +1,120 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  addSession,
+  chatInput,
+  createInitialState,
+  parseClaudeTranscriptLine,
+  parseState,
+  reduceChat,
+  sessionEnv,
+  setSessionView,
+  toolSummary,
+  type ChatEntry,
+} from './index.ts'
+
+const line = (o: object) => JSON.stringify(o)
+const read = (...objs: object[]) => reduceChat([], objs.flatMap((o) => parseClaudeTranscriptLine(line(o))))
+
+test('a plain conversation becomes user and assistant messages', () => {
+  const items = read(
+    { type: 'user', uuid: 'u1', message: { role: 'user', content: 'Add a table of contents' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'Done. | a | b |' }] } },
+  )
+  assert.deepEqual(items, [
+    { kind: 'user', id: 'u1', text: 'Add a table of contents', images: [] },
+    { kind: 'text', id: 'a1:1', text: 'Done. | a | b |' },
+  ])
+})
+
+test('a tool call gets its result, matched by ID', () => {
+  const items = read(
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: '/w/README.md' } }] } },
+    { type: 'user', uuid: 'u2', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: '# Title' }] }] } },
+    { type: 'assistant', uuid: 'a2', message: { content: [{ type: 'tool_use', id: 'toolu_2', name: 'Bash', input: { command: 'rm x', description: 'Remove x' } }] } },
+    { type: 'user', uuid: 'u3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_2', content: 'denied', is_error: true }] } },
+  )
+  assert.deepEqual(items, [
+    { kind: 'tool', id: 'toolu_1', name: 'Read', summary: '/w/README.md', result: '# Title', isError: false },
+    { kind: 'tool', id: 'toolu_2', name: 'Bash', summary: 'Remove x', result: 'denied', isError: true },
+  ])
+})
+
+test('subagents, bookkeeping and injected text are left out', () => {
+  const items = read(
+    { type: 'user', uuid: 's', isSidechain: true, message: { content: 'subagent prompt' } },
+    { type: 'user', uuid: 'm', isMeta: true, message: { content: 'meta' } },
+    { type: 'attachment', uuid: 'x' },
+    { type: 'user', uuid: 'r', message: { content: [{ type: 'text', text: '<system-reminder>be nice</system-reminder>' }] } },
+    { type: 'user', uuid: 'o', message: { content: '<local-command-stdout>ok</local-command-stdout>' } },
+  )
+  assert.deepEqual(items, [])
+  assert.deepEqual(parseClaudeTranscriptLine('not json'), [])
+  assert.deepEqual(parseClaudeTranscriptLine('{"type":"user","message":{"content":42}}'), [])
+})
+
+test('slash commands and interruptions read as what happened', () => {
+  const items = read(
+    { type: 'user', uuid: 'c', message: { content: '<command-name>/model</command-name>\n<command-args>opus</command-args>' } },
+    { type: 'user', uuid: 'i', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
+  )
+  assert.deepEqual(items, [
+    { kind: 'user', id: 'c', text: '/model opus', images: [] },
+    { kind: 'notice', id: 'i', text: 'Interrupted' },
+  ])
+})
+
+test('pasted images are shown; anything that is not a plain image is dropped', () => {
+  const items = read({
+    type: 'user',
+    uuid: 'p',
+    message: {
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+        { type: 'image', source: { type: 'base64', media_type: 'image/svg+xml', data: 'PHN2Zz4=' } },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: '"><script>' } },
+        { type: 'text', text: 'What is this?' },
+      ],
+    },
+  })
+  assert.deepEqual(items, [{ kind: 'user', id: 'p', text: 'What is this?', images: ['data:image/png;base64,iVBORw0KGgo='] }])
+})
+
+test('reading the same lines twice does not repeat them', () => {
+  const entries: ChatEntry[] = parseClaudeTranscriptLine(line({ type: 'user', uuid: 'u1', message: { content: 'hi' } }))
+  const once = reduceChat([], entries)
+  assert.equal(reduceChat(once, entries).length, 1)
+})
+
+test('long tool output is cut, and summaries stay on one line', () => {
+  const items = read(
+    { type: 'assistant', uuid: 'a', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'echo 1\necho 2' } }] } },
+    { type: 'user', uuid: 'u', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'x'.repeat(5000) }] } },
+  )
+  const tool = items[0]!
+  assert.equal(tool.kind === 'tool' && tool.summary, 'echo 1')
+  assert.ok(tool.kind === 'tool' && tool.result!.length < 4100 && tool.result!.endsWith('(1000 more characters)'))
+  assert.equal(toolSummary('Grep', { pattern: 'TODO' }), 'TODO')
+  assert.equal(toolSummary('Unknown', {}), '')
+})
+
+test('the message box text cannot press keys or end a paste early', () => {
+  assert.equal(chatInput('line 1\r\nline 2'), 'line 1\nline 2')
+  assert.equal(chatInput('a\x1b[201~b\x03\tc'), 'a[201~b\tc')
+  assert.equal(chatInput('  \n '), null)
+})
+
+test('the chat view is kept per session, for vendors that have one', () => {
+  let { state, session } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
+  state = setSessionView(state, session.id, 'chat')
+  assert.equal(parseState(JSON.parse(JSON.stringify(state)))!.sessions[0]!.view, 'chat')
+  state = setSessionView(state, session.id, 'terminal')
+  assert.equal('view' in state.sessions[0]!, false)
+  const codex = addSession(state, { vendor: 'codex', cwd: '/w' })
+  assert.equal(setSessionView(codex.state, codex.session.id, 'chat').sessions[1]!.view, undefined)
+})
+
+test('sessions do not inherit a parent Claude Code session', () => {
+  const env = sessionEnv({ PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_CODE_USE_BEDROCK: '1', EMPTY: undefined })
+  assert.deepEqual(env, { PATH: '/bin', CLAUDE_CODE_USE_BEDROCK: '1' })
+})

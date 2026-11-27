@@ -13,10 +13,13 @@ import {
   folderName,
   GRID_PRESETS,
   defaultVendor,
+  hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
   resolvedTheme,
   setLaunchOptions,
+  setSessionView,
+  type SessionView,
   terminalFontSize,
   themeSetting,
   vendorCommand,
@@ -49,6 +52,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { LaunchOptionFields, SessionOptionsChip, SignInNote, useAgentCheck } from './agents'
 import { SettingsDialog } from './settings'
+import { ChatView } from './chat'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -154,6 +158,10 @@ export function App() {
       terminals.restart(session, { fresh: true })
     },
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
+    onSetView: (session: Session, view: SessionView) => {
+      update((s) => setSessionView(s, session.id, view))
+      if (view === 'terminal') setTimeout(() => terminals.focusSession(session.id), 0)
+    },
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch))
       // The stored conversation is kept, so the restart resumes it with the new options.
@@ -205,6 +213,7 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
+  onSetView: (session: Session, view: SessionView) => void
 }
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
@@ -229,6 +238,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onStartFresh={props.onStartFresh}
         commandFor={props.commandFor}
         onApplyOptions={props.onApplyOptions}
+        onSetView={props.onSetView}
       />
     )
   }
@@ -547,6 +557,26 @@ function Sidebar(props: {
   )
 }
 
+/** Terminal or chat: two views of the same running agent. */
+function ViewSwitch(props: { view: SessionView; onChange: (view: SessionView) => void }) {
+  return (
+    <span className="view-switch" role="radiogroup" aria-label="View" onMouseDown={(e) => e.stopPropagation()}>
+      {(['terminal', 'chat'] as const).map((v) => (
+        <button
+          key={v}
+          role="radio"
+          aria-checked={props.view === v}
+          className={props.view === v ? 'on' : ''}
+          title={v === 'chat' ? 'Show the conversation as a chat' : 'Show the terminal'}
+          onClick={() => props.onChange(v)}
+        >
+          {v === 'chat' ? 'Chat' : 'Terminal'}
+        </button>
+      ))}
+    </span>
+  )
+}
+
 const STATUS_ICON: Record<SessionStatus, string> = {
   'not-started': '○',
   running: '●',
@@ -615,6 +645,7 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
+  onSetView: (session: Session, view: SessionView) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
@@ -638,6 +669,11 @@ function Pane(props: {
   }, [props.drag])
 
   const isSource = props.drag?.fromPaneId === props.paneId
+  const chat = session?.view === 'chat' && hasChatView(session.vendor)
+  // Back from the chat: the terminal was hidden, so fit and redraw it.
+  useEffect(() => {
+    if (session && !chat) terminals.showSession(session.id)
+  }, [chat, session])
   const paneButtons = (
     <>
       <button className="mini icon" title="Split right" aria-label="Split right" onClick={() => props.onSplit('right')}>
@@ -683,6 +719,9 @@ function Pane(props: {
             <span className="p-folder" title={session.cwd}>
               {folderName(session.cwd)}
             </span>
+            {hasChatView(session.vendor) && (
+              <ViewSwitch view={session.view ?? 'terminal'} onChange={(view) => props.onSetView(session, view)} />
+            )}
             <StatusBadge status={props.status} short />
             {props.status === 'exited' && (
               <button
@@ -708,7 +747,9 @@ function Pane(props: {
             )}
             {paneButtons}
           </header>
-          <div className="pane-body" ref={bodyRef} />
+          {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
+          <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />
+          {chat && <ChatView session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
           {hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
               <SessionOptionsChip

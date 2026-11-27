@@ -37,9 +37,14 @@ export interface Session {
   vendorSessionId?: string
   /** Model and effort the agent starts with. Unset means the vendor's own default. */
   launch?: LaunchOptions
+  /** 'chat' when the pane shows the conversation as a chat. Unset means the terminal. */
+  view?: SessionView
 }
 
+export type SessionView = 'terminal' | 'chat'
+
 export * from './status.ts'
+export * from './chat.ts'
 export * from './claudeHooks.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
@@ -162,6 +167,25 @@ export function renameSession(state: AppState, id: string, title: string): AppSt
   return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title: trimmed } : s)) }
 }
 
+/** Vendors whose conversation can be shown as a chat. Claude Code first; the others follow. */
+export function hasChatView(vendor: VendorId): boolean {
+  return vendor === 'claude'
+}
+
+/** Shows a session as a chat or as its terminal. Both are views of the same running agent. */
+export function setSessionView(state: AppState, id: string, view: SessionView): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s): Session => {
+      if (s.id !== id) return s
+      const next: Session = { ...s }
+      if (view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
+      else delete next.view
+      return next
+    }),
+  }
+}
+
 /** Removes a session everywhere. The caller is responsible for stopping its process. */
 export function removeSession(state: AppState, id: string): AppState {
   return {
@@ -219,11 +243,12 @@ export function parseState(raw: unknown): AppState | null {
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).map((x) => {
-    const { vendorSessionId, launch, ...rest } = x
+    const { vendorSessionId, launch, view, ...rest } = x
     const out: Session = rest
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch
+    if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     return out
   })
   const ids = new Set(sessions.map((x) => x.id))

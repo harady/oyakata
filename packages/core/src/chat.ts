@@ -1,0 +1,247 @@
+// The chat view's model.
+//
+// Claude Code keeps every conversation as a JSON Lines file on the user's
+// machine (`~/.claude/projects/<folder>/<session id>.jsonl`). The chat view
+// reads that file while the unmodified, interactive `claude` keeps running in
+// the session's terminal, and what the user types in the chat's message box
+// goes to that same terminal. Oyakata never drives Claude Code through `-p`,
+// never handles its sign-in, and never writes to the file (requirement 12).
+//
+// The file's format is Claude Code's own and is not documented, so everything
+// here is defensive: a line that cannot be understood is skipped, never fatal.
+
+export interface ChatUser {
+  kind: 'user'
+  id: string
+  text: string
+  /** Pasted images as data URLs. */
+  images: string[]
+}
+export interface ChatText {
+  kind: 'text'
+  id: string
+  text: string
+}
+export interface ChatTool {
+  kind: 'tool'
+  /** The vendor's tool call ID, which its result refers to. */
+  id: string
+  name: string
+  /** One line saying what the call is about, for example the file or the command. */
+  summary: string
+  result?: string
+  isError?: boolean
+}
+/** Something that happened but was not said, such as an interruption. */
+export interface ChatNotice {
+  kind: 'notice'
+  id: string
+  text: string
+}
+export type ChatItem = ChatUser | ChatText | ChatTool | ChatNotice
+
+/** A tool result, which updates the tool call it belongs to. */
+export interface ChatToolResult {
+  kind: 'tool-result'
+  toolId: string
+  text: string
+  isError: boolean
+}
+export type ChatEntry = ChatItem | ChatToolResult
+
+/** Longest tool result kept, in characters. The full output stays in the terminal. */
+export const TOOL_RESULT_LIMIT = 4000
+
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+type Block = { type?: unknown; [key: string]: unknown }
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function truncate(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}\n… (${text.length - limit} more characters)` : text
+}
+
+/** Claude Code's own wrappers around text it adds to a turn, which the user did not write. */
+function isInjected(text: string): boolean {
+  const t = text.trimStart()
+  return (
+    t.startsWith('<system-reminder>') ||
+    t.startsWith('<local-command-stdout>') ||
+    t.startsWith('<local-command-stderr>') ||
+    t.startsWith('<local-command-caveat>') ||
+    t.startsWith('<bash-stdout>') ||
+    t.startsWith('<bash-stderr>')
+  )
+}
+
+/** A slash command the user typed, which Claude Code records as tagged text. */
+function slashCommand(text: string): string | null {
+  const name = /<command-name>([^<]*)<\/command-name>/.exec(text)?.[1]?.trim()
+  if (!name) return null
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1]?.trim()
+  return args ? `${name} ${args}` : name
+}
+
+function userText(id: string, text: string): ChatEntry | null {
+  if (!text.trim() || isInjected(text)) return null
+  const command = slashCommand(text)
+  if (command) return { kind: 'user', id, text: command, images: [] }
+  if (/^\[Request interrupted by user[^\]]*\]$/.test(text.trim())) return { kind: 'notice', id, text: 'Interrupted' }
+  return { kind: 'user', id, text, images: [] }
+}
+
+function imageUrl(block: Block): string | null {
+  const source = block.source as { type?: unknown; media_type?: unknown; data?: unknown } | undefined
+  if (!source || source.type !== 'base64') return null
+  const mediaType = str(source.media_type)
+  const data = str(source.data)
+  if (!IMAGE_TYPES.has(mediaType) || !/^[A-Za-z0-9+/=]+$/.test(data)) return null
+  return `data:${mediaType};base64,${data}`
+}
+
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((b: Block) => (b?.type === 'text' ? str(b.text) : b?.type === 'image' ? '[image]' : ''))
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** The one line shown for a tool call: the file, command, pattern or address it works on. */
+export function toolSummary(name: string, input: unknown): string {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const pick = (...keys: string[]) => keys.map((k) => str(i[k]).trim()).find(Boolean) ?? ''
+  let summary: string
+  switch (name) {
+    case 'Bash':
+    case 'PowerShell':
+      summary = pick('description', 'command')
+      break
+    case 'Read':
+    case 'Write':
+    case 'Edit':
+    case 'NotebookEdit':
+      summary = pick('file_path', 'notebook_path')
+      break
+    case 'Grep':
+    case 'Glob':
+      summary = pick('pattern')
+      break
+    case 'WebFetch':
+      summary = pick('url')
+      break
+    case 'WebSearch':
+      summary = pick('query')
+      break
+    case 'Agent':
+    case 'Task':
+      summary = pick('description', 'prompt')
+      break
+    default:
+      summary = pick('description', 'file_path', 'command', 'query', 'url', 'path', 'pattern', 'name')
+  }
+  const line = summary.split('\n')[0] ?? ''
+  return line.length > 160 ? `${line.slice(0, 157)}…` : line
+}
+
+/**
+ * Reads one line of a Claude Code conversation file. Lines from subagents,
+ * Claude Code's bookkeeping and text it injects are left out.
+ */
+export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
+  let entry: Record<string, unknown>
+  try {
+    entry = JSON.parse(line)
+  } catch {
+    return []
+  }
+  if (!entry || typeof entry !== 'object') return []
+  if (entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return []
+  const type = entry.type
+  if (type !== 'user' && type !== 'assistant') return []
+  const message = entry.message as { content?: unknown } | undefined
+  const uuid = str(entry.uuid) || 'line'
+  const content = message?.content
+  const out: ChatEntry[] = []
+
+  if (type === 'user') {
+    if (typeof content === 'string') {
+      const e = userText(uuid, content)
+      return e ? [e] : []
+    }
+    if (!Array.isArray(content)) return []
+    const texts: string[] = []
+    const images: string[] = []
+    for (const block of content as Block[]) {
+      if (block?.type === 'text') {
+        const text = str(block.text)
+        if (text.trim() && !isInjected(text)) texts.push(text)
+      } else if (block?.type === 'image') {
+        const url = imageUrl(block)
+        if (url) images.push(url)
+      } else if (block?.type === 'tool_result') {
+        out.push({
+          kind: 'tool-result',
+          toolId: str(block.tool_use_id),
+          text: truncate(resultText(block.content), TOOL_RESULT_LIMIT),
+          isError: block.is_error === true,
+        })
+      }
+    }
+    if (texts.length || images.length) {
+      const first = userText(uuid, texts.join('\n\n'))
+      if (first?.kind === 'notice') out.unshift(first)
+      else out.unshift({ kind: 'user', id: uuid, text: first?.kind === 'user' ? first.text : '', images })
+    }
+    return out
+  }
+
+  if (!Array.isArray(content)) return []
+  ;(content as Block[]).forEach((block, index) => {
+    if (block?.type === 'text') {
+      const text = str(block.text)
+      if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text })
+    } else if (block?.type === 'tool_use') {
+      const name = str(block.name) || 'Tool'
+      out.push({ kind: 'tool', id: str(block.id) || `${uuid}:${index}`, name, summary: toolSummary(name, block.input) })
+    }
+  })
+  return out
+}
+
+/** Adds entries to the conversation: new items are appended, results fill in their tool call. */
+export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[]): ChatItem[] {
+  if (!entries.length) return items as ChatItem[]
+  const next = [...items]
+  const seen = new Set(next.map((i) => `${i.kind}:${i.id}`))
+  for (const e of entries) {
+    if (e.kind === 'tool-result') {
+      const at = next.findLastIndex((i) => i.kind === 'tool' && i.id === e.toolId)
+      if (at >= 0) next[at] = { ...(next[at] as ChatTool), result: e.text, isError: e.isError }
+      continue
+    }
+    // A line read twice (for example after the file was reopened) is not shown twice.
+    const key = `${e.kind}:${e.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    next.push(e)
+  }
+  return next
+}
+
+/**
+ * The message box's text, ready to paste into the agent's terminal: line
+ * breaks made plain, and control characters other than tab and line breaks
+ * removed, so the text cannot press keys or end a bracketed paste early.
+ * Null when there is nothing to send.
+ */
+export function chatInput(text: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  const clean = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+  return clean.trim() ? clean : null
+}
+

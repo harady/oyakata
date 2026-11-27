@@ -26,7 +26,7 @@ Guiding principle: **don't invent new interaction patterns.** Start from what th
   - Claude Code passes `rate_limits` (5-hour and 7-day usage percentage plus reset time) to the status line script, for Pro, Max and Ultra subscribers.
   - Codex exposes `account/rateLimits/read` and `account/rateLimits/updated` through `codex app-server`.
   - For Grok Build and Antigravity, no programmatic way has been found yet. Link to their own usage pages until there is one.
-- **Claude and the Agent SDK.** The chat view for Claude will be built on the official CLI's JSON output (`claude -p --output-format stream-json`), not on a subscription login passed through the Agent SDK. Re-check Anthropic's current policy before shipping it.
+- **Claude and the Agent SDK.** The chat view for Claude reads the conversation file that the interactive, unmodified `claude` writes, and sends messages to its terminal. It does not use `claude -p` or pass a subscription login through the Agent SDK: Anthropic's terms allow end users to run the unmodified binary with their own subscription, and route products built on its programmatic interfaces to API keys. Re-check the terms before changing this.
 
 ## Planned structure
 

@@ -19,10 +19,12 @@ import {
   quoteShellArg,
   cleanCommand,
   hasLaunchOptions,
+  sessionEnv,
   type VendorId,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { checkAgent } from './agentCheck'
+import { unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { restartToUpdate, startUpdater, updateStatus } from './updater'
@@ -204,6 +206,14 @@ function registerIpc(): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
+  // The chat view follows the vendor's own conversation file, read only.
+  ipcMain.handle('chat:watch', (_e, sessionId: string, vendorSessionId: unknown) =>
+    typeof sessionId === 'string' && typeof vendorSessionId === 'string'
+      ? watchChat(sessionId, vendorSessionId, (entries, reset) => send('chat:entries', sessionId, entries, reset))
+      : false,
+  )
+  ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))
+
   // The window frame, scroll bars and native menus follow the Theme setting.
   ipcMain.on('theme:set', (_e, theme: unknown) => {
     nativeTheme.themeSource = theme === 'light' || theme === 'dark' ? theme : 'system'
@@ -225,7 +235,7 @@ function registerIpc(): void {
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
         cwd,
-        env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' } as Record<string, string>,
+        env: { ...sessionEnv(process.env), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
       })
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
@@ -364,6 +374,7 @@ app.on('before-quit', () => {
   ptys.clear()
   hookServer?.close()
   stopAllCodexWatches()
+  unwatchAllChats()
   removeGrokEndpoint()
   rmSync(hooksDir(), { recursive: true, force: true })
 })
