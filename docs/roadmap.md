@@ -70,15 +70,16 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Next, in order
 
-1. **Settings screen** (req 10). Short, grouped, no JSON editing. The Agents group exists; add the rest (for example appearance and defaults for new sessions).
-2. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
-3. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-4. **Handoff between vendors** (req 7).
-5. **Code signing** for the installer, before inviting other users.
+1. **Session options at the bottom right of each pane**, where the Claude desktop app's Code tab puts them: a chip such as `opus · high · default` that opens a menu for the model, the effort and the permission mode (Claude Code and Grok `--permission-mode`, Codex `-a` / `-s`). A change is stored with the session and applied by restarting it with its conversation resumed. The chat view's message box will later sit right above it.
+2. **Settings screen** (req 10). Short, grouped, no JSON editing. The Agents group exists; add the rest (for example appearance and defaults for new sessions).
+3. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
+4. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+5. **Handoff between vendors** (req 7).
+6. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 
-- Launch options: a session's model and effort can only be chosen when it is created. To change them later, use the agent's own `/model`, which lasts until the next restart, when the stored choice is passed again.
+- Launch options: until the bottom-right chip exists (Next, item 1), a session's model and effort can only be chosen when it is created. To change them later, use the agent's own `/model`, which lasts until the next restart, when the stored choice is passed again.
 - Launch options: a configured command that is a path with spaces needs PowerShell's call operator on Windows, for example `& 'C:\Tools\my agent\claude.exe'`.
 - The sign-in check starts the user's shell with its profile, like the sessions do, so a slow profile makes it slow (it gives up after 20 seconds).
 
