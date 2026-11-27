@@ -121,9 +121,9 @@ try {
   check('the form starts with the chosen agent', (await form.locator('select').first().inputValue()) === 'codex')
   check('and with its default model', (await form.getByLabel('Model').inputValue()) === 'gpt-test-model')
   check('and its default permissions', (await form.getByLabel('Permissions').inputValue()) === 'read-only')
+  await shot('settings-4-form-defaults.png')
   await form.locator('select').first().selectOption('claude')
   check('another agent starts from its own defaults', (await form.getByLabel('Model').inputValue()) === '')
-  await shot('settings-4-form-defaults.png')
   await form.getByRole('button', { name: 'Cancel' }).click()
 
   // Back to the system theme.
