@@ -1,6 +1,6 @@
 // Vendor launch options in the UI: the model, effort and permission fields of
-// the new session form and of each pane's options chip, the signed-in note,
-// and the Agents group of the settings.
+// the new session form and of each pane's options chip, and the signed-in
+// note.
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
@@ -10,12 +10,7 @@ import {
   launchOptionsLabel,
   permissionChoices,
   sameLaunchOptions,
-  setVendorCommand,
   vendorById,
-  vendorCommand,
-  VENDORS,
-  type AppSettings,
-  type AppState,
   type LaunchOptions,
   type Session,
   type SessionStatus,
@@ -238,73 +233,5 @@ function OptionsMenu(props: {
         </div>
       </form>
     </section>
-  )
-}
-
-const AGENT_VENDORS = VENDORS.filter((v) => hasLaunchOptions(v.id))
-
-/** The settings screen. For now it holds one group: the agents and the command each starts with. */
-export function SettingsDialog(props: {
-  state: AppState
-  update: (fn: (s: AppState) => AppState) => void
-  onClose: () => void
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [props.onClose])
-
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-        <header className="modal-head">
-          <h1 id="settings-title">Settings</h1>
-          <button className="mini" aria-label="Close settings" onClick={props.onClose}>
-            ×
-          </button>
-        </header>
-        <h2>Agents</h2>
-        <p className="hint">
-          The command each agent starts with, as you would type it in a terminal. Leave it empty for the default. Model,
-          effort and permissions are chosen per session, when you start one or from the chip at the bottom right of its
-          pane.
-        </p>
-        <ul className="agent-rows">
-          {AGENT_VENDORS.map((v) => (
-            <AgentRow key={v.id} vendor={v.id} settings={props.state.settings} update={props.update} />
-          ))}
-        </ul>
-      </section>
-    </div>
-  )
-}
-
-function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: (fn: (s: AppState) => AppState) => void }) {
-  const { vendor } = props
-  const command = vendorCommand(props.settings, vendor)
-  const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
-  const { check, recheck } = useAgentCheck(vendor, command)
-  const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
-  return (
-    <li className="agent-row">
-      <label>
-        <span className="agent-name">{vendorById(vendor).label}</span>
-        <input
-          value={draft}
-          placeholder={vendorById(vendor).command}
-          spellCheck={false}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-      </label>
-      <div className="agent-status">
-        <SignInNote vendor={vendor} command={command} check={check} />
-        <button className="mini" onClick={recheck} disabled={!check}>
-          Check again
-        </button>
-      </div>
-    </li>
   )
 }

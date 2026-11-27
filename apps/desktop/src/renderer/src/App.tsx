@@ -12,8 +12,13 @@ import {
   findPane,
   folderName,
   GRID_PRESETS,
+  defaultVendor,
   hasLaunchOptions,
+  newSessionDefaults,
+  resolvedTheme,
   setLaunchOptions,
+  terminalFontSize,
+  themeSetting,
   vendorCommand,
   type LaunchOptions,
   panesOf,
@@ -42,7 +47,35 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { LaunchOptionFields, SessionOptionsChip, SettingsDialog, SignInNote, useAgentCheck } from './agents'
+import { LaunchOptionFields, SessionOptionsChip, SignInNote, useAgentCheck } from './agents'
+import { SettingsDialog } from './settings'
+
+/** Whether the system is in dark mode, kept current. */
+function useSystemDark(): boolean {
+  const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => setDark(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return dark
+}
+
+/** Draws the app, the window frame and every terminal in the chosen theme and text size. */
+function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
+  const systemDark = useSystemDark()
+  const setting = themeSetting(settings)
+  const theme = resolvedTheme(settings, systemDark)
+  const fontSize = terminalFontSize(settings)
+  useEffect(() => {
+    if (loaded) window.oyakata.setTheme(setting)
+  }, [setting, loaded])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    terminals.setAppearance({ theme, fontSize })
+  }, [theme, fontSize])
+}
 
 /** A session being dragged from the sidebar (no pane) or from a pane header. */
 interface DragSource {
@@ -70,6 +103,7 @@ export function App() {
   useEffect(() => terminals.onStatus((id, s) => setStatuses((prev) => ({ ...prev, [id]: s }))), [])
 
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? fn(s) : s)), [])
+  useAppearance(state?.settings, state !== null)
 
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
@@ -404,7 +438,13 @@ function Sidebar(props: {
   const [title, setTitle] = useState('')
   // Kept per vendor, so switching the agent back and forth keeps what was picked.
   const [launchByVendor, setLaunchByVendor] = useState<Partial<Record<VendorId, LaunchOptions>>>({})
-  const launch = launchByVendor[vendor] ?? {}
+  const launch = launchByVendor[vendor] ?? newSessionDefaults(props.state.settings, vendor)
+  // Each time the form opens, it starts from the defaults in Settings.
+  const open = () => {
+    setVendor(defaultVendor(props.state.settings))
+    setLaunchByVendor({})
+    setCreating(true)
+  }
   const command = vendorCommand(props.state.settings, vendor)
   const { check } = useAgentCheck(creating ? vendor : 'shell', command)
 
@@ -458,7 +498,7 @@ function Sidebar(props: {
           </div>
         </form>
       ) : (
-        <button className="primary block" onClick={() => setCreating(true)}>
+        <button className="primary block" onClick={open}>
           ＋ New session
         </button>
       )}

@@ -46,10 +46,12 @@ export * from './grokHooks.ts'
 export * from './resume.ts'
 export * from './layout.ts'
 export * from './launch.ts'
+export * from './settings.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
-import { cleanLaunchOptions, parseSettings, type AppSettings, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
+import { parseSettings, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,

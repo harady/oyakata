@@ -48,6 +48,33 @@ interface KnownVendorSession {
   vendorSessionId: string
 }
 let knownVendorSessions: () => KnownVendorSession[] = () => []
+
+/** Terminal colors matching the app's light and dark palettes. */
+const TERMINAL_THEMES = {
+  light: { background: '#ffffff', foreground: '#2b2622', cursor: '#c2703d', selectionBackground: '#f3d9c4' },
+  dark: { background: '#1d1a17', foreground: '#ece4da', cursor: '#df9461', selectionBackground: '#5a3d2a' },
+} as const
+
+export interface Appearance {
+  theme: 'light' | 'dark'
+  fontSize: number
+}
+
+let appearance: Appearance = { theme: 'light', fontSize: 13 }
+
+/** Applies the theme and text size to every terminal, shown or parked. */
+export function setAppearance(next: Appearance): void {
+  if (next.theme === appearance.theme && next.fontSize === appearance.fontSize) return
+  const resized = next.fontSize !== appearance.fontSize
+  appearance = next
+  for (const e of entries.values()) {
+    e.term.options.theme = TERMINAL_THEMES[next.theme]
+    e.term.options.fontSize = next.fontSize
+    // A parked terminal is fitted when it is shown again.
+    if (resized && e.opened && e.host.parentElement !== pool) safeFit(e)
+  }
+}
+
 let pool: HTMLDivElement | null = null
 let wired = false
 
@@ -130,10 +157,10 @@ function ensure(session: Session): Entry {
   if (e) return e
   const term = new Terminal({
     fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace',
-    fontSize: 13,
+    fontSize: appearance.fontSize,
     cursorBlink: true,
     scrollback: 10000,
-    theme: { background: '#ffffff', foreground: '#2b2622', cursor: '#c2703d', selectionBackground: '#f3d9c4' },
+    theme: TERMINAL_THEMES[appearance.theme],
   })
   const fit = new FitAddon()
   term.loadAddon(fit)

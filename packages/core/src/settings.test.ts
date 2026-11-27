@@ -1,0 +1,65 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  createInitialState,
+  defaultVendor,
+  newSessionDefaults,
+  parseState,
+  resolvedTheme,
+  setNewSessionDefaults,
+  terminalFontSize,
+  themeSetting,
+  updateSettings,
+} from './index.ts'
+
+test('a fresh install follows the system theme with the default text size', () => {
+  const { settings } = createInitialState()
+  assert.equal(themeSetting(settings), 'system')
+  assert.equal(resolvedTheme(settings, true), 'dark')
+  assert.equal(resolvedTheme(settings, false), 'light')
+  assert.equal(terminalFontSize(settings), 13)
+  assert.equal(defaultVendor(settings), 'claude')
+})
+
+test('a chosen theme wins over the system', () => {
+  const state = updateSettings(createInitialState(), { theme: 'light' })
+  assert.equal(resolvedTheme(state.settings, true), 'light')
+  const back = updateSettings(state, { theme: 'system' })
+  assert.equal('theme' in back.settings!, false, 'the default is not stored')
+})
+
+test('terminal text size is kept within readable bounds', () => {
+  let state = updateSettings(createInitialState(), { terminalFontSize: 40 })
+  assert.equal(terminalFontSize(state.settings), 22)
+  state = updateSettings(state, { terminalFontSize: 3 })
+  assert.equal(terminalFontSize(state.settings), 10)
+  state = updateSettings(state, { terminalFontSize: 15.4 })
+  assert.equal(terminalFontSize(state.settings), 15)
+  state = updateSettings(state, { terminalFontSize: 13 })
+  assert.equal('terminalFontSize' in state.settings!, false)
+})
+
+test('new sessions start with the chosen agent and its defaults', () => {
+  let state = updateSettings(createInitialState(), { defaultVendor: 'codex' })
+  assert.equal(defaultVendor(state.settings), 'codex')
+  state = setNewSessionDefaults(state, 'codex', { model: 'gpt-x', effort: 'high' })
+  assert.deepEqual(newSessionDefaults(state.settings, 'codex'), { model: 'gpt-x', effort: 'high' })
+  assert.deepEqual(newSessionDefaults(state.settings, 'claude'), {})
+  state = setNewSessionDefaults(state, 'codex', { model: '' })
+  assert.deepEqual(newSessionDefaults(state.settings, 'codex'), {})
+  assert.equal(setNewSessionDefaults(state, 'shell', { model: 'x' }), state, 'a shell has no options')
+})
+
+test('settings survive a save and load, and broken values are dropped', () => {
+  let state = updateSettings(createInitialState(), { theme: 'dark', terminalFontSize: 16, defaultVendor: 'grok' })
+  state = setNewSessionDefaults(state, 'claude', { model: 'opus', permission: 'plan' })
+  const loaded = parseState(JSON.parse(JSON.stringify(state)))!
+  assert.deepEqual(loaded.settings, { commands: {}, ...state.settings })
+
+  const tampered = JSON.parse(JSON.stringify(state))
+  tampered.settings.theme = 'neon'
+  tampered.settings.terminalFontSize = 'big'
+  tampered.settings.defaultVendor = 'unknown'
+  tampered.settings.newSessionDefaults = { claude: { model: '$(evil)' }, shell: { model: 'x' } }
+  assert.deepEqual(parseState(tampered)!.settings, { commands: {} })
+})

@@ -64,6 +64,7 @@ try {
   // Settings: one row per agent, with the configured command and a sign-in line.
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.waitForSelector('.modal')
+  await page.locator('.settings-nav').getByRole('button', { name: 'Agents' }).click()
   check('settings list the four agents', (await page.locator('.agent-row').count()) === 4)
   const claudeRow = page.locator('.agent-row', { hasText: 'Claude Code' })
   check('the configured command is shown', (await claudeRow.locator('input').inputValue()) === echo)

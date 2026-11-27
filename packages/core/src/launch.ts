@@ -17,7 +17,6 @@
 //   Antigravity   none offered until checked against a real `agy`
 
 import type { AppState, Session, VendorId } from './index.ts'
-import { vendorById } from './index.ts'
 import { quoteShellArg } from './claudeHooks.ts'
 
 export interface LaunchOptions {
@@ -219,54 +218,6 @@ export function sameLaunchOptions(a: LaunchOptions | undefined, b: LaunchOptions
   const x = cleanLaunchOptions(a) ?? {}
   const y = cleanLaunchOptions(b) ?? {}
   return x.model === y.model && x.effort === y.effort && x.permission === y.permission
-}
-
-// --- The command each vendor starts with -----------------------------------
-
-export interface AppSettings {
-  /** Replaces a vendor's default command, for example a full path or a wrapper. */
-  commands?: Partial<Record<VendorId, string>>
-}
-
-/**
- * A command the user typed for a vendor. It runs in their own shell, as if
- * typed in a terminal, so it is only trimmed; line breaks are refused because
- * they would start a second command.
- */
-export function cleanCommand(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  if (!trimmed || /[\r\n]/.test(trimmed)) return undefined
-  return trimmed
-}
-
-/** The command a vendor's sessions start with: the user's own, or the default. */
-export function vendorCommand(settings: AppSettings | undefined, vendor: VendorId): string {
-  if (vendor === 'shell') return ''
-  return cleanCommand(settings?.commands?.[vendor]) ?? vendorById(vendor).command
-}
-
-/** Sets (or with an empty value, resets) the command for a vendor. */
-export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
-  if (vendor === 'shell') return state
-  const commands = { ...state.settings?.commands }
-  const clean = cleanCommand(command)
-  if (clean && clean !== vendorById(vendor).command) commands[vendor] = clean
-  else delete commands[vendor]
-  return { ...state, settings: { ...state.settings, commands } }
-}
-
-/** Reads settings saved on disk, keeping only what is usable. */
-export function parseSettings(raw: unknown): AppSettings {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as { commands?: unknown }
-  const commands: Partial<Record<VendorId, string>> = {}
-  if (r.commands && typeof r.commands === 'object') {
-    for (const [vendor, value] of Object.entries(r.commands as Record<string, unknown>)) {
-      const clean = cleanCommand(value)
-      if (clean && hasLaunchOptions(vendor as VendorId)) commands[vendor as VendorId] = clean
-    }
-  }
-  return { commands }
 }
 
 /** Changes the model, effort and permission mode a session starts with. Takes effect at its next start. */

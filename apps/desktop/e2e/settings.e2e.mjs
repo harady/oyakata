@@ -1,0 +1,141 @@
+// End-to-end check of the settings screen, driving a build of the app with Playwright.
+//
+//   pnpm build && pnpm e2e
+//
+// Runs hidden like layout.e2e.mjs. The only session is a plain shell, so no
+// agent is started; the New sessions group runs the read-only sign-in checks
+// for the vendors that are installed.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [{ id: 's_shell', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: 0 }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } }],
+    activeWorkbenchId: 'wb_main',
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1' },
+})
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+// The color actually painted near the bottom left of the terminal, where no text is.
+const termBackground = async () => {
+  const box = await page.locator('.pane .pane-body').boundingBox()
+  const point = { x: Math.round(box.x + 12), y: Math.round(box.y + box.height - 12) }
+  return app.evaluate(async ({ BrowserWindow }, p) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 300))
+    const img = await wc.capturePage({ x: p.x, y: p.y, width: 1, height: 1 })
+    const [b, g, r] = img.toBitmap()
+    return `rgb(${r}, ${g}, ${b})`
+  }, point)
+}
+const termFontSize = () => page.evaluate(() => getComputedStyle(document.querySelector('.pane .xterm-rows')).fontSize)
+
+try {
+  await page.waitForSelector('.pane .xterm-rows')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const modal = page.locator('.modal.settings')
+  await modal.waitFor()
+  const groups = await modal.locator('.settings-nav button').allInnerTexts()
+  check('settings have three groups', groups.join(',') === 'General,New sessions,Agents', groups.join(','))
+  check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
+  check('the theme follows the system at first', (await modal.getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
+  await shot('settings-1-general.png')
+
+  // Theme: the app, the terminals and the window frame turn dark at once.
+  const lightBg = await termBackground()
+  await modal.getByRole('radio', { name: 'Dark' }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  check('the app turns dark', true)
+  await page.waitForTimeout(200)
+  const darkBg = await termBackground()
+  // Seen through the settings backdrop, so compared by brightness rather than exact color.
+  const brightness = (c) => c.match(/\d+/g).map(Number).reduce((a, b) => a + b, 0) / 3
+  check('the terminal turns dark too', brightness(lightBg) > 128 && brightness(darkBg) < 48, `${lightBg} → ${darkBg}`)
+  const source = await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)
+  check('the window frame follows', source === 'dark', source)
+
+  // Terminal text size.
+  const before = await termFontSize()
+  await modal.getByRole('button', { name: 'Larger' }).click()
+  await modal.getByRole('button', { name: 'Larger' }).click()
+  await page.waitForTimeout(200)
+  check('the terminal text grows', (await termFontSize()) === '15px', `${before} → ${await termFontSize()}`)
+  check('the size is shown', (await modal.locator('.stepper output').innerText()) === '15px')
+  await shot('settings-2-dark.png')
+
+  // New sessions: the agent the form starts with, and that agent's defaults.
+  await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
+  await modal.getByLabel('Agent', { exact: true }).selectOption('codex')
+  const codexBox = modal.locator('.defaults-row', { hasText: 'Codex' })
+  await codexBox.getByLabel('Model').fill('gpt-test-model')
+  await codexBox.getByLabel('Permissions').selectOption('read-only')
+  await shot('settings-3-new-sessions.png')
+  await page.waitForTimeout(500)
+  const s = saved().settings
+  check('everything is saved at once', s.theme === 'dark' && s.terminalFontSize === 15 && s.defaultVendor === 'codex', JSON.stringify(s))
+  check(
+    'the agent’s defaults are saved',
+    JSON.stringify(s.newSessionDefaults?.codex) === JSON.stringify({ model: 'gpt-test-model', permission: 'read-only' }),
+  )
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: '＋ New session' }).click()
+  const form = page.locator('.new-session')
+  check('the form starts with the chosen agent', (await form.locator('select').first().inputValue()) === 'codex')
+  check('and with its default model', (await form.getByLabel('Model').inputValue()) === 'gpt-test-model')
+  check('and its default permissions', (await form.getByLabel('Permissions').inputValue()) === 'read-only')
+  await form.locator('select').first().selectOption('claude')
+  check('another agent starts from its own defaults', (await form.getByLabel('Model').inputValue()) === '')
+  await shot('settings-4-form-defaults.png')
+  await form.getByRole('button', { name: 'Cancel' }).click()
+
+  // Back to the system theme.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await modal.getByRole('radio', { name: 'Match the system' }).click()
+  await page.waitForTimeout(500)
+  check('returning to the system theme stores nothing', !('theme' in saved().settings))
+  check('the window frame follows the system again', (await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)) === 'system')
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

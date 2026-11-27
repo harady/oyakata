@@ -80,15 +80,25 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
   - A stored permission ID the vendor does not know passes nothing.
 - `e2e/launch.e2e.mjs` also checks that the chip sits at the bottom right of the pane, that the menu opens above it, that applying a new effort and permission mode restarts the agent with `--effort max --permission-mode plan`, and that Escape keeps the old options.
 
+## Done (settings screen, req 10)
+
+- **Settings** in the top bar opens a screen laid out like the Claude desktop app's settings: three groups on the left, one shown at a time on the right. Every change is saved at once; there is no Save button and no JSON to edit.
+  - **General**: Theme (Match the system, Light, Dark) and terminal text size (10 to 22 px). The theme covers the app, every terminal (shown or parked) and the window frame, scroll bars and native menus (Electron's `nativeTheme`). Dark uses the same warm palette as light.
+  - **New sessions**: the agent the New session form starts with, and each agent's default model, effort and permission mode. The form starts from them each time it opens; they can still be changed there per session.
+  - **Agents**: the command each agent starts with and whether it is installed and signed in (moved here unchanged).
+- Settings live in `packages/core/src/settings.ts` (unit tested). A value equal to the default is not stored, so a later change of a default reaches everyone who never picked one. Broken values in the saved file are dropped on load.
+- `e2e/settings.e2e.mjs` checks the groups, that Dark turns the app, a terminal and the window frame dark, that the text size reaches the terminal, that everything is saved at once, and that the New session form starts from the defaults.
+
 ## Next, in order
 
-1. **Settings screen** (req 10). Short, grouped, no JSON editing. The Agents group exists; add the rest (for example appearance and defaults for new sessions).
-2. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
-3. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-4. **Handoff between vendors** (req 7).
-5. **Code signing** for the installer, before inviting other users.
+1. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
+2. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+3. **Handoff between vendors** (req 7).
+4. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
+
+- With the Dark theme, the window shows the light background for a moment while it opens, before the saved settings are read.
 
 - Session options: a model or permission mode changed inside the agent (its own `/model`, or Shift+Tab in Claude Code) is not seen by the chip, and lasts until the next restart, when the stored choice is passed again.
 - Launch options: a configured command that is a path with spaces needs PowerShell's call operator on Windows, for example `& 'C:\Tools\my agent\claude.exe'`.

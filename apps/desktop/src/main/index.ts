@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -202,6 +202,11 @@ function registerIpc(): void {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  // The window frame, scroll bars and native menus follow the Theme setting.
+  ipcMain.on('theme:set', (_e, theme: unknown) => {
+    nativeTheme.themeSource = theme === 'light' || theme === 'dark' ? theme : 'system'
   })
 
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean) => {

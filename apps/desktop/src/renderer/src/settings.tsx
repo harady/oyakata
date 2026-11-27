@@ -1,0 +1,221 @@
+// The settings screen. Like the Claude desktop app's settings, it lists a few
+// groups on the left and shows one at a time; every change is saved at once,
+// so there is no Save button and nothing to hand-edit.
+
+import { useEffect, useState } from 'react'
+import {
+  defaultVendor,
+  hasLaunchOptions,
+  newSessionDefaults,
+  setNewSessionDefaults,
+  setVendorCommand,
+  terminalFontSize,
+  TERMINAL_FONT_SIZE,
+  THEME_CHOICES,
+  themeSetting,
+  updateSettings,
+  vendorById,
+  vendorCommand,
+  VENDORS,
+  type AppSettings,
+  type AppState,
+  type LaunchOptions,
+  type VendorId,
+} from '@oyakata/core'
+import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
+
+type Update = (fn: (s: AppState) => AppState) => void
+
+const GROUPS = [
+  { id: 'general', label: 'General' },
+  { id: 'new-sessions', label: 'New sessions' },
+  { id: 'agents', label: 'Agents' },
+] as const
+type GroupId = (typeof GROUPS)[number]['id']
+
+const AGENT_VENDORS = VENDORS.filter((v) => hasLaunchOptions(v.id))
+
+export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void }) {
+  const [group, setGroup] = useState<GroupId>('general')
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [props.onClose])
+
+  const settings = props.state.settings
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
+      <section className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <header className="modal-head">
+          <h1 id="settings-title">Settings</h1>
+          <button className="mini" aria-label="Close settings" onClick={props.onClose}>
+            ×
+          </button>
+        </header>
+        <div className="settings-body">
+          <nav className="settings-nav" aria-label="Settings groups">
+            {GROUPS.map((g) => (
+              <button
+                key={g.id}
+                className={g.id === group ? 'on' : ''}
+                aria-current={g.id === group ? 'page' : undefined}
+                onClick={() => setGroup(g.id)}
+              >
+                {g.label}
+              </button>
+            ))}
+          </nav>
+          <div className="settings-page">
+            {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
+            {group === 'new-sessions' && <NewSessionsGroup settings={settings} update={props.update} />}
+            {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function GeneralGroup(props: { settings: AppSettings | undefined; update: Update }) {
+  const theme = themeSetting(props.settings)
+  const size = terminalFontSize(props.settings)
+  const setSize = (terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
+  return (
+    <>
+      <h2>General</h2>
+      <div className="setting">
+        <span className="setting-name" id="theme-label">
+          Theme
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
+          {THEME_CHOICES.map((t) => (
+            <button
+              key={t.id}
+              role="radio"
+              aria-checked={t.id === theme}
+              className={t.id === theme ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { theme: t.id }))}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name" id="font-label">
+          Terminal text size
+        </span>
+        <div className="stepper" role="group" aria-labelledby="font-label">
+          <button aria-label="Smaller" disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
+            −
+          </button>
+          <output aria-live="polite">{size}px</output>
+          <button aria-label="Larger" disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
+            ＋
+          </button>
+          {size !== TERMINAL_FONT_SIZE.default && (
+            <button className="link" onClick={() => setSize(TERMINAL_FONT_SIZE.default)}>
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
+
+function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Update }) {
+  return (
+    <>
+      <h2>New sessions</h2>
+      <p className="hint">What the New session form starts with. You can still change it there for each session.</p>
+      <div className="setting">
+        <label className="setting-name" htmlFor="default-agent">
+          Agent
+        </label>
+        <select
+          id="default-agent"
+          value={defaultVendor(props.settings)}
+          onChange={(e) => props.update((s) => updateSettings(s, { defaultVendor: e.target.value as VendorId }))}
+        >
+          {VENDORS.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {AGENT_VENDORS.map((v) => (
+        <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
+      ))}
+    </>
+  )
+}
+
+/** One agent's default model, effort and permission mode. "Default" leaves it to the agent's own config. */
+function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  const { vendor } = props
+  // Kept here as typed, so a half-typed model name is not thrown away; what is saved is cleaned.
+  const [draft, setDraft] = useState<LaunchOptions>(() => newSessionDefaults(props.settings, vendor))
+  const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor))
+  return (
+    <fieldset className="defaults-row">
+      <legend>{vendorById(vendor).label}</legend>
+      <LaunchOptionFields
+        vendor={vendor}
+        check={check}
+        value={draft}
+        onChange={(value) => {
+          setDraft(value)
+          props.update((s) => setNewSessionDefaults(s, vendor, value))
+        }}
+      />
+    </fieldset>
+  )
+}
+
+function AgentsGroup(props: { settings: AppSettings | undefined; update: Update }) {
+  return (
+    <>
+      <h2>Agents</h2>
+      <p className="hint">
+        The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.
+      </p>
+      <ul className="agent-rows">
+        {AGENT_VENDORS.map((v) => (
+          <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  const { vendor } = props
+  const command = vendorCommand(props.settings, vendor)
+  const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
+  const { check, recheck } = useAgentCheck(vendor, command)
+  const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
+  return (
+    <li className="agent-row">
+      <label>
+        <span className="agent-name">{vendorById(vendor).label}</span>
+        <input
+          value={draft}
+          placeholder={vendorById(vendor).command}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      </label>
+      <div className="agent-status">
+        <SignInNote vendor={vendor} command={command} check={check} />
+        <button className="mini" onClick={recheck} disabled={!check}>
+          Check again
+        </button>
+      </div>
+    </li>
+  )
+}

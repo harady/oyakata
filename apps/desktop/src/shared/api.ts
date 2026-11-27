@@ -66,6 +66,8 @@ export interface OyakataApi {
   pickFolder(): Promise<string | null>
   /** Installed and signed in? Cached until `force`. */
   checkAgent(vendor: VendorId, command: string, force?: boolean): Promise<AgentCheck>
+  /** Lets the window frame and native controls follow the Theme setting. */
+  setTheme(theme: 'system' | 'light' | 'dark'): void
   spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void

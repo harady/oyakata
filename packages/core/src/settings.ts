@@ -1,0 +1,161 @@
+// App-wide settings. They are few and grouped, and only Oyakata's own: a
+// vendor's own settings are never read or written here (requirement 12).
+//
+//   General       theme, terminal text size
+//   New sessions  which agent the form starts with, and each agent's default
+//                 model, effort and permission mode
+//   Agents        the command each agent starts with
+
+import type { AppState, VendorId } from './index.ts'
+import { VENDORS, vendorById } from './index.ts'
+import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
+
+export type ThemeSetting = 'system' | 'light' | 'dark'
+export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
+  { id: 'system', label: 'Match the system' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+]
+
+export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
+
+export interface AppSettings {
+  /** Light or dark. Missing means the system's choice. */
+  theme?: ThemeSetting
+  /** Text size in the terminals, in pixels. */
+  terminalFontSize?: number
+  /** The agent the new session form starts with. */
+  defaultVendor?: VendorId
+  /** Each agent's model, effort and permission mode for new sessions. */
+  newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
+  /** Replaces a vendor's default command, for example a full path or a wrapper. */
+  commands?: Partial<Record<VendorId, string>>
+}
+
+function isVendorId(value: unknown): value is VendorId {
+  return typeof value === 'string' && VENDORS.some((v) => v.id === value)
+}
+
+export function themeSetting(settings: AppSettings | undefined): ThemeSetting {
+  return settings?.theme ?? 'system'
+}
+
+/** The theme to draw with, given whether the system is in dark mode. */
+export function resolvedTheme(settings: AppSettings | undefined, systemDark: boolean): 'light' | 'dark' {
+  const theme = themeSetting(settings)
+  return theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
+}
+
+export function terminalFontSize(settings: AppSettings | undefined): number {
+  return cleanFontSize(settings?.terminalFontSize) ?? TERMINAL_FONT_SIZE.default
+}
+
+function cleanFontSize(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.min(TERMINAL_FONT_SIZE.max, Math.max(TERMINAL_FONT_SIZE.min, Math.round(value)))
+}
+
+export function defaultVendor(settings: AppSettings | undefined): VendorId {
+  return settings?.defaultVendor ?? 'claude'
+}
+
+/** The options a new session for this agent starts with, before the user changes them. */
+export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
+  return settings?.newSessionDefaults?.[vendor] ?? {}
+}
+
+/**
+ * Changes the general and new-session settings. A value equal to the default
+ * is not stored, so a later change of the default reaches everyone who never
+ * picked one.
+ */
+export function updateSettings(
+  state: AppState,
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor'>>,
+): AppState {
+  const next: AppSettings = { ...state.settings }
+  if ('theme' in patch) {
+    if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
+    else delete next.theme
+  }
+  if ('terminalFontSize' in patch) {
+    const size = cleanFontSize(patch.terminalFontSize)
+    if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) next.terminalFontSize = size
+    else delete next.terminalFontSize
+  }
+  if ('defaultVendor' in patch) {
+    if (isVendorId(patch.defaultVendor) && patch.defaultVendor !== 'claude') next.defaultVendor = patch.defaultVendor
+    else delete next.defaultVendor
+  }
+  return { ...state, settings: next }
+}
+
+/** Sets (or with empty options, clears) an agent's defaults for new sessions. */
+export function setNewSessionDefaults(state: AppState, vendor: VendorId, options: LaunchOptions): AppState {
+  if (!hasLaunchOptions(vendor)) return state
+  const defaults = { ...state.settings?.newSessionDefaults }
+  const clean = cleanLaunchOptions(options)
+  if (clean) defaults[vendor] = clean
+  else delete defaults[vendor]
+  return { ...state, settings: { ...state.settings, newSessionDefaults: defaults } }
+}
+
+// --- The command each vendor starts with -----------------------------------
+
+/**
+ * A command the user typed for a vendor. It runs in their own shell, as if
+ * typed in a terminal, so it is only trimmed; line breaks are refused because
+ * they would start a second command.
+ */
+export function cleanCommand(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed || /[\r\n]/.test(trimmed)) return undefined
+  return trimmed
+}
+
+/** The command a vendor's sessions start with: the user's own, or the default. */
+export function vendorCommand(settings: AppSettings | undefined, vendor: VendorId): string {
+  if (vendor === 'shell') return ''
+  return cleanCommand(settings?.commands?.[vendor]) ?? vendorById(vendor).command
+}
+
+/** Sets (or with an empty value, resets) the command for a vendor. */
+export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
+  if (vendor === 'shell') return state
+  const commands = { ...state.settings?.commands }
+  const clean = cleanCommand(command)
+  if (clean && clean !== vendorById(vendor).command) commands[vendor] = clean
+  else delete commands[vendor]
+  return { ...state, settings: { ...state.settings, commands } }
+}
+
+// --- Loading -----------------------------------------------------------------
+
+/** Reads settings saved on disk, keeping only what is usable. */
+export function parseSettings(raw: unknown): AppSettings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const settings: AppSettings = { commands: {} }
+
+  if (r.theme === 'light' || r.theme === 'dark') settings.theme = r.theme
+  const size = cleanFontSize(r.terminalFontSize)
+  if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
+  if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
+
+  if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
+    const defaults: Partial<Record<VendorId, LaunchOptions>> = {}
+    for (const [vendor, value] of Object.entries(r.newSessionDefaults as Record<string, unknown>)) {
+      const clean = cleanLaunchOptions(value)
+      if (clean && isVendorId(vendor) && hasLaunchOptions(vendor)) defaults[vendor] = clean
+    }
+    if (Object.keys(defaults).length) settings.newSessionDefaults = defaults
+  }
+
+  if (r.commands && typeof r.commands === 'object') {
+    for (const [vendor, value] of Object.entries(r.commands as Record<string, unknown>)) {
+      const clean = cleanCommand(value)
+      if (clean && isVendorId(vendor) && hasLaunchOptions(vendor)) settings.commands![vendor] = clean
+    }
+  }
+  return settings
+}
