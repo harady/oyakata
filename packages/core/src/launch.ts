@@ -1,5 +1,5 @@
-// Vendor launch options: the command each vendor starts with, the model and
-// effort chosen for a session, and signed-out detection.
+// Vendor launch options: the command each vendor starts with, the model,
+// effort and permission mode chosen for a session, and signed-out detection.
 //
 // Every option is optional. Leaving the model or effort on "default" passes
 // nothing, so the vendor's own configuration decides, exactly as when the
@@ -9,6 +9,12 @@
 //   Codex         -m <m>        -c model_reasoning_effort=<e>      (checked with 0.172)
 //   Grok Build    -m <m>        --reasoning-effort <e>             (checked with 1.0)
 //   Antigravity   --model <m>   --effort <e>                       (from its docs; not yet run)
+//
+// Permission modes:
+//   Claude Code   --permission-mode <mode>                         (checked with 2.1)
+//   Codex         -s <sandbox> -a <approval>, as presets           (checked with 0.172)
+//   Grok Build    --permission-mode <mode>                         (checked with 1.0)
+//   Antigravity   none offered until checked against a real `agy`
 
 import type { AppState, Session, VendorId } from './index.ts'
 import { vendorById } from './index.ts'
@@ -19,6 +25,17 @@ export interface LaunchOptions {
   model?: string
   /** Reasoning effort level. */
   effort?: string
+  /** One of the vendor's permission choices (`permissionChoices`). */
+  permission?: string
+}
+
+export interface PermissionChoice {
+  id: string
+  label: string
+  /** Shown in the menu under the label. */
+  detail: string
+  /** Arguments passed to the vendor. Fixed strings, never user input. */
+  args: string[]
 }
 
 export interface ModelChoice {
@@ -37,7 +54,16 @@ interface LaunchSpec {
   efforts: string[]
   /** Models offered before (or instead of) the vendor's own list. */
   models: ModelChoice[]
+  /** Permission modes the vendor takes on its command line. */
+  permissions: PermissionChoice[]
 }
+
+const permissionMode = (id: string, label: string, detail: string): PermissionChoice => ({
+  id,
+  label,
+  detail,
+  args: ['--permission-mode', id],
+})
 
 const LAUNCH_SPECS: Partial<Record<VendorId, LaunchSpec>> = {
   claude: {
@@ -51,6 +77,14 @@ const LAUNCH_SPECS: Partial<Record<VendorId, LaunchSpec>> = {
       { id: 'sonnet', label: 'Sonnet (latest)' },
       { id: 'haiku', label: 'Haiku (latest)' },
     ],
+    // Claude Code 2.1 calls its asking mode "manual" (earlier versions: "default").
+    permissions: [
+      permissionMode('manual', 'Ask permissions', 'Asks before edits and commands'),
+      permissionMode('acceptEdits', 'Accept edits', 'Edits files without asking'),
+      permissionMode('plan', 'Plan mode', 'Explores and plans, changes nothing'),
+      permissionMode('auto', 'Auto', 'Decides itself which actions need asking'),
+      permissionMode('bypassPermissions', 'Bypass permissions', 'Never asks. Use only in a sandbox'),
+    ],
   },
   codex: {
     modelArgs: (m) => ['-m', m],
@@ -59,18 +93,47 @@ const LAUNCH_SPECS: Partial<Record<VendorId, LaunchSpec>> = {
     effortArgs: (e) => ['-c', `model_reasoning_effort=${e}`],
     efforts: ['low', 'medium', 'high', 'xhigh'],
     models: [],
+    // The presets Codex's own /permissions offers: a sandbox and an approval policy together.
+    permissions: [
+      {
+        id: 'read-only',
+        label: 'Read only',
+        detail: 'Reads files; asks before editing or running anything',
+        args: ['-s', 'read-only', '-a', 'on-request'],
+      },
+      {
+        id: 'workspace-write',
+        label: 'Workspace',
+        detail: 'Edits and runs commands in this folder; asks for more',
+        args: ['-s', 'workspace-write', '-a', 'on-request'],
+      },
+      {
+        id: 'full-access',
+        label: 'Full access',
+        detail: 'No sandbox, never asks. Use only in a sandbox',
+        args: ['-s', 'danger-full-access', '-a', 'never'],
+      },
+    ],
   },
   grok: {
     modelArgs: (m) => ['-m', m],
     effortArgs: (e) => ['--reasoning-effort', e],
     efforts: ['low', 'medium', 'high', 'xhigh'],
     models: [],
+    permissions: [
+      permissionMode('default', 'Ask permissions', 'Asks before edits and commands'),
+      permissionMode('acceptEdits', 'Accept edits', 'Edits files without asking'),
+      permissionMode('plan', 'Plan mode', 'Explores and plans, changes nothing'),
+      permissionMode('auto', 'Auto', 'Decides itself which actions need asking'),
+      permissionMode('bypassPermissions', 'Bypass permissions', 'Never asks. Use only in a sandbox'),
+    ],
   },
   antigravity: {
     modelArgs: (m) => ['--model', m],
     effortArgs: (e) => ['--effort', e],
     efforts: ['low', 'medium', 'high'],
     models: [],
+    permissions: [],
   },
 }
 
@@ -83,6 +146,17 @@ export function hasLaunchOptions(vendor: VendorId): boolean {
 export function effortChoices(vendor: VendorId, model?: ModelChoice): string[] {
   if (model?.efforts?.length) return model.efforts
   return LAUNCH_SPECS[vendor]?.efforts ?? []
+}
+
+/** Permission modes to offer for a vendor. Empty when it takes none. */
+export function permissionChoices(vendor: VendorId): PermissionChoice[] {
+  return LAUNCH_SPECS[vendor]?.permissions ?? []
+}
+
+/** The permission choice a session starts with, or undefined for the vendor's default. */
+export function permissionChoice(vendor: VendorId, options: LaunchOptions | undefined): PermissionChoice | undefined {
+  const id = options?.permission
+  return id ? permissionChoices(vendor).find((p) => p.id === id) : undefined
 }
 
 /** Models known without asking the vendor (Claude Code's aliases). */
@@ -103,16 +177,21 @@ export function isValidOptionValue(value: unknown): value is string {
 /** Keeps only valid, non-empty options. Returns undefined when nothing is left. */
 export function cleanLaunchOptions(raw: unknown): LaunchOptions | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const r = raw as { model?: unknown; effort?: unknown }
+  const r = raw as { model?: unknown; effort?: unknown; permission?: unknown }
   const out: LaunchOptions = {}
   const model = typeof r.model === 'string' ? r.model.trim() : ''
   const effort = typeof r.effort === 'string' ? r.effort.trim() : ''
+  const permission = typeof r.permission === 'string' ? r.permission.trim() : ''
   if (isValidOptionValue(model)) out.model = model
   if (isValidOptionValue(effort)) out.effort = effort
-  return out.model || out.effort ? out : undefined
+  if (isValidOptionValue(permission)) out.permission = permission
+  return out.model || out.effort || out.permission ? out : undefined
 }
 
-/** Command-line arguments for a session's model and effort, quoted for its shell. */
+/**
+ * Command-line arguments for a session's model, effort and permission mode,
+ * quoted for its shell. A permission ID the vendor does not know passes nothing.
+ */
 export function launchOptionArgs(vendor: VendorId, options: LaunchOptions | undefined, platform: string): string[] {
   const spec = LAUNCH_SPECS[vendor]
   const clean = cleanLaunchOptions(options)
@@ -120,13 +199,26 @@ export function launchOptionArgs(vendor: VendorId, options: LaunchOptions | unde
   const args: string[] = []
   if (clean.model) args.push(...spec.modelArgs(clean.model))
   if (clean.effort) args.push(...spec.effortArgs(clean.effort))
+  const permission = permissionChoice(vendor, clean)
+  if (permission) args.push(...permission.args)
   return args.map((a) => (a.startsWith('-') ? a : quoteShellArg(a, platform)))
 }
 
-/** Short text for a session's options, for example "opus · high". Empty when all are default. */
-export function launchOptionsLabel(options: LaunchOptions | undefined): string {
+/**
+ * Text for a session's options chip, for example "opus · high · Accept edits".
+ * Unset parts are left out; with everything on the vendor's default it says "Default".
+ */
+export function launchOptionsLabel(vendor: VendorId, options: LaunchOptions | undefined): string {
   const clean = cleanLaunchOptions(options)
-  return clean ? [clean.model, clean.effort].filter(Boolean).join(' · ') : ''
+  const parts = [clean?.model, clean?.effort, permissionChoice(vendor, clean)?.label].filter(Boolean)
+  return parts.length ? parts.join(' · ') : 'Default'
+}
+
+/** True when two sets of options start the agent the same way. */
+export function sameLaunchOptions(a: LaunchOptions | undefined, b: LaunchOptions | undefined): boolean {
+  const x = cleanLaunchOptions(a) ?? {}
+  const y = cleanLaunchOptions(b) ?? {}
+  return x.model === y.model && x.effort === y.effort && x.permission === y.permission
 }
 
 // --- The command each vendor starts with -----------------------------------
@@ -177,7 +269,7 @@ export function parseSettings(raw: unknown): AppSettings {
   return { commands }
 }
 
-/** Changes the model and effort a session starts with. Takes effect at its next start. */
+/** Changes the model, effort and permission mode a session starts with. Takes effect at its next start. */
 export function setLaunchOptions(state: AppState, sessionId: string, options: LaunchOptions): AppState {
   const clean = cleanLaunchOptions(options)
   return {

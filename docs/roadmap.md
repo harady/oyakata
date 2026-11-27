@@ -68,18 +68,29 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - **Settings** (top bar) has a first group, **Agents**: the command each vendor starts with, as typed in a terminal (empty means the default: `claude`, `codex`, `grok`, `agy`), with the same signed-in line. The Antigravity CLI is `agy` per its documentation; another program can also be called `agy` (the Antigravity editor's launcher), which is one reason the command can be changed.
 - `pnpm e2e` also runs `e2e/launch.e2e.mjs`: the four agents are listed in Settings with their sign-in lines, a missing command is reported as not found and saved, Escape closes Settings, Claude Code offers its aliases, and a session started with `opus` and `high` shows `opus · high` and starts with `--model opus --effort high` (read back from a command that only prints its arguments, so no agent runs).
 
+## Done (session options at the bottom right of each pane)
+
+- Each agent pane has a chip at its bottom right, where the Claude desktop app's Code tab puts it, naming the session's model, effort and permission mode (for example `opus · high · Accept edits`, or `Default` when all are left to the vendor). The model and effort moved there from the pane header. The chat view's message box will later sit right above it.
+- Clicking the chip opens a menu above it with **Model**, **Effort** and **Permissions**. **Apply and restart** stores the change with the session and restarts the agent, which resumes its conversation when one is known. If the session is not running, the button is **Save** and the change is used at its next start. The menu says when a restart would stop a turn in progress. Escape or a click outside closes it without changes.
+- Permission modes (`packages/core/src/launch.ts`, unit tested), also offered in the new session form:
+  - Claude Code: `--permission-mode` with `manual` (Ask permissions), `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Claude Code 2.1 calls its asking mode `manual`; it refuses any other value.
+  - Codex: the presets of its own `/permissions`, each a sandbox and an approval policy: Read only (`-s read-only -a on-request`), Workspace (`-s workspace-write -a on-request`), Full access (`-s danger-full-access -a never`). Codex takes both after `resume <id>` too.
+  - Grok Build: `--permission-mode` with `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`.
+  - Antigravity: none offered until its CLI is checked.
+  - A stored permission ID the vendor does not know passes nothing.
+- `e2e/launch.e2e.mjs` also checks that the chip sits at the bottom right of the pane, that the menu opens above it, that applying a new effort and permission mode restarts the agent with `--effort max --permission-mode plan`, and that Escape keeps the old options.
+
 ## Next, in order
 
-1. **Session options at the bottom right of each pane**, where the Claude desktop app's Code tab puts them: a chip such as `opus · high · default` that opens a menu for the model, the effort and the permission mode (Claude Code and Grok `--permission-mode`, Codex `-a` / `-s`). A change is stored with the session and applied by restarting it with its conversation resumed. The chat view's message box will later sit right above it.
-2. **Settings screen** (req 10). Short, grouped, no JSON editing. The Agents group exists; add the rest (for example appearance and defaults for new sessions).
-3. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
-4. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-5. **Handoff between vendors** (req 7).
-6. **Code signing** for the installer, before inviting other users.
+1. **Settings screen** (req 10). Short, grouped, no JSON editing. The Agents group exists; add the rest (for example appearance and defaults for new sessions).
+2. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
+3. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+4. **Handoff between vendors** (req 7).
+5. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 
-- Launch options: until the bottom-right chip exists (Next, item 1), a session's model and effort can only be chosen when it is created. To change them later, use the agent's own `/model`, which lasts until the next restart, when the stored choice is passed again.
+- Session options: a model or permission mode changed inside the agent (its own `/model`, or Shift+Tab in Claude Code) is not seen by the chip, and lasts until the next restart, when the stored choice is passed again.
 - Launch options: a configured command that is a path with spaces needs PowerShell's call operator on Windows, for example `& 'C:\Tools\my agent\claude.exe'`.
 - The sign-in check starts the user's shell with its profile, like the sessions do, so a slow profile makes it slow (it gives up after 20 seconds).
 

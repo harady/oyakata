@@ -1,10 +1,15 @@
-// Vendor launch options in the UI: the model and effort fields of the new
-// session form, the signed-in note, and the Agents group of the settings.
+// Vendor launch options in the UI: the model, effort and permission fields of
+// the new session form and of each pane's options chip, the signed-in note,
+// and the Agents group of the settings.
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
+  canResume,
   effortChoices,
   hasLaunchOptions,
+  launchOptionsLabel,
+  permissionChoices,
+  sameLaunchOptions,
   setVendorCommand,
   vendorById,
   vendorCommand,
@@ -12,6 +17,8 @@ import {
   type AppSettings,
   type AppState,
   type LaunchOptions,
+  type Session,
+  type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
@@ -68,6 +75,7 @@ export function LaunchOptionFields(props: {
   const models = check?.models ?? []
   const model = models.find((m) => m.id === value.model)
   const efforts = effortChoices(vendor, model)
+  const permissions = permissionChoices(vendor)
   return (
     <div className="launch-options">
       <label>
@@ -99,7 +107,137 @@ export function LaunchOptionFields(props: {
           {value.effort && !efforts.includes(value.effort) && <option value={value.effort}>{value.effort}</option>}
         </select>
       </label>
+      {permissions.length > 0 && (
+        <label className="wide">
+          Permissions
+          <select
+            value={value.permission ?? ''}
+            onChange={(e) => props.onChange({ ...value, permission: e.target.value })}
+          >
+            <option value="">Default (as configured for {vendorById(vendor).label})</option>
+            {permissions.map((p) => (
+              <option key={p.id} value={p.id} title={p.detail}>
+                {p.label} — {p.detail}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
+  )
+}
+
+/**
+ * The chip at the bottom right of a pane, as in the Claude desktop app's Code
+ * tab: it names the session's model, effort and permission mode and opens a
+ * menu to change them. A change restarts the agent with its conversation resumed.
+ */
+export function SessionOptionsChip(props: {
+  session: Session
+  status: SessionStatus
+  command: string
+  onApply: (launch: LaunchOptions, restart: boolean) => void
+}) {
+  const { session, status } = props
+  const [open, setOpen] = useState<{ right: number; bottom: number } | null>(null)
+  const label = launchOptionsLabel(session.vendor, session.launch)
+  return (
+    <>
+      <button
+        className="options-chip"
+        title="Model, effort and permission mode. Click to change them."
+        aria-haspopup="dialog"
+        aria-expanded={open !== null}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          if (open) return setOpen(null)
+          const r = e.currentTarget.getBoundingClientRect()
+          setOpen({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4 })
+        }}
+      >
+        {label} <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <OptionsMenu
+          session={session}
+          status={status}
+          command={props.command}
+          position={open}
+          onClose={() => setOpen(null)}
+          onApply={(launch, restart) => {
+            props.onApply(launch, restart)
+            setOpen(null)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** Statuses in which the agent process is running, so a change needs a restart. */
+const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'quiet']
+/** Statuses in which a restart would cut the agent off in the middle of something. */
+const BUSY: readonly SessionStatus[] = ['working', 'needs-approval']
+
+function OptionsMenu(props: {
+  session: Session
+  status: SessionStatus
+  command: string
+  position: { right: number; bottom: number }
+  onClose: () => void
+  onApply: (launch: LaunchOptions, restart: boolean) => void
+}) {
+  const { session, status, onClose } = props
+  const [draft, setDraft] = useState<LaunchOptions>(session.launch ?? {})
+  const { check } = useAgentCheck(session.vendor, props.command)
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mousedown', onDown)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mousedown', onDown)
+    }
+  }, [onClose])
+
+  const changed = !sameLaunchOptions(draft, session.launch)
+  const running = RUNNING.includes(status)
+  const resumes = Boolean(session.vendorSessionId) && canResume(session.vendor)
+  const apply = (e: FormEvent) => {
+    e.preventDefault()
+    if (changed) props.onApply(draft, running)
+  }
+  return (
+    <section
+      ref={ref}
+      className="options-menu"
+      role="dialog"
+      aria-label="Session options"
+      style={{ right: props.position.right, bottom: props.position.bottom }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <form onSubmit={apply}>
+        <LaunchOptionFields vendor={session.vendor} check={check} value={draft} onChange={setDraft} />
+        <p className="hint">
+          {!running
+            ? 'Used the next time this session starts.'
+            : resumes
+              ? 'Applying restarts the agent and resumes this conversation.'
+              : 'Applying restarts the agent. Nothing has been said yet, so nothing is lost.'}
+          {running && BUSY.includes(status) && <strong> It is in the middle of a turn, which will stop.</strong>}
+        </p>
+        <div className="row">
+          <button type="submit" className="primary" disabled={!changed}>
+            {running ? 'Apply and restart' : 'Save'}
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </section>
   )
 }
 
@@ -128,8 +266,9 @@ export function SettingsDialog(props: {
         </header>
         <h2>Agents</h2>
         <p className="hint">
-          The command each agent starts with, as you would type it in a terminal. Leave it empty for the default. Model
-          and effort are chosen per session when you start one.
+          The command each agent starts with, as you would type it in a terminal. Leave it empty for the default. Model,
+          effort and permissions are chosen per session, when you start one or from the chip at the bottom right of its
+          pane.
         </p>
         <ul className="agent-rows">
           {AGENT_VENDORS.map((v) => (

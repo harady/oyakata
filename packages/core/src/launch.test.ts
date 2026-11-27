@@ -12,7 +12,9 @@ import {
   parseGrokModelsCache,
   parseSignIn,
   parseState,
+  permissionChoices,
   planLaunch,
+  sameLaunchOptions,
   setLaunchOptions,
   setVendorCommand,
   vendorCommand,
@@ -107,10 +109,40 @@ test('launch options can be changed and cleared', () => {
   const { state, session: s } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
   const set = setLaunchOptions(state, s.id, { model: 'opus', effort: 'max' })
   assert.deepEqual(set.sessions[0]!.launch, { model: 'opus', effort: 'max' })
-  assert.equal(launchOptionsLabel(set.sessions[0]!.launch), 'opus · max')
+  assert.equal(launchOptionsLabel('claude', set.sessions[0]!.launch), 'opus · max')
   const cleared = setLaunchOptions(set, s.id, {})
   assert.equal('launch' in cleared.sessions[0]!, false)
-  assert.equal(launchOptionsLabel(undefined), '')
+  assert.equal(launchOptionsLabel('claude', undefined), 'Default')
+})
+
+test('permission modes become each vendor’s own flags', () => {
+  assert.deepEqual(launchOptionArgs('claude', { permission: 'acceptEdits' }, 'linux'), ['--permission-mode', "'acceptEdits'"])
+  assert.deepEqual(launchOptionArgs('grok', { permission: 'plan' }, 'linux'), ['--permission-mode', "'plan'"])
+  assert.deepEqual(launchOptionArgs('codex', { permission: 'read-only' }, 'linux'), ['-s', "'read-only'", '-a', "'on-request'"])
+  assert.deepEqual(launchOptionArgs('codex', { permission: 'full-access' }, 'linux'), [
+    '-s',
+    "'danger-full-access'",
+    '-a',
+    "'never'",
+  ])
+  // An ID the vendor does not know, or a vendor without modes, passes nothing.
+  assert.deepEqual(launchOptionArgs('codex', { permission: 'acceptEdits' }, 'linux'), [])
+  assert.deepEqual(launchOptionArgs('antigravity', { permission: 'plan' }, 'linux'), [])
+  assert.equal(permissionChoices('antigravity').length, 0)
+})
+
+test('the options chip names the permission mode', () => {
+  assert.equal(launchOptionsLabel('claude', { model: 'opus', effort: 'high', permission: 'plan' }), 'opus · high · Plan mode')
+  assert.equal(launchOptionsLabel('codex', { permission: 'workspace-write' }), 'Workspace')
+  assert.equal(launchOptionsLabel('codex', { permission: 'nonsense' }), 'Default')
+})
+
+test('a session keeps its permission mode through a save and load', () => {
+  const { state } = addSession(createInitialState(), { vendor: 'grok', cwd: '/w', launch: { permission: 'acceptEdits' } })
+  const loaded = parseState(JSON.parse(JSON.stringify(state)))!
+  assert.deepEqual(loaded.sessions[0]!.launch, { permission: 'acceptEdits' })
+  assert.equal(sameLaunchOptions({ permission: 'plan' }, { permission: 'plan', model: '' }), true)
+  assert.equal(sameLaunchOptions({ permission: 'plan' }, {}), false)
 })
 
 test('sign-in state is read from each vendor’s status output', () => {

@@ -1,4 +1,4 @@
-// End-to-end check of vendor launch options, driving a build of the app with Playwright.
+// End-to-end check of vendor launch options and the pane options chip, driving a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e
 //
@@ -95,17 +95,62 @@ try {
   check('Claude Code offers its model aliases', (await page.locator('.new-session datalist option').count()) === 4)
   await page.getByLabel('Model').fill('opus')
   await page.getByLabel('Effort').selectOption('high')
+  await page.getByLabel('Permissions').selectOption('acceptEdits')
   await page.locator('.new-session .pick').click()
   await page.getByRole('button', { name: 'Start' }).click()
-  await page.waitForSelector('.launch-tag')
-  check('the pane shows the model and effort', (await page.locator('.launch-tag').innerText()) === 'opus · high')
-  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('--effort'), null, { timeout: 30_000 })
-  const lines = (await page.locator('.pane .xterm-rows').innerText()).split('\n').map((l) => l.trim())
+  await page.waitForSelector('.pane-foot .options-chip')
+  const chip = page.locator('.pane-foot .options-chip')
+  check('the chip shows the options', (await chip.innerText()).startsWith('opus · high · Accept edits'), await chip.innerText())
+  const chipBox = await chip.boundingBox()
+  const paneBox = await page.locator('.pane').boundingBox()
+  check(
+    'the chip sits at the bottom right of the pane',
+    paneBox.x + paneBox.width - (chipBox.x + chipBox.width) < 16 && paneBox.y + paneBox.height - (chipBox.y + chipBox.height) < 16,
+  )
+  const termLines = async () => (await page.locator('.pane .xterm-rows').innerText()).split('\n').map((l) => l.trim())
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('acceptEdits'), null, { timeout: 30_000 })
+  let lines = await termLines()
   const at = lines.indexOf('--model')
   check('the command line has --model opus --effort high', at >= 0 && lines[at + 1] === 'opus' && lines[at + 2] === '--effort' && lines[at + 3] === 'high', lines.slice(at, at + 4).join(' '))
+  const pm = lines.indexOf('--permission-mode')
+  check('the command line has --permission-mode acceptEdits', pm >= 0 && lines[pm + 1] === 'acceptEdits')
   await page.waitForTimeout(500)
-  check('the session keeps its options', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'opus', effort: 'high' }))
+  check('the session keeps its options', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'opus', effort: 'high', permission: 'acceptEdits' }))
   await shot('launch-2-session.png')
+
+  // Change the options from the chip: the agent restarts with the new ones.
+  await chip.click()
+  const menu = page.locator('.options-menu')
+  await menu.waitFor()
+  const menuBox = await menu.boundingBox()
+  check('the menu opens above the chip', menuBox.y + menuBox.height <= chipBox.y + 1)
+  check('Apply is off until something changes', await menu.getByRole('button', { name: 'Apply and restart' }).isDisabled())
+  await menu.getByLabel('Effort').selectOption('max')
+  await menu.getByLabel('Permissions').selectOption('plan')
+  await shot('launch-3-chip-menu.png')
+  await menu.getByRole('button', { name: 'Apply and restart' }).click()
+  check('the menu closes after applying', (await page.locator('.options-menu').count()) === 0)
+  check('the chip shows the new options', (await chip.innerText()).startsWith('opus · max · Plan mode'), await chip.innerText())
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('.pane .xterm-rows > div')].some((r) => r.textContent.trim() === 'plan'),
+    null,
+    { timeout: 30_000 },
+  )
+  lines = await termLines()
+  const e2 = lines.indexOf('--effort')
+  const pm2 = lines.indexOf('--permission-mode')
+  check('the restart passes --effort max --permission-mode plan', lines[e2 + 1] === 'max' && lines[pm2 + 1] === 'plan', `${lines[e2 + 1]} ${lines[pm2 + 1]}`)
+  await page.waitForTimeout(500)
+  check('the new options are saved', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'opus', effort: 'max', permission: 'plan' }))
+
+  // Escape closes the menu without changing anything.
+  await chip.click()
+  await menu.waitFor()
+  await menu.getByLabel('Effort').selectOption('low')
+  await page.keyboard.press('Escape')
+  check('Escape closes the menu', (await page.locator('.options-menu').count()) === 0)
+  check('a cancelled change is not kept', (await chip.innerText()).startsWith('opus · max · Plan mode'))
+  await shot('launch-4-after-change.png')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

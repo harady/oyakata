@@ -12,7 +12,8 @@ import {
   findPane,
   folderName,
   GRID_PRESETS,
-  launchOptionsLabel,
+  hasLaunchOptions,
+  setLaunchOptions,
   vendorCommand,
   type LaunchOptions,
   panesOf,
@@ -41,7 +42,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { LaunchOptionFields, SettingsDialog, SignInNote, useAgentCheck } from './agents'
+import { LaunchOptionFields, SessionOptionsChip, SettingsDialog, SignInNote, useAgentCheck } from './agents'
 
 /** A session being dragged from the sidebar (no pane) or from a pane header. */
 interface DragSource {
@@ -118,6 +119,12 @@ export function App() {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
     },
+    commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
+    onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => {
+      update((s) => setLaunchOptions(s, session.id, launch))
+      // The stored conversation is kept, so the restart resumes it with the new options.
+      if (restart) terminals.restart(setLaunchOptions(state, session.id, launch).sessions.find((s) => s.id === session.id)!)
+    },
   }
 
   return (
@@ -162,6 +169,8 @@ type PaneProps = {
   onClose: (paneId: string) => void
   onResize: (splitId: string, index: number, delta: number) => void
   onStartFresh: (session: Session) => void
+  commandFor: (vendor: VendorId) => string
+  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
 }
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
@@ -184,6 +193,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onStartFresh={props.onStartFresh}
+        commandFor={props.commandFor}
+        onApplyOptions={props.onApplyOptions}
       />
     )
   }
@@ -562,6 +573,8 @@ function Pane(props: {
   onSplit: (side: 'right' | 'bottom') => void
   onClose: () => void
   onStartFresh: (session: Session) => void
+  commandFor: (vendor: VendorId) => string
+  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
@@ -626,11 +639,6 @@ function Pane(props: {
             onDragEnd={props.onDragEnd}
           >
             <span className="vendor-tag">{vendorById(session.vendor).label}</span>
-            {launchOptionsLabel(session.launch) && (
-              <span className="launch-tag" title="Model and effort this session starts with">
-                {launchOptionsLabel(session.launch)}
-              </span>
-            )}
             <span className="p-title">{session.title}</span>
             <span className="p-folder" title={session.cwd}>
               {folderName(session.cwd)}
@@ -661,6 +669,16 @@ function Pane(props: {
             {paneButtons}
           </header>
           <div className="pane-body" ref={bodyRef} />
+          {hasLaunchOptions(session.vendor) && (
+            <footer className="pane-foot">
+              <SessionOptionsChip
+                session={session}
+                status={props.status}
+                command={props.commandFor(session.vendor)}
+                onApply={(launch, restart) => props.onApplyOptions(session, launch, restart)}
+              />
+            </footer>
+          )}
         </>
       ) : (
         <>
