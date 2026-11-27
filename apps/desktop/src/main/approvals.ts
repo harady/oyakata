@@ -1,0 +1,92 @@
+// Permission prompts held open while the chat view shows them.
+//
+// Claude Code's `PermissionRequest` hook is an HTTP request the app answers
+// when the user clicks in the chat (see core/approval.ts). The terminal shows
+// the same prompt at the same time, and the first answer wins. A request is
+// released with no decision when the session moves on (the user answered in
+// the terminal), when it stops, or after HOLD_MS, so Claude Code never waits
+// on the app.
+
+import { randomBytes } from 'node:crypto'
+import { parsePermissionRequest, permissionReply, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
+
+/** Stays inside the hook's own timeout (see `claudeHookSettings`). */
+export const HOLD_MS = 9 * 60_000
+
+interface Pending {
+  request: ApprovalRequest
+  reply: (body: string) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+const pending = new Map<string, Pending>()
+let notify: { request: (r: ApprovalRequest) => void; cleared: (id: string, sessionId: string) => void } | null = null
+
+export function onApprovals(handlers: NonNullable<typeof notify>): void {
+  notify = handlers
+}
+
+function finish(id: string, answer: ApprovalAnswer | null): boolean {
+  const p = pending.get(id)
+  if (!p) return false
+  pending.delete(id)
+  clearTimeout(p.timer)
+  p.reply(permissionReply(p.request, answer))
+  notify?.cleared(id, p.request.sessionId)
+  return true
+}
+
+/**
+ * Takes a permission request from the hook server. Returns false when it is
+ * not one the chat can show; the server then answers at once with no decision.
+ */
+export function holdApproval(sessionId: string, body: unknown, reply: (body: string) => void, gone: (cb: () => void) => void): boolean {
+  if (!sessionId || !notify) return false
+  const request = parsePermissionRequest(randomBytes(8).toString('hex'), sessionId, body)
+  if (!request) return false
+  // A session asks one thing at a time; an older question is settled by now.
+  releaseSession(sessionId)
+  const timer = setTimeout(() => finish(request.id, null), HOLD_MS)
+  pending.set(request.id, { request, reply, timer })
+  gone(() => dropApproval(request.id))
+  notify.request(request)
+  return true
+}
+
+/** The user clicked in the chat. False when the question was already settled. */
+export function answerApproval(id: string, answer: ApprovalAnswer): boolean {
+  return finish(id, answer)
+}
+
+/** Claude Code hung up (the hook timed out, or the agent stopped). */
+export function dropApproval(id: string): void {
+  const p = pending.get(id)
+  if (!p) return
+  pending.delete(id)
+  clearTimeout(p.timer)
+  notify?.cleared(id, p.request.sessionId)
+}
+
+/** The session moved on or stopped: its questions were answered elsewhere. */
+export function releaseSession(sessionId: string): void {
+  for (const [id, p] of pending) if (p.request.sessionId === sessionId) finish(id, null)
+}
+
+export function releaseAll(): void {
+  for (const id of [...pending.keys()]) finish(id, null)
+}
+
+/** Questions still open, for a window that loads after they arrived. */
+export function pendingApprovals(): ApprovalRequest[] {
+  return [...pending.values()].map((p) => p.request)
+}
+
+/** Hook events after which a session's open question has been answered. */
+export const SETTLING_EVENTS = new Set([
+  'PostToolUse',
+  'PostToolUseFailure',
+  'UserPromptSubmit',
+  'Stop',
+  'StopFailure',
+  'SessionEnd',
+])

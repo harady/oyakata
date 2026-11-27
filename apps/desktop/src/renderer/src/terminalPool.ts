@@ -125,6 +125,11 @@ function wireIpc(): void {
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
 }
 
+/** The user answered a permission prompt from the chat. */
+export function approvalAnswered(id: string): void {
+  apply(id, { kind: 'approval-answered' })
+}
+
 function apply(id: string, event: StatusEvent): void {
   const e = entries.get(id)
   if (!e) return
@@ -171,7 +176,10 @@ function ensure(session: Session): Entry {
   term.onData((data) => {
     window.oyakata.write(session.id, data)
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn.
-    if (data === '\x1b' || data === '\x03') apply(session.id, { kind: 'user-interrupt' })
+    if (data === '\x1b' || data === '\x03') {
+      apply(session.id, { kind: 'user-interrupt' })
+      window.oyakata.releaseApprovals(session.id)
+    }
     const entry = entries.get(session.id)
     if (entry?.statusSource === 'activity' && data.includes('\r')) {
       apply(session.id, { kind: 'activity', activity: 'prompt' })

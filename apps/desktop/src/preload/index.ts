@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChatEntry } from '@oyakata/core'
+import type { ApprovalRequest, ChatEntry } from '@oyakata/core'
 import type { AgentEvent, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -23,6 +23,19 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean) => listener(id, entries, reset)
     ipcRenderer.on('chat:entries', handler)
     return () => ipcRenderer.removeListener('chat:entries', handler)
+  },
+  pendingApprovals: () => ipcRenderer.invoke('approval:pending'),
+  answerApproval: (id, answer) => ipcRenderer.invoke('approval:answer', id, answer),
+  releaseApprovals: (sessionId) => ipcRenderer.send('approval:release', sessionId),
+  onApprovalRequest: (listener) => {
+    const handler = (_e: IpcRendererEvent, request: ApprovalRequest) => listener(request)
+    ipcRenderer.on('approval:request', handler)
+    return () => ipcRenderer.removeListener('approval:request', handler)
+  },
+  onApprovalCleared: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string) => listener(id, sessionId)
+    ipcRenderer.on('approval:cleared', handler)
+    return () => ipcRenderer.removeListener('approval:cleared', handler)
   },
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),

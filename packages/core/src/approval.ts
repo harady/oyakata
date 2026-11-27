@@ -1,0 +1,122 @@
+// Answering Claude Code's permission prompts from the chat view.
+//
+// Claude Code calls its `PermissionRequest` hook at the same moment it shows
+// the permission dialog in the terminal, and takes whichever answer comes
+// first: the hook's reply or a key pressed in the terminal (checked against
+// Claude Code 2.1). So the app holds the hook's HTTP request open while the
+// chat shows the question, and replies when the user clicks. If the user
+// answers in the terminal instead, the app later replies `{}` (no decision),
+// which Claude Code ignores because the prompt is already settled.
+
+import { toolSummary } from './chat.ts'
+
+/** One of Claude Code's own suggestions, such as "allow this command from now on". */
+export interface PermissionSuggestion {
+  label: string
+  /** Sent back unchanged as an `updatedPermissions` entry. */
+  update: Record<string, unknown>
+}
+
+export interface ApprovalRequest {
+  id: string
+  sessionId: string
+  toolName: string
+  /** One line, as in the chat's tool rows. */
+  summary: string
+  /** The full command, file or input the agent wants to use. */
+  detail: string
+  suggestions: PermissionSuggestion[]
+  /** Tools whose prompt is more than a yes or no (a question, a plan), answered in the terminal. */
+  answerInTerminal: boolean
+}
+
+export type ApprovalAnswer =
+  | { behavior: 'allow'; suggestion?: number }
+  | { behavior: 'deny' }
+
+/** Tools whose prompt asks for more than a yes or no. */
+const TERMINAL_ONLY_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
+const DETAIL_LIMIT = 4000
+const MAX_SUGGESTIONS = 2
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+const MODE_LABELS: Record<string, string> = {
+  acceptEdits: 'Yes, and auto-accept edits',
+  bypassPermissions: 'Yes, and stop asking',
+  plan: 'Yes, and switch to plan mode',
+  default: 'Yes, and ask every time',
+}
+
+/** A button label for one of Claude Code's suggestions, or null for kinds the app does not offer. */
+export function suggestionLabel(update: Record<string, unknown>): string | null {
+  if (update.type === 'setMode' && typeof update.mode === 'string') {
+    return MODE_LABELS[update.mode] ?? `Yes, and switch to ${update.mode}`
+  }
+  if (update.type === 'addRules' && update.behavior === 'allow' && Array.isArray(update.rules)) {
+    const rules = update.rules
+      .filter(isRecord)
+      .map((r) => (typeof r.ruleContent === 'string' && r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName ?? '')))
+      .filter(Boolean)
+    if (!rules.length) return null
+    const where = update.destination === 'session' ? ' this session' : ''
+    return `Yes, and don't ask again${where} for ${rules.join(', ')}`
+  }
+  if (update.type === 'addDirectories' && Array.isArray(update.directories)) {
+    return `Yes, and allow ${update.directories.filter((d) => typeof d === 'string').join(', ')}`
+  }
+  return null
+}
+
+function detailOf(input: Record<string, unknown>): string {
+  let text: string
+  if (typeof input.command === 'string') text = input.command
+  // A new file: what goes in it (the path is in the summary).
+  else if (typeof input.content === 'string' && typeof input.file_path === 'string') text = input.content
+  // An edit: the lines taken out and put in, as in a diff.
+  else if (typeof input.old_string === 'string' && typeof input.new_string === 'string') {
+    const lines = (s: string, mark: string) => s.split('\n').map((l) => `${mark} ${l}`).join('\n')
+    text = `${lines(input.old_string, '-')}\n${lines(input.new_string, '+')}`
+  } else if (typeof input.file_path === 'string' && Object.keys(input).length === 1) text = input.file_path
+  else text = JSON.stringify(input, null, 2)
+  return text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text
+}
+
+/** Reads a `PermissionRequest` hook payload. Returns null for anything else. */
+export function parsePermissionRequest(id: string, sessionId: string, body: unknown): ApprovalRequest | null {
+  if (!isRecord(body) || typeof body.tool_name !== 'string') return null
+  if (body.hook_event_name !== undefined && body.hook_event_name !== 'PermissionRequest') return null
+  const input = isRecord(body.tool_input) ? body.tool_input : {}
+  const suggestions: PermissionSuggestion[] = []
+  for (const s of Array.isArray(body.permission_suggestions) ? body.permission_suggestions : []) {
+    if (!isRecord(s) || suggestions.length >= MAX_SUGGESTIONS) continue
+    const label = suggestionLabel(s)
+    if (label) suggestions.push({ label, update: s })
+  }
+  return {
+    id,
+    sessionId,
+    toolName: body.tool_name,
+    summary: toolSummary(body.tool_name, input),
+    detail: detailOf(input),
+    suggestions,
+    answerInTerminal: TERMINAL_ONLY_TOOLS.has(body.tool_name),
+  }
+}
+
+/**
+ * The hook's reply body. `null` means no decision: Claude Code keeps its own
+ * prompt. A declined request tells the agent the user said no.
+ */
+export function permissionReply(request: ApprovalRequest, answer: ApprovalAnswer | null): string {
+  if (!answer || request.answerInTerminal) return '{}'
+  if (answer.behavior === 'deny') {
+    return JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'The user declined this in Oyakata.' } },
+    })
+  }
+  const decision: Record<string, unknown> = { behavior: 'allow' }
+  const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
+  if (picked) decision.updatedPermissions = [picked.update]
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } })
+}

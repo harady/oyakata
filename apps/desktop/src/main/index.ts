@@ -20,11 +20,13 @@ import {
   cleanCommand,
   hasLaunchOptions,
   sessionEnv,
+  type ApprovalAnswer,
   type VendorId,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { checkAgent } from './agentCheck'
 import { unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { restartToUpdate, startUpdater, updateStatus } from './updater'
@@ -84,6 +86,9 @@ function sessionHooksDir(sessionId: string): string {
 
 const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
 
+/** Claude Code sessions, whose permission prompts the chat view can answer. */
+const claudeSessions = new Set<string>()
+
 /** Vendors whose status is estimated from terminal activity when there are no hooks. */
 const AGENT_VENDORS = new Set(['claude', 'codex', 'grok', 'antigravity'])
 
@@ -107,6 +112,7 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     const file = join(dir, 'claude-settings.json')
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, JSON.stringify(claudeHookSettings(endpoint), null, 2), 'utf8')
+    claudeSessions.add(req.sessionId)
     return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks' }
   }
   if (req.vendor === 'codex') {
@@ -252,6 +258,8 @@ function registerIpc(): void {
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
         statusSources.delete(req.sessionId)
+        claudeSessions.delete(req.sessionId)
+        releaseSession(req.sessionId)
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
         send('pty:exit', req.sessionId, exitCode)
@@ -263,6 +271,10 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.handle('approval:pending', () => pendingApprovals())
+  ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
+  // Escape or Ctrl+C in the terminal declined the prompt there.
+  ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => ptys.get(sessionId)?.write(data))
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
     try {
@@ -275,6 +287,8 @@ function registerIpc(): void {
     ptys.get(sessionId)?.kill()
     ptys.delete(sessionId)
     statusSources.delete(sessionId)
+    claudeSessions.delete(sessionId)
+    releaseSession(sessionId)
     removeHookSettings(sessionId)
     stopWatchingCodexSession(sessionId)
   })
@@ -354,7 +368,13 @@ app.whenReady().then(async () => {
     hookServer = await startHookServer((event: AgentEvent) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
+      // The session moved on, so a prompt still open in the chat was answered in the terminal.
+      if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       send('agent:event', event)
+    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone))
+    onApprovals({
+      request: (request) => send('approval:request', request),
+      cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
     })
   } catch (err) {
     // Sessions still run; they just report no status beyond running and exited.
@@ -372,6 +392,7 @@ app.on('before-quit', () => {
   if (!isFirstInstance) return
   for (const p of ptys.values()) p.kill()
   ptys.clear()
+  releaseAll()
   hookServer?.close()
   stopAllCodexWatches()
   unwatchAllChats()

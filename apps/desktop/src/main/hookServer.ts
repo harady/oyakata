@@ -22,7 +22,14 @@ export interface HookServer {
   close(): void
 }
 
-export async function startHookServer(onEvent: (event: AgentEvent) => void): Promise<HookServer> {
+/**
+ * Holds a Claude Code permission request until the user answers in the chat.
+ * Returns false when it does not hold it; the request is then answered at
+ * once with no decision. `gone` is called if Claude Code hangs up first.
+ */
+export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: string) => void, gone: (cb: () => void) => void) => boolean
+
+export async function startHookServer(onEvent: (event: AgentEvent) => void, holdPermission?: PermissionHolder): Promise<HookServer> {
   const secret = randomBytes(16).toString('hex')
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -41,15 +48,28 @@ export async function startHookServer(onEvent: (event: AgentEvent) => void): Pro
       if (body.length > MAX_BODY) tooBig = true
     })
     req.on('end', () => {
-      // An empty 2xx response tells the agent the hook made no decision.
-      res.writeHead(204).end()
-      if (tooBig) return
       let payload: unknown = null
       try {
-        payload = JSON.parse(body)
+        if (!tooBig) payload = JSON.parse(body)
       } catch {
         // Fall back to the event name in the URL.
       }
+      const held =
+        !tooBig &&
+        url.searchParams.get('event') === 'PermissionRequest' &&
+        !!holdPermission?.(
+          sessionId,
+          payload,
+          (reply) => {
+            if (!res.writableEnded && !res.destroyed) res.writeHead(200, { 'content-type': 'application/json' }).end(reply)
+          },
+          (cb) => res.on('close', () => {
+            if (!res.writableEnded) cb()
+          }),
+        )
+      // An empty 2xx response tells the agent the hook made no decision.
+      if (!held) res.writeHead(204).end()
+      if (tooBig) return
       const event = parseClaudeHookPayload(url.searchParams.get('event'), payload)
       if (!event) return
       const notification = url.searchParams.get('notification')

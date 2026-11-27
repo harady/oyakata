@@ -6,7 +6,17 @@
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { reduceChat, vendorById, type ChatEntry, type ChatItem, type ChatTool, type Session, type SessionStatus } from '@oyakata/core'
+import {
+  reduceChat,
+  vendorById,
+  type ApprovalRequest,
+  type ChatEntry,
+  type ChatItem,
+  type ChatTool,
+  type Session,
+  type SessionStatus,
+} from '@oyakata/core'
+import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
@@ -158,6 +168,7 @@ function Composer(props: { session: Session; status: SessionStatus; onShowTermin
   const ref = useRef<HTMLTextAreaElement>(null)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
+  const approval = approvals.useApproval(session.id)
 
   useLayoutEffect(() => {
     const el = ref.current
@@ -183,15 +194,19 @@ function Composer(props: { session: Session; status: SessionStatus; onShowTermin
 
   return (
     <div className="composer">
-      {status === 'needs-approval' && (
-        <div className="composer-note ask" role="status">
-          <span>! {label} is asking for your approval. Answer it in the terminal.</span>
-          <button className="mini" onClick={props.onShowTerminal}>
-            Show terminal
-          </button>
-        </div>
+      {approval && !approval.answerInTerminal ? (
+        <ApprovalCard request={approval} label={label} onShowTerminal={props.onShowTerminal} />
+      ) : (
+        status === 'needs-approval' && (
+          <div className="composer-note ask" role="status">
+            <span>! {label} is asking for your approval. Answer it in the terminal.</span>
+            <button className="mini" onClick={props.onShowTerminal}>
+              Show terminal
+            </button>
+          </div>
+        )
       )}
-      {status === 'working' && (
+      {status === 'working' && !approval && (
         <div className="composer-note work" role="status">
           <span>◐ Working…</span>
           <button className="mini" title="Press Esc in the agent: stops the current turn" onClick={() => terminals.sendEscape(session.id)}>
@@ -218,6 +233,50 @@ function Composer(props: { session: Session; status: SessionStatus; onShowTermin
         />
         <button className="primary send" disabled={!running || !text.trim()} onClick={send} aria-label="Send">
           ↑
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A permission prompt, answered from the chat as in the Claude desktop app.
+ * The same prompt is in the terminal; whichever is answered first counts.
+ */
+function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {
+  const { request, label } = props
+  const [busy, setBusy] = useState(false)
+  const reply = (a: Parameters<typeof approvals.answer>[1]) => {
+    setBusy(true)
+    void approvals.answer(request, a).finally(() => setBusy(false))
+  }
+  const oneLine = request.detail === request.summary
+  return (
+    <div className="approval" role="alertdialog" aria-label={`${label} asks to use ${request.toolName}`}>
+      <div className="approval-head">
+        <span className="approval-mark" aria-hidden>
+          !
+        </span>
+        <span>
+          {label} wants to use <b>{request.toolName}</b>
+          {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
+        </span>
+      </div>
+      {request.detail && <pre className="approval-detail">{request.detail}</pre>}
+      <div className="approval-actions">
+        <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
+          Yes
+        </button>
+        {request.suggestions.map((s, i) => (
+          <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
+            {s.label}
+          </button>
+        ))}
+        <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
+          No
+        </button>
+        <button className="link approval-terminal" onClick={props.onShowTerminal}>
+          Show terminal
         </button>
       </div>
     </div>

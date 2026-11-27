@@ -53,6 +53,8 @@ export type StatusEvent =
    * is the only sign that the agent stopped and is back at its input box.
    */
   | { kind: 'user-interrupt' }
+  /** The user answered a permission prompt from the chat; the agent carries on. */
+  | { kind: 'approval-answered' }
   /**
    * Terminal activity, for vendors without hooks: `prompt` when the user
    * presses Enter, `quiet` when the output has stopped for a while.
@@ -80,6 +82,7 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
   if (event.kind === 'user-interrupt') {
     return prev === 'needs-approval' || prev === 'working' ? 'waiting' : prev
   }
+  if (event.kind === 'approval-answered') return prev === 'needs-approval' ? 'working' : prev
   if (event.kind === 'activity') {
     if (event.activity === 'prompt') return prev === 'needs-approval' ? prev : 'working'
     return prev === 'working' ? 'quiet' : prev

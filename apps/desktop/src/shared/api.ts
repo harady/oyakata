@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentHookEvent, ChatEntry, ModelChoice, SignInState, VendorId } from '@oyakata/core'
+import type { AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ModelChoice, SignInState, VendorId } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, and the models it offers. */
 export interface AgentCheck {
@@ -73,6 +73,14 @@ export interface OyakataApi {
   unwatchChat(sessionId: string): void
   /** New chat entries; `reset` means start over with these (the first read, or the file was replaced). */
   onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean) => void): () => void
+  /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */
+  pendingApprovals(): Promise<ApprovalRequest[]>
+  /** Answers a permission prompt from the chat. False when it was already answered elsewhere. */
+  answerApproval(id: string, answer: ApprovalAnswer): Promise<boolean>
+  /** The prompt was declined in the terminal (Escape): stop holding it. */
+  releaseApprovals(sessionId: string): void
+  onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
+  onApprovalCleared(listener: (id: string, sessionId: string) => void): () => void
   spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void

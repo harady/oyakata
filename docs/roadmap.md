@@ -107,19 +107,28 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Each agent keeps its own color, and it appears only around that agent's pane: a 3 px strip along the top, the frame when the pane has focus, the vendor tag, the options chip, and the vendor name in the sidebar. With several agents side by side, each can be told apart at a glance, and the frame shows which one keystrokes go to.
 - The colors are CSS variables (`--v-<vendor>`, `--v-<vendor>-soft`) in `styles.css`, set per element with `data-vendor`.
 
+## Done (approvals in the chat view, Claude Code)
+
+- When Claude Code asks for permission, the chat shows the question above the message box: the tool, what it works on (the command, the new file's text, or an edit as removed and added lines), and **Yes**, Claude Code's own suggestions (such as **Yes, and auto-accept edits** or **Yes, and don't ask again for …**) and **No**, as the terminal prompt offers them.
+- How it works (`packages/core/src/approval.ts`, `apps/desktop/src/main/approvals.ts`): Claude Code calls its `PermissionRequest` hook at the same moment it shows the prompt in the terminal, and takes whichever answer comes first. The app keeps the hook's HTTP request open while the chat shows the question and replies with the decision when the user clicks. Checked against the real Claude Code 2.1: the prompt shows in the terminal while the hook waits; an answer in the terminal or from the hook settles it; a hook answer still counts after more than two minutes.
+- Answering in the terminal still works. The chat lets go of the question when the session moves on (`PostToolUse`, `Stop`, a new prompt and similar), when Escape or Ctrl+C is pressed in the terminal, when the session stops, or after nine minutes (the hook's own timeout is ten), replying with no decision.
+- Questions and plans (`AskUserQuestion`, `ExitPlanMode`) are more than a yes or no, so they are still answered in the terminal.
+- Not offered: answering with a changed input, or a reason for declining. A declined request tells the agent "The user declined this in Oyakata."
+- `e2e/chat.e2e.mjs` has the stand-in agent ask through the real hook and checks Yes with a suggestion, No, and answering in the terminal instead. Also checked once by hand against the real Claude Code (haiku): Yes from the chat created the file.
+
 ## Next, in order
 
-1. **Approvals in the chat view.** Answer Claude Code's permission prompts from the chat (Approve, Decline), likely through its `PermissionRequest` hook, as Orca does for terminal sessions.
-2. **Chat view for Codex**, through its own session files or `codex app-server`.
-3. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-4. **Handoff between vendors** (req 7).
-5. **Code signing** for the installer, before inviting other users.
+1. **Chat view for Codex**, through its own session files or `codex app-server`.
+2. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+3. **Handoff between vendors** (req 7).
+4. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 
 - Chat view: an answer appears block by block as Claude Code saves it, not word by word.
 - Chat view: a new Claude Code session gets its conversation ID with its first message, so its chat fills in from then on. The file's format is Claude Code's own and undocumented; a line that cannot be read is skipped.
-- Chat view: approvals, `/` commands with menus and other interactive prompts are answered in the terminal for now.
+- Chat view: questions (`AskUserQuestion`), plans, `/` commands with menus and other interactive prompts are answered in the terminal for now.
+- Chat view: a prompt declined in the terminal with the arrow keys and Enter (not Escape) sends no hook, so the question can stay in the chat until the agent moves on. Clicking it then changes nothing.
 
 - With the Dark theme, the window shows the light background for a moment while it opens, before the saved settings are read.
 

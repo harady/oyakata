@@ -45,6 +45,7 @@ export type SessionView = 'terminal' | 'chat'
 
 export * from './status.ts'
 export * from './chat.ts'
+export * from './approval.ts'
 export * from './claudeHooks.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'

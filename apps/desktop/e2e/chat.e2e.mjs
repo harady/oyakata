@@ -38,7 +38,7 @@ writeFileSync(template, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 const at = Math.max(args.indexOf('--session-id'), args.indexOf('--resume'))
@@ -50,9 +50,40 @@ if (!existsSync(file)) copyFileSync(process.env.OYAKATA_E2E_HISTORY, file)
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 let n = 0
 let buf = ''
+// The app's hooks, from the settings file it passes with --settings.
+const settingsAt = args.indexOf('--settings')
+const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks : {}
+const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
+const post = (name, body) =>
+  fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) })
+const say = (text) => appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'text', text }] } }) + '\\n')
+// 'write <name>' asks for permission like Claude Code: the terminal prompt and the hook at the same time.
+let asking = false
+async function ask(name) {
+  asking = true
+  process.stdout.write('Do you want to create ' + name + '? 1. Yes 2. No\\r\\n')
+  const res = await post('PermissionRequest', {
+    tool_name: 'Write',
+    tool_input: { file_path: name, content: 'hello' },
+    permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+  })
+  const text = await res.text()
+  if (!asking) return // answered in the terminal first; a late reply is ignored, as Claude Code does
+  asking = false
+  const d = text ? JSON.parse(text).hookSpecificOutput?.decision : undefined
+  const how = d ? d.behavior + (d.updatedPermissions ? ' with ' + d.updatedPermissions[0].mode : '') : 'none'
+  say('Decision for ' + name + ': ' + how)
+  process.stdout.write('decision: ' + how + '\\r\\n')
+}
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
+  if (asking && d === '1') {
+    asking = false
+    say('Decision: answered in the terminal')
+    void post('PostToolUse', { tool_name: 'Write' })
+    return
+  }
   buf += d
   let i
   while ((i = buf.search(/[\\r\\n]/)) >= 0) {
@@ -60,6 +91,10 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    if (text.startsWith('write ')) {
+      void ask(text.slice(6))
+      continue
+    }
     n++
     const lines = [
       { type: 'user', uuid: 'u' + n, message: { role: 'user', content: text } },
@@ -148,7 +183,42 @@ try {
   const reached = await page
     .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('got: Please summarize the roadmap'), null, { timeout: 5_000 })
     .then(() => true, () => false)
-  check('the agent got the message in its terminal, which is redrawn', reached)
+  check('the agent got the message in its terminal, which is redrawn', reached, reached ? '' : await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(0, 300)))
+
+  await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()
+  // A permission prompt, answered from the chat.
+  const card = chat.locator('.approval')
+  await box.fill('write notes.md')
+  await box.press('Enter')
+  await card.waitFor({ timeout: 15_000 })
+  check('a permission prompt shows in the chat with the tool, the file and what goes in it', (await card.innerText()).includes('Write — notes.md') && (await card.locator('.approval-detail').innerText()) === 'hello')
+  check('Claude Code’s own suggestion is offered', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|Show terminal')
+  await shot('chat-4-approval.png')
+  await card.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
+  await chat.getByText('Decision for notes.md: allow with acceptEdits').waitFor({ timeout: 10_000 })
+  check('Yes with the suggestion reaches the agent', true)
+  check('the prompt goes away once answered', (await card.count()) === 0)
+
+  await box.fill('write draft.md')
+  await box.press('Enter')
+  await card.waitFor({ timeout: 15_000 })
+  await card.getByRole('button', { name: 'No', exact: true }).click()
+  await chat.getByText('Decision for draft.md: deny').waitFor({ timeout: 10_000 })
+  check('No declines it', (await card.count()) === 0)
+
+  // Answered in the terminal instead: the chat lets go of the question.
+  await box.fill('write later.md')
+  await box.press('Enter')
+  await card.waitFor({ timeout: 15_000 })
+  await page.locator('.view-switch').getByRole('radio', { name: 'Terminal' }).click()
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('1')
+  await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()
+  await chat.getByText('Decision: answered in the terminal').waitFor({ timeout: 10_000 })
+  const gone = await card.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false)
+  check('a prompt answered in the terminal leaves the chat', gone)
+  await page.waitForTimeout(500)
+  check('and the late reply from the app changes nothing', !(await chat.innerText()).includes('Decision for later.md'))
 
   // Dark theme, for the report.
   await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()

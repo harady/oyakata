@@ -20,6 +20,9 @@ export const CLAUDE_STATUS_HOOKS = [
   'SessionEnd',
 ] as const
 
+/** Seconds Claude Code waits for an answer from the chat. The app gives up a minute earlier. */
+export const PERMISSION_HOOK_TIMEOUT_S = 600
+
 /** Events that take a tool-name matcher. */
 const MATCHER_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse', 'PermissionRequest'])
 
@@ -32,7 +35,9 @@ export function claudeHookSettings(endpoint: string): { hooks: Record<string, un
   const hooks: Record<string, unknown[]> = {}
   for (const name of CLAUDE_STATUS_HOOKS) {
     const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}event=${name}`
-    const entry: Record<string, unknown> = { hooks: [{ type: 'http', url, timeout: 5 }] }
+    // The app holds a permission request open while the chat shows it (see approval.ts).
+    const timeout = name === 'PermissionRequest' ? PERMISSION_HOOK_TIMEOUT_S : 5
+    const entry: Record<string, unknown> = { hooks: [{ type: 'http', url, timeout }] }
     if (MATCHER_EVENTS.has(name)) entry.matcher = '*'
     hooks[name] = [entry]
   }
