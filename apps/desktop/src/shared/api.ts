@@ -1,7 +1,18 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentHookEvent, VendorId } from '@oyakata/core'
+import type { AgentHookEvent, ModelChoice, SignInState, VendorId } from '@oyakata/core'
+
+/** Whether a vendor CLI is installed and signed in, and the models it offers. */
+export interface AgentCheck {
+  vendor: VendorId
+  command: string
+  /** null when it could not be told (no command, or the check timed out). */
+  installed: boolean | null
+  signIn: SignInState
+  models: ModelChoice[]
+  detail?: string
+}
 
 export interface SpawnRequest {
   sessionId: string
@@ -53,6 +64,8 @@ export interface OyakataApi {
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>
+  /** Installed and signed in? Cached until `force`. */
+  checkAgent(vendor: VendorId, command: string, force?: boolean): Promise<AgentCheck>
   spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void

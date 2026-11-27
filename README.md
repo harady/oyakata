@@ -4,7 +4,7 @@
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> Status: early foundation (v0.0.3). Installs on Windows and updates itself. You can open sessions in any folder, split the window freely (drag borders, drop sessions on pane edges) and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Chat view and usage are not built yet.
+> Status: early foundation (v0.0.4). Installs on Windows and updates itself. You can open sessions in any folder, split the window freely (drag borders, drop sessions on pane edges) and switch workbenches without stopping them. Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity. Claude Code and Codex sessions resume their conversation after a restart. Each new session can start with a chosen model and effort, and the app shows whether each vendor CLI is installed and signed in. Chat view and usage are not built yet.
 
 ## Why
 
@@ -68,7 +68,7 @@ pnpm test         # unit tests
 pnpm typecheck
 pnpm build
 pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
-pnpm e2e          # drive a build through the layout with Playwright (run pnpm build first)
+pnpm e2e          # drive a build through the layout and launch options with Playwright (run pnpm build first)
 ```
 
 `pnpm e2e` runs the app off screen: no window appears, focus is never taken and the real mouse is not used, so it can run while you work. Screenshots go to `.scratch/e2e/`.

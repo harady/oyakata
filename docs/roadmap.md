@@ -55,16 +55,32 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - State saved by earlier versions (fixed grids) is converted on load. A layout that cannot be read is replaced by an empty two-pane layout; the sessions are kept.
 - `pnpm e2e` drives a build with Playwright, off screen (`OYAKATA_HIDDEN=1`), and checks: an old 2×2 grid was converted, a border drag moves it by the dragged distance, Split down, a sidebar drop on the right edge, a header drop in the middle (swap) and closing two empty panes give the expected trees, every pane keeps its terminal, the window never takes focus, and the layout comes back after a restart.
 
+## Done (vendor launch options, req 11)
+
+- The new session form has **Model** and **Effort** for each agent vendor (`packages/core/src/launch.ts`, unit tested). Both start on **Default**, which passes nothing, so the vendor's own configuration decides, as when the CLI is started by hand. The choice is stored with the session, shown on its pane header (for example `opus · high`) and passed again on every start, resumes included. Change the model inside a running agent with its own `/model`.
+  - Claude Code: `--model`, `--effort` (low, medium, high, xhigh, max). Models offered: the aliases `fable`, `opus`, `sonnet`, `haiku`, which always mean the latest of each.
+  - Codex: `-m`, `-c model_reasoning_effort=<level>`. Models and each model's effort levels come from the list Codex keeps for its own picker (`$CODEX_HOME/models_cache.json`).
+  - Grok Build: `-m`, `--reasoning-effort`. Models and levels from `$GROK_HOME/models_cache.json`.
+  - Antigravity: `--model`, `--effort`, taken from its documentation; not yet run against a real `agy`.
+  - Any other model ID can be typed. Values must be plain IDs (letters, digits and `. _ - : / @ [ ]`) and are quoted for the shell; anything else is dropped, also when state is loaded.
+  - Claude Code 2.1, Codex 0.172 and Grok 1.0 were checked to accept these flags.
+- Signed-out detection: the form shows, for the chosen agent, whether its CLI was found and is signed in, from read-only commands run in the same shell as the sessions: `claude auth status`, `codex login status` and `grok models` (which starts with "You are logged in with ..."). Antigravity has no such command, so only whether `agy` is found is checked. Anything unexpected is shown as "could not be checked", never as signed out. Results are kept until **Check again**.
+- **Settings** (top bar) has a first group, **Agents**: the command each vendor starts with, as typed in a terminal (empty means the default: `claude`, `codex`, `grok`, `agy`), with the same signed-in line. The Antigravity CLI is `agy` per its documentation; another program can also be called `agy` (the Antigravity editor's launcher), which is one reason the command can be changed.
+- `pnpm e2e` also runs `e2e/launch.e2e.mjs`: the four agents are listed in Settings with their sign-in lines, a missing command is reported as not found and saved, Escape closes Settings, Claude Code offers its aliases, and a session started with `opus` and `high` shows `opus · high` and starts with `--model opus --effort high` (read back from a command that only prints its arguments, so no agent runs).
+
 ## Next, in order
 
-1. **Vendor launch options** (req 11). Model and effort per session, signed-out detection, a configurable command per vendor (the Antigravity command name needs to be confirmed).
-2. **Settings screen** (req 10). Short, grouped, no JSON editing.
-3. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
-4. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-5. **Handoff between vendors** (req 7).
-6. **Code signing** for the installer, before inviting other users.
+1. **Settings screen** (req 10). Short, grouped, no JSON editing. The Agents group exists; add the rest (for example appearance and defaults for new sessions).
+2. **Chat view** (req 4), starting with Claude via `--output-format stream-json`, then Codex via `codex app-server`.
+3. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+4. **Handoff between vendors** (req 7).
+5. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
+
+- Launch options: a session's model and effort can only be chosen when it is created. To change them later, use the agent's own `/model`, which lasts until the next restart, when the stored choice is passed again.
+- Launch options: a configured command that is a path with spaces needs PowerShell's call operator on Windows, for example `& 'C:\Tools\my agent\claude.exe'`.
+- The sign-in check starts the user's shell with its profile, like the sessions do, so a slow profile makes it slow (it gives up after 20 seconds).
 
 - Status only covers sessions started by the app. Running `claude` or `codex` by hand inside a Shell session reports nothing.
 - Codex: `-c` options make Codex run without its shared background server, and it shows a startup warning saying so (`f2` in Codex lists it). The session works as usual.

@@ -1,0 +1,288 @@
+// Vendor launch options: the command each vendor starts with, the model and
+// effort chosen for a session, and signed-out detection.
+//
+// Every option is optional. Leaving the model or effort on "default" passes
+// nothing, so the vendor's own configuration decides, exactly as when the
+// CLI is started by hand.
+//
+//   Claude Code   --model <m>   --effort <e>                       (checked with 2.1)
+//   Codex         -m <m>        -c model_reasoning_effort=<e>      (checked with 0.172)
+//   Grok Build    -m <m>        --reasoning-effort <e>             (checked with 1.0)
+//   Antigravity   --model <m>   --effort <e>                       (from its docs; not yet run)
+
+import type { AppState, Session, VendorId } from './index.ts'
+import { vendorById } from './index.ts'
+import { quoteShellArg } from './claudeHooks.ts'
+
+export interface LaunchOptions {
+  /** Model ID or alias, passed to the vendor as is. */
+  model?: string
+  /** Reasoning effort level. */
+  effort?: string
+}
+
+export interface ModelChoice {
+  id: string
+  label: string
+  /** Effort levels this model accepts, when the vendor says. */
+  efforts?: string[]
+  /** The vendor's default effort for this model. */
+  defaultEffort?: string
+}
+
+interface LaunchSpec {
+  modelArgs: (model: string) => string[]
+  effortArgs: (effort: string) => string[]
+  /** Effort levels offered when the model's own list is not known. */
+  efforts: string[]
+  /** Models offered before (or instead of) the vendor's own list. */
+  models: ModelChoice[]
+}
+
+const LAUNCH_SPECS: Partial<Record<VendorId, LaunchSpec>> = {
+  claude: {
+    modelArgs: (m) => ['--model', m],
+    effortArgs: (e) => ['--effort', e],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    // Aliases always point at the latest model of each family.
+    models: [
+      { id: 'fable', label: 'Fable (latest)' },
+      { id: 'opus', label: 'Opus (latest)' },
+      { id: 'sonnet', label: 'Sonnet (latest)' },
+      { id: 'haiku', label: 'Haiku (latest)' },
+    ],
+  },
+  codex: {
+    modelArgs: (m) => ['-m', m],
+    // A bare word is not valid TOML, so Codex takes it as a plain string. This
+    // avoids double quotes, which PowerShell does not pass through reliably.
+    effortArgs: (e) => ['-c', `model_reasoning_effort=${e}`],
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    models: [],
+  },
+  grok: {
+    modelArgs: (m) => ['-m', m],
+    effortArgs: (e) => ['--reasoning-effort', e],
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+    models: [],
+  },
+  antigravity: {
+    modelArgs: (m) => ['--model', m],
+    effortArgs: (e) => ['--effort', e],
+    efforts: ['low', 'medium', 'high'],
+    models: [],
+  },
+}
+
+/** True when the vendor takes a model and an effort on its command line. */
+export function hasLaunchOptions(vendor: VendorId): boolean {
+  return vendor in LAUNCH_SPECS
+}
+
+/** Effort levels to offer for a vendor, or for one of its models when known. */
+export function effortChoices(vendor: VendorId, model?: ModelChoice): string[] {
+  if (model?.efforts?.length) return model.efforts
+  return LAUNCH_SPECS[vendor]?.efforts ?? []
+}
+
+/** Models known without asking the vendor (Claude Code's aliases). */
+export function builtInModels(vendor: VendorId): ModelChoice[] {
+  return LAUNCH_SPECS[vendor]?.models ?? []
+}
+
+/**
+ * Model and effort values end up on a command line. Only plain IDs are
+ * accepted: letters, digits and `. _ - : / @ [ ]` (as in `opus[1m]`).
+ */
+const OPTION_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,79}$/
+
+export function isValidOptionValue(value: unknown): value is string {
+  return typeof value === 'string' && OPTION_VALUE.test(value)
+}
+
+/** Keeps only valid, non-empty options. Returns undefined when nothing is left. */
+export function cleanLaunchOptions(raw: unknown): LaunchOptions | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const r = raw as { model?: unknown; effort?: unknown }
+  const out: LaunchOptions = {}
+  const model = typeof r.model === 'string' ? r.model.trim() : ''
+  const effort = typeof r.effort === 'string' ? r.effort.trim() : ''
+  if (isValidOptionValue(model)) out.model = model
+  if (isValidOptionValue(effort)) out.effort = effort
+  return out.model || out.effort ? out : undefined
+}
+
+/** Command-line arguments for a session's model and effort, quoted for its shell. */
+export function launchOptionArgs(vendor: VendorId, options: LaunchOptions | undefined, platform: string): string[] {
+  const spec = LAUNCH_SPECS[vendor]
+  const clean = cleanLaunchOptions(options)
+  if (!spec || !clean) return []
+  const args: string[] = []
+  if (clean.model) args.push(...spec.modelArgs(clean.model))
+  if (clean.effort) args.push(...spec.effortArgs(clean.effort))
+  return args.map((a) => (a.startsWith('-') ? a : quoteShellArg(a, platform)))
+}
+
+/** Short text for a session's options, for example "opus · high". Empty when all are default. */
+export function launchOptionsLabel(options: LaunchOptions | undefined): string {
+  const clean = cleanLaunchOptions(options)
+  return clean ? [clean.model, clean.effort].filter(Boolean).join(' · ') : ''
+}
+
+// --- The command each vendor starts with -----------------------------------
+
+export interface AppSettings {
+  /** Replaces a vendor's default command, for example a full path or a wrapper. */
+  commands?: Partial<Record<VendorId, string>>
+}
+
+/**
+ * A command the user typed for a vendor. It runs in their own shell, as if
+ * typed in a terminal, so it is only trimmed; line breaks are refused because
+ * they would start a second command.
+ */
+export function cleanCommand(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed || /[\r\n]/.test(trimmed)) return undefined
+  return trimmed
+}
+
+/** The command a vendor's sessions start with: the user's own, or the default. */
+export function vendorCommand(settings: AppSettings | undefined, vendor: VendorId): string {
+  if (vendor === 'shell') return ''
+  return cleanCommand(settings?.commands?.[vendor]) ?? vendorById(vendor).command
+}
+
+/** Sets (or with an empty value, resets) the command for a vendor. */
+export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
+  if (vendor === 'shell') return state
+  const commands = { ...state.settings?.commands }
+  const clean = cleanCommand(command)
+  if (clean && clean !== vendorById(vendor).command) commands[vendor] = clean
+  else delete commands[vendor]
+  return { ...state, settings: { ...state.settings, commands } }
+}
+
+/** Reads settings saved on disk, keeping only what is usable. */
+export function parseSettings(raw: unknown): AppSettings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { commands?: unknown }
+  const commands: Partial<Record<VendorId, string>> = {}
+  if (r.commands && typeof r.commands === 'object') {
+    for (const [vendor, value] of Object.entries(r.commands as Record<string, unknown>)) {
+      const clean = cleanCommand(value)
+      if (clean && hasLaunchOptions(vendor as VendorId)) commands[vendor as VendorId] = clean
+    }
+  }
+  return { commands }
+}
+
+/** Changes the model and effort a session starts with. Takes effect at its next start. */
+export function setLaunchOptions(state: AppState, sessionId: string, options: LaunchOptions): AppState {
+  const clean = cleanLaunchOptions(options)
+  return {
+    ...state,
+    sessions: state.sessions.map((s): Session => {
+      if (s.id !== sessionId) return s
+      const next: Session = { ...s }
+      if (clean) next.launch = clean
+      else delete next.launch
+      return next
+    }),
+  }
+}
+
+// --- Signed-out detection ---------------------------------------------------
+
+export type SignInState = 'signed-in' | 'signed-out' | 'unknown'
+
+/**
+ * The read-only subcommand that tells whether the vendor CLI is signed in, or
+ * null when the vendor has none (Antigravity signs in inside its TUI).
+ */
+export function signInCheckArgs(vendor: VendorId): string[] | null {
+  switch (vendor) {
+    case 'claude':
+      return ['auth', 'status']
+    case 'codex':
+      return ['login', 'status']
+    case 'grok':
+      // Grok has no status command; `models` starts with "You are logged in with ...".
+      return ['models']
+    default:
+      return null
+  }
+}
+
+/** Reads the output of `signInCheckArgs`. Anything unexpected is "unknown", never "signed out". */
+export function parseSignIn(vendor: VendorId, output: string): SignInState {
+  if (vendor === 'claude') {
+    const start = output.indexOf('{')
+    if (start === -1) return /not logged in|not signed in/i.test(output) ? 'signed-out' : 'unknown'
+    try {
+      const json = JSON.parse(output.slice(start, output.lastIndexOf('}') + 1)) as { loggedIn?: unknown }
+      if (json.loggedIn === true) return 'signed-in'
+      if (json.loggedIn === false) return 'signed-out'
+    } catch {
+      // Fall through.
+    }
+    return 'unknown'
+  }
+  if (vendor === 'codex' || vendor === 'grok') {
+    if (/not (logged|signed) in|(log|sign) ?in first|please (log|sign) ?in/i.test(output)) return 'signed-out'
+    if (/(logged|signed) in (using|with|as)/i.test(output)) return 'signed-in'
+  }
+  return 'unknown'
+}
+
+// --- Model lists the vendors keep on disk ----------------------------------
+
+/** Codex's `$CODEX_HOME/models_cache.json`: the models its own `/model` picker lists. */
+export function parseCodexModelsCache(text: string): ModelChoice[] {
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return []
+  }
+  const models = (json as { models?: unknown })?.models
+  if (!Array.isArray(models)) return []
+  return models
+    .filter((m) => m && typeof m === 'object' && m.visibility === 'list' && isValidOptionValue(m.slug))
+    .sort((a, b) => (Number(a.priority) || 0) - (Number(b.priority) || 0))
+    .map((m) => {
+      const efforts = Array.isArray(m.supported_reasoning_levels)
+        ? m.supported_reasoning_levels.map((l: { effort?: unknown }) => l?.effort).filter(isValidOptionValue)
+        : []
+      const choice: ModelChoice = { id: m.slug, label: typeof m.display_name === 'string' ? m.display_name : m.slug }
+      if (efforts.length) choice.efforts = efforts
+      if (isValidOptionValue(m.default_reasoning_level)) choice.defaultEffort = m.default_reasoning_level
+      return choice
+    })
+}
+
+/** Grok Build's `$GROK_HOME/models_cache.json`. */
+export function parseGrokModelsCache(text: string): ModelChoice[] {
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return []
+  }
+  const models = (json as { models?: unknown })?.models
+  if (!models || typeof models !== 'object') return []
+  const out: ModelChoice[] = []
+  for (const entry of Object.values(models as Record<string, { info?: Record<string, unknown> }>)) {
+    const info = entry?.info
+    if (!info || info.hidden === true || !isValidOptionValue(info.id)) continue
+    const choice: ModelChoice = { id: info.id, label: typeof info.name === 'string' ? info.name : info.id }
+    if (info.supports_reasoning_effort !== false && Array.isArray(info.reasoning_efforts)) {
+      const efforts = (info.reasoning_efforts as { value?: unknown }[]).map((e) => e?.value).filter(isValidOptionValue)
+      // Grok lists them from the highest down; offer them from the lowest up like the others.
+      if (efforts.length) choice.efforts = efforts.reverse()
+    }
+    if (isValidOptionValue(info.reasoning_effort)) choice.defaultEffort = info.reasoning_effort
+    out.push(choice)
+  }
+  return out
+}

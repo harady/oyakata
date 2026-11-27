@@ -12,6 +12,7 @@
 
 import type { AppState, Session, VendorId } from './index.ts'
 import { vendorById } from './index.ts'
+import { launchOptionArgs } from './launch.ts'
 import type { AgentHookEvent } from './status.ts'
 
 /** Vendor IDs end up in a shell command, so only plain UUID-like IDs are accepted. */
@@ -38,8 +39,19 @@ export interface LaunchPlan {
  * Decides how to start a session. `newId` is a fresh UUID, used only by vendors
  * that let the app choose the conversation ID up front.
  */
-export function planLaunch(session: Session, newId: string): LaunchPlan {
-  const base = vendorById(session.vendor).command
+export function planLaunch(
+  session: Session,
+  newId: string,
+  env: { command?: string; platform?: string } = {},
+): LaunchPlan {
+  const plan = planResume(session, newId, env.command ?? vendorById(session.vendor).command)
+  if (!plan.command) return plan
+  // Options go after `resume <id>` too: Codex takes them there as well.
+  const options = launchOptionArgs(session.vendor, session.launch, env.platform ?? 'linux')
+  return options.length ? { ...plan, command: [plan.command, ...options].join(' ') } : plan
+}
+
+function planResume(session: Session, newId: string, base: string): LaunchPlan {
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   switch (session.vendor) {
     case 'claude':

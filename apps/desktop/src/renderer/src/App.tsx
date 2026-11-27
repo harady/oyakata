@@ -12,6 +12,9 @@ import {
   findPane,
   folderName,
   GRID_PRESETS,
+  launchOptionsLabel,
+  vendorCommand,
+  type LaunchOptions,
   panesOf,
   parseState,
   removeSession,
@@ -38,6 +41,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
+import { LaunchOptionFields, SettingsDialog, SignInNote, useAgentCheck } from './agents'
 
 /** A session being dragged from the sidebar (no pane) or from a pane header. */
 interface DragSource {
@@ -75,6 +79,7 @@ export function App() {
         s.vendorSessionId ? [{ sessionId: s.id, vendorSessionId: s.vendorSessionId }] : [],
       ),
     )
+    terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
 
@@ -284,6 +289,7 @@ function TopBar(props: {
 }) {
   const { state, update } = props
   const [editing, setEditing] = useState<string | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
   const wb = activeWorkbench(state)
 
   return (
@@ -364,6 +370,10 @@ function TopBar(props: {
           </button>
         ))}
       </div>
+      <button className="settings-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
+        ⚙ Settings
+      </button>
+      {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
     </header>
   )
 }
@@ -371,7 +381,7 @@ function TopBar(props: {
 function Sidebar(props: {
   state: AppState
   statuses: Record<string, SessionStatus>
-  onCreate: (input: { vendor: VendorId; cwd: string; title?: string }) => void
+  onCreate: (input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions }) => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
   onDragStart: (id: string) => void
@@ -381,6 +391,11 @@ function Sidebar(props: {
   const [vendor, setVendor] = useState<VendorId>('claude')
   const [cwd, setCwd] = useState('')
   const [title, setTitle] = useState('')
+  // Kept per vendor, so switching the agent back and forth keeps what was picked.
+  const [launchByVendor, setLaunchByVendor] = useState<Partial<Record<VendorId, LaunchOptions>>>({})
+  const launch = launchByVendor[vendor] ?? {}
+  const command = vendorCommand(props.state.settings, vendor)
+  const { check } = useAgentCheck(creating ? vendor : 'shell', command)
 
   return (
     <aside className="sidebar">
@@ -390,7 +405,7 @@ function Sidebar(props: {
           onSubmit={(e) => {
             e.preventDefault()
             if (!cwd) return
-            props.onCreate({ vendor, cwd, title })
+            props.onCreate({ vendor, cwd, title, launch })
             setCreating(false)
             setTitle('')
           }}
@@ -405,6 +420,13 @@ function Sidebar(props: {
               ))}
             </select>
           </label>
+          <SignInNote vendor={vendor} command={command} check={check} />
+          <LaunchOptionFields
+            vendor={vendor}
+            check={check}
+            value={launch}
+            onChange={(value) => setLaunchByVendor((prev) => ({ ...prev, [vendor]: value }))}
+          />
           <label>
             Folder
             <button type="button" className="pick" onClick={() => void window.oyakata.pickFolder().then((p) => p && setCwd(p))}>
@@ -604,6 +626,11 @@ function Pane(props: {
             onDragEnd={props.onDragEnd}
           >
             <span className="vendor-tag">{vendorById(session.vendor).label}</span>
+            {launchOptionsLabel(session.launch) && (
+              <span className="launch-tag" title="Model and effort this session starts with">
+                {launchOptionsLabel(session.launch)}
+              </span>
+            )}
             <span className="p-title">{session.title}</span>
             <span className="p-folder" title={session.cwd}>
               {folderName(session.cwd)}

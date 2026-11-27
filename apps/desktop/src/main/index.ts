@@ -17,8 +17,12 @@ import {
   grokRelayScript,
   conversationIdFromHook,
   quoteShellArg,
+  cleanCommand,
+  hasLaunchOptions,
+  type VendorId,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
+import { checkAgent } from './agentCheck'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { restartToUpdate, startUpdater, updateStatus } from './updater'
@@ -198,6 +202,11 @@ function registerIpc(): void {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean) => {
+    if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [] }
+    return checkAgent(vendor, cleanCommand(command) ?? '', force)
   })
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest) => {

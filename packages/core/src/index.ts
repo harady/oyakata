@@ -35,6 +35,8 @@ export interface Session {
   createdAt: number
   /** The vendor's own conversation ID, used to resume after a restart. */
   vendorSessionId?: string
+  /** Model and effort the agent starts with. Unset means the vendor's own default. */
+  launch?: LaunchOptions
 }
 
 export * from './status.ts'
@@ -43,9 +45,11 @@ export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './resume.ts'
 export * from './layout.ts'
+export * from './launch.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { cleanLaunchOptions, parseSettings, type AppSettings, type LaunchOptions } from './launch.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -68,6 +72,8 @@ export interface AppState {
   sessions: Session[]
   workbenches: Workbench[]
   activeWorkbenchId: string
+  /** App-wide settings. Missing in state saved before v0.0.4. */
+  settings?: AppSettings
 }
 
 /** Quick arrangements offered in the top bar. */
@@ -133,7 +139,7 @@ export function arrangeGrid(state: AppState, workbenchId: string, cols: number, 
 
 export function addSession(
   state: AppState,
-  input: { vendor: VendorId; cwd: string; title?: string },
+  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions },
 ): { state: AppState; session: Session } {
   const session: Session = {
     id: newId('s'),
@@ -142,6 +148,8 @@ export function addSession(
     title: input.title?.trim() || defaultTitle(input.vendor, input.cwd),
     createdAt: Date.now(),
   }
+  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  if (launch) session.launch = launch
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeSession(l, session.id)), session }
 }
@@ -207,10 +215,14 @@ export function parseState(raw: unknown): AppState | null {
   if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
+  // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).map((x) => {
-    if (x.vendorSessionId === undefined || isValidVendorSessionId(x.vendorSessionId)) return x
-    const { vendorSessionId: _dropped, ...rest } = x
-    return rest
+    const { vendorSessionId, launch, ...rest } = x
+    const out: Session = rest
+    if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
+    const cleanLaunch = cleanLaunchOptions(launch)
+    if (cleanLaunch) out.launch = cleanLaunch
+    return out
   })
   const ids = new Set(sessions.map((x) => x.id))
   const workbenches = (s.workbenches as { id: string; name: string; layout: unknown }[]).map((w) => {
@@ -220,5 +232,6 @@ export function parseState(raw: unknown): AppState | null {
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
-  return { version: 2, sessions, workbenches, activeWorkbenchId }
+  const settings = parseSettings((raw as { settings?: unknown }).settings)
+  return { version: 2, sessions, workbenches, activeWorkbenchId, settings }
 }

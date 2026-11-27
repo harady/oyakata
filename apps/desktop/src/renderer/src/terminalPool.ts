@@ -12,6 +12,8 @@ import {
   conversationIdFromHook,
   nextStatus,
   planLaunch,
+  vendorCommand,
+  type AppSettings,
   type Session,
   type SessionStatus,
   type StatusEvent,
@@ -156,7 +158,10 @@ function ensure(session: Session): Entry {
 
 async function start(session: Session, e: Entry): Promise<void> {
   apply(session.id, { kind: 'spawned' })
-  const plan = planLaunch(session, crypto.randomUUID())
+  const plan = planLaunch(session, crypto.randomUUID(), {
+    command: vendorCommand(settingsSource(), session.vendor),
+    platform: window.oyakata.platform,
+  })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) e.term.write(`\x1b[90m[resuming the previous conversation]\x1b[0m\r\n`)
   const res = await window.oyakata.spawn({
@@ -218,6 +223,13 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   e.term.reset()
   const { vendorSessionId: _forgotten, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e)
+}
+
+let settingsSource: () => AppSettings | undefined = () => undefined
+
+/** Tells the pool where the app settings are (the command each vendor starts with). */
+export function setSettingsSource(source: () => AppSettings | undefined): void {
+  settingsSource = source
 }
 
 /** Tells the pool which vendor conversation ID each session has. */

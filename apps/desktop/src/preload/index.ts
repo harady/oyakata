@@ -14,6 +14,7 @@ const api: OyakataApi = {
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  checkAgent: (vendor, command, force) => ipcRenderer.invoke('agent:check', vendor, command, force === true),
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
