@@ -123,9 +123,9 @@ button { cursor: pointer; }
 .session { flex: 1; min-width: 0; text-align: left; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
 .session:hover { background: var(--panel); border-color: var(--line); }
 .s-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.s-meta { display: flex; gap: 6px; align-items: center; }
+.s-meta { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .s-shown { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vendor { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.vendor { color: var(--muted); font-size: 11px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .s-remove { border: 0; background: transparent; color: var(--muted); padding: 0 6px; border-radius: 6px; }
 .s-remove:hover { background: var(--panel); color: var(--ink); }
 
