@@ -83,7 +83,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 ## Done (settings screen, req 10)
 
 - **Settings** in the top bar opens a screen laid out like the Claude desktop app's settings: three groups on the left, one shown at a time on the right. Every change is saved at once; there is no Save button and no JSON to edit.
-  - **General**: Theme (Match the system, Light, Dark) and terminal text size (10 to 22 px). The theme covers the app, every terminal (shown or parked) and the window frame, scroll bars and native menus (Electron's `nativeTheme`). Dark uses the same warm palette as light.
+  - **General**: Theme (Match the system, Light, Dark) and terminal text size (10 to 22 px). The theme covers the app, every terminal (shown or parked) and the window frame, scroll bars and native menus (Electron's `nativeTheme`). Dark uses the same neutral palette as light.
   - **New sessions**: the agent the New session form starts with, and each agent's default model, effort and permission mode. The form starts from them each time it opens; they can still be changed there per session.
   - **Agents**: the command each agent starts with and whether it is installed and signed in (moved here unchanged).
 - Settings live in `packages/core/src/settings.ts` (unit tested). A value equal to the default is not stored, so a later change of a default reaches everyone who never picked one. Broken values in the saved file are dropped on load.
@@ -100,6 +100,12 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The message box: Enter sends, Shift+Enter starts a new line, and Enter while an input method is composing (Japanese, for example) only confirms the text. Above it: **Working…** with **Stop** (Esc to the agent), **Needs approval** with **Show terminal**, and a note when the agent is not running.
 - Sessions no longer inherit the markers of a Claude Code session the app was started from (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION` and similar), which turned conversation saving off. Settings such as `CLAUDE_CODE_USE_BEDROCK` are kept.
 - `e2e/chat.e2e.mjs` runs a stand-in agent that writes a conversation file and answers in its terminal. It checks the history (bubbles, image, tool call, table, bold), that subagent lines are left out, Shift+Enter, that a sent message reaches the agent and its answer appears once, and switching back to the terminal. Also checked once by hand against the real Claude Code 2.1 (haiku): a message typed in the chat was answered and shown.
+
+## Done (a palette that belongs to no agent)
+
+- The app is no longer tinted like any one vendor. The base is neutral gray, and the app's own controls (buttons, the selected workbench, links) use one indigo (`#1f4e8c`, `#7aa5e0` in dark), in both themes and in the terminals.
+- Each agent keeps its own color, and it appears only around that agent's pane: a 3 px strip along the top, the frame when the pane has focus, the vendor tag, the options chip, and the vendor name in the sidebar. With several agents side by side, each can be told apart at a glance, and the frame shows which one keystrokes go to.
+- The colors are CSS variables (`--v-<vendor>`, `--v-<vendor>-soft`) in `styles.css`, set per element with `data-vendor`.
 
 ## Next, in order
 

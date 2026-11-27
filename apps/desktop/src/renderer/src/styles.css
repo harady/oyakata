@@ -1,60 +1,81 @@
 :root {
-  --bg: #faf7f2;
+  --bg: #f5f6f8;
   --panel: #ffffff;
-  --side: #f4eee6;
-  --line: #e5dccf;
-  --ink: #2b2622;
-  --muted: #8a7f74;
-  --accent: #c2703d;
-  --accent-soft: #f6e6d8;
+  --side: #eceef2;
+  --line: #d9dde3;
+  --ink: #1f2328;
+  --muted: #687080;
+  --accent: #1f4e8c;
+  --accent-soft: #e2eaf6;
   --run: #2a5d9f;
   --run-soft: #e6effa;
   --done: #23784a;
   --done-soft: #e2f4e8;
-  --off: #8a7f74;
-  --off-soft: #efeae3;
+  --off: #687080;
+  --off-soft: #eceef2;
   --work: #6a4fb3;
   --work-soft: #eee8fa;
   --ask: #b3261e;
   --ask-soft: #fde4e1;
   --field: #ffffff;
-  --head: #fdfbf8;
+  --head: #f8f9fb;
   --on-accent: #ffffff;
-  --drop: rgba(194, 112, 61, .18);
-  --backdrop: rgba(43, 38, 34, .35);
+  --drop: rgba(31, 78, 140, .16);
+  --backdrop: rgba(31, 35, 40, .35);
   --shadow: rgba(0, 0, 0, .18);
+  /* Each agent's own color, used only on its pane's frame, tag and chip, so the app itself belongs to none of them. */
+  --v-claude: #c0632b;
+  --v-claude-soft: #fbe9dd;
+  --v-codex: #0f7f7a;
+  --v-codex-soft: #daf1ef;
+  --v-grok: #3f4652;
+  --v-grok-soft: #e4e6ea;
+  --v-antigravity: #4b55c8;
+  --v-antigravity-soft: #e5e7fa;
+  --v-shell: #687080;
+  --v-shell-soft: #eceef2;
   color-scheme: light;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   font-size: 13px;
   color: var(--ink);
 }
 
-/* The same warm palette at night. Set by the Theme setting, or by the system when it is "Match the system". */
+/* The same neutral palette at night. Set by the Theme setting, or by the system when it is "Match the system". */
 :root[data-theme='dark'] {
-  --bg: #1d1a17;
-  --panel: #252220;
-  --side: #2a2622;
-  --line: #3e3832;
-  --ink: #ece4da;
-  --muted: #a69b8e;
-  --accent: #df9461;
-  --accent-soft: #4a3325;
+  --bg: #15171b;
+  --panel: #1c1f24;
+  --side: #1f2227;
+  --line: #31353c;
+  --ink: #e4e7eb;
+  --muted: #9aa2ad;
+  --accent: #7aa5e0;
+  --accent-soft: #1d2b40;
   --run: #86b4f0;
   --run-soft: #1f2c3e;
   --done: #72c79a;
   --done-soft: #1c3327;
-  --off: #a69b8e;
-  --off-soft: #34302b;
+  --off: #9aa2ad;
+  --off-soft: #2a2e34;
   --work: #b8a2f2;
   --work-soft: #2d2641;
   --ask: #f2897f;
   --ask-soft: #46231f;
-  --field: #1d1a17;
-  --head: #2a2622;
-  --on-accent: #1a1613;
-  --drop: rgba(223, 148, 97, .22);
+  --field: #15171b;
+  --head: #202329;
+  --on-accent: #0f1114;
+  --drop: rgba(122, 165, 224, .2);
   --backdrop: rgba(0, 0, 0, .55);
   --shadow: rgba(0, 0, 0, .5);
+  --v-claude: #e8925c;
+  --v-claude-soft: #3d2a1d;
+  --v-codex: #4cc2bb;
+  --v-codex-soft: #173431;
+  --v-grok: #b7bfca;
+  --v-grok-soft: #2c3138;
+  --v-antigravity: #9aa2f2;
+  --v-antigravity-soft: #25284a;
+  --v-shell: #9aa2ad;
+  --v-shell-soft: #2a2e34;
   color-scheme: dark;
 }
 
@@ -144,7 +165,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .pane.focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .pane-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--head); min-width: 0; }
-.vendor-tag { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.vendor-tag { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 4px; background: var(--agent-soft, var(--accent-soft)); color: var(--agent, var(--accent)); white-space: nowrap; }
+/* A pane takes its agent's color: a strip along the top, and the frame when it has focus. */
+[data-vendor='claude'] { --agent: var(--v-claude); --agent-soft: var(--v-claude-soft); }
+[data-vendor='codex'] { --agent: var(--v-codex); --agent-soft: var(--v-codex-soft); }
+[data-vendor='grok'] { --agent: var(--v-grok); --agent-soft: var(--v-grok-soft); }
+[data-vendor='antigravity'] { --agent: var(--v-antigravity); --agent-soft: var(--v-antigravity-soft); }
+[data-vendor='shell'] { --agent: var(--v-shell); --agent-soft: var(--v-shell-soft); }
+.pane[data-vendor] { border-top: 3px solid var(--agent); }
+.pane[data-vendor].focused { border-color: var(--agent); box-shadow: 0 0 0 1px var(--agent); }
+.pane[data-vendor] .options-chip { color: var(--agent); }
+.vendor[data-vendor] { color: var(--agent); font-weight: 700; }
 .p-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-folder { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
 .mini { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 0 7px; font-size: 12px; }

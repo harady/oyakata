@@ -287,7 +287,7 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 500,
     title: isDevBuild ? `${productName} (development build)` : productName,
-    backgroundColor: '#faf7f2',
+    backgroundColor: '#f5f6f8',
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.

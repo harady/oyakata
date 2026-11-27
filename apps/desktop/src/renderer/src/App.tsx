@@ -536,7 +536,7 @@ function Sidebar(props: {
                 <span className="s-title">{s.title}</span>
                 <span className="s-meta">
                   <StatusBadge status={status} />
-                  <span className="vendor">{vendorById(s.vendor).label}</span>
+                  <span className="vendor" data-vendor={s.vendor}>{vendorById(s.vendor).label}</span>
                 </span>
                 <span className="s-shown">{shownIn.length ? `In: ${shownIn.join(', ')}` : 'Not in any workbench'}</span>
               </button>
@@ -696,6 +696,7 @@ function Pane(props: {
   return (
     <section
       className={`pane ${props.focused ? 'focused' : ''} ${isSource ? 'drag-source' : ''}`}
+      data-vendor={session?.vendor}
       onMouseDown={() => {
         props.onFocus()
         if (session) terminals.focusSession(session.id)
