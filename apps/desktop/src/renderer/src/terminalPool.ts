@@ -140,7 +140,28 @@ function apply(id: string, event: StatusEvent): void {
   const e = entries.get(id)
   if (!e) return
   const next = nextStatus(e.status, event)
-  if (next !== e.status) setStatus(id, next)
+  if (next !== e.status) {
+    setStatus(id, next)
+    noteWorking(id, next)
+  }
+}
+
+// Sessions whose agent was in the middle of a turn when the app went away (quit, update,
+// crash). The app's agents end with it, so each is asked once to continue when it is
+// resumed. The main process writes the list to a file on every change, so it outlives a
+// crash; an agent that exits as the app closes stays on it.
+let interruptedAtStart: Promise<Set<string>> | null = null
+const workingNow = new Set<string>()
+function noteWorking(id: string, status: SessionStatus): void {
+  if (status === 'working' || status === 'needs-approval') workingNow.add(id)
+  else if (status !== 'exited') workingNow.delete(id)
+  else return
+  window.oyakata.setWorkingSessions([...workingNow])
+}
+/** Whether a session's turn was cut short when the app last went away; true once per session. */
+async function wasInterrupted(sessionId: string): Promise<boolean> {
+  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
+  return (await interruptedAtStart).delete(sessionId)
 }
 
 function clearQuietTimer(e: Entry): void {
@@ -207,6 +228,11 @@ async function start(session: Session, e: Entry): Promise<void> {
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) e.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
+  // Its turn was cut short when the app went away: ask it to go on once it is ready. Set up
+  // before it starts, so its first output counts towards being ready.
+  if (plan.resumed && (await wasInterrupted(session.id))) {
+    sendWhenReady(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'))
+  }
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,

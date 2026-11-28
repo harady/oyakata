@@ -289,6 +289,7 @@ export const ja: Readonly<Record<string, string>> = {
   // Notices written into a terminal
   'process exited with code {code}': 'プロセスが終了しました（コード {code}）',
   'resuming the previous conversation': '前の会話を再開しています',
+  'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.': '親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。',
   'Could not start: {error}': '起動できませんでした：{error}',
   'Oyakata could not send the handoff: the agent did not get ready': 'Oyakata は引き継ぎを送れませんでした：エージェントの準備ができませんでした',
 

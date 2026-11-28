@@ -52,7 +52,8 @@ if (!existsSync(file)) copyFileSync(process.env.OYAKATA_E2E_HISTORY, file)
 mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: 'oyakata-e2e-f4', updatedAt: Date.now() }))
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
-let n = 0
+// Message IDs are unique across runs, as Claude Code's are (the app is started twice).
+let n = Date.now()
 let buf = ''
 let busy = false
 let held = []
@@ -156,12 +157,15 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
-const app = await electron.launch({
-  executablePath: electronPath,
-  args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template },
-})
-const page = await app.firstWindow()
+const launch = () =>
+  electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template },
+  })
+// The app is started again near the end, to check what happens to a turn cut off by a restart.
+let app = await launch()
+let page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -357,6 +361,29 @@ try {
   await page.keyboard.press('Escape')
   await chat.locator('.md table').waitFor()
   await shot('chat-3-dark.png')
+
+  // A turn cut off by the app going away (an update, a crash): the agent is resumed and asked
+  // to go on. A turn that had finished is left alone.
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  const resumed = page.locator('.chat')
+  const asked = await resumed
+    .locator('.chat-user-text', { hasText: 'Oyakata restarted while you were working' })
+    .waitFor({ timeout: 30_000 })
+    .then(() => true, () => false)
+  check('an agent cut off by a restart is asked to continue once it is resumed', asked)
+  await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 }).catch(() => {})
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  await page.locator('.chat .md table').waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(4000)
+  const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
+  check('an agent that had finished is not asked again', asks === 1, String(asks))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

@@ -100,6 +100,10 @@ export interface OyakataApi {
   setLanguage(language: 'en' | 'ja'): void
   /** Puts text on the clipboard through the main process, which works even when the window is not focused. */
   copyText(text: string): void
+  /** The sessions that were in the middle of a turn when the app last went away. */
+  workingAtStart(): Promise<string[]>
+  /** Records the sessions in the middle of a turn now (written at once, so it outlives a crash). */
+  setWorkingSessions(sessionIds: string[]): void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */

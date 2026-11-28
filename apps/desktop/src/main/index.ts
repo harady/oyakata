@@ -334,6 +334,26 @@ function registerIpc(): void {
   ipcMain.on('language:set', (_e, language: unknown) => {
     uiLanguage = language === 'ja' ? 'ja' : 'en'
   })
+  // The sessions whose agent is in the middle of a turn, written at once on every change, so
+  // the list outlives a quit or a crash. The list found at start is what the window asks for.
+  const workingFile = join(app.getPath('userData'), 'working-sessions.json')
+  const workingAtStart = ((): string[] => {
+    try {
+      const list: unknown = JSON.parse(readFileSync(workingFile, 'utf8'))
+      return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string') : []
+    } catch {
+      return []
+    }
+  })()
+  ipcMain.handle('working:atStart', () => workingAtStart)
+  ipcMain.on('working:set', (_e, list: unknown) => {
+    if (!Array.isArray(list) || !list.every((s) => typeof s === 'string')) return
+    try {
+      writeFileSync(workingFile, JSON.stringify(list))
+    } catch {
+      // Without the file, a turn cut off by a restart is simply not continued.
+    }
+  })
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
     if (typeof text !== 'string') return
     // A test run must not replace what the user has on the clipboard (text, an image, files).
