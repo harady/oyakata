@@ -1,18 +1,20 @@
 // The chat view: a session's conversation shown as messages, with a message
-// box, like the Claude desktop app's Code tab. It is a second view of the same
+// box. It is a second view of the same
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react'
+import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   reduceChat,
+  unshownMessages,
   vendorById,
   type ApprovalRequest,
   type ChatEntry,
   type ChatItem,
   type ChatTool,
+  type SentMessage,
   type Session,
   type SessionStatus,
 } from '@oyakata/core'
@@ -55,7 +57,73 @@ function useConversation(session: Session): { items: ChatItem[]; loaded: boolean
 
 const SAFE_IMAGE = /^(https?:|data:image\/(png|jpeg|gif|webp);base64,)/
 
+/** Code copied from the chat, with the line endings the platform's editors expect. */
+function clipboardCode(code: string): string {
+  return navigator.userAgent.includes('Windows') ? code.replace(/\r?\n/g, '\r\n') : code
+}
+
+function CopyIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+      <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
+    </svg>
+  )
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 8.5l3 3 7-7" />
+    </svg>
+  )
+}
+
+/** Copies a code block's contents, and says Copied for a moment. */
+function CopyCodeButton(props: { code: string }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const copy = () => {
+    window.oyakata.copyText(clipboardCode(props.code))
+    setCopied(true)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setCopied(false), 1500)
+  }
+  const label = copied ? t('Copied') : t('Copy code')
+  return (
+    <button type="button" className={`code-copy${copied ? ' copied' : ''}`} onClick={copy} aria-label={label} title={label}>
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </button>
+  )
+}
+
+/** A fenced code block: its language and a copy button above it, or the button on hover without a language. */
+function CodeBlock(props: { children?: ReactNode }) {
+  const code = isValidElement<{ className?: string; children?: ReactNode }>(props.children) ? props.children : null
+  const text = typeof code?.props.children === 'string' ? code.props.children.replace(/\n$/, '') : ''
+  const language = /language-([\w+#.-]+)/.exec(code?.props.className ?? '')?.[1]
+  return (
+    <div className={`code-block${language ? '' : ' bare'}`}>
+      {language ? (
+        <div className="code-head">
+          <span className="code-lang">{language}</span>
+          {text && <CopyCodeButton code={text} />}
+        </div>
+      ) : (
+        text && (
+          <div className="code-float">
+            <CopyCodeButton code={text} />
+          </div>
+        )
+      )}
+      <pre>{props.children}</pre>
+    </div>
+  )
+}
+
 const MARKDOWN: Components = {
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
@@ -69,7 +137,7 @@ const MARKDOWN: Components = {
   ),
 }
 
-/** Markdown with tables, as the vendor apps show it. Raw HTML in a message is shown as text, never run. */
+/** Markdown with tables. Raw HTML in a message is shown as text, never run. */
 const MessageText = memo(function MessageText(props: { text: string }) {
   return (
     <div className="md">
@@ -124,6 +192,8 @@ function ChatMessage(props: { item: ChatItem }) {
 }
 
 const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'quiet']
+/** How long a sent message may stay unshown once the agent is no longer busy. */
+const SENT_SETTLE_MS = 5000
 
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
@@ -131,6 +201,28 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const listRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const label = vendorById(session.vendor).label
+
+  // Messages sent from the box that the conversation does not show yet.
+  const [sent, setSent] = useState<SentMessage[]>([])
+  const nextSent = useRef(1)
+  const onSent = (text: string) => {
+    const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
+    stick.current = true
+    setSent((list) => [...list, { id: nextSent.current++, text, before }])
+  }
+  const waiting = unshownMessages(sent, items)
+  useEffect(() => {
+    if (waiting.length !== sent.length) setSent(waiting)
+  }, [waiting, sent])
+  // A message the agent will not take in (it was cleared, or the agent stopped) is not held
+  // forever: once the agent is no longer busy for a few seconds, the waiting cards go.
+  const busy = status === 'working' || status === 'needs-approval'
+  useEffect(() => {
+    if (busy || !sent.length) return
+    const timer = setTimeout(() => setSent([]), SENT_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [busy, sent.length])
+  useEffect(() => setSent([]), [session.id])
 
   // Keep the newest message in view, unless the user has scrolled up to read.
   useLayoutEffect(() => {
@@ -156,13 +248,19 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           items.map((item) => <ChatMessage key={`${item.kind}:${item.id}`} item={item} />)
         )}
       </div>
-      <Composer session={session} status={status} onShowTerminal={props.onShowTerminal} />
+      <Composer session={session} status={status} sent={waiting} onSent={onSent} onShowTerminal={props.onShowTerminal} />
     </div>
   )
 }
 
-/** The message box. Enter sends, Shift+Enter starts a new line, as in the vendor apps. */
-function Composer(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
+/** The message box. Enter sends, Shift+Enter starts a new line. */
+function Composer(props: {
+  session: Session
+  status: SessionStatus
+  sent: readonly SentMessage[]
+  onSent: (text: string) => void
+  onShowTerminal: () => void
+}) {
   const { session, status } = props
   const [text, setText] = useState('')
   const [failed, setFailed] = useState(false)
@@ -181,6 +279,7 @@ function Composer(props: { session: Session; status: SessionStatus; onShowTermin
   const send = () => {
     if (!text.trim()) return
     if (terminals.sendMessage(session.id, text)) {
+      props.onSent(text)
       setText('')
       setFailed(false)
     } else setFailed(true)
@@ -221,6 +320,16 @@ function Composer(props: { session: Session; status: SessionStatus; onShowTermin
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
+      {props.sent.length > 0 && (
+        <ul className="chat-sent" aria-label={t('Sent messages')}>
+          {props.sent.map((m) => (
+            <li key={m.id} className="chat-sent-card">
+              <span className="chat-sent-state">{status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
+              <span className="chat-sent-text">{m.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="composer-box">
         <textarea
           ref={ref}
@@ -241,7 +350,7 @@ function Composer(props: { session: Session; status: SessionStatus; onShowTermin
 }
 
 /**
- * A permission prompt, answered from the chat as in the Claude desktop app.
+ * A permission prompt, answered from the chat.
  * The same prompt is in the terminal; whichever is answered first counts.
  */
 function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {

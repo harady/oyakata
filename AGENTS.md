@@ -25,7 +25,7 @@ If a task needs context that is private, keep it out of the repository and descr
 - Keep commits small and explain *why* in the message.
 - Stage specific paths. Never use `git add -A`.
 - Run official vendor CLIs. Never resell tokens, proxy vendor APIs, or pass a claude.ai subscription login through the Claude Agent SDK.
-- Prefer copying the behavior of existing vendor desktop apps over inventing new interactions.
+- Prefer familiar, established interactions over inventing new ones.
 - When borrowing code from other MIT-licensed projects, keep their copyright notice and record the source in `THIRD-PARTY-NOTICES.md`.
 
 ## Checking your changes without disturbing the user

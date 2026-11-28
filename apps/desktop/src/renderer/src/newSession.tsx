@@ -1,10 +1,9 @@
 // The New session page: what a pane shows while a session is being set up.
 //
-// The page follows the Claude desktop app's Code tab (a page in the pane, a
-// message box at the bottom with the model and permission chips under it). The
-// agent is picked from a list, a plain shell included, as in Orca's New Tab
-// menu, and it starts as a chat (Enter) or in the terminal (Ctrl+Enter), as
-// Orca offers. The first message, if any, is sent once the agent has started.
+// A page in the pane, with a message box at the bottom and the model and
+// permission chips under it. The agent is picked from a list, a plain shell
+// included, and it starts as a chat (Enter) or in the terminal (Ctrl+Enter).
+// The first message, if any, is sent once the agent has started.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {

@@ -1,7 +1,7 @@
 // Japanese for the app's own words. Keys are the English texts exactly as
 // passed to t() (see i18n.ts). Keep {placeholders} as they are.
-// Wording follows the Japanese Claude desktop app where it has the same
-// thing (新しいセッション, 設定, 権限をバイパス, …).
+// Wording follows the words Japanese users already know from similar tools
+// (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
   // Agents, model and permission choices
@@ -59,14 +59,12 @@ export const ja: Readonly<Record<string, string>> = {
 
   // Session statuses and sidebar groups
   'Not started': '未起動',
-  Running: '実行中',
+  Idle: '待機中',
   Working: '作業中',
-  'Needs approval': '承認待ち',
-  'Done, waiting for you': '完了・あなた待ち',
-  'Quiet, may be waiting for you': '静か・あなた待ちかも',
+  'Needs you': '要対応',
   Exited: '終了',
-  'Waiting for you': 'あなた待ち',
-  Quiet: '静か',
+  // A tool call in the chat that has not finished yet.
+  Running: '実行中',
   'Not running': '止まっている',
   Today: '今日',
   Yesterday: '昨日',
@@ -124,6 +122,7 @@ export const ja: Readonly<Record<string, string>> = {
   Chat: 'チャット',
   Terminal: 'ターミナル',
   'Close tab': 'タブを閉じる',
+  'Copy message name': '宛名をコピー',
   'The session keeps running': 'セッションは動き続けます',
   '{count} needs approval': '{count} 件が承認待ち',
   '{count} need approval': '{count} 件が承認待ち',
@@ -195,6 +194,11 @@ export const ja: Readonly<Record<string, string>> = {
   '{agent} is not running. Restart it from the pane header.': '{agent} は動いていません。パネルの見出しから再起動してください。',
   'The message could not be sent. Try again in a moment.': 'メッセージを送れませんでした。少し待ってから、もう一度送ってください。',
   'Message {agent}…': '{agent} へのメッセージ…',
+  'Sent messages': '送ったメッセージ',
+  'Copy code': 'コードをコピー',
+  Copied: 'コピーしました',
+  Queued: '順番待ち',
+  'Sending…': '送信中…',
   '{agent} is not running': '{agent} は動いていません',
   'Message {agent}': '{agent} へのメッセージ',
   Send: '送信',

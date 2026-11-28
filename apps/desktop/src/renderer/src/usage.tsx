@@ -1,4 +1,4 @@
-// The usage bar along the bottom of the window, as in Orca: each signed-in
+// The usage bar along the bottom of the window: each signed-in
 // agent's share of its subscription limit, and a list with the details.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -118,7 +118,7 @@ export function UsageBar(props: { state: AppState }) {
   const sorted = sortUsage(shown, now)
 
   return (
-    // Along the bottom left, as in Orca.
+    // Along the bottom left.
     <footer className="usage-bar" ref={ref}>
       <button
         className={`usage-summary ${open ? 'on' : ''}`}

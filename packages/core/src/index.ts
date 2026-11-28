@@ -59,6 +59,7 @@ export * from './claudeHooks.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './resume.ts'
+export * from './claudePeers.ts'
 export * from './layout.ts'
 export * from './launch.ts'
 export * from './agentDefaults.ts'
@@ -216,7 +217,7 @@ export function recentFolders(sessions: Session[], limit = 6): string[] {
  * Opens the New session page (a draft session) in the active workbench.
  *
  * - With `paneId` (the ＋ of a pane, or an empty pane's button), it opens in that
- *   pane, as a new tab when the pane holds sessions, as Orca's ＋ does.
+ *   pane, as a new tab when the pane holds sessions.
  * - Without it, a draft already open here is shown again; otherwise it opens in
  *   the focused pane if that is empty, then in the first empty pane, and else as
  *   a new tab of the focused pane.

@@ -98,6 +98,10 @@ export interface OyakataApi {
   menuAction(action: MenuAction): void
   /** Tells the main process the app's language, for the words it shows itself (the About box). */
   setLanguage(language: 'en' | 'ja'): void
+  /** Puts text on the clipboard through the main process, which works even when the window is not focused. */
+  copyText(text: string): void
+  /** The name other Claude Code sessions send messages to for a conversation, or null when it is not running. */
+  messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
   /** Follows a Claude Code or Codex conversation file. */
   watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string): Promise<boolean>

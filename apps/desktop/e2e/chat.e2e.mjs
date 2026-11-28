@@ -29,6 +29,7 @@ const history = [
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_e2e', content: 'docs/requirements.md\ndocs/roadmap.md' }] } },
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The requirements |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
+  { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```' }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
 const template = join(userData, 'history.jsonl')
@@ -38,7 +39,7 @@ writeFileSync(template, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 const at = Math.max(args.indexOf('--session-id'), args.indexOf('--resume'))
@@ -47,9 +48,14 @@ const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
 if (!existsSync(file)) copyFileSync(process.env.OYAKATA_E2E_HISTORY, file)
+// Claude Code's file for a running session, with the name other sessions send messages to.
+mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
+writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: 'oyakata-e2e-f4', updatedAt: Date.now() }))
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 let n = 0
 let buf = ''
+let busy = false
+let held = []
 // The app's hooks, from the settings file it passes with --settings.
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks : {}
@@ -95,6 +101,28 @@ process.stdin.on('data', (d) => {
       void ask(text.slice(6))
       continue
     }
+    // 'busy' starts a turn that takes a while. What is sent meanwhile is held, then taken
+    // in mid-turn and recorded as Claude Code does: an attachment, not a user turn.
+    if (text === 'busy') {
+      busy = true
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      void post('UserPromptSubmit', { prompt: text })
+      setTimeout(() => {
+        for (const q of held) {
+          const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
+          appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, isSidechain: false, attachment }) + '\\n')
+        }
+        say('Took in: ' + held.join(', '))
+        held = []
+        busy = false
+        void post('Stop', {})
+      }, 4000)
+      continue
+    }
+    if (busy) {
+      held.push(text)
+      continue
+    }
     n++
     const lines = [
       { type: 'user', uuid: 'u' + n, message: { role: 'user', content: text } },
@@ -125,6 +153,8 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+// Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
+const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
 const app = await electron.launch({
   executablePath: electronPath,
@@ -143,7 +173,7 @@ const shot = async (name) => {
 }
 
 
-// Terminal or chat is chosen from the tab's right-click menu, as in Orca.
+// Terminal or chat is chosen from the tab's right-click menu.
 const tabMenuItems = async () => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
@@ -158,7 +188,14 @@ const showAs = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
-  check('a Claude Code tab offers Chat and Terminal on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Close tab')
+  const menuItems = await tabMenuItems()
+  check('a Claude Code tab offers Chat, Terminal and its message name on right-click', menuItems.join(',') === 'Chat,Terminal,Copy message name,Close tab', menuItems.join(','))
+  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
+  check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
+  await shot('chat-7-message-name.png')
+  await nameItem.click()
+  check('and copies it', (await copiedText()) === 'oyakata-e2e-f4')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
@@ -173,6 +210,18 @@ try {
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
+  // Code blocks have a copy button that copies only the code.
+  const blocks = chat.locator('.code-block')
+  check('a code block shows its language', (await blocks.first().locator('.code-lang').innerText()) === 'ts')
+  await blocks.first().getByRole('button', { name: 'Copy code' }).click()
+  const copied = await copiedText()
+  check('the copy button copies the code only', copied.replace(/\r\n/g, '\n') === 'const a = 1\nconst b = 2', JSON.stringify(copied))
+  check('and says Copied for a moment', (await blocks.first().locator('.code-copy').getAttribute('aria-label')) === 'Copied')
+  await blocks.nth(1).hover()
+  await blocks.nth(1).getByRole('button', { name: 'Copy code' }).click()
+  check('a block without a language has the button on hover', (await copiedText()).trim() === 'pnpm test')
+  await blocks.first().hover()
+  await shot('chat-6-code.png')
   await page.waitForTimeout(500)
   check('the view is saved with the session', saved().sessions[0].view === 'chat')
   await shot('chat-1-history.png')
@@ -191,6 +240,26 @@ try {
   const users = await chat.locator('.chat-user-text').allInnerTexts()
   check('the sent message appears once', users.filter((t) => t === 'Please summarize the roadmap').length === 1, users.join(' | '))
   await shot('chat-2-sent.png')
+
+  // A message sent while the agent works waits above the box, then joins the conversation.
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await chat.locator('.chat-user-text', { hasText: /^busy$/ }).waitFor({ timeout: 10_000 })
+  await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
+  await box.fill('Also check the tests')
+  await box.press('Enter')
+  const sentCard = chat.locator('.chat-sent-card')
+  await sentCard.waitFor({ timeout: 5_000 })
+  const cardText = (await sentCard.innerText()).replace(/\s+/g, ' ')
+  check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
+  await shot('chat-5-queued.png')
+  await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
+  const shown = await chat.locator('.chat-user-text').allInnerTexts()
+  check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))
+  check('and the queued card goes', await sentCard.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  const idle = (await page.locator('.pane .status').first().innerText()).trim()
+  check('a finished turn reads Done', idle.endsWith('Done'), idle)
 
   // The same conversation in the terminal.
   await showAs('Terminal')

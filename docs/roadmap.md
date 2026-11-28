@@ -70,7 +70,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (session options at the bottom right of each pane)
 
-- Each agent pane has a chip at its bottom right, where the Claude desktop app's Code tab puts it, naming the session's model, effort and permission mode (for example `opus · high · Accept edits`, or `Default` when all are left to the vendor). The model and effort moved there from the pane header. The chat view's message box will later sit right above it.
+- Each agent pane has a chip at its bottom right, naming the session's model, effort and permission mode (for example `opus · high · Accept edits`, or `Default` when all are left to the vendor). The model and effort moved there from the pane header. The chat view's message box will later sit right above it.
 - Clicking the chip opens a menu above it with **Model**, **Effort** and **Permissions**. **Apply and restart** stores the change with the session and restarts the agent, which resumes its conversation when one is known. If the session is not running, the button is **Save** and the change is used at its next start. The menu says when a restart would stop a turn in progress. Escape or a click outside closes it without changes.
 - Permission modes (`packages/core/src/launch.ts`, unit tested), also offered in the new session form:
   - Claude Code: `--permission-mode` with `manual` (Ask permissions), `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Claude Code 2.1 calls its asking mode `manual`; it refuses any other value.
@@ -82,7 +82,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (settings screen, req 10)
 
-- **Settings** in the top bar opens a screen laid out like the Claude desktop app's settings: three groups on the left, one shown at a time on the right. Every change is saved at once; there is no Save button and no JSON to edit.
+- **Settings** in the top bar opens a screen laid out: three groups on the left, one shown at a time on the right. Every change is saved at once; there is no Save button and no JSON to edit.
   - **General**: Theme (Match the system, Light, Dark) and terminal text size (10 to 22 px). The theme covers the app, every terminal (shown or parked) and the window frame, scroll bars and native menus (Electron's `nativeTheme`). Dark uses the same neutral palette as light.
   - **New sessions**: the agent the New session page starts with, and each agent's default model, effort and permission mode. The page starts from them each time it opens; they can still be changed there per session.
   - **Agents**: the command each agent starts with and whether it is installed and signed in (moved here unchanged).
@@ -95,8 +95,8 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - How it works (`packages/core/src/chat.ts`, `apps/desktop/src/main/chatWatch.ts`):
   - The chat reads the conversation file that Claude Code itself writes (`~/.claude/projects/<folder>/<session id>.jsonl`, or under `CLAUDE_CONFIG_DIR`), read only, following it as it grows. Subagent lines, Claude Code's bookkeeping and text it injects are left out.
   - The message box pastes the message into the agent's terminal, as a user would (a bracketed paste, then Enter). Control characters are removed first, so a message cannot press keys.
-  - The interactive, unmodified `claude` keeps running in the terminal under the user's own login. Oyakata does not use `-p` or the Agent SDK, and never handles the sign-in. Anthropic's terms allow end users to run the unmodified binary with their own subscription; they route products built on Claude's programmatic interfaces to API keys. Orca offers the same kind of view ("a transcript view over an agent running in a terminal") next to its Agent SDK chat.
-- Shown as in the Claude desktop app: the user's messages in bubbles on the right, answers as Markdown with tables, code and links (`react-markdown` with GitHub-flavored Markdown; raw HTML is shown as text), pasted images, and tool calls as one line each (✓ done, ✕ failed, ◐ running) that open to show their output (cut at 4,000 characters).
+  - The interactive, unmodified `claude` keeps running in the terminal under the user's own login. Oyakata does not use `-p` or the Agent SDK, and never handles the sign-in. Anthropic's terms allow end users to run the unmodified binary with their own subscription; they route products built on Claude's programmatic interfaces to API keys.
+- Shown: the user's messages in bubbles on the right, answers as Markdown with tables, code and links (`react-markdown` with GitHub-flavored Markdown; raw HTML is shown as text), pasted images, and tool calls as one line each (✓ done, ✕ failed, ◐ running) that open to show their output (cut at 4,000 characters).
 - The message box: Enter sends, Shift+Enter starts a new line, and Enter while an input method is composing (Japanese, for example) only confirms the text. Above it: **Working…** with **Stop** (Esc to the agent), **Needs approval** with **Show terminal**, and a note when the agent is not running.
 - Sessions no longer inherit the markers of a Claude Code session the app was started from (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION` and similar), which turned conversation saving off. Settings such as `CLAUDE_CODE_USE_BEDROCK` are kept.
 - `e2e/chat.e2e.mjs` runs a stand-in agent that writes a conversation file and answers in its terminal. It checks the history (bubbles, image, tool call, table, bold), that subagent lines are left out, Shift+Enter, that a sent message reaches the agent and its answer appears once, and switching back to the terminal. Also checked once by hand against the real Claude Code 2.1 (haiku): a message typed in the chat was answered and shown.
@@ -120,13 +120,13 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 - Settings → General → **Updates** shows the version, where updates come from, what the last check found (up to date, downloading, ready, or why it failed) and **Check for updates**. When an update is ready, **Restart to update** is there as well as in the top bar.
 - **Update from** can name a folder on this computer instead of GitHub Releases: a folder holding `pnpm dist` output (`latest.yml`, the installer and its blockmap). This is for trying your own builds in your installed copy before they are released, while the development build keeps running apart. The app serves the folder to electron-updater on a loopback-only port, so the download is still checked against `latest.yml`.
-- **When you quit: Install a downloaded update** is on by default, as in the Claude desktop app, which installs its updates by itself. Turned off, a downloaded update waits until **Restart to update** is pressed. (Neither the Claude desktop app, Codex nor Orca offers this choice to the user; Claude and Codex only let administrators turn updates off.) Oyakata never restarts on its own while idle, since that would stop running agents.
+- **When you quit: Install a downloaded update** is on by default, so a downloaded update installs by itself. Turned off, a downloaded update waits until **Restart to update** is pressed. Oyakata never restarts on its own while idle, since that would stop running agents.
 - Automated test runs (`OYAKATA_HIDDEN=1`) check and download but never install. The installer always writes to the real install folder, so a test copy that quit with an update downloaded would otherwise replace the installed app.
 - Checked with the packaged build in temporary folders (data, updater cache, update folder): it found a newer version in the folder, downloaded it and offered the restart; an empty folder and GitHub Releases (no release yet) say so.
 
-## Done (closer to the Claude desktop app: two chips, and sessions by project)
+## Done (two chips, and sessions by project)
 
-- The bottom right of an agent pane now has two chips, as in the Claude desktop app's Code tab: the model and effort (`opus · high`, or `Default model`), and the permission mode (`Accept edits`, or `Default permissions`). They replace the single chip and its form.
+- The bottom right of an agent pane now has two chips: the model and effort (`opus · high`, or `Default model`), and the permission mode (`Accept edits`, or `Default permissions`). They replace the single chip and its form.
 - Each chip opens a list above itself. Picking an item applies it at once: the change is stored with the session and the agent restarts, resuming its conversation. A session that is not running just keeps the change for its next start. If the agent is in the middle of a turn, the app asks first.
   - Model list: Default, then the vendor's models with the current one checked. Number keys 1 to 9 pick a model. **Effort** and **Other model** (any model ID) open as submenus to the left. Switching to a model that does not take the current effort level drops it back to Default.
   - Permission list: Default, then each mode with a line on what it does.
@@ -138,9 +138,9 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (sidebar sections: workbenches and projects)
 
-- The sidebar has two sections that fold, as Orca's sidebar does: **Workbenches** and **Projects**. A folded Workbenches section still names the current workbench.
+- The sidebar has two sections that fold: **Workbenches** and **Projects**. A folded Workbenches section still names the current workbench.
 - Workbenches moved there from the top bar. Click one to switch to it; double-click to rename; ＋ on the heading adds one; × on hover removes one (its sessions keep running). Each shows how many of its sessions need approval or are waiting.
-- **Group and sort** (⚙ on the Projects heading), with the choices of the Claude desktop app's sidebar menu: group by Folder, Status, Date or None; sort by Last updated, Created or Name; newest or oldest first (A to Z or Z to A by name); Reset to default. The default is Folder, Last updated, newest first. The heading reads Sessions when not grouped by folder. The choice is remembered per window (local storage). Grouping and sorting live in `packages/core/src/projects.ts` (unit tested).
+- **Group and sort** (⚙ on the Projects heading), with these choices: group by Folder, Status, Date or None; sort by Last updated, Created or Name; newest or oldest first (A to Z or Z to A by name); Reset to default. The default is Folder, Last updated, newest first. The heading reads Sessions when not grouped by folder. The choice is remembered per window (local storage). Grouping and sorting live in `packages/core/src/projects.ts` (unit tested).
   - Status groups come in the order that needs the user first: Needs approval, Waiting for you, Working, Running, Not running.
   - Date groups: Today, Yesterday, Previous 7 days, Previous 30 days, Older.
 - **Last updated** is a new `lastActiveAt` on each session, set when it starts working, asks for approval or finishes a reply, and saved with it. Sessions that have done nothing yet count from when they were created.
@@ -148,7 +148,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (tabs in a pane)
 
-- A pane can hold several sessions as tabs, as Orca's tab groups do. A pane with one session keeps its plain header; from the second session on, the header becomes a row of tabs. Each tab shows its agent's color, the title and, when it needs the user, the status symbol (`!` for approval), so a tab in the background still shows that it waits. The pane's status badge, view switch and buttons stay at the right and belong to the shown tab.
+- A pane can hold several sessions as tabs. A pane with one session keeps its plain header; from the second session on, the header becomes a row of tabs. Each tab shows its agent's color, the title and, when it needs the user, the status symbol (`!` for approval), so a tab in the background still shows that it waits. The pane's status badge, view switch and buttons stay at the right and belong to the shown tab.
 - Click a tab to show it; Ctrl+Tab and Ctrl+Shift+Tab show the next and previous tab of the focused pane. × (or a middle click) closes a tab; the session keeps running and stays in the sidebar. Closing the last tab closes the pane.
 - Dragging: a session or tab dropped in the middle of a pane, or on its tab row, becomes a tab there (on the row, at the drop point; a line marks it). On a pane's edge it opens a new pane, as before. A tab dragged to an edge of its own pane splits off. A pane left with no tabs by a move closes. Dropping in the middle no longer swaps two panes.
 - Clicking a session in the sidebar shows its tab if a pane here already holds it, and otherwise opens it as a new tab in the focused pane (after the shown tab).
@@ -157,9 +157,9 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (usage bar)
 
-- A bar along the bottom of the window, as Orca has (req 9). For Claude Code and Codex it shows each limit window (5h, Week) with a small meter and the share used. A window at 80% or more is marked with `!` and an amber color, at 95% red. Not signed in, no limits reported, not read yet and unavailable are said in words, never as 0%.
+- A bar along the bottom of the window (req 9). For Claude Code and Codex it shows each limit window (5h, Week) with a small meter and the share used. A window at 80% or more is marked with `!` and an amber color, at 95% red. Not signed in, no limits reported, not read yet and unavailable are said in words, never as 0%.
 - Click it for the list: each vendor with its plan, when it was read, and every window with a meter, the share and the time until it resets. The fullest vendor comes first. **Used / Left** switches between the share used and the share left (remembered per window); **Refresh** reads again now.
-- In a narrow window the small meters go first, then every window but the fullest, as in Orca.
+- In a narrow window the small meters go first, then every window but the fullest.
 - **Claude Code** gives `rate_limits` only to a status line command. Each Oyakata Claude session gets a status line, in its own `--settings` file, that runs the user's own status line (read from the same settings files Claude Code reads, so the terminal looks as before) and then posts the payload to the app's local hook server when it carries usage. Nothing is written to Claude Code's settings. On Windows this needs Git Bash, which Claude Code itself uses for status lines; without it the bar says usage shows after a reply. The last reading is saved, so the bar has numbers after a restart.
 - **Codex**: `codex app-server` is started for a moment and asked `account/read` and `account/rateLimits/read`, every 5 minutes, after a Codex session finishes a turn (at most once a minute), and on Refresh. It exits as soon as its input closes.
 - Grok Build and Antigravity offer no way to read usage yet, so they are not in the bar.
@@ -185,47 +185,47 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (New session page)
 
-- **＋ New session** no longer opens a form in the sidebar. It opens a New session page in a pane, as the Claude desktop app's Code tab does: the agent and the folder in the middle, a message box at the bottom, and the model and permission chips under it, at the right.
-- The agent is picked from a list, a plain shell included, as in Orca's New Tab menu. Each agent says when it is not installed or not signed in. The folder list holds the folders of earlier sessions, most recent first, and **Choose a folder…**.
+- **＋ New session** no longer opens a form in the sidebar. It opens a New session page in a pane: the agent and the folder in the middle, a message box at the bottom, and the model and permission chips under it, at the right.
+- The agent is picked from a list, a plain shell included. Each agent says when it is not installed or not signed in. The folder list holds the folders of earlier sessions, most recent first, and **Choose a folder…**.
 - **Start chat** (Enter) starts the agent with its chat view shown; **Start in the terminal** (Ctrl+Enter) shows its terminal. Agents without a chat view have one **Start**. A message typed in the box is sent as the first message once the agent has started and drawn its prompt, and its first line becomes the session's title (otherwise the agent and folder, as before). The box may be left empty.
-- Where it opens: the ＋ in a pane's header (new, as in Orca's tab bar) opens it in that pane, as a new tab when the pane holds sessions, with that pane's folder chosen. A project's ＋ in the sidebar chooses that project's folder. Otherwise it opens in the focused pane if that is empty, then in the first empty pane, and else as a new tab of the focused pane. An empty pane also has **＋ New session here**.
+- Where it opens: the ＋ in a pane's header (new) opens it in that pane, as a new tab when the pane holds sessions, with that pane's folder chosen. A project's ＋ in the sidebar chooses that project's folder. Otherwise it opens in the focused pane if that is empty, then in the first empty pane, and else as a new tab of the focused pane. An empty pane also has **＋ New session here**.
 - The page is a draft session (`draft: true`, `packages/core/src/index.ts`, unit tested): it is not listed in the sidebar, nothing is started, and it is not kept across restarts. **Cancel** in its header, or closing its tab or pane, removes it.
 - `e2e/launch.e2e.mjs` and `e2e/settings.e2e.mjs` now drive the page: the agent list, the chips, the folder dialog, starting in the terminal, a project's and a pane's ＋, Cancel, and a first message that starts a session and becomes its title.
 
-## Done (a quieter palette, closer to Orca and the Claude desktop app)
+## Done (a quieter palette)
 
-- The base is plain grey with no blue tint, and the app's own accent is near black (`#171717`; `#ededed` in dark): primary buttons are black as in Orca, and a chosen item is a light grey fill. The focused pane without an agent, and a focused message box, are framed in a mid grey instead of the accent. Agents keep their own colors.
-- The sidebar's **＋ New session** is a quiet button, as the Claude desktop app's New session row is, not a coloured one.
+- The base is plain grey with no blue tint, and the app's own accent is near black (`#171717`; `#ededed` in dark): primary buttons are black, and a chosen item is a light grey fill. The focused pane without an agent, and a focused message box, are framed in a mid grey instead of the accent. Agents keep their own colors.
+- The sidebar's **＋ New session** is a quiet button, not a coloured one.
 - The grid buttons were removed from the top bar in 0.0.17.
 
 ## Done (tabs always, a ☰ menu in place of the title and menu bars)
 
-- A pane shows its sessions as tabs even when it holds one, as Orca does (until 0.0.18 a pane with one session had a plain header). Each tab starts with a small mark in its agent's color that says which agent it runs: `CC` Claude Code, `CX` Codex, `GB` Grok Build, `AG` Antigravity, `>_` Shell (letters, not the vendors' logos). The same marks are in the New session page's agent list. A session is moved by dragging its tab; the header itself is no longer dragged.
-- The ＋ for a new session in the pane sits right after the tabs, as in Orca's tab bar, followed by the shown session's folder.
-- On Windows the window has no title bar and no menu bar, as in Orca and the Claude desktop app. The top bar is the title bar: it drags the window (double-click maximizes), and the window buttons are drawn over its right end, in the theme's colors. The menu is a ☰ at its left, as in the Claude desktop app and VS Code's compact menu: File (New session, Settings…, Quit), Edit, View (zoom, full screen, reload, developer tools), Window and Help (Check for updates…, About), each opening to the side.
+- A pane shows its sessions as tabs even when it holds one (until 0.0.18 a pane with one session had a plain header). Each tab starts with a small mark in its agent's color that says which agent it runs: `CC` Claude Code, `CX` Codex, `GB` Grok Build, `AG` Antigravity, `>_` Shell (letters, not the vendors' logos). The same marks are in the New session page's agent list. A session is moved by dragging its tab; the header itself is no longer dragged.
+- The ＋ for a new session in the pane sits right after the tabs, followed by the shown session's folder.
+- On Windows the window has no title bar and no menu bar. The top bar is the title bar: it drags the window (double-click maximizes), and the window buttons are drawn over its right end, in the theme's colors. The menu is a ☰ at its left, like VS Code's compact menu: File (New session, Settings…, Quit), Edit, View (zoom, full screen, reload, developer tools), Window and Help (Check for updates…, About), each opening to the side.
 - Shortcuts the menu shows are handled by the page: Ctrl+, opens Settings, Ctrl+= / Ctrl+- / Ctrl+0 zoom, F11 is full screen, Ctrl+Shift+I the developer tools. Ctrl+R, Ctrl+W and Ctrl+N are left to the terminals, where shells and agents use them (the default menu that went away listed Ctrl+R for reload and Ctrl+W for close).
-- The usage bar sits at the bottom left, as in Orca, and its details open above it on the left.
+- The usage bar sits at the bottom left, and its details open above it on the left.
 - `e2e/settings.e2e.mjs` checks that there is no native menu bar, the menu's groups and a group opening to the side, File → Settings…, Ctrl+, and zooming; `e2e/layout.e2e.mjs` that a pane with one session keeps one tab.
 
 ## Done (updates that announce themselves, the view from the tab, and the window's place)
 
 - A build can carry its own update folder: `updateFolder` in its `package.json`, set when building with `electron-builder -c.extraMetadata.updateFolder=<path>`. While the Update from setting names no folder, the installed app checks that one, so a copy built for one computer finds the next build there without being set up. Settings show it as the source, and **Use this build's folder** goes back to it after choosing another.
 - A folder source is watched: when a new `latest.yml` lands there, the app checks within about two seconds instead of at the next four-hourly check, downloads the update and shows **Update x.y.z ready · Restart** in the top bar.
-- The **Terminal | Chat** switch left the pane header. As in Orca, a tab's right-click menu shows the session as a chat or as its terminal, and closes the tab. The New session page still starts a session either way.
-- The window opens at the size and place it had when it was last closed, maximized if it was, as Orca and the Claude desktop app do (`window.json` in the data folder; `packages/core/src/windowPlace.ts`, unit tested). A place that no screen shows any more (a screen was unplugged) opens centered instead, and the size stays between the minimum and the largest screen.
+- The **Terminal | Chat** switch left the pane header. A tab's right-click menu shows the session as a chat or as its terminal, and closes the tab. The New session page still starts a session either way.
+- The window opens at the size and place it had when it was last closed, maximized if it was (`window.json` in the data folder; `packages/core/src/windowPlace.ts`, unit tested). A place that no screen shows any more (a screen was unplugged) opens centered instead, and the size stays between the minimum and the largest screen.
 - `e2e/chat.e2e.mjs` and `e2e/codex-chat.e2e.mjs` switch views from the tab menu and check that the header has no switch; `e2e/layout.e2e.mjs` checks that the window size is saved. The update flow was checked on a real build, hidden: the build's own folder was used with no setting, and a version dropped into it later was downloaded and offered in the top bar.
 
 ## Done (the app's words in English or Japanese)
 
 - Settings → General → **Language**: Match the system (Japanese on a Japanese system, English otherwise), English or 日本語. The change shows at once and is stored only when chosen.
-- The app's own words go through `t()` (`apps/desktop/src/renderer/src/i18n.ts`). English is the source: the English text is the key, so code reads as the screen does, and a text with no translation shows in English. Changing parts are `{name}` placeholders, so a translation can order them its own way. Japanese is in `i18n.ja.ts`, worded as the Japanese Claude desktop app words the same things.
+- The app's own words go through `t()` (`apps/desktop/src/renderer/src/i18n.ts`). English is the source: the English text is the key, so code reads as the screen does, and a text with no translation shows in English. Changing parts are `{name}` placeholders, so a translation can order them its own way. Japanese is in `i18n.ja.ts`, worded.
 - Words that come from the core package (statuses, sidebar groups, permission modes, model aliases, usage windows) are translated where they are shown. Times in the usage bar ("5 min ago", "2d 3h") are put into Japanese there too.
 - Not translated: agent and product names, model IDs, commands, paths, keyboard shortcuts, and everything from the agents themselves (terminals, conversations). The About box, drawn by the main process, follows the language too.
 - Tests run in English on any system: `OYAKATA_LANGUAGE=en` stands in for the system language. `e2e/settings.e2e.mjs` checks that 日本語 turns the settings and the sidebar Japanese at once, sets `lang="ja"` on the page, and that Match the system goes back without storing anything.
 
 ## Done (agent icons)
 
-- Tabs and the New session page's agent list show each agent's own icon, as Orca's tabs do: Claude Code, Codex (the OpenAI mark), Grok Build and Antigravity use the icon from each vendor's official website; a plain shell gets a terminal glyph drawn here. They replace the letter marks (CC, CX, …) of 0.0.19.
+- Tabs and the New session page's agent list show each agent's own icon: Claude Code, Codex (the OpenAI mark), Grok Build and Antigravity use the icon from each vendor's official website; a plain shell gets a terminal glyph drawn here. They replace the letter marks (CC, CX, …) of 0.0.19.
 - The icons are SVG files in `apps/desktop/src/renderer/src/assets/agents/`, shown as images so nothing in them can run, and listed with their sources and changes in `THIRD-PARTY-NOTICES.md`. They are their owners' trademarks and are not under the MIT license.
 
 ## Done (defaults and aliases by name)

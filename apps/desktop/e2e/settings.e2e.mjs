@@ -83,7 +83,7 @@ const termFontSize = () => page.evaluate(() => getComputedStyle(document.querySe
 try {
   await page.waitForSelector('.pane .xterm-rows')
 
-  // The ☰ menu in the top bar takes the place of a menu bar, as in the Claude desktop app.
+  // The ☰ menu in the top bar takes the place of a menu bar.
   if (process.platform === 'win32') {
     check('there is no native menu bar', await app.evaluate(({ Menu }) => Menu.getApplicationMenu() === null))
     // The window buttons are drawn over the top bar (Window Controls Overlay), and the top bar leaves room for them.

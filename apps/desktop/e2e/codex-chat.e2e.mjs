@@ -118,7 +118,7 @@ const shot = async (name) => {
 }
 
 
-// Terminal or chat is chosen from the tab's right-click menu, as in Orca.
+// Terminal or chat is chosen from the tab's right-click menu.
 const tabMenuItems = async () => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()

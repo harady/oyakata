@@ -1,5 +1,4 @@
-// The window's size and place, kept between launches as Orca and the Claude
-// desktop app keep theirs. Pure: the main process reads and writes the file.
+// The window's size and place, kept between launches. Pure: the main process reads and writes the file.
 
 export interface WindowPlace {
   /** Left and top on the desktop. Unset: the system centers the window. */

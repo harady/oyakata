@@ -10,6 +10,7 @@ import {
   sessionEnv,
   setSessionView,
   toolSummary,
+  unshownMessages,
   type ChatEntry,
 } from './index.ts'
 
@@ -78,6 +79,41 @@ test('pasted images are shown; anything that is not a plain image is dropped', (
     },
   })
   assert.deepEqual(items, [{ kind: 'user', id: 'p', text: 'What is this?', images: ['data:image/png;base64,iVBORw0KGgo='] }])
+})
+
+test('a message sent while the agent was working is shown when the agent takes it in', () => {
+  const queued = (uuid: string, attachment: object) => ({ type: 'attachment', uuid, isSidechain: false, attachment })
+  const items = read(
+    { type: 'queue-operation', operation: 'enqueue', content: 'Also check the docs' },
+    queued('q1', { type: 'queued_command', prompt: 'Also check the docs', commandMode: 'prompt', origin: { kind: 'human' } }),
+    queued('q2', { type: 'queued_command', prompt: [{ type: 'text', text: 'And the tests' }], commandMode: 'prompt', origin: { kind: 'human' } }),
+    queued('q3', { type: 'queued_command', prompt: 'Older files have no origin', commandMode: 'prompt' }),
+    // Not the user's: a finished background task, and a message from another session.
+    queued('n1', { type: 'queued_command', prompt: '<task-notification>done</task-notification>', commandMode: 'task-notification' }),
+    queued('p1', { type: 'queued_command', prompt: 'from a peer', commandMode: 'prompt', origin: { kind: 'peer' } }),
+    queued('s1', { type: 'skill_listing', content: 'skills' }),
+  )
+  assert.deepEqual(items, [
+    { kind: 'user', id: 'q1', text: 'Also check the docs', images: [] },
+    { kind: 'user', id: 'q2', text: 'And the tests', images: [] },
+    { kind: 'user', id: 'q3', text: 'Older files have no origin', images: [] },
+  ])
+})
+
+test('a sent message waits above the message box until the conversation shows it', () => {
+  const items = read(
+    { type: 'user', uuid: 'u1', message: { content: 'Fix the build' } },
+    { type: 'user', uuid: 'u2', message: { content: 'Fix the build' } },
+  )
+  const sent = [
+    // Sent again after u1 was shown: only u2 counts for it.
+    { id: 1, text: 'Fix the build', before: ['u1'] },
+    { id: 2, text: 'Fix the build', before: ['u1'] },
+    { id: 3, text: 'Also   the docs\n', before: [] },
+  ]
+  assert.deepEqual(unshownMessages(sent, items).map((m) => m.id), [2, 3])
+  const later = reduceChat(items, parseClaudeTranscriptLine(line({ type: 'user', uuid: 'u3', message: { content: 'Also the docs' } })))
+  assert.deepEqual(unshownMessages(sent, later).map((m) => m.id), [2])
 })
 
 test('reading the same lines twice does not repeat them', () => {

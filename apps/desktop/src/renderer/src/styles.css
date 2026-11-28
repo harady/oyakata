@@ -1,6 +1,5 @@
 /*
- * A plain grey palette with a near-black accent, as in Orca and the Claude
- * desktop app: primary buttons are black, a choice is a light grey fill, and
+ * A plain grey palette with a near-black accent: primary buttons are black, a choice is a light grey fill, and
  * colour is left to the agents and to the status of a session.
  */
 :root {
@@ -114,11 +113,11 @@ button { cursor: pointer; }
 .primary { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 700; }
 .primary:disabled { opacity: .5; cursor: default; }
 .block { width: 100%; }
-/* The sidebar's New session: a quiet row, as in the Claude desktop app, not a coloured button. */
+/* The sidebar's New session: a quiet row, not a coloured button. */
 .side-new { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; font-weight: 600; text-align: left; }
 .side-new:hover { background: var(--off-soft); }
 
-/* Sessions grouped by project, as in the Claude desktop app's Code tab */
+/* Sessions grouped by project */
 .project { margin-top: 8px; }
 .project-head { display: flex; align-items: center; gap: 2px; }
 .project-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 2px 4px; border-radius: 6px; text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -138,12 +137,11 @@ button { cursor: pointer; }
 
 .status { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .st-icon { font-size: 10px; line-height: 1; }
-.st-running { background: var(--run-soft); color: var(--run); }
+/* Idle is grey: only what is working, needs you or is done gets a color. */
+.st-running { background: var(--off-soft); color: var(--muted); }
 .st-working { background: var(--work-soft); color: var(--work); }
 .st-needs-approval { background: var(--ask); color: var(--on-accent); }
-.st-waiting { background: var(--done-soft); color: var(--done); }
-/* Estimated, so it looks lighter than a status the agent reported. */
-.st-quiet { background: transparent; color: var(--done); box-shadow: inset 0 0 0 1px var(--done); }
+.st-waiting, .st-quiet { background: var(--done-soft); color: var(--done); }
 .st-exited, .st-not-started { background: var(--off-soft); color: var(--off); }
 
 .wb-badge { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
@@ -222,10 +220,10 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 0 118px; }
 .agent-status .agent-note { margin: 0; }
 
-/* Session options chip at the bottom right of a pane (as in the Claude desktop app's Code tab) */
+/* Session options chip at the bottom right of a pane */
 .launch-options .wide { grid-column: 1 / -1; }
 
-/* Settings: groups on the left, one group's settings on the right (as in the Claude desktop app). */
+/* Settings: groups on the left, one group's settings on the right. */
 .modal.settings { width: min(760px, calc(100vw - 32px)); height: min(560px, 80vh); display: flex; flex-direction: column; overflow: hidden; }
 .settings-body { display: grid; grid-template-columns: 150px 1fr; gap: 16px; flex: 1; min-height: 0; margin-top: 10px; }
 .settings-nav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); padding-right: 10px; }
@@ -280,8 +278,18 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .md h1 { font-size: 17px; } .md h2 { font-size: 15px; } .md h3, .md h4 { font-size: 13px; }
 .md ul, .md ol { padding-left: 22px; }
 .md code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; background: var(--off-soft); border-radius: 4px; padding: 0 4px; }
-.md pre { background: var(--off-soft); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
+/* A code block: the language and a copy button above, or the button on hover. */
+.code-block { position: relative; background: var(--off-soft); border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; min-width: 0; }
+.md .code-block pre { background: none; border: 0; border-radius: 0; margin: 0; padding: 2px 12px 10px; overflow-x: auto; }
+.md .code-block.bare pre { padding: 8px 40px 8px 10px; }
 .md pre code { background: none; padding: 0; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; padding: 0 4px 0 12px; }
+.code-lang { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-float { position: absolute; top: 4px; right: 4px; opacity: 0; transition: opacity .12s; }
+.code-block:hover .code-float, .code-float:focus-within { opacity: 1; }
+.code-copy { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.code-copy:hover { background: var(--line); color: var(--ink); }
+.code-copy.copied { color: var(--done); }
 .md blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
 .md a { color: var(--accent); }
 .md img { max-width: 100%; border-radius: 6px; }
@@ -313,13 +321,18 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .approval-actions .primary { padding: 4px 16px; }
 .approval-terminal { margin-left: auto; font-size: 12px; }
+/* Messages sent while the agent works, held above the box until it takes them in. */
+.chat-sent { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.chat-sent-card { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 5px 10px; min-width: 0; }
+.chat-sent-state { flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
+.chat-sent-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-box { display: flex; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
 .composer-box:focus-within { border-color: var(--focus); }
 .composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; }
 .composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 
-/* Option chips at the bottom right of a pane, as in the Claude desktop app's Code tab */
+/* Option chips at the bottom right of a pane */
 .pane-foot { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
 .chip-wrap { min-width: 0; }
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -343,7 +356,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .menu-form label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
 .menu-form input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font-family: Consolas, monospace; }
 
-/* Sidebar sections: workbenches and sessions, folded like Orca's sidebar sections */
+/* Sidebar sections: workbenches and sessions, each folding */
 .topbar-spacer { flex: 1; }
 .side-section { margin-top: 14px; }
 .section-head { display: flex; align-items: center; gap: 2px; }
@@ -365,7 +378,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .menu-item:disabled { opacity: .45; cursor: default; background: transparent; }
 .session .status { flex: 0 0 auto; }
 
-/* Tabs in a pane: shown only when a pane holds two or more sessions (Orca's tab groups) */
+/* Tabs in a pane */
 .pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
 .pane-head.tabbed > :not(.tab-row) { align-self: center; }
 .tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
@@ -386,7 +399,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }
 .tab-x:hover { background: var(--off-soft); color: var(--ink); }
 
-/* Usage bar along the bottom left of the window, as in Orca. */
+/* Usage bar along the bottom left of the window. */
 .usage-bar { position: relative; display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--side); font-size: 11px; container-type: inline-size; }
 .usage-summary { display: flex; align-items: center; gap: 14px; min-width: 0; border: 0; background: transparent; padding: 2px 6px; border-radius: 5px; color: var(--muted); font-size: 11px; }
 .usage-summary:hover, .usage-summary.on { background: var(--panel); color: var(--ink); }
@@ -408,7 +421,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .usage-pct { font-variant-numeric: tabular-nums; color: var(--ink); }
 .usage-pct.lv-warn { color: var(--warn); font-weight: 700; }
 .usage-pct.lv-high { color: var(--ask); font-weight: 700; }
-/* Narrow windows: the small meters go first, then every window but the fullest, as in Orca. */
+/* Narrow windows: the small meters go first, then every window but the fullest. */
 @container (max-width: 620px) { .usage-meter.small { display: none; } }
 @container (max-width: 460px) { .usage-win:not(.top) { display: none; } .usage-win-label { display: none; } }
 .usage-panel { position: absolute; left: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
@@ -436,7 +449,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
   .pane-head .label-short { display: inline; }
 }
 
-/* The New session page: a page in the pane, as in the Claude desktop app; the agent list follows Orca's New Tab menu */
+/* The New session page: a page in the pane, with the agent picked from a list */
 .new-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
 .new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
@@ -465,7 +478,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane-empty .empty-new { margin-top: 10px; }
 .pane-empty { flex-direction: column; }
 
-/* Tabs even for one session, as in Orca: the agent's mark, the title, then ＋ for a new session in this pane */
+/* Tabs even for one session: the agent's mark, the title, then ＋ for a new session in this pane */
 .agent-icon { flex: 0 0 auto; display: block; }
 .agent-icon.shell { color: var(--muted); }
 /* The OpenAI mark is black; on a dark theme it is shown white. */
@@ -480,7 +493,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* The window buttons are drawn over the right end of the top bar (three of about 46 px). */
 .own-title-bar .topbar { padding-right: 146px; }
 
-/* The ☰ menu, as in the Claude desktop app: groups, each opening to the side */
+/* The ☰ menu: groups, each opening to the side */
 .app-menu { position: relative; display: flex; }
 .app-menu-button { border: 0; background: transparent; color: var(--ink); border-radius: 6px; width: 28px; height: 26px; font-size: 15px; line-height: 1; }
 .app-menu-button:hover, .app-menu-button[aria-expanded='true'] { background: var(--off-soft); }

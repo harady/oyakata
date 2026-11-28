@@ -165,7 +165,7 @@ try {
   await tabbed.locator('.tab', { hasText: 'Shell beta' }).dragTo(tabbed, { targetPosition: { x: tBox.width - 20, y: tBox.height / 2 } })
   await settle(page)
   check('a tab dragged to its own edge splits off', shape(saved()) === 'col(row(alpha beta) row(gamma delta))', shape(saved()))
-  check('a pane with one session keeps one tab, as in Orca', (await page.locator('.tab-row').count()) === 4 && (await tabbed.locator('.tab').count()) === 1)
+  check('a pane with one session keeps one tab', (await page.locator('.tab-row').count()) === 4 && (await tabbed.locator('.tab').count()) === 1)
   await shot('5-final.png')
 
   check('every pane still has its terminal', (await page.locator('.pane .xterm').count()) === 4)
@@ -177,7 +177,7 @@ try {
     }),
   )
 
-  // The window's size is saved for the next launch, as Orca and the Claude desktop app do.
+  // The window's size is saved for the next launch.
   // (A test run does not restore it: it always starts off screen at the default size.)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700))
   await page.waitForTimeout(1000)

@@ -1,4 +1,4 @@
-// The settings screen. Like the Claude desktop app's settings, it lists a few
+// The settings screen. It lists a few
 // groups on the left and shows one at a time; every change is saved at once,
 // so there is no Save button and nothing to hand-edit.
 

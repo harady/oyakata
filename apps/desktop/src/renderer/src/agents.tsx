@@ -176,8 +176,7 @@ const BUSY: readonly SessionStatus[] = ['working', 'needs-approval']
 type ApplyOptions = (launch: LaunchOptions, restart: boolean) => void
 
 /**
- * The chips at the bottom right of a pane, as in the Claude desktop app's Code
- * tab: one for the model and effort, one for the permission mode. Each opens a
+ * The chips at the bottom right of a pane: one for the model and effort, one for the permission mode. Each opens a
  * list; picking an item applies it at once. The agent is restarted with its
  * conversation resumed, because vendor CLIs take these only when they start.
  */

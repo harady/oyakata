@@ -148,9 +148,60 @@ export function toolSummary(name: string, input: unknown): string {
   return line.length > 160 ? `${line.slice(0, 157)}…` : line
 }
 
+/** A user turn's blocks: what the user wrote and pasted, and the tool results it carries. */
+function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
+  const out: ChatEntry[] = []
+  const texts: string[] = []
+  const images: string[] = []
+  for (const block of content) {
+    if (block?.type === 'text') {
+      const text = str(block.text)
+      if (text.trim() && !isInjected(text)) texts.push(text)
+    } else if (block?.type === 'image') {
+      const url = imageUrl(block)
+      if (url) images.push(url)
+    } else if (block?.type === 'tool_result') {
+      out.push({
+        kind: 'tool-result',
+        toolId: str(block.tool_use_id),
+        text: truncate(resultText(block.content), TOOL_RESULT_LIMIT),
+        isError: block.is_error === true,
+      })
+    }
+  }
+  if (texts.length || images.length) {
+    const first = userText(uuid, texts.join('\n\n'))
+    if (first?.kind === 'notice') out.unshift(first)
+    else out.unshift({ kind: 'user', id: uuid, text: first?.kind === 'user' ? first.text : '', images })
+  }
+  return out
+}
+
+/**
+ * A message the user sent while the agent was working. Claude Code queues it
+ * and, when the agent takes it in during the turn, records it as an
+ * attachment instead of a user turn. Queued task notifications and messages
+ * from other sessions are not the user's and are left out.
+ */
+function queuedPrompt(entry: Record<string, unknown>): ChatEntry[] {
+  const a = entry.attachment as Record<string, unknown> | undefined
+  if (!a || typeof a !== 'object' || a.type !== 'queued_command') return []
+  if (a.commandMode !== undefined && a.commandMode !== 'prompt') return []
+  const origin = (a.origin as { kind?: unknown } | undefined)?.kind
+  if (origin !== undefined && origin !== 'human') return []
+  const id = str(entry.uuid) || str(a.source_uuid) || 'queued'
+  if (typeof a.prompt === 'string') {
+    const e = userText(id, a.prompt)
+    return e ? [e] : []
+  }
+  if (!Array.isArray(a.prompt)) return []
+  return userBlocks(id, a.prompt as Block[]).filter((e) => e.kind !== 'tool-result')
+}
+
 /**
  * Reads one line of a Claude Code conversation file. Lines from subagents,
- * Claude Code's bookkeeping and text it injects are left out.
+ * Claude Code's bookkeeping and text it injects are left out. Messages the
+ * user sent while the agent was working are read as user turns.
  */
 export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   let entry: Record<string, unknown>
@@ -162,6 +213,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   if (!entry || typeof entry !== 'object') return []
   if (entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return []
   const type = entry.type
+  if (type === 'attachment') return queuedPrompt(entry)
   if (type !== 'user' && type !== 'assistant') return []
   const message = entry.message as { content?: unknown } | undefined
   const uuid = str(entry.uuid) || 'line'
@@ -174,30 +226,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       return e ? [e] : []
     }
     if (!Array.isArray(content)) return []
-    const texts: string[] = []
-    const images: string[] = []
-    for (const block of content as Block[]) {
-      if (block?.type === 'text') {
-        const text = str(block.text)
-        if (text.trim() && !isInjected(text)) texts.push(text)
-      } else if (block?.type === 'image') {
-        const url = imageUrl(block)
-        if (url) images.push(url)
-      } else if (block?.type === 'tool_result') {
-        out.push({
-          kind: 'tool-result',
-          toolId: str(block.tool_use_id),
-          text: truncate(resultText(block.content), TOOL_RESULT_LIMIT),
-          isError: block.is_error === true,
-        })
-      }
-    }
-    if (texts.length || images.length) {
-      const first = userText(uuid, texts.join('\n\n'))
-      if (first?.kind === 'notice') out.unshift(first)
-      else out.unshift({ kind: 'user', id: uuid, text: first?.kind === 'user' ? first.text : '', images })
-    }
-    return out
+    return userBlocks(uuid, content as Block[])
   }
 
   if (!Array.isArray(content)) return []
@@ -231,6 +260,40 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
     next.push(e)
   }
   return next
+}
+
+/**
+ * A message sent from the message box that the conversation does not show
+ * yet. While the agent is working, Claude Code holds it until the agent takes
+ * it in, so the chat shows it above the message box meanwhile.
+ */
+export interface SentMessage {
+  id: number
+  text: string
+  /** The user messages already in the conversation when it was sent. */
+  before: readonly string[]
+}
+
+function sameMessage(sent: string, shown: string): boolean {
+  const a = sent.replace(/\s+/g, ' ').trim()
+  const b = shown.replace(/\s+/g, ' ').trim()
+  if (a === b) return true
+  // The agent may record a long message differently; the start is enough to tell it apart.
+  const head = Math.min(a.length, b.length, 60)
+  return head >= 20 && a.slice(0, head) === b.slice(0, head)
+}
+
+/** The sent messages that have not appeared in the conversation yet. */
+export function unshownMessages(sent: readonly SentMessage[], items: readonly ChatItem[]): SentMessage[] {
+  if (!sent.length) return sent as SentMessage[]
+  const used = new Set<string>()
+  return sent.filter((m) => {
+    const before = new Set(m.before)
+    const shown = items.find((i) => i.kind === 'user' && !before.has(i.id) && !used.has(i.id) && sameMessage(m.text, i.text))
+    if (!shown) return true
+    used.add(shown.id)
+    return false
+  })
 }
 
 /**

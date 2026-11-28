@@ -1,6 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { IPty } from 'node-pty'
@@ -25,7 +25,10 @@ import {
   parseSettings,
   type AppSettings,
   hasLaunchOptions,
+  parseClaudePeer,
+  peerNameFor,
   sessionEnv,
+  type ClaudePeer,
   type ApprovalAnswer,
   type VendorId,
   WINDOW_DEFAULT_SIZE,
@@ -52,7 +55,8 @@ let hookServer: HookServer | null = null
 //   OYAKATA_SCREENSHOT   save a PNG of the window a few seconds after load, then quit
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
-//   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus
+//   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
+//                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard
 
 /**
  * A development build has its own name and data folder, so it can run beside
@@ -116,6 +120,25 @@ const readText = (file: string): string | null => {
   } catch {
     return null
   }
+}
+
+/** The name other Claude Code sessions send messages to for this conversation, from Claude Code's session files. */
+function claudeMessageName(vendorSessionId: string): string | null {
+  const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
+  let files: string[]
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.json'))
+  } catch {
+    return null
+  }
+  const peers: ClaudePeer[] = []
+  for (const f of files) {
+    const text = readText(join(dir, f))
+    // Cheap check first: most files are other conversations.
+    const peer = text?.includes(vendorSessionId) ? parseClaudePeer(text) : null
+    if (peer) peers.push(peer)
+  }
+  return peerNameFor(peers, vendorSessionId)
 }
 
 /**
@@ -310,6 +333,15 @@ function registerIpc(): void {
   ipcMain.on('language:set', (_e, language: unknown) => {
     uiLanguage = language === 'ja' ? 'ja' : 'en'
   })
+  ipcMain.on('clipboard:write', (_e, text: unknown) => {
+    if (typeof text !== 'string') return
+    // A test run must not replace what the user has on the clipboard (text, an image, files).
+    if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
+    else clipboard.writeText(text)
+  })
+  ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
+    typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
+  )
 
   ipcMain.handle('usage:read', (_e, commands: unknown, force: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
@@ -395,8 +427,7 @@ function registerIpc(): void {
 }
 
 /**
- * Windows: no title bar and no menu bar, as in Orca and the Claude desktop
- * app. The top bar of the page is the title bar (it can be dragged), the
+ * Windows: no title bar and no menu bar. The top bar of the page is the title bar (it can be dragged), the
  * window buttons are drawn over its right end, and the menu is the ☰ at its
  * left. Other systems keep their own frame and menu for now.
  */
@@ -450,7 +481,7 @@ function runMenuAction(action: unknown): void {
 
 function createWindow(): void {
   if (customTitleBar) Menu.setApplicationMenu(null)
-  // The last size and place, as Orca and the Claude desktop app keep theirs. Test runs keep their own.
+  // The last size and place. Test runs keep their own.
   const place = hiddenWindow ? null : savedWindowPlace()
   mainWindow = new BrowserWindow({
     width: place?.width ?? WINDOW_DEFAULT_SIZE.width,

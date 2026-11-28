@@ -25,22 +25,25 @@ export type SessionStatus =
   | 'quiet'
   | 'exited'
 
+/**
+ * The words for each status: Working, Needs you, Done and
+ * Idle. "Idle" covers an agent that is running but has said nothing yet (for
+ * example one resumed when the app restarted): it is waiting at its input
+ * box, so calling it "running" made it look stuck. An agent that only went
+ * quiet is shown as done.
+ */
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   'not-started': 'Not started',
-  running: 'Running',
+  running: 'Idle',
   working: 'Working',
-  'needs-approval': 'Needs approval',
-  waiting: 'Done, waiting for you',
-  quiet: 'Quiet, may be waiting for you',
+  'needs-approval': 'Needs you',
+  waiting: 'Done',
+  quiet: 'Done',
   exited: 'Exited',
 }
 
 /** Short labels for tight places such as pane headers. */
-export const STATUS_SHORT_LABEL: Record<SessionStatus, string> = {
-  ...STATUS_LABEL,
-  waiting: 'Waiting for you',
-  quiet: 'Quiet',
-}
+export const STATUS_SHORT_LABEL: Record<SessionStatus, string> = { ...STATUS_LABEL }
 
 /** Events that move a session between statuses. */
 export type StatusEvent =

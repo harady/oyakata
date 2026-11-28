@@ -250,7 +250,7 @@ try {
   lines = await termLines()
   check('the restart passes --permission-mode plan', lines[lines.indexOf('--permission-mode') + 1] === 'plan')
 
-  // Number keys pick a model, as in the Claude desktop app.
+  // Number keys pick a model.
   await modelChip.click()
   await page.locator('.options-menu .menu-item', { hasText: 'Sonnet' }).waitFor()
   await page.keyboard.press('3')

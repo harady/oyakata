@@ -29,7 +29,7 @@ function ctx(statuses: Record<string, SessionStatus> = {}): ListContext {
 
 const labels = (groups: { label: string; sessions: Session[] }[]) => groups.map((g) => [g.label, g.sessions.map((x) => x.id)])
 
-test('the default is by folder, last updated first, as in the Claude desktop app', () => {
+test('the default is by folder, last updated first', () => {
   assert.deepEqual(DEFAULT_LIST_VIEW, { groupBy: 'folder', sortBy: 'updated', ascending: false })
   assert.equal(isDefaultListView(parseListView(undefined)), true)
   assert.deepEqual(parseListView({ groupBy: 'status', sortBy: 'bogus', ascending: true }), { groupBy: 'status', sortBy: 'updated', ascending: true })
@@ -73,13 +73,15 @@ test('two folders with the same name are told apart by their parent', () => {
   assert.deepEqual(groups.map((g) => g.label), ['docs', 'two/app', 'one/app'])
 })
 
-test('by status, what needs the user comes first and empty groups are left out', () => {
-  const sessions = [s('w', '/a', 1), s('q', '/a', 2), s('ask', '/a', 3), s('off', '/a', 4)]
-  const groups = groupSessions(sessions, { ...DEFAULT_LIST_VIEW, groupBy: 'status' }, ctx({ w: 'working', q: 'quiet', ask: 'needs-approval', off: 'exited' }))
+test('by status, groups go Needs you, Working, Done, Idle and empty groups are left out', () => {
+  const sessions = [s('w', '/a', 1), s('q', '/a', 2), s('ask', '/a', 3), s('off', '/a', 4), s('idle', '/a', 5)]
+  const status = { w: 'working', q: 'quiet', ask: 'needs-approval', off: 'exited', idle: 'running' } as const
+  const groups = groupSessions(sessions, { ...DEFAULT_LIST_VIEW, groupBy: 'status' }, ctx(status))
   assert.deepEqual(labels(groups), [
-    ['Needs approval', ['ask']],
-    ['Waiting for you', ['q']],
+    ['Needs you', ['ask']],
     ['Working', ['w']],
+    ['Done', ['q']],
+    ['Idle', ['idle']],
     ['Not running', ['off']],
   ])
 })

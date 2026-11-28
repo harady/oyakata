@@ -1,5 +1,4 @@
-// A small icon that says which agent a tab or a list item runs, as Orca's tabs
-// do. The icons are each vendor's own, from its official website (see
+// A small icon that says which agent a tab or a list item runs. The icons are each vendor's own, from its official website (see
 // THIRD-PARTY-NOTICES.md), shown as images so nothing in them can run. A plain
 // shell gets a terminal glyph of our own.
 

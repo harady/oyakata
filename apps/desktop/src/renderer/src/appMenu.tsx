@@ -1,6 +1,5 @@
-// The app's menu: a ☰ at the left of the top bar instead of a menu bar, as in
-// the Claude desktop app and VS Code's compact menu (Orca has the same under
-// a ⋯). Each group opens to the side when pointed at, as there.
+// The app's menu: a ☰ at the left of the top bar instead of a menu bar, like
+// VS Code's compact menu. Each group opens to the side when pointed at.
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { MenuAction } from '../../shared/api'

@@ -160,7 +160,7 @@ export function App() {
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
 
-  // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab of the focused pane (Claude Code and Orca use the same keys).
+  // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab of the focused pane.
   const cycleRef = useRef<(step: 1 | -1) => void>(() => {})
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -754,7 +754,7 @@ function Sidebar(props: {
         )}
       </section>
 
-      {/* Sessions, grouped by project by default, as in Orca and the Claude desktop app. */}
+      {/* Sessions, grouped by project by default. */}
       <section className="side-section" aria-label={t('Sessions')}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:sessions')} onClick={() => toggleFolded('section:sessions')}>
@@ -855,7 +855,7 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 }
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
-/** The ⚙ on the sessions heading: how they are grouped and sorted, as in the Claude desktop app's sidebar menu. */
+/** The ⚙ on the sessions heading: how they are grouped and sorted. */
 function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void }) {
   const { view } = props
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
@@ -926,7 +926,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
 }
 
 /**
- * A tab's right-click menu, as in Orca: whether the session is shown as a chat
+ * A tab's right-click menu: whether the session is shown as a chat
  * or as its terminal (two views of the same running agent), and closing the tab.
  */
 function TabMenu(props: {
@@ -953,13 +953,24 @@ function TabMenu(props: {
     fn()
     onClose()
   }
+  // The name other Claude Code sessions send messages to.
+  const [messageName, setMessageName] = useState<string | null>(null)
+  const { vendor, vendorSessionId } = props.session
+  useEffect(() => {
+    if (vendor !== 'claude' || !vendorSessionId) return
+    let live = true
+    void window.oyakata.messageName(vendorSessionId).then((name) => live && setMessageName(name))
+    return () => {
+      live = false
+    }
+  }, [vendor, vendorSessionId])
   return (
     <div
       ref={ref}
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 170) }}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 230) }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -971,19 +982,26 @@ function TabMenu(props: {
             <hr />
           </>
         )}
+        {messageName && (
+          <>
+            <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />
+            <hr />
+          </>
+        )}
         <MenuItem label={t('Close tab')} detail={t('The session keeps running')} onPick={pick(props.onCloseTab)} />
       </MenuList>
     </div>
   )
 }
 
+/** Shapes: a grey dot when idle, a question mark when it needs you, a check when done. */
 const STATUS_ICON: Record<SessionStatus, string> = {
   'not-started': '○',
   running: '●',
   working: '◐',
-  'needs-approval': '!',
+  'needs-approval': '?',
   waiting: '✓',
-  quiet: '…',
+  quiet: '✓',
   exited: '■',
 }
 
@@ -1095,7 +1113,7 @@ function Pane(props: {
   }, [props.drag])
 
   const isSource = props.drag?.fromPaneId === props.paneId
-  // A pane with other tabs can take its own dragged tab on an edge (to split), as in Orca.
+  // A pane with other tabs can take its own dragged tab on an edge (to split).
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   const chat = session?.view === 'chat' && hasChatView(session.vendor)
   // Back from the chat: the terminal was hidden, so fit and redraw it.
@@ -1127,7 +1145,7 @@ function Pane(props: {
       setTabDropAt(null)
     },
   }
-  // The ＋ sits right after the tabs, as in Orca's tab bar (or among the buttons of an empty pane).
+  // The ＋ sits right after the tabs (or among the buttons of an empty pane).
   const newButton = (
     <button className="tab-new" title={t('New session in this pane')} aria-label={t('New session in this pane')} onClick={props.onNewHere}>
       ＋
@@ -1163,7 +1181,7 @@ function Pane(props: {
     >
       {session ? (
         <>
-          {/* Tabs even for one session, as in Orca: each says by its mark which agent it runs. */}
+          {/* Tabs even for one session: each says by its mark which agent it runs. */}
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
             <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
                 {props.tabs.map((tab, i) => {
@@ -1187,7 +1205,7 @@ function Pane(props: {
                       onDragEnd={props.onDragEnd}
                       onClick={() => props.onActivate(tab.id)}
                       onMouseDown={(e) => {
-                        // Middle click closes the tab, as in Orca and most editors.
+                        // Middle click closes the tab.
                         if (e.button === 1) {
                           e.preventDefault()
                           props.onCloseTab(tab.id)

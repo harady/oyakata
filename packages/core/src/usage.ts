@@ -41,7 +41,7 @@ export interface VendorUsage {
   detail?: string
 }
 
-/** Usage at or above this share gets a warning mark, as in Orca. */
+/** Usage at or above this share gets a warning mark. */
 export const USAGE_WARN_PERCENT = 80
 export const USAGE_HIGH_PERCENT = 95
 

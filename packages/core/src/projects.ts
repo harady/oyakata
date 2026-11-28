@@ -1,6 +1,5 @@
 // How the sidebar lists sessions: grouped by folder (a project), status or
-// date, or not at all, and sorted by last activity, creation or name. The
-// choices and their defaults follow the Claude desktop app's Code tab.
+// date, or not at all, and sorted by last activity, creation or name.
 
 import type { AppState, Session } from './index.ts'
 import type { SessionStatus } from './status.ts'
@@ -70,12 +69,12 @@ function lastParts(path: string, count: number): string {
   return parts.slice(-count).join('/') || path
 }
 
-/** Status groups, in the order they are shown: what needs the user first. */
+/** Status groups, in the order they are shown: Needs you, Working, Done, Idle. */
 const STATUS_GROUPS: readonly { key: string; label: string; statuses: SessionStatus[] }[] = [
-  { key: 'status:needs-approval', label: 'Needs approval', statuses: ['needs-approval'] },
-  { key: 'status:waiting', label: 'Waiting for you', statuses: ['waiting', 'quiet'] },
+  { key: 'status:needs-approval', label: 'Needs you', statuses: ['needs-approval'] },
   { key: 'status:working', label: 'Working', statuses: ['working'] },
-  { key: 'status:running', label: 'Running', statuses: ['running'] },
+  { key: 'status:waiting', label: 'Done', statuses: ['waiting', 'quiet'] },
+  { key: 'status:running', label: 'Idle', statuses: ['running'] },
   { key: 'status:stopped', label: 'Not running', statuses: ['not-started', 'exited'] },
 ]
 

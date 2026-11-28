@@ -130,7 +130,7 @@ try {
   check('by name, A to Z', (await groupView()) === ':Alpha,Beta,Zulu', await groupView())
   await menu.getByRole('menuitemradio', { name: 'Status' }).click()
   const byStatus = await groupView()
-  check('by status, each status is a heading', /^Running:/.test(byStatus), byStatus)
+  check('by status, each status is a heading', /^Idle:/.test(byStatus), byStatus)
   check('the heading says Sessions when not grouped by folder', (await sessionsSection.locator('.section-name').textContent()) === 'Sessions')
   await menu.getByRole('menuitem', { name: 'Reset to default' }).click()
   check('Reset to default goes back to folders, last updated first', (await groupView()) === defaultView, await groupView())
