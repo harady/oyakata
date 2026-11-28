@@ -474,9 +474,12 @@ function Brand() {
   }, [])
   return (
     <>
-      <span className="brand" title={info ? `Version ${info.version}` : undefined}>
-        Oyakata
-      </span>
+      <span className="brand">Oyakata</span>
+      {info && (
+        <span className="app-version" title={`Oyakata ${info.version}`}>
+          {info.version}
+        </span>
+      )}
       {info?.isDevBuild && (
         <span className="dev-mark" title="Running from source. Its data is kept apart from the installed app.">
           Dev
