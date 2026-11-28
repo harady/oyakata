@@ -75,16 +75,25 @@ try {
   await page.locator('.pane .xterm').first().click()
   await settle(page)
 
-  // Tabs: next, previous, and back to the one shown before.
-  await page.keyboard.press('Control+Shift+BracketRight')
-  await settle(page)
-  check('Ctrl+Shift+] shows the next tab', mainPane().sessionId === 's_beta', mainPane().sessionId)
-  await page.keyboard.press('Control+Shift+BracketLeft')
-  await settle(page)
-  check('Ctrl+Shift+[ shows the previous tab', mainPane().sessionId === 's_alpha', mainPane().sessionId)
-  await page.keyboard.press('Control+Tab')
-  await settle(page)
-  check('Ctrl+Tab goes back to the tab shown before', mainPane().sessionId === 's_beta', mainPane().sessionId)
+  // Tabs (alpha, beta, Agent work): next, previous, and back to the one shown before.
+  const shown = async (key) => {
+    await page.keyboard.press(key)
+    await settle(page)
+    return mainPane().sessionId
+  }
+  let at = await shown('Control+Tab')
+  check('with no tab shown before yet, Ctrl+Tab shows the next one', at === 's_beta', at)
+  at = await shown('Control+Shift+Tab')
+  check('Ctrl+Shift+Tab shows the previous tab', at === 's_alpha', at)
+  at = await shown('Control+Shift+BracketLeft')
+  check('Ctrl+Shift+[ shows the previous tab, round to the last', at === 's_claude', at)
+  at = await shown('Control+Shift+BracketRight')
+  check('Ctrl+Shift+] shows the next tab, round to the first', at === 's_alpha', at)
+  await shown('Control+Shift+BracketRight')
+  at = await shown('Control+Tab')
+  check('Ctrl+Tab goes back to the tab shown before, not the next one', at === 's_alpha', at)
+  at = await shown('Control+Tab')
+  check('and again to the one before that', at === 's_beta', at)
 
   // Panes: split right and down, close the focused one.
   await page.keyboard.press('Control+Backslash')
@@ -116,10 +125,15 @@ try {
   check('Ctrl+W closes it', (await page.locator('.new-page').count()) === 0)
   await page.locator('.pane .tab', { hasText: 'Shell beta' }).click()
   await settle(page)
-  await page.keyboard.press('Control+KeyW')
+  // Held down: the key repeats, but only one tab closes.
+  await page.keyboard.down('Control')
+  for (let i = 0; i < 4; i++) await page.keyboard.down('KeyW')
+  await page.keyboard.up('KeyW')
+  await page.keyboard.up('Control')
   await settle(page)
   const left = mainPane().tabs ?? [mainPane().sessionId]
   check('Ctrl+W closes the tab; the session stays', !left.includes('s_beta') && saved().sessions.some((s) => s.id === 's_beta'), left.join(','))
+  check('held down, it closes that one only', left.join(',') === 's_alpha,s_claude', left.join(','))
 
   // The agent's tab: chat or terminal, and its chips' menus.
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
@@ -127,6 +141,8 @@ try {
   await page.keyboard.press('Control+Shift+F11')
   await page.locator('.chat').waitFor({ timeout: 5_000 })
   check('Ctrl+Shift+F11 shows the agent as a chat', true)
+  await settle(page)
+  check('with the keyboard in its message box', await page.evaluate(() => document.activeElement?.matches('.composer-box textarea') === true))
   await page.keyboard.press('Control+Shift+F11')
   await page.locator('.chat').waitFor({ state: 'detached', timeout: 5_000 })
   check('and again as its terminal', true)
@@ -158,6 +174,17 @@ try {
   await shot('keys-1-sheet.png')
   await page.keyboard.press('Escape')
   check('Esc closes it', (await sheet.count()) === 0)
+
+  // While the settings are open, keys act on them, not on the sessions behind.
+  await page.keyboard.press('Control+Comma')
+  const settings = page.locator('.modal.settings')
+  await settings.waitFor({ timeout: 5_000 })
+  const behind = JSON.stringify(mainPane())
+  await page.keyboard.press('Control+KeyW')
+  await settle(page)
+  check('Ctrl+W does nothing behind the open settings', JSON.stringify(mainPane()) === behind)
+  await page.keyboard.press('Escape')
+  check('Esc closes the settings', (await settings.count()) === 0)
 
   // The jump palette: find a session in another workbench and go there.
   await page.keyboard.press('Control+Shift+KeyJ')

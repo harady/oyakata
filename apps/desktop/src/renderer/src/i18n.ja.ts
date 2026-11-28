@@ -140,7 +140,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Back to the tab shown before': '直前に見ていたタブへ',
   'Show as chat or terminal': 'チャットとターミナルを切り替える',
   'Choose the model': 'モデルを選ぶ',
-  'Choose the effort': 'effort を選ぶ',
+  'Choose the effort': 'エフォートを選ぶ',
   'Choose the permission mode': '権限モードを選ぶ',
   'New line': '改行',
   'Send, and have the agent read it now': '送って、すぐに読んでもらう',

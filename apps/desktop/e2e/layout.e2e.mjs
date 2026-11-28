@@ -149,10 +149,10 @@ try {
   check('clicking a tab shows it', shape(saved()) === 'col(alpha _ row(gamma delta _))', shape(saved()))
   await page.keyboard.press('Control+Tab')
   await settle(page)
-  check('Ctrl+Tab shows the next tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
+  check('Ctrl+Tab shows the other tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
   await page.keyboard.press('Control+Shift+Tab')
   await settle(page)
-  check('Ctrl+Shift+Tab shows the previous tab', shape(saved()) === 'col(alpha _ row(gamma delta _))', shape(saved()))
+  check('Ctrl+Shift+Tab shows the previous tab (with three tabs: e2e/keys)', shape(saved()) === 'col(alpha _ row(gamma delta _))', shape(saved()))
 
   for (let i = 0; i < 2; i++) {
     await page.locator('.pane-head.empty button[aria-label="Close pane"]').first().click()

@@ -443,6 +443,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     <ChatFolder.Provider value={session.cwd}>
     <div
       className={`chat${dropping ? ' dropping' : ''}`}
+      // Esc here stops this session's agent, and a key that shows this session puts the keyboard in its box.
+      data-session-id={session.id}
       onDragOver={(e) => {
         if (!hasFiles(e)) return
         e.preventDefault()

@@ -317,7 +317,7 @@ function ChipMenu(props: {
     if (!at) return
     // Capture phase, and kept from going further: Esc must close the menu, not reach a terminal and stop the agent.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
       close()

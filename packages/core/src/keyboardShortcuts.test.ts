@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, pane, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
+import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
 
 const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...mods })
 
@@ -14,6 +14,7 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('M', 'KeyM', { shiftKey: true })), 'permissionMenu')
   assert.equal(matchShortcut(press('F11', 'F11', { shiftKey: true })), 'toggleView')
   assert.equal(matchShortcut(press('Tab', 'Tab')), 'recentTab')
+  assert.equal(matchShortcut(press('Tab', 'Tab', { shiftKey: true })), 'previousTab')
   assert.equal(matchShortcut(press('/', 'Slash')), 'shortcuts')
   assert.equal(matchShortcut(press('F12', 'F12', { ctrlKey: false })), 'devTools')
   assert.equal(matchShortcut(press('F11', 'F11', { ctrlKey: false })), 'fullScreen')
@@ -21,6 +22,21 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('n', 'KeyN', { ctrlKey: false })), null)
   assert.equal(matchShortcut(press('n', 'KeyN', { altKey: true })), null)
   assert.equal(matchShortcut(press('c', 'KeyC')), null)
+})
+
+test('keys typed into an input method are none of the app’s; the typed letter wins over the key’s place', () => {
+  assert.equal(matchShortcut(press('n', 'KeyN', { isComposing: true })), null)
+  assert.equal(matchShortcut(press('Process', 'KeyN', { keyCode: 229 })), null)
+  // A layout that types w on the key a US keyboard types z on: the w counts, the place does not.
+  assert.equal(matchShortcut(press('w', 'KeyZ')), 'closeTab')
+  assert.equal(matchShortcut(press('z', 'KeyW')), null)
+  // Another alphabet types no Latin letter, so the key's place says which it is.
+  assert.equal(matchShortcut(press('ц', 'KeyW')), 'closeTab')
+})
+
+test('held keys repeat moving between tabs, never closing or splitting', () => {
+  assert.equal(repeatsWhileHeld('nextTab'), true)
+  for (const id of ['closeTab', 'closePane', 'splitRight', 'splitDown', 'newSession'] as const) assert.equal(repeatsWhileHeld(id), false, id)
 })
 
 test('split and tab keys work on US and Japanese keyboards', () => {

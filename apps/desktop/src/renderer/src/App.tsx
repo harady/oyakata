@@ -76,7 +76,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage } from './newSession'
-import { AgentMark } from './agentMark'
+import { AgentMark, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, ShortcutSheet } from './palettes'
 import { setLanguage, systemLanguage, t } from './i18n'
@@ -178,15 +178,18 @@ export function App() {
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
 
-  // Esc in a chat stops the agent while it works. It comes after the chat's own uses of Esc
-  // (closing a picker), which mark the key as taken, and never while a menu is open.
-  const stopRef = useRef<() => boolean>(() => false)
+  // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
+  // comes after the chat's own uses of Esc (closing a picker), which mark the key as taken, and
+  // never while a menu or dialog is open or an input method is composing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return
-      if (!(e.target instanceof Element) || !e.target.closest('.chat')) return
-      if (document.querySelector('.options-menu, .tab-menu, .picker, .plus-menu, .app-menu-pop, .palette-overlay')) return
-      if (stopRef.current()) e.preventDefault()
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return
+      if (e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return
+      const id = e.target instanceof Element ? e.target.closest<HTMLElement>('.chat[data-session-id]')?.dataset.sessionId : undefined
+      if (!id || terminals.statusOf(id) !== 'working') return
+      if (document.querySelector('.options-menu, .tab-menu, .picker, .plus-menu, .app-menu-pop, .palette-overlay, .modal-backdrop')) return
+      e.preventDefault()
+      terminals.sendEscape(id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -202,12 +205,22 @@ export function App() {
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  /**
+   * Gives the keyboard to a session a key just showed: its chat's message box when it shows
+   * as a chat (its terminal is hidden then), else its terminal.
+   */
+  const focusView = (id: string) =>
+    setTimeout(() => {
+      const box = document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(id)}"] .composer-box textarea`)
+      if (box && !box.disabled) box.focus()
+      else terminals.focusSession(id)
+    }, 0)
   const cycle = (step: 1 | -1) => {
     const next = cycleTab(wb.layout, focusedId, step)
     const shown = findPane(next, focusedId)?.sessionId
     if (next === wb.layout || !shown) return
     changeLayout((l) => cycleTab(l, focusedId, step))
-    setTimeout(() => terminals.focusSession(shown), 0)
+    focusView(shown)
   }
   // The focused pane's tabs, most recently shown first.
   const focusedPane = findPane(wb.layout, focusedId)
@@ -217,11 +230,6 @@ export function App() {
     if (order[0] !== shownHere) recentTabs.set(focusedId, [shownHere, ...order.filter((id) => id !== shownHere)].slice(0, 20))
   }
   const shownSession = shownHere ? sessionsById.get(shownHere) : undefined
-  stopRef.current = () => {
-    if (!shownHere || (statuses[shownHere] ?? terminals.statusOf(shownHere)) !== 'working') return false
-    terminals.sendEscape(shownHere)
-    return true
-  }
 
   /**
    * Opens the New session page: in a given pane (its ＋, as a new tab), or else
@@ -329,7 +337,7 @@ export function App() {
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
     setFocusedPaneId(holder ? holder.id : focusedId)
-    setTimeout(() => terminals.focusSession(id), 0)
+    focusView(id)
   }
 
   // What the keyboard shortcuts do here and now (see core's SHORTCUTS and useAppShortcuts).
@@ -355,13 +363,17 @@ export function App() {
     nextTab: () => cycle(1),
     previousTab: () => cycle(-1),
     recentTab: () => {
+      // Back to the tab shown before; with none yet (just started), on to the next one.
       const tabs = focusedPane ? tabsOf(focusedPane) : []
       const back = (recentTabs.get(focusedId) ?? []).find((id) => id !== shownHere && tabs.includes(id))
-      if (back) paneProps.onActivate(focusedId, back)
+      if (!back) return cycle(1)
+      paneProps.onActivate(focusedId, back)
+      focusView(back)
     },
     toggleView: () => {
       if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor)) {
         paneProps.onSetView(shownSession, shownSession.view === 'chat' ? 'terminal' : 'chat')
+        focusView(shownSession.id)
       }
     },
     modelMenu: openChip('model'),
@@ -969,7 +981,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
   useEffect(() => {
     if (!at) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.stopPropagation()
       setAt(null)
     }
@@ -1058,7 +1070,7 @@ function TabMenu(props: {
   useEffect(() => {
     // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
       onClose()
@@ -1119,17 +1131,6 @@ function TabMenu(props: {
       </MenuList>
     </div>
   )
-}
-
-/** Shapes: a grey dot when idle, a question mark when it needs you, a check when done. */
-const STATUS_ICON: Record<SessionStatus, string> = {
-  'not-started': '○',
-  running: '●',
-  working: '◐',
-  'needs-approval': '?',
-  waiting: '✓',
-  quiet: '✓',
-  exited: '■',
 }
 
 /** Status in words, color and a shape, so it never relies on color alone. */

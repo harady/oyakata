@@ -14,6 +14,10 @@ export interface KeyPress {
   shiftKey: boolean
   altKey: boolean
   metaKey: boolean
+  /** Typed while an input method (Japanese, say) is composing: never a shortcut. */
+  isComposing?: boolean
+  /** 229 while an input method has the key. */
+  keyCode?: number
 }
 
 export type ShortcutId =
@@ -56,6 +60,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
   { id: 'nextTab', keys: 'Ctrl+Shift+]', label: 'Next tab', group: 'Sessions and tabs' },
   { id: 'previousTab', keys: 'Ctrl+Shift+[', label: 'Previous tab', group: 'Sessions and tabs' },
+  { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
   { id: 'recentTab', keys: 'Ctrl+Tab', label: 'Back to the tab shown before', group: 'Sessions and tabs' },
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
@@ -84,11 +89,23 @@ export const SHORTCUTS: readonly Shortcut[] = [
 // \ is on the ろ key (Shift gives _) or the ¥ key (which may type ¥; Shift gives |).
 const isBackslash = (e: KeyPress) => e.key === '\\' || e.key === '¥'
 const isShiftBackslash = (e: KeyPress) => e.key === '|' || (e.key === '_' && e.code === 'IntlRo')
-const letter = (e: KeyPress, l: string) => e.key.toLowerCase() === l || e.code === `Key${l.toUpperCase()}`
+// The character typed decides; the key's place only when it typed none of these (another
+// alphabet, or an input method), so a layout that moves letters keeps its own letters.
+const ascii = (e: KeyPress) => /^[!-~]$/.test(e.key)
+const letter = (e: KeyPress, l: string) => (ascii(e) ? e.key.toLowerCase() === l : e.code === `Key${l.toUpperCase()}`)
+const slash = (e: KeyPress) => (ascii(e) ? e.key === '/' : e.code === 'Slash')
+
+/** Shortcuts that act again while their keys are held down; the rest act once per press. */
+const REPEATING: ReadonlySet<ShortcutId> = new Set(['nextTab', 'previousTab', 'zoomIn', 'zoomOut'])
+
+/** Whether holding a shortcut's keys down repeats it (moving between tabs, zooming) or not (closing, splitting). */
+export function repeatsWhileHeld(id: ShortcutId): boolean {
+  return REPEATING.has(id)
+}
 
 /** The shortcut a key press is, or null. Keys pressed with Alt or the Windows key are none of the app's. */
 export function matchShortcut(e: KeyPress): ShortcutId | null {
-  if (e.altKey || e.metaKey) return null
+  if (e.altKey || e.metaKey || e.isComposing || e.keyCode === 229) return null
   const ctrl = e.ctrlKey
   const shift = e.shiftKey
   if (!ctrl) {
@@ -96,13 +113,13 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     if (e.key === 'F12' && !shift) return 'devTools'
     return null
   }
-  if (e.key === 'Tab') return 'recentTab'
+  if (e.key === 'Tab') return shift ? 'previousTab' : 'recentTab'
   if (!shift && isBackslash(e)) return 'splitRight'
   if (shift && isShiftBackslash(e)) return 'splitDown'
   if (shift && e.key === '}') return 'nextTab'
   if (shift && e.key === '{') return 'previousTab'
   if (shift && e.key === 'F11') return 'toggleView'
-  if (e.key === '/' || e.code === 'Slash') return shift ? null : 'shortcuts'
+  if (slash(e)) return shift ? null : 'shortcuts'
   if (letter(e, 'n') && !shift) return 'newSession'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (shift && letter(e, 'j')) return 'jump'

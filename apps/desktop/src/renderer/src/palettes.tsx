@@ -3,7 +3,8 @@
 // shows it. Both close with Esc or a click outside.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { jumpItems, SHORTCUTS, vendorById, type AppState, type JumpItem, type SessionStatus, type ShortcutGroup } from '@oyakata/core'
+import { folderName, jumpItems, SHORTCUTS, vendorById, type AppState, type JumpItem, type SessionStatus, type ShortcutGroup } from '@oyakata/core'
+import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
 
 /**
@@ -19,7 +20,7 @@ function Overlay(props: { label: string; className: string; onClose: () => void;
   useEffect(() => {
     if (!box.current?.contains(document.activeElement)) box.current?.focus()
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
       onClose.current()
@@ -70,20 +71,6 @@ export function ShortcutSheet(props: { onClose: () => void }) {
       </div>
     </Overlay>
   )
-}
-
-const STATUS_MARK: Record<SessionStatus, string> = {
-  'not-started': '○',
-  running: '●',
-  working: '◐',
-  'needs-approval': '?',
-  waiting: '✓',
-  quiet: '✓',
-  exited: '■',
-}
-
-function folderName(path: string): string {
-  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path
 }
 
 /**
@@ -151,7 +138,7 @@ export function JumpPalette(props: {
             }}
           >
             <span className={`palette-mark ts-${item.status}`} aria-hidden>
-              {STATUS_MARK[item.status]}
+              {STATUS_ICON[item.status]}
             </span>
             <span className="palette-title">{item.session.title}</span>
             <span className="palette-meta">

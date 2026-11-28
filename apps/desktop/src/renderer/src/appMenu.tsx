@@ -2,7 +2,7 @@
 // VS Code's compact menu. Each group opens to the side when pointed at.
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { matchShortcut, type ShortcutId } from '@oyakata/core'
+import { matchShortcut, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
 
@@ -81,7 +81,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
     if (!open) return
     // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.stopPropagation()
       close()
     }
@@ -182,10 +182,14 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
       const id = matchShortcut(e)
       if (!id) return
       const windowAction = WINDOW_ACTIONS[id]
+      // While a dialog or palette is open, keys act on it, not on the sessions behind it.
+      if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
       const run = windowAction ? () => window.oyakata.menuAction(windowAction) : ref.current[id]
       if (!run) return
       e.preventDefault()
       e.stopPropagation()
+      // Held down, closing and splitting happen once; the repeats go nowhere (not to a terminal either).
+      if (e.repeat && !repeatsWhileHeld(id)) return
       run()
     }
     window.addEventListener('keydown', onKey, true)
