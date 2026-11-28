@@ -278,6 +278,8 @@ export function MenuItem(props: {
 }
 
 function RestartNote(props: { session: Session; running: boolean }) {
+  // On the New session page nothing runs yet, and the choice is plainly what it starts with.
+  if (props.session.draft) return null
   const resumes = Boolean(props.session.vendorSessionId) && canResume(props.session.vendor)
   return (
     <p className="menu-note">

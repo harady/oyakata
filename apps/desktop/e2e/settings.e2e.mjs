@@ -110,7 +110,7 @@ try {
   check('the size is shown', (await modal.locator('.stepper output').innerText()) === '15px')
   await shot('settings-2-dark.png')
 
-  // New sessions: the agent the form starts with, and that agent's defaults.
+  // New sessions: the agent the New session page starts with, and that agent's defaults.
   await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
   await modal.getByLabel('Agent', { exact: true }).selectOption('codex')
   const codexBox = modal.locator('.defaults-row', { hasText: 'Codex' })
@@ -126,15 +126,16 @@ try {
   )
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: '＋ New session' }).click()
-  const form = page.locator('.new-session')
-  check('the form starts with the chosen agent', (await form.locator('select').first().inputValue()) === 'codex')
-  check('and with its default model', (await form.getByLabel('Model').inputValue()) === 'gpt-test-model')
-  check('and its default permissions', (await form.getByLabel('Permissions').inputValue()) === 'read-only')
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const form = page.locator('.new-page')
+  await form.waitFor()
+  check('the page starts with the chosen agent', (await form.locator('[aria-label="Agent"] [aria-checked="true"] .pi-label').innerText()) === 'Codex')
+  check('and with its default model', (await form.locator('.model-chip').innerText()) === 'gpt-test-model')
+  check('and its default permissions', (await form.locator('.permission-chip').innerText()) === 'Read only')
   await shot('settings-4-form-defaults.png')
-  await form.locator('select').first().selectOption('claude')
-  check('another agent starts from its own defaults', (await form.getByLabel('Model').inputValue()) === '')
-  await form.getByRole('button', { name: 'Cancel' }).click()
+  await form.getByRole('radio', { name: /Claude Code/ }).click()
+  check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')
+  await page.locator('.pane', { has: form }).getByRole('button', { name: 'Cancel' }).click()
 
   // Back to the system theme.
   await page.getByRole('button', { name: 'Settings' }).click()

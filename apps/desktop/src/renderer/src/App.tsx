@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
-  addSession,
   canHandOffFrom,
   handOffSession,
   newId,
@@ -50,10 +49,14 @@ import {
   setVendorSessionId,
   splitPane,
   updateLayout,
+  openDraft,
+  pruneDrafts,
+  recentFolders,
+  startDraft,
+  updateDraft,
   STATUS_LABEL,
   STATUS_SHORT_LABEL,
   vendorById,
-  VENDORS,
   workbenchAttention,
   workbenchesShowing,
   type AppState,
@@ -65,7 +68,8 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { LaunchOptionFields, MenuItem, MenuList, SessionOptionsChips, SignInNote, useAgentCheck } from './agents'
+import { MenuItem, MenuList, SessionOptionsChips } from './agents'
+import { NewSessionPage } from './newSession'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
@@ -125,7 +129,8 @@ export function App() {
     const t = setTimeout(() => void window.oyakata.saveState(state), 300)
     return () => clearTimeout(t)
   }, [state])
-  const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? fn(s) : s)), [])
+  // A New session page whose tab or pane was closed leaves nothing behind.
+  const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
   useEffect(
     () =>
       terminals.onStatus((id, status) => {
@@ -177,8 +182,47 @@ export function App() {
     setTimeout(() => terminals.focusSession(shown), 0)
   }
 
+  /**
+   * Opens the New session page: in a given pane (its ＋, as a new tab), or else
+   * where openDraft puts it. The folder is the one asked for, else the pane's
+   * own session's folder, else the most recent one.
+   */
+  const openNew = (opts: { paneId?: string; cwd?: string } = {}) => {
+    const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
+    const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
+    const vendor = defaultVendor(state.settings)
+    const input = {
+      vendor,
+      launch: newSessionDefaults(state.settings, vendor),
+      cwd: opts.cwd ?? (paneCwd || undefined),
+      fallbackCwd: recentFolders(state.sessions)[0],
+      paneId: opts.paneId,
+      focusedPaneId: focusedId,
+    }
+    const id = newId('s')
+    const opened = openDraft(state, input, id)
+    update((s) => openDraft(s, input, id).state)
+    const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
+    if (holder) setFocusedPaneId(holder.id)
+  }
+  const folders = recentFolders(state.sessions)
+
   const paneProps = {
     sessionsById,
+    folders,
+    onNewHere: (paneId: string) => openNew({ paneId }),
+    onDraftVendor: (session: Session, vendor: VendorId) =>
+      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+    onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
+    onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
+    onDraftStart: (session: Session, message: string, view: SessionView) => {
+      if (!session.cwd) return
+      update((s) => startDraft(s, session.id, { message, view }))
+      // The first message goes in once the agent has started and gone quiet.
+      if (message.trim()) terminals.sendWhenReady(session.id, message)
+      else setTimeout(() => terminals.focusSession(session.id), 0)
+    },
+    onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
     focusedId,
     drag,
@@ -243,7 +287,7 @@ export function App() {
         <Sidebar
           state={state}
           statuses={statuses}
-          onCreate={(input) => update((s) => addSession(s, input).state)}
+          onNew={(cwd) => openNew({ cwd })}
           onShow={(id) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
             const holder = paneHolding(wb.layout, id)
@@ -274,6 +318,13 @@ export function App() {
 
 type PaneProps = {
   sessionsById: Map<string, Session>
+  folders: string[]
+  onNewHere: (paneId: string) => void
+  onDraftVendor: (session: Session, vendor: VendorId) => void
+  onDraftFolder: (session: Session, cwd: string) => void
+  onDraftOptions: (session: Session, launch: LaunchOptions) => void
+  onDraftStart: (session: Session, message: string, view: SessionView) => void
+  onDraftCancel: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
   drag: DragSource | null
@@ -293,6 +344,9 @@ type PaneProps = {
   onCloseTab: (paneId: string, sessionId: string) => void
   onTabDrop: (paneId: string, index: number) => void
 }
+
+/** What a pane needs for the New session page. */
+type DraftActions = Pick<PaneProps, 'folders' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftCancel'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -318,6 +372,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
+        onNewHere={() => props.onNewHere(node.id)}
+        draft={props}
         onStartFresh={props.onStartFresh}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
@@ -558,7 +614,8 @@ function AttentionDot(props: { sessions: Session[]; statuses: Record<string, Ses
 function Sidebar(props: {
   state: AppState
   statuses: Record<string, SessionStatus>
-  onCreate: (input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions }) => void
+  /** Opens the New session page, with this folder chosen when given (a project's ＋). */
+  onNew: (cwd?: string) => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
   onDragStart: (id: string) => void
@@ -567,24 +624,9 @@ function Sidebar(props: {
   /** A workbench was switched or added; the focused pane is forgotten. */
   onSwitch: () => void
 }) {
-  const [creating, setCreating] = useState(false)
-  const [vendor, setVendor] = useState<VendorId>('claude')
-  const [cwd, setCwd] = useState('')
-  const [title, setTitle] = useState('')
-  // Kept per vendor, so switching the agent back and forth keeps what was picked.
-  const [launchByVendor, setLaunchByVendor] = useState<Partial<Record<VendorId, LaunchOptions>>>({})
-  const launch = launchByVendor[vendor] ?? newSessionDefaults(props.state.settings, vendor)
-  // Each time the form opens, it starts from the defaults in Settings.
-  const open = () => {
-    setVendor(defaultVendor(props.state.settings))
-    setLaunchByVendor({})
-    setCreating(true)
-  }
-  /** The ＋ on a project: the new session form, with that folder chosen. */
-  const openIn = (folder: string) => {
-    open()
-    setCwd(folder)
-  }
+  const open = () => props.onNew()
+  /** The ＋ on a project: the New session page, with that folder chosen. */
+  const openIn = (folder: string) => props.onNew(folder)
   // Folded sections and groups, by key ('section:…', a folder key, 'status:…', 'date:…').
   const [folded, setFolded] = useState<string[]>(loadCollapsedProjects)
   const isFolded = (key: string) => folded.includes(key)
@@ -601,68 +643,19 @@ function Sidebar(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
-  const groups = groupSessions(props.state.sessions, listView, {
+  // Drafts (New session pages) are listed once they start.
+  const listed = props.state.sessions.filter((s) => !s.draft)
+  const groups = groupSessions(listed, listView, {
     platform: window.oyakata.platform,
     statusOf,
     startOfToday: new Date().setHours(0, 0, 0, 0),
   })
-  const command = vendorCommand(props.state.settings, vendor)
-  const { check } = useAgentCheck(creating ? vendor : 'shell', command)
 
   return (
     <aside className="sidebar">
-      {creating ? (
-        <form
-          className="new-session"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!cwd) return
-            props.onCreate({ vendor, cwd, title, launch })
-            setCreating(false)
-            setTitle('')
-          }}
-        >
-          <label>
-            Agent
-            <select value={vendor} onChange={(e) => setVendor(e.target.value as VendorId)}>
-              {VENDORS.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <SignInNote vendor={vendor} command={command} check={check} />
-          <LaunchOptionFields
-            vendor={vendor}
-            check={check}
-            value={launch}
-            onChange={(value) => setLaunchByVendor((prev) => ({ ...prev, [vendor]: value }))}
-          />
-          <label>
-            Folder
-            <button type="button" className="pick" onClick={() => void window.oyakata.pickFolder().then((p) => p && setCwd(p))}>
-              {cwd ? folderName(cwd) : 'Choose a folder…'}
-            </button>
-          </label>
-          <label>
-            Title <small>(optional)</small>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What is this session for?" />
-          </label>
-          <div className="row">
-            <button type="submit" className="primary" disabled={!cwd}>
-              Start
-            </button>
-            <button type="button" onClick={() => setCreating(false)}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : (
-        <button className="primary block" onClick={open}>
-          ＋ New session
-        </button>
-      )}
+      <button className="side-new block" onClick={open}>
+        ＋ New session
+      </button>
 
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
       <section className="side-section" aria-label="Workbenches">
@@ -756,7 +749,7 @@ function Sidebar(props: {
         </div>
         {!isFolded('section:sessions') && (
           <>
-            {props.state.sessions.length === 0 && <p className="hint">No sessions yet.</p>}
+            {listed.length === 0 && <p className="hint">No sessions yet.</p>}
             {groups.map((g) => {
               const folded = g.label !== '' && isFolded(g.key)
               return (
@@ -996,6 +989,9 @@ function Pane(props: {
   onCloseTab: (sessionId: string) => void
   onSplit: (side: 'right' | 'bottom') => void
   onClose: () => void
+  /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
+  onNewHere: () => void
+  draft: DraftActions
   onStartFresh: (session: Session) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -1008,11 +1004,13 @@ function Pane(props: {
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const { session } = props
   const tabbed = props.tabs.length > 1
+  // The New session page: nothing runs until it is started.
+  const isDraft = session?.draft === true
 
   // Move the session's terminal into this pane while it is shown.
   useEffect(() => {
     const el = bodyRef.current
-    if (!session || !el) return
+    if (!session || session.draft || !el) return
     terminals.attach(session, el)
     const ro = new ResizeObserver(() => terminals.fitSession(session.id))
     ro.observe(el)
@@ -1035,7 +1033,7 @@ function Pane(props: {
   const chat = session?.view === 'chat' && hasChatView(session.vendor)
   // Back from the chat: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
-    if (session && !chat) terminals.showSession(session.id)
+    if (session && !session.draft && !chat) terminals.showSession(session.id)
   }, [chat, session])
   const startDrag = (e: ReactDragEvent<HTMLElement>, sessionId: string) => {
     e.stopPropagation()
@@ -1064,6 +1062,9 @@ function Pane(props: {
   }
   const paneButtons = (
     <>
+      <button className="mini icon" title="New session in this pane" aria-label="New session in this pane" onClick={props.onNewHere}>
+        ＋
+      </button>
       <button className="mini icon" title="Split right" aria-label="Split right" onClick={() => props.onSplit('right')}>
         ◫
       </button>
@@ -1087,7 +1088,7 @@ function Pane(props: {
       data-vendor={session?.vendor}
       onMouseDown={() => {
         props.onFocus()
-        if (session) terminals.focusSession(session.id)
+        if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
       {session ? (
@@ -1150,15 +1151,22 @@ function Pane(props: {
               <>
                 <span className="vendor-tag">{vendorById(session.vendor).label}</span>
                 <span className="p-title">{session.title}</span>
-                <span className="p-folder" title={session.cwd}>
-                  {folderName(session.cwd)}
-                </span>
+                {session.cwd && (
+                  <span className="p-folder" title={session.cwd}>
+                    {folderName(session.cwd)}
+                  </span>
+                )}
               </>
             )}
-            {hasChatView(session.vendor) && (
+            {isDraft && (
+              <button className="mini" title="Close the New session page" onClick={() => props.draft.onDraftCancel(session)}>
+                Cancel
+              </button>
+            )}
+            {!isDraft && hasChatView(session.vendor) && (
               <ViewSwitch view={session.view ?? 'terminal'} onChange={(view) => props.onSetView(session, view)} />
             )}
-            <StatusBadge status={props.status} short />
+            {!isDraft && <StatusBadge status={props.status} short />}
             {props.status === 'exited' && (
               <button
                 className="mini"
@@ -1188,10 +1196,22 @@ function Pane(props: {
             )}
             {paneButtons}
           </header>
+          {isDraft && (
+            <NewSessionPage
+              key={session.id}
+              session={session}
+              folders={props.draft.folders}
+              commandFor={props.commandFor}
+              onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
+              onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
+              onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
+              onStart={(message, view) => props.draft.onDraftStart(session, message, view)}
+            />
+          )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
-          <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />
+          {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
           {chat && <ChatView session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
-          {hasLaunchOptions(session.vendor) && (
+          {!isDraft && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
               <SessionOptionsChips
                 session={session}
@@ -1209,9 +1229,14 @@ function Pane(props: {
             {paneButtons}
           </header>
           <div className="pane-empty">
-            {props.focused
-              ? 'Pick a session in the sidebar, or drag one here.'
-              : 'Click to focus this pane, or drag a session here.'}
+            <span>
+              {props.focused
+                ? 'Pick a session in the sidebar, or drag one here.'
+                : 'Click to focus this pane, or drag a session here.'}
+            </span>
+            <button className="mini empty-new" onClick={props.onNewHere}>
+              ＋ New session here
+            </button>
           </div>
         </>
       )}

@@ -41,6 +41,12 @@ export interface Session {
   view?: SessionView
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
   lastActiveAt?: number
+  /**
+   * Set while the session is still being set up on the New session page: its
+   * agent, folder and options are picked there, and nothing runs yet. Drafts
+   * are not listed in the sidebar and are not kept across restarts.
+   */
+  draft?: true
 }
 
 export type SessionView = 'terminal' | 'chat'
@@ -73,6 +79,11 @@ import {
   placeSession,
   sessionsInLayout,
   clearSession,
+  activateTab,
+  findPane,
+  paneHolding,
+  setPaneSession,
+  tabsOf,
   type LayoutNode,
 } from './layout.ts'
 
@@ -179,6 +190,126 @@ export function handOffSession(
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
 }
 
+export const NEW_SESSION_TITLE = 'New session'
+
+/** Folders of earlier sessions, most recently used first, for the New session page. */
+export function recentFolders(sessions: Session[], limit = 6): string[] {
+  const used = sessions
+    .filter((s) => !s.draft && s.cwd)
+    .map((s) => ({ cwd: s.cwd, at: s.lastActiveAt ?? s.createdAt }))
+    .sort((a, b) => b.at - a.at)
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const { cwd } of used) {
+    const key = cwd.replace(/[\\/]+$/, '').toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(cwd)
+    if (out.length === limit) break
+  }
+  return out
+}
+
+/**
+ * Opens the New session page (a draft session) in the active workbench.
+ *
+ * - With `paneId` (the ＋ of a pane, or an empty pane's button), it opens in that
+ *   pane, as a new tab when the pane holds sessions, as Orca's ＋ does.
+ * - Without it, a draft already open here is shown again; otherwise it opens in
+ *   the focused pane if that is empty, then in the first empty pane, and else as
+ *   a new tab of the focused pane.
+ *
+ * A chosen folder (`cwd`) is kept on a draft that is shown again.
+ */
+export function openDraft(
+  state: AppState,
+  input: {
+    vendor: VendorId
+    /** A folder chosen for it (a project's ＋, a pane's folder). Also applied to a draft shown again. */
+    cwd?: string
+    /** The folder a new draft starts with when none was chosen, such as the most recent one. */
+    fallbackCwd?: string
+    launch?: LaunchOptions
+    paneId?: string
+    focusedPaneId?: string
+  },
+  id: string = newId('s'),
+): { state: AppState; session: Session } {
+  const wb = activeWorkbench(state)
+  const drafts = new Set(state.sessions.filter((s) => s.draft).map((s) => s.id))
+  const target = input.paneId ? findPane(wb.layout, input.paneId) : null
+  const reusable = (target ? tabsOf(target) : sessionsInLayout(wb.layout)).find((sid) => drafts.has(sid))
+  if (reusable) {
+    let next = updateLayout(state, wb.id, (l) => activateTab(l, paneHolding(l, reusable)!.id, reusable))
+    if (input.cwd) next = updateDraft(next, reusable, { cwd: input.cwd })
+    return { state: next, session: next.sessions.find((s) => s.id === reusable)! }
+  }
+  const cwd = input.cwd ?? input.fallbackCwd ?? ''
+  const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
+  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  if (launch) session.launch = launch
+  const withSession = { ...state, sessions: [...state.sessions, session] }
+  const place = (l: LayoutNode): LayoutNode => {
+    if (target) return setPaneSession(l, target.id, id)
+    const focused = input.focusedPaneId ? findPane(l, input.focusedPaneId) : null
+    if (focused && !focused.sessionId) return setPaneSession(l, focused.id, id)
+    const empty = panesOf(l).find((p) => !p.sessionId)
+    if (empty) return setPaneSession(l, empty.id, id)
+    return setPaneSession(l, (focused ?? panesOf(l)[0]!).id, id)
+  }
+  return { state: updateLayout(withSession, wb.id, place), session }
+}
+
+/** Changes what a draft will start with. Another agent starts from its own options (`launch`). */
+export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions }): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s): Session => {
+      if (s.id !== id || !s.draft) return s
+      const next: Session = { ...s }
+      if (patch.vendor) next.vendor = patch.vendor
+      if (patch.cwd !== undefined) next.cwd = patch.cwd
+      if (patch.vendor || patch.launch) {
+        const launch = next.vendor === 'shell' ? undefined : cleanLaunchOptions(patch.launch)
+        if (launch) next.launch = launch
+        else delete next.launch
+      }
+      return next
+    }),
+  }
+}
+
+/** A session title from the first line of a first message. */
+export function titleFromMessage(text: string, max = 60): string {
+  const line = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).find(Boolean) ?? ''
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
+}
+
+/**
+ * Starts a draft: it becomes an ordinary session that runs where it is shown.
+ * The title comes from the first message, or else from the agent and folder.
+ */
+export function startDraft(state: AppState, id: string, input: { message?: string; view?: SessionView } = {}): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s): Session => {
+      if (s.id !== id || !s.draft || !s.cwd) return s
+      const { draft: _draft, view: _view, ...rest } = s
+      const next: Session = { ...rest, title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd), createdAt: Date.now() }
+      if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
+      return next
+    }),
+  }
+}
+
+/** Removes drafts that no workbench shows any more (their tab or pane was closed). */
+export function pruneDrafts(state: AppState): AppState {
+  if (!state.sessions.some((s) => s.draft)) return state
+  const shown = new Set(state.workbenches.flatMap((w) => sessionsInLayout(w.layout)))
+  const sessions = state.sessions.filter((s) => !s.draft || shown.has(s.id))
+  return sessions.length === state.sessions.length ? state : { ...state, sessions }
+}
+
 export function renameSession(state: AppState, id: string, title: string): AppState {
   const trimmed = title.trim()
   if (!trimmed) return state
@@ -260,8 +391,9 @@ export function parseState(raw: unknown): AppState | null {
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
-  const sessions = (s.sessions as Session[]).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, ...rest } = x
+  // A draft (the New session page) is not kept: nothing was started yet.
+  const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
+    const { vendorSessionId, launch, view, lastActiveAt, draft: _draft, ...rest } = x
     const out: Session = rest
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId

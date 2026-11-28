@@ -1,28 +1,35 @@
+/*
+ * A plain grey palette with a near-black accent, as in Orca and the Claude
+ * desktop app: primary buttons are black, a choice is a light grey fill, and
+ * colour is left to the agents and to the status of a session.
+ */
 :root {
-  --bg: #f5f6f8;
+  --bg: #f7f7f7;
   --panel: #ffffff;
-  --side: #eceef2;
-  --line: #d9dde3;
-  --ink: #1f2328;
-  --muted: #687080;
-  --accent: #1f4e8c;
-  --accent-soft: #e2eaf6;
+  --side: #f7f7f7;
+  --line: #e4e4e4;
+  --ink: #171717;
+  --muted: #737373;
+  --accent: #171717;
+  --accent-soft: #ededed;
+  /* The frame of the focused pane when no agent colour applies, and of a focused field. */
+  --focus: #a3a3a3;
   --run: #2a5d9f;
   --run-soft: #e6effa;
   --done: #23784a;
   --done-soft: #e2f4e8;
-  --off: #687080;
-  --off-soft: #eceef2;
+  --off: #737373;
+  --off-soft: #f2f2f2;
   --work: #6a4fb3;
   --work-soft: #eee8fa;
   --ask: #b3261e;
   --ask-soft: #fde4e1;
   --warn: #9a5b00;
   --field: #ffffff;
-  --head: #f8f9fb;
+  --head: #fbfbfb;
   --on-accent: #ffffff;
-  --drop: rgba(31, 78, 140, .16);
-  --backdrop: rgba(31, 35, 40, .35);
+  --drop: rgba(23, 23, 23, .08);
+  --backdrop: rgba(23, 23, 23, .35);
   --shadow: rgba(0, 0, 0, .18);
   /* Each agent's own color, used only on its pane's frame, tag and chip, so the app itself belongs to none of them. */
   --v-claude: #c0632b;
@@ -33,8 +40,8 @@
   --v-grok-soft: #e4e6ea;
   --v-antigravity: #4b55c8;
   --v-antigravity-soft: #e5e7fa;
-  --v-shell: #687080;
-  --v-shell-soft: #eceef2;
+  --v-shell: #737373;
+  --v-shell-soft: #f0f0f0;
   color-scheme: light;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   font-size: 13px;
@@ -44,28 +51,29 @@
 /* The same neutral palette at night. Set by the Theme setting, or by the system when it is "Match the system". */
 :root[data-theme='dark'] {
   --warn: #e5a54a;
-  --bg: #15171b;
-  --panel: #1c1f24;
-  --side: #1f2227;
-  --line: #31353c;
-  --ink: #e4e7eb;
-  --muted: #9aa2ad;
-  --accent: #7aa5e0;
-  --accent-soft: #1d2b40;
+  --bg: #141414;
+  --panel: #1b1b1b;
+  --side: #171717;
+  --line: #2e2e2e;
+  --ink: #ededed;
+  --muted: #a3a3a3;
+  --accent: #ededed;
+  --accent-soft: #2a2a2a;
+  --focus: #6b6b6b;
   --run: #86b4f0;
   --run-soft: #1f2c3e;
   --done: #72c79a;
   --done-soft: #1c3327;
-  --off: #9aa2ad;
-  --off-soft: #2a2e34;
+  --off: #a3a3a3;
+  --off-soft: #262626;
   --work: #b8a2f2;
   --work-soft: #2d2641;
   --ask: #f2897f;
   --ask-soft: #46231f;
-  --field: #15171b;
-  --head: #202329;
-  --on-accent: #0f1114;
-  --drop: rgba(122, 165, 224, .2);
+  --field: #141414;
+  --head: #1f1f1f;
+  --on-accent: #141414;
+  --drop: rgba(237, 237, 237, .1);
   --backdrop: rgba(0, 0, 0, .55);
   --shadow: rgba(0, 0, 0, .5);
   --v-claude: #e8925c;
@@ -76,8 +84,8 @@
   --v-grok-soft: #2c3138;
   --v-antigravity: #9aa2f2;
   --v-antigravity-soft: #25284a;
-  --v-shell: #9aa2ad;
-  --v-shell-soft: #2a2e34;
+  --v-shell: #a3a3a3;
+  --v-shell-soft: #262626;
   color-scheme: dark;
 }
 
@@ -106,12 +114,9 @@ button { cursor: pointer; }
 .primary { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 700; }
 .primary:disabled { opacity: .5; cursor: default; }
 .block { width: 100%; }
-.new-session { display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
-.new-session label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
-.new-session small { color: var(--muted); font-weight: 400; }
-.new-session input, .new-session select, .pick { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); text-align: left; }
-.row { display: flex; gap: 6px; }
-.row button:not(.primary) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 6px 12px; }
+/* The sidebar's New session: a quiet row, as in the Claude desktop app, not a coloured button. */
+.side-new { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; font-weight: 600; text-align: left; }
+.side-new:hover { background: var(--off-soft); }
 
 /* Sessions grouped by project, as in the Claude desktop app's Code tab */
 .project { margin-top: 8px; }
@@ -164,7 +169,7 @@ button { cursor: pointer; }
 body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
-.pane.focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pane.focused { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 .pane-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--head); min-width: 0; }
 .vendor-tag { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 4px; background: var(--agent-soft, var(--accent-soft)); color: var(--agent, var(--accent)); white-space: nowrap; }
 /* A pane takes its agent's color: a strip along the top, and the frame when it has focus. */
@@ -181,7 +186,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .p-folder { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
 .mini { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 0 7px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
 .mini.icon { padding: 0 5px; min-width: 22px; color: var(--muted); }
-.mini.icon:hover { color: var(--ink); border-color: var(--accent); }
+.mini.icon:hover { color: var(--ink); border-color: var(--focus); }
 .pane-head[draggable='true'] { cursor: grab; }
 .pane-head.empty { justify-content: flex-end; }
 .pane.drag-source { opacity: .55; }
@@ -316,7 +321,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .approval-actions .primary { padding: 4px 16px; }
 .approval-terminal { margin-left: auto; font-size: 12px; }
 .composer-box { display: flex; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
-.composer-box:focus-within { border-color: var(--accent); }
+.composer-box:focus-within { border-color: var(--focus); }
 .composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; }
 .composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
@@ -362,7 +367,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .workbench { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; border-radius: 8px; padding: 5px 8px; text-align: left; }
 .workbench-list li.on .workbench { color: var(--accent); font-weight: 700; }
 .wb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wb-edit { flex: 1; min-width: 0; border: 1px solid var(--accent); border-radius: 6px; padding: 4px 7px; background: var(--field); }
+.wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .menu-item:disabled { opacity: .45; cursor: default; background: transparent; }
 .session .status { flex: 0 0 auto; }
@@ -440,3 +445,33 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
   .pane-head .label-long { display: none; }
   .pane-head .label-short { display: inline; }
 }
+
+/* The New session page: a page in the pane, as in the Claude desktop app; the agent list follows Orca's New Tab menu */
+.new-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
+.new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.pick-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 4px; }
+.pick-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; min-width: 0; }
+.pick-item:hover, .pick-item:focus-visible { background: var(--off-soft); outline: none; }
+.pick-item[aria-checked='true'] { background: var(--accent-soft); }
+.pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
+.pick-item.agent.missing .pi-label { color: var(--muted); }
+.pi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pi-detail { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.pi-hint { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pi-check { color: var(--accent); font-weight: 800; }
+.agent-mark { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--agent, var(--muted)); }
+.new-composer { padding-bottom: 6px; }
+.new-composer .composer-box { align-items: flex-end; }
+.composer-box .start { border-radius: 8px; padding: 4px 10px; white-space: nowrap; }
+.start kbd, .link-button kbd { font: inherit; font-size: 11px; opacity: .75; }
+.new-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.new-chips { margin-left: auto; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.new-note { font-size: 12px; color: var(--ask); }
+.link-button { border: 0; background: none; color: var(--muted); padding: 2px 4px; font-size: 12px; border-radius: 6px; white-space: nowrap; }
+.link-button:hover:not(:disabled) { color: var(--ink); background: var(--off-soft); }
+.link-button:disabled { opacity: .5; cursor: default; }
+.pane-empty .empty-new { margin-top: 10px; }
+.pane-empty { flex-direction: column; }

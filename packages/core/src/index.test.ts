@@ -4,6 +4,12 @@ import {
   addSession,
   addWorkbench,
   createInitialState,
+  openDraft,
+  pruneDrafts,
+  recentFolders,
+  startDraft,
+  titleFromMessage,
+  updateDraft,
   panesOf,
   parseState,
   removeSession,
@@ -90,4 +96,77 @@ test('parseState replaces a broken layout with an empty one', () => {
   const dup = JSON.parse(JSON.stringify(createInitialState()))
   dup.workbenches[0].layout.children[1].id = dup.workbenches[0].layout.children[0].id
   assert.deepEqual(panes(parseState(dup)!), [null, null])
+})
+
+test('the New session page opens as a draft in an empty pane, and again in the same place', () => {
+  const s0 = createInitialState()
+  const [left, right] = panesOf(s0.workbenches[0]!.layout)
+  const { state, session } = openDraft(s0, { vendor: 'claude', cwd: '/w/api', focusedPaneId: right!.id }, 's_new')
+  assert.equal(session.draft, true)
+  assert.equal(session.title, 'New session')
+  assert.deepEqual(panes(state), [null, 's_new'])
+  // Opening it again shows the same draft, with the newly chosen folder.
+  const again = openDraft(state, { vendor: 'codex', cwd: '/w/web', focusedPaneId: left!.id }, 's_other')
+  assert.equal(again.session.id, 's_new')
+  assert.equal(again.session.cwd, '/w/web')
+  assert.equal(again.state.sessions.length, 1)
+})
+
+test('the ＋ of a pane that holds a session opens the draft as a new tab there', () => {
+  const added = addSession(createInitialState(), { vendor: 'shell', cwd: '/w' })
+  const holder = panesOf(added.state.workbenches[0]!.layout)[0]!
+  const { state } = openDraft(added.state, { vendor: 'claude', paneId: holder.id }, 's_new')
+  const after = panesOf(state.workbenches[0]!.layout)[0]!
+  assert.deepEqual(after.tabs, [added.session.id, 's_new'])
+  assert.equal(after.sessionId, 's_new')
+})
+
+test('with every pane full, the draft opens as a tab of the focused pane', () => {
+  let state = createInitialState()
+  for (let i = 0; i < 2; i++) state = addSession(state, { vendor: 'shell', cwd: `/w/${i}` }).state
+  const second = panesOf(state.workbenches[0]!.layout)[1]!
+  const next = openDraft(state, { vendor: 'claude', focusedPaneId: second.id }, 's_new').state
+  assert.equal(panesOf(next.workbenches[0]!.layout).length, 2)
+  assert.equal(panesOf(next.workbenches[0]!.layout)[1]!.sessionId, 's_new')
+})
+
+test('a draft switches agents with their own options, and starts with a title from its message', () => {
+  let state = openDraft(createInitialState(), { vendor: 'claude', launch: { model: 'opus' } }, 's_new').state
+  state = updateDraft(state, 's_new', { vendor: 'codex', launch: { permission: 'read-only' } })
+  assert.deepEqual(state.sessions[0]!.launch, { permission: 'read-only' })
+  state = updateDraft(state, 's_new', { vendor: 'shell', launch: { model: 'x' } })
+  assert.equal(state.sessions[0]!.launch, undefined)
+  state = updateDraft(state, 's_new', { vendor: 'claude' })
+  // Without a folder it cannot start.
+  assert.equal(startDraft(state, 's_new').sessions[0]!.draft, true)
+  state = updateDraft(state, 's_new', { cwd: '/w/api' })
+  const started = startDraft(state, 's_new', { message: '\n  Fix the   login bug\nthen run tests', view: 'chat' }).sessions[0]!
+  assert.equal(started.draft, undefined)
+  assert.equal(started.title, 'Fix the login bug')
+  assert.equal(started.view, 'chat')
+  assert.equal(startDraft(state, 's_new').sessions[0]!.title, 'Claude Code · api')
+  const shell = startDraft(updateDraft(state, 's_new', { vendor: 'shell' }), 's_new', { view: 'chat' }).sessions[0]!
+  assert.equal(shell.view, undefined)
+})
+
+test('drafts no workbench shows are removed, and drafts are not kept on disk', () => {
+  const { state } = openDraft(createInitialState(), { vendor: 'claude', cwd: '/w' }, 's_new')
+  assert.equal(pruneDrafts(state), state)
+  const closed = updateLayout(state, state.activeWorkbenchId, (l) => setPaneSession(l, panesOf(l)[0]!.id, null))
+  assert.equal(pruneDrafts(closed).sessions.length, 0)
+  const loaded = parseState(JSON.parse(JSON.stringify(state)))!
+  assert.equal(loaded.sessions.length, 0)
+  assert.deepEqual(panes(loaded), [null, null])
+})
+
+test('recent folders: most recently used first, each once, drafts left out', () => {
+  const s = (id: string, cwd: string, at: number, extra: object = {}) => ({ id, vendor: 'shell' as const, cwd, title: id, createdAt: at, ...extra })
+  const folders = recentFolders([
+    s('a', '/w/api', 1),
+    s('b', '/w/web', 2),
+    s('c', '/w/api/', 3, { lastActiveAt: 10 }),
+    s('d', '/w/new', 20, { draft: true as const }),
+  ])
+  assert.deepEqual(folders, ['/w/api/', '/w/web'])
+  assert.equal(titleFromMessage('x'.repeat(80)).length, 60)
 })

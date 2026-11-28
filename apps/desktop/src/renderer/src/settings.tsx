@@ -224,7 +224,7 @@ function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Up
   return (
     <>
       <h2>New sessions</h2>
-      <p className="hint">What the New session form starts with. You can still change it there for each session.</p>
+      <p className="hint">What the New session page starts with. You can still change it there for each session.</p>
       <div className="setting">
         <label className="setting-name" htmlFor="default-agent">
           Agent

@@ -84,10 +84,10 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 - **Settings** in the top bar opens a screen laid out like the Claude desktop app's settings: three groups on the left, one shown at a time on the right. Every change is saved at once; there is no Save button and no JSON to edit.
   - **General**: Theme (Match the system, Light, Dark) and terminal text size (10 to 22 px). The theme covers the app, every terminal (shown or parked) and the window frame, scroll bars and native menus (Electron's `nativeTheme`). Dark uses the same neutral palette as light.
-  - **New sessions**: the agent the New session form starts with, and each agent's default model, effort and permission mode. The form starts from them each time it opens; they can still be changed there per session.
+  - **New sessions**: the agent the New session page starts with, and each agent's default model, effort and permission mode. The page starts from them each time it opens; they can still be changed there per session.
   - **Agents**: the command each agent starts with and whether it is installed and signed in (moved here unchanged).
 - Settings live in `packages/core/src/settings.ts` (unit tested). A value equal to the default is not stored, so a later change of a default reaches everyone who never picked one. Broken values in the saved file are dropped on load.
-- `e2e/settings.e2e.mjs` checks the groups, that Dark turns the app, a terminal and the window frame dark, that the text size reaches the terminal, that everything is saved at once, and that the New session form starts from the defaults.
+- `e2e/settings.e2e.mjs` checks the groups, that Dark turns the app, a terminal and the window frame dark, that the text size reaches the terminal, that everything is saved at once, and that the New session page starts from the defaults.
 
 ## Done (chat view for Claude Code, req 4)
 
@@ -103,7 +103,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (a palette that belongs to no agent)
 
-- The app is no longer tinted like any one vendor. The base is neutral gray, and the app's own controls (buttons, the selected workbench, links) use one indigo (`#1f4e8c`, `#7aa5e0` in dark), in both themes and in the terminals.
+- The app is no longer tinted like any one vendor. The base is neutral gray, and the app's own controls (buttons, the selected workbench, links) used one indigo (`#1f4e8c`, `#7aa5e0` in dark) until 0.0.18, which made it near black (see below).
 - Each agent keeps its own color, and it appears only around that agent's pane: a 3 px strip along the top, the frame when the pane has focus, the vendor tag, the options chip, and the vendor name in the sidebar. With several agents side by side, each can be told apart at a glance, and the frame shows which one keystrokes go to.
 - The colors are CSS variables (`--v-<vendor>`, `--v-<vendor>-soft`) in `styles.css`, set per element with `data-vendor`.
 
@@ -182,6 +182,21 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The brief is sent once the new agent has started and drawn its prompt (its terminal printed something and then stayed still for 1.5 seconds), or the terminal says it could not be sent after 90 seconds.
 - Sending from the chat, and the brief, now waits longer before Enter after a paste of several lines. A freshly started Codex can still take a paste but miss the Enter after it, leaving the message in its input box. Where hooks report the agent's status, a send whose Enter did nothing at all (no status change within three seconds) presses Enter again, at most twice. Any change, such as working, an approval prompt or an answer, ends the check, so this never answers a question the agent is asking.
 - `e2e/handoff.e2e.mjs` checks the menu, the pane beside, the title, the brief's content and order, that it is sent once, and that the source file is untouched. Also checked by hand with the real agents, both ways (Claude Code to Codex and Codex to Claude Code): a code word told to the first agent was answered correctly by the second.
+
+## Done (New session page)
+
+- **＋ New session** no longer opens a form in the sidebar. It opens a New session page in a pane, as the Claude desktop app's Code tab does: the agent and the folder in the middle, a message box at the bottom, and the model and permission chips under it, at the right.
+- The agent is picked from a list, a plain shell included, as in Orca's New Tab menu. Each agent says when it is not installed or not signed in. The folder list holds the folders of earlier sessions, most recent first, and **Choose a folder…**.
+- **Start chat** (Enter) starts the agent with its chat view shown; **Start in the terminal** (Ctrl+Enter) shows its terminal. Agents without a chat view have one **Start**. A message typed in the box is sent as the first message once the agent has started and drawn its prompt, and its first line becomes the session's title (otherwise the agent and folder, as before). The box may be left empty.
+- Where it opens: the ＋ in a pane's header (new, as in Orca's tab bar) opens it in that pane, as a new tab when the pane holds sessions, with that pane's folder chosen. A project's ＋ in the sidebar chooses that project's folder. Otherwise it opens in the focused pane if that is empty, then in the first empty pane, and else as a new tab of the focused pane. An empty pane also has **＋ New session here**.
+- The page is a draft session (`draft: true`, `packages/core/src/index.ts`, unit tested): it is not listed in the sidebar, nothing is started, and it is not kept across restarts. **Cancel** in its header, or closing its tab or pane, removes it.
+- `e2e/launch.e2e.mjs` and `e2e/settings.e2e.mjs` now drive the page: the agent list, the chips, the folder dialog, starting in the terminal, a project's and a pane's ＋, Cancel, and a first message that starts a session and becomes its title.
+
+## Done (a quieter palette, closer to Orca and the Claude desktop app)
+
+- The base is plain grey with no blue tint, and the app's own accent is near black (`#171717`; `#ededed` in dark): primary buttons are black as in Orca, and a chosen item is a light grey fill. The focused pane without an agent, and a focused message box, are framed in a mid grey instead of the accent. Agents keep their own colors.
+- The sidebar's **＋ New session** is a quiet button, as the Claude desktop app's New session row is, not a coloured one.
+- The grid buttons were removed from the top bar in 0.0.17.
 
 ## Next, in order
 

@@ -54,8 +54,8 @@ let knownVendorSessions: () => KnownVendorSession[] = () => []
 
 /** Terminal colors matching the app's light and dark palettes. */
 const TERMINAL_THEMES = {
-  light: { background: '#ffffff', foreground: '#1f2328', cursor: '#1f4e8c', selectionBackground: '#cfdcf0' },
-  dark: { background: '#1c1f24', foreground: '#e4e7eb', cursor: '#7aa5e0', selectionBackground: '#2d4466' },
+  light: { background: '#ffffff', foreground: '#171717', cursor: '#171717', selectionBackground: '#d9d9d9' },
+  dark: { background: '#1b1b1b', foreground: '#ededed', cursor: '#ededed', selectionBackground: '#3d3d3d' },
 } as const
 
 export interface Appearance {
