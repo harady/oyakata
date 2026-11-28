@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,13 +19,24 @@ const repo = resolve(appDir, '../..')
 const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
+// Claude Code's session files live here, so names given with `/rename` can be written by the test.
+const claudeDir = mkdtempSync(join(tmpdir(), 'oyakata-e2e-claude-'))
+mkdirSync(join(claudeDir, 'sessions'))
+const CONVERSATION = '0f0e0d0c-1111-4222-8333-444455556666'
+const claudeFile = (o) =>
+  writeFileSync(join(claudeDir, 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId: CONVERSATION, cwd: repo, updatedAt: Date.now(), ...o }))
+
 // The session is shown in both workbenches; "Review" is on screen, so it is the one renamed.
+// The Claude Code session is in no workbench, so it is listed but never started.
 const pane = (id) => ({ kind: 'pane', id, sessionId: 's_cli' })
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_cli', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() }],
+    sessions: [
+      { id: 's_cli', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() },
+      { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
+    ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: pane('p_1') },
       { id: 'wb_review', name: 'Review', layout: pane('p_2') },
@@ -44,7 +55,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
 })
 const page = await app.firstWindow()
 const terminalText = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
@@ -68,7 +79,7 @@ try {
   check('the command says it renamed the session', renamed, renamed ? '' : (await terminalText()).slice(-300))
   await page.waitForTimeout(800)
   check('the tab shows the new name', (await page.locator('.pane .tab-title').first().textContent()) === 'Login fix', await page.locator('.pane header').first().textContent())
-  check('the sidebar shows the new name', (await page.locator('.s-title').first().textContent()) === 'Login fix')
+  check('the sidebar shows the new name', (await page.locator('.s-title', { hasText: 'Login fix' }).count()) === 1)
   check('the new name is saved', saved().sessions[0].title === 'Login fix')
 
   await run('oyakata workbench rename --name Auth')
@@ -81,9 +92,24 @@ try {
   check('a missing name is explained', await waitForText(/give the new name/))
   await run('oyakata help')
   check('help lists the commands', await waitForText(/workbench rename <name>/))
+
+  // Claude Code's `/rename`: a name the person gave shows; the name it makes up from the folder does not.
+  const claudeTitle = () => saved().sessions.find((s) => s.id === 's_claude').title
+  claudeFile({ name: 'oyakata-3c', nameSource: 'derived', nameSince: Date.now() })
+  await page.waitForTimeout(1500)
+  check('a name Claude Code made up does not replace the tab name', claudeTitle() === 'Claude Code', claudeTitle())
+  claudeFile({ name: 'Release notes', nameSource: 'user', nameSince: Date.now() })
+  const shown = await page
+    .locator('.s-title', { hasText: 'Release notes' })
+    .waitFor({ timeout: 5_000 })
+    .then(() => true, () => false)
+  check('a name given with /rename shows in the sidebar', shown)
+  await page.waitForTimeout(800)
+  check('the /rename name is saved', claudeTitle() === 'Release notes', claudeTitle())
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
+  rmSync(claudeDir, { recursive: true, force: true })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

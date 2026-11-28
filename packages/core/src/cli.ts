@@ -74,11 +74,12 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: CliRequest): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: CliRequest, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {
-    const next = { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, title: request.name } : s)) }
+    // Later than any earlier `/rename`, so this name stays until the next one.
+    const next = { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, title: request.name, titleSince: now } : s)) }
     return { state: next, reply: { ok: true, message: `Renamed the session to "${request.name}"` } }
   }
   const wb = workbenchForSession(state, sessionId)

@@ -32,6 +32,12 @@ export interface Session {
   /** Absolute path of the folder the agent runs in. */
   cwd: string
   title: string
+  /**
+   * When the title was last chosen, by the `oyakata` command or by the agent's
+   * own rename (Claude Code's `/rename`). The later choice is shown. Unset
+   * while the title is the default one.
+   */
+  titleSince?: number
   createdAt: number
   /** The vendor's own conversation ID, used to resume after a restart. */
   vendorSessionId?: string
@@ -402,9 +408,10 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, draft: _draft, ...rest } = x
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, draft: _draft, ...rest } = x
     const out: Session = rest
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
+    if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch

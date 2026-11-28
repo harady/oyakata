@@ -51,13 +51,14 @@ test('workbenchForSession prefers the workbench on screen, then any that shows t
 
 test('applyCliRequest renames the session and its workbench', () => {
   const { state, id } = twoWorkbenches()
-  const renamed = applyCliRequest(state, id, { kind: 'session-rename', name: 'Login fix' })
+  const renamed = applyCliRequest(state, id, { kind: 'session-rename', name: 'Login fix' }, 5000)
   assert.equal(renamed.reply.ok, true)
   assert.equal(renamed.state.sessions[0]!.title, 'Login fix')
-  const wb = applyCliRequest(state, id, { kind: 'workbench-rename', name: 'Auth' })
+  assert.equal(renamed.state.sessions[0]!.titleSince, 5000)
+  const wb = applyCliRequest(state, id, { kind: 'workbench-rename', name: 'Auth' }, 5000)
   assert.deepEqual(wb.reply, { ok: true, message: 'Renamed the workbench "Second" to "Auth"' })
   assert.deepEqual(wb.state.workbenches.map((w) => w.name), ['Main', 'Auth'])
-  assert.equal(applyCliRequest(state, 'gone', { kind: 'session-rename', name: 'x' }).reply.ok, false)
+  assert.equal(applyCliRequest(state, 'gone', { kind: 'session-rename', name: 'x' }, 5000).reply.ok, false)
 })
 
 test('cliLauncherFiles quotes paths for each shell', () => {

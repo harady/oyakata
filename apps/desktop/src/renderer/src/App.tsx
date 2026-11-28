@@ -46,6 +46,8 @@ import {
   removeWorkbench,
   renameWorkbench,
   applyCliRequest,
+  applyChosenNames,
+  type ChosenName,
   resizeSplit,
   setActiveWorkbench,
   setPaneSession,
@@ -176,12 +178,24 @@ export function App() {
       window.oyakata.onCliRequest((id, sessionId, request) => {
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
-        const { reply } = applyCliRequest(current, sessionId, request)
-        if (reply.ok) update((s) => applyCliRequest(s, sessionId, request).state)
+        const now = Date.now()
+        const { reply } = applyCliRequest(current, sessionId, request, now)
+        if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
         window.oyakata.answerCli(id, reply)
       }),
     [update],
   )
+  // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
+  const [chosenNames, setChosenNames] = useState<ChosenName[]>([])
+  useEffect(() => {
+    void window.oyakata.chosenNames().then(setChosenNames)
+    return window.oyakata.onChosenNames(setChosenNames)
+  }, [])
+  // Also when a session learns its conversation ID, after the names arrived.
+  const conversationKey = state?.sessions.map((s) => s.vendorSessionId ?? '').join(',')
+  useEffect(() => {
+    if (conversationKey !== undefined) update((s) => applyChosenNames(s, chosenNames))
+  }, [chosenNames, conversationKey, update])
 
   // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab of the focused pane.
   const cycleRef = useRef<(step: 1 | -1) => void>(() => {})

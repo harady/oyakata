@@ -9,6 +9,8 @@
 // The format is Claude Code's own and is not documented, so a file that cannot
 // be understood is skipped.
 
+import type { AppState } from './index.ts'
+
 export interface ClaudePeer {
   /** Claude Code's conversation ID, the same as a session's vendorSessionId. */
   sessionId: string
@@ -44,4 +46,51 @@ export function peerNameFor(peers: readonly ClaudePeer[], sessionId: string): st
     if (p.sessionId === sessionId && (!best || p.updatedAt >= best.updatedAt)) best = p
   }
   return best?.name ?? null
+}
+
+/** A name the person gave a conversation (Claude Code's `/rename`), and when. */
+export interface ChosenName {
+  /** Claude Code's conversation ID. */
+  sessionId: string
+  name: string
+  /** When the name was given, in milliseconds. */
+  since: number
+}
+
+/**
+ * The names people gave conversations with `/rename`, one per conversation,
+ * from its most recently updated file. Names Claude Code made up itself (from
+ * the folder, as in `api-3c`) are left out, so they never replace a tab's name.
+ */
+export function chosenNames(texts: readonly string[]): ChosenName[] {
+  const latest = new Map<string, { updatedAt: number; chosen: ChosenName | null }>()
+  for (const text of texts) {
+    const peer = parseClaudePeer(text)
+    if (!peer) continue
+    const seen = latest.get(peer.sessionId)
+    if (seen && seen.updatedAt > peer.updatedAt) continue
+    const o = JSON.parse(text) as Record<string, unknown>
+    const since = typeof o.nameSince === 'number' && Number.isFinite(o.nameSince) ? o.nameSince : 0
+    const chosen = o.nameSource === 'user' && since > 0 ? { sessionId: peer.sessionId, name: peer.name, since } : null
+    latest.set(peer.sessionId, { updatedAt: peer.updatedAt, chosen })
+  }
+  return [...latest.values()].flatMap((v) => (v.chosen ? [v.chosen] : []))
+}
+
+/**
+ * Shows each name given with `/rename` on the session's tab, unless the tab
+ * was named later (with the `oyakata` command). Returns the same state when
+ * nothing changes.
+ */
+export function applyChosenNames(state: AppState, names: readonly ChosenName[]): AppState {
+  if (!names.length) return state
+  const byId = new Map(names.map((n) => [n.sessionId, n]))
+  let changed = false
+  const sessions = state.sessions.map((s) => {
+    const n = s.vendor === 'claude' && s.vendorSessionId ? byId.get(s.vendorSessionId) : undefined
+    if (!n || n.since <= (s.titleSince ?? 0)) return s
+    changed = true
+    return { ...s, title: n.name, titleSince: n.since }
+  })
+  return changed ? { ...state, sessions } : state
 }

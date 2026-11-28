@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { ApprovalRequest, ChatEntry, CliRequest, VendorUsage } from '@oyakata/core'
+import type { ApprovalRequest, ChatEntry, ChosenName, CliRequest, VendorUsage } from '@oyakata/core'
 import type { AgentEvent, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -98,6 +98,12 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('cli:request', handler)
   },
   answerCli: (id, reply) => ipcRenderer.send('cli:reply', id, reply),
+  chosenNames: () => ipcRenderer.invoke('claude:names'),
+  onChosenNames: (listener) => {
+    const handler = (_e: IpcRendererEvent, names: ChosenName[]) => listener(names)
+    ipcRenderer.on('claude:names', handler)
+    return () => ipcRenderer.removeListener('claude:names', handler)
+  },
 }
 
 contextBridge.exposeInMainWorld('oyakata', api)
