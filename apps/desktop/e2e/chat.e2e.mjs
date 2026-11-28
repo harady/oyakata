@@ -269,7 +269,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('a Claude Code tab offers Chat, Terminal and its message name on right-click', menuItems.join(',') === 'Chat,Terminal,Copy message name,Close tab', menuItems.join(','))
+  check('the tab of a Claude Code session offers Chat, Terminal, Rename and its message name on right-click', menuItems.join(',') === 'Chat,Terminal,Rename…,Copy message name,Close tab', menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))

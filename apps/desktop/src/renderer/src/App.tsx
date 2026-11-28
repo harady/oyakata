@@ -49,6 +49,8 @@ import {
   removeSession,
   removeWorkbench,
   renameWorkbench,
+  renameSession,
+  cleanName,
   applyCliRequest,
   applyChosenNames,
   type ChosenName,
@@ -347,6 +349,8 @@ export function App() {
       update((s) => setSessionView(s, session.id, view))
       if (view === 'terminal') setTimeout(() => terminals.focusSession(session.id), 0)
     },
+    // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
+    onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch))
       // The stored conversation is kept, so the restart resumes it with the new options.
@@ -481,6 +485,7 @@ type PaneProps = {
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
+  onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
   onCloseOtherTabs: (paneId: string, sessionId: string) => void
@@ -527,6 +532,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         commandFor={props.commandFor}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
+        onRename={props.onRename}
       />
     )
   }
@@ -1082,6 +1088,8 @@ function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
   onView: (view: SessionView) => void
+  /** Edits the session's name in place on its tab; unset for a new session not yet started. */
+  onRename?: () => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -1141,6 +1149,12 @@ function TabMenu(props: {
             <p className="menu-note">{t('Show as')}</p>
             <MenuItem label={t('Chat')} checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
             <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
+            <hr />
+          </>
+        )}
+        {props.onRename && (
+          <>
+            <MenuItem label={t('Rename…')} detail={t('Or double-click the tab')} onPick={pick(props.onRename)} />
             <hr />
           </>
         )}
@@ -1236,12 +1250,15 @@ function Pane(props: {
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
+  onRename: (session: Session, title: string) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  // The tab whose name is being edited in place, as a workbench's is.
+  const [renaming, setRenaming] = useState<string | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const menuIndex = menuSession ? props.tabs.indexOf(menuSession) : -1
@@ -1354,12 +1371,12 @@ function Pane(props: {
                       tabIndex={on ? 0 : -1}
                       className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
                       data-vendor={tab.vendor}
-                      title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}`}
+                      title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
                       onContextMenu={(e) => {
                         e.preventDefault()
                         setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
                       }}
-                      draggable
+                      draggable={renaming !== tab.id}
                       onDragStart={(e) => startDrag(e, tab.id)}
                       onDragEnd={props.onDragEnd}
                       onClick={() => props.onActivate(tab.id)}
@@ -1372,7 +1389,40 @@ function Pane(props: {
                       }}
                     >
                       <AgentMark vendor={tab.vendor} />
-                      <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
+                      {renaming === tab.id ? (
+                        <input
+                          className="tab-edit"
+                          autoFocus
+                          defaultValue={tab.title}
+                          aria-label={t('Session name')}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onBlur={(e) => {
+                            // An unchanged name is not a new choice (it would outrank a later /rename).
+                            if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
+                            setRenaming(null)
+                          }}
+                          onKeyDown={(e) => {
+                            // Kept from the terminal and the app's shortcuts while typing.
+                            e.stopPropagation()
+                            if (e.key === 'Enter') e.currentTarget.blur()
+                            if (e.key === 'Escape') setRenaming(null)
+                          }}
+                        />
+                      ) : (
+                        <span
+                          className="tab-title"
+                          onDoubleClick={(e) => {
+                            if (tab.draft) return
+                            e.stopPropagation()
+                            // After the clicks' own move of focus to the terminal, which would close the box at once.
+                            setTimeout(() => setRenaming(tab.id), 0)
+                          }}
+                        >
+                          {tab.draft ? t('New session') : tab.title}
+                        </span>
+                      )}
                       <TabStatus status={st} />
                       <button
                         className="tab-x"
@@ -1410,6 +1460,7 @@ function Pane(props: {
                   if (menuSession.id !== session.id) props.onActivate(menuSession.id)
                   props.onSetView(menuSession, view)
                 }}
+                onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
                 onCloseTab={() => props.onCloseTab(menuSession.id)}
                 onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
                 onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
