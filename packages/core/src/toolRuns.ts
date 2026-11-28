@@ -36,6 +36,48 @@ export function groupToolRuns(items: readonly ChatItem[]): ChatBlock[] {
   return out
 }
 
+/** The work of a finished turn before its answer, shown as one row that opens to show it. */
+export interface ChatTurnSteps {
+  kind: 'turn-steps'
+  /** The first step's ID, so the row keeps its place. */
+  id: string
+  blocks: ChatBlock[]
+}
+export type ChatShown = ChatBlock | ChatTurnSteps
+
+/**
+ * The conversation as shown, with each finished turn folded to its answer:
+ * between the user's message and the agent's last reply, the agent's notes
+ * and tool calls become one row. The turn still going (`lastTurnActive`) is
+ * left open, as is a turn that has no reply at its end or nothing before it.
+ */
+export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean): ChatShown[] {
+  const out: ChatShown[] = []
+  // Turns start at each user message; anything before the first one is a turn of its own.
+  const turns: ChatBlock[][] = []
+  for (const block of blocks) {
+    if (block.kind === 'user' || !turns.length) turns.push([block])
+    else turns[turns.length - 1]!.push(block)
+  }
+  turns.forEach((turn, i) => {
+    const active = lastTurnActive && i === turns.length - 1
+    const head = turn[0]?.kind === 'user' ? 1 : 0
+    const last = turn[turn.length - 1]
+    const work = turn.slice(head, -1)
+    if (active || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) {
+      out.push(...turn)
+      return
+    }
+    out.push(...turn.slice(0, head), { kind: 'turn-steps', id: work[0]!.id, blocks: work }, last)
+  })
+  return out
+}
+
+/** Every tool call in some blocks, runs opened up. */
+export function toolsIn(blocks: readonly ChatBlock[]): ChatTool[] {
+  return blocks.flatMap((b) => (b.kind === 'tool' ? [b] : b.kind === 'tool-run' ? b.tools : []))
+}
+
 export type ToolKind = 'read' | 'search' | 'edit' | 'run' | 'fetch' | 'agent' | 'other'
 
 const KINDS: Readonly<Record<string, ToolKind>> = {

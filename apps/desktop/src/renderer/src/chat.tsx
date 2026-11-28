@@ -9,7 +9,11 @@ import remarkGfm from 'remark-gfm'
 import {
   askAnswered,
   askAnswerKeys,
+  foldFinishedTurns,
   groupToolRuns,
+  toolsIn,
+  type ChatShown,
+  type ChatTurnSteps,
   isFeedbackChoice,
   screenChoices,
   type AskQuestion,
@@ -201,6 +205,39 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
  * Tool calls an agent made between two replies, as one row: what they did, or the call
  * still going while it works. It opens to list the calls.
  */
+/** One thing in the conversation as shown: a message, a tool call, a run of calls, or a folded turn's work. */
+function ShownBlock(props: { block: ChatShown }) {
+  const { block } = props
+  if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
+  if (block.kind === 'tool-run') return <ToolRunRow run={block} />
+  return <ChatMessage item={block} />
+}
+
+/**
+ * The work of a finished turn before its answer (the agent's notes and its tool calls), as
+ * one row: how many steps, and what the calls did. It opens to show them.
+ */
+function TurnStepsRow(props: { steps: ChatTurnSteps }) {
+  const { blocks } = props.steps
+  const tools = toolsIn(blocks)
+  const { kinds, failed } = summarizeToolRun(tools)
+  const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
+  return (
+    <details className="turn-steps">
+      <summary>
+        <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
+        {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
+        {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+      </summary>
+      <div className="turn-steps-body">
+        {blocks.map((block) => (
+          <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
+        ))}
+      </div>
+    </details>
+  )
+}
+
 function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
   const { kinds, failed, running } = summarizeToolRun(tools)
@@ -355,9 +392,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         {items.length === 0 ? (
           <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
-          groupToolRuns(items).map((block) =>
-            block.kind === 'tool-run' ? <ToolRunRow key={`run:${block.id}`} run={block} /> : <ChatMessage key={`${block.kind}:${block.id}`} item={block} />,
-          )
+          foldFinishedTurns(groupToolRuns(items), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
       </div>
       {dropping && (

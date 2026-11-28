@@ -161,6 +161,20 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    // 'work' is a turn with work before its answer: a read, a note, a command, then the answer.
+    if (text === 'work') {
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      void post('UserPromptSubmit', { prompt: text })
+      line({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } })
+      line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-read-' + n, name: 'Read', input: { file_path: 'README.md' } }] } })
+      line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-read-' + (n - 1), content: '# Readme' }] } })
+      say('Looked at the readme; now the tests.')
+      line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-run-' + n, name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } })
+      line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-run-' + (n - 1), content: 'all passed' }] } })
+      say('Work done.')
+      setTimeout(() => void post('Stop', {}), 300)
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -470,6 +484,20 @@ try {
   check('a prompt answered in the terminal leaves the chat', gone)
   await page.waitForTimeout(500)
   check('and the late reply from the app changes nothing', !(await chat.innerText()).includes('Decision for later.md'))
+
+  // A finished turn folds to its answer: the work before it is one row that opens.
+  await box.fill('work')
+  await box.press('Enter')
+  await chat.getByText('Work done.').waitFor({ timeout: 15_000 })
+  const steps = chat.locator('.turn-steps').last()
+  await steps.waitFor({ timeout: 10_000 })
+  const stepsText = (await steps.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
+  check('a finished turn folds its work to one row before the answer', stepsText === '3 steps · Read 1 file · Ran 1 command', stepsText)
+  check('the answer stays in view, the note is folded away', (await chat.getByText('Work done.').isVisible()) && !(await chat.getByText('Looked at the readme; now the tests.').isVisible()))
+  await steps.locator('summary').first().click()
+  check('the row opens to show the work', await chat.getByText('Looked at the readme; now the tests.').isVisible())
+  await shot('chat-17-folded-turn.png')
+  await steps.locator('summary').first().click()
 
   // The agent's question, answered in the chat: the card shows the options, and Submit
   // presses the option's number in the terminal's selector.

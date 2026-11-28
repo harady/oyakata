@@ -572,3 +572,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .task.completed .task-text { color: var(--muted); text-decoration: line-through; }
 .task.completed .task-mark { color: var(--done); }
 .task.in_progress .task-mark, .task.in_progress .task-text { color: var(--work); font-weight: 600; }
+
+/* A finished turn's work before its answer, folded to one row. */
+.turn-steps { font-size: var(--chat-text, 13px); }
+.turn-steps > summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; list-style: none; min-width: 0; }
+.turn-steps > summary::-webkit-details-marker { display: none; }
+.turn-steps > summary::before { content: '›'; display: inline-block; width: 10px; transition: transform .12s; }
+.turn-steps[open] > summary::before { transform: rotate(90deg); }
+.turn-steps > summary:hover { background: var(--off-soft); }
+.turn-steps-count { flex-shrink: 0; }
+.turn-steps-sentence { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-steps-body { margin: 4px 0 4px 10px; padding-left: 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 10px; }

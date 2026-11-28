@@ -204,6 +204,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Remove {name}': '{name} を外す',
   '{count} attached': '添付 {count} 件',
   'Send now': '今すぐ送る',
+  '1 step': '作業 1 件',
+  '{n} steps': '作業 {n} 件',
   Tasks: 'やること',
   '{done} of {all} done': '{all} 件中 {done} 件済み',
   '{agent} asks you': '{agent} からの質問',

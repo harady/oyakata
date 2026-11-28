@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupToolRuns, summarizeToolRun, type ChatItem, type ChatTool } from './index.ts'
+import { foldFinishedTurns, groupToolRuns, summarizeToolRun, toolsIn, type ChatItem, type ChatTool } from './index.ts'
 
 const tool = (id: string, name: string, extra: Partial<ChatTool> = {}): ChatTool => ({ kind: 'tool', id, name, summary: '', result: 'ok', ...extra })
 
@@ -40,4 +40,34 @@ test('a run says what it did by kind, how many calls failed, and which call is s
   assert.equal(s.failed, 1)
   assert.equal(s.running?.id, '6')
   assert.equal(summarizeToolRun([tool('1', 'Read')]).running, null)
+})
+
+test('a finished turn folds to its answer; the turn still going stays open', () => {
+  const user = (id: string): ChatItem => ({ kind: 'user', id, text: 'Go', images: [] })
+  const text = (id: string): ChatItem => ({ kind: 'text', id, text: id })
+  const blocks = groupToolRuns([
+    user('u1'),
+    text('note1'),
+    tool('t1', 'Read'),
+    tool('t2', 'Edit'),
+    text('answer1'),
+    user('u2'),
+    text('just-an-answer'),
+    user('u3'),
+    tool('t3', 'Bash'),
+    text('answer3'),
+  ])
+  const shown = foldFinishedTurns(blocks, true)
+  assert.deepEqual(
+    shown.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.map((x) => x.id).join(',')})` : b.id)),
+    // u3's turn is still going, so it stays open; u2's turn has nothing before its answer.
+    ['u1', 'steps(note1,t1)', 'answer1', 'u2', 'just-an-answer', 'u3', 't3', 'answer3'],
+  )
+  const done = foldFinishedTurns(blocks, false)
+  assert.equal(done.filter((b) => b.kind === 'turn-steps').length, 2)
+  const steps = shown[1]
+  assert.ok(steps && steps.kind === 'turn-steps')
+  assert.deepEqual(toolsIn(steps.blocks).map((t) => t.id), ['t1', 't2'])
+  // A turn that ends on a tool call (no answer yet) is not folded.
+  assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
 })
