@@ -182,7 +182,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .vendor[data-vendor] { color: var(--agent); font-weight: 700; }
 .p-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-folder { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
-.mini { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 0 7px; font-size: 12px; }
+.mini { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 0 7px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
 .mini.icon { padding: 0 5px; min-width: 22px; color: var(--muted); }
 .mini.icon:hover { color: var(--ink); border-color: var(--accent); }
 .pane-head[draggable='true'] { cursor: grab; }
@@ -434,3 +434,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .usage-row-label { color: var(--muted); }
 .usage-reset { color: var(--muted); font-size: 11px; text-align: right; }
 .usage-state { margin: 2px 0 4px; color: var(--muted); }
+/* A narrow pane: the header keeps its buttons whole and drops the folder name and long labels first. */
+.pane-head { container-type: inline-size; }
+.pane-head .chip-wrap { flex-shrink: 0; }
+.label-short { display: none; }
+@container (max-width: 640px) {
+  .pane-head .p-folder { display: none; }
+  .pane-head .label-long { display: none; }
+  .pane-head .label-short { display: inline; }
+}

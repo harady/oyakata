@@ -1198,13 +1198,15 @@ function Pane(props: {
               <button
                 className="mini"
                 title="Stop this conversation and start a new one in the same folder"
+                aria-label="New conversation"
                 onClick={() => {
                   if (confirm(`Start a new conversation in "${session.title}"? The current one will no longer be resumed here.`)) {
                     props.onStartFresh(session)
                   }
                 }}
               >
-                New conversation
+                <span className="label-long">New conversation</span>
+                <span className="label-short">New</span>
               </button>
             )}
             {canHandOffFrom(session.vendor) && session.vendorSessionId && (
