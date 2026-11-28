@@ -433,6 +433,64 @@ try {
   check('and the offer goes', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').fill('')
 
+  // A triple click, whose range ends at the start of the next block, still offers the paragraph.
+  const lastReply = chat.locator('.chat-list .md[data-quotable] p').last()
+  await lastReply.click({ clickCount: 3 })
+  check('a triple click on a reply offers Add to chat', await addToChat.waitFor({ timeout: 3_000 }).then(() => true, () => false))
+  await addToChat.click()
+  const tripled = await chat.getByRole('textbox').inputValue()
+  check('and quotes that paragraph only', tripled === `> ${await lastReply.innerText()}\n\n`, JSON.stringify(tripled))
+  await chat.getByRole('textbox').fill('')
+  // A selection across a code block leaves out its language label.
+  const codeReply = chat.locator('.chat-list .md[data-quotable]', { has: page.locator('.code-lang') }).first()
+  await codeReply.scrollIntoViewIfNeeded()
+  await page.evaluate(() => {
+    const reply = [...document.querySelectorAll('.chat-list .md[data-quotable]')].find((el) => el.querySelector('.code-lang'))
+    const range = document.createRange()
+    range.selectNodeContents(reply)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    document.dispatchEvent(new MouseEvent('mouseup'))
+  })
+  await addToChat.waitFor({ timeout: 3_000 })
+  await addToChat.click()
+  const codeQuote = await chat.getByRole('textbox').inputValue()
+  check('a quote across a code block has the code but not its language label', codeQuote.includes('> const a = 1') && !/^> ts$/m.test(codeQuote), JSON.stringify(codeQuote))
+  await chat.getByRole('textbox').fill('')
+  // Across two replies, or on a tool call, nothing is offered.
+  const selectBetween = (from, to) =>
+    page.evaluate(
+      ([from, to]) => {
+        const first = document.querySelector(from)
+        const all = document.querySelectorAll(to)
+        const last = all[all.length - 1]
+        if (!first || !last) return false
+        const range = document.createRange()
+        range.setStart(first, 0)
+        range.setEnd(last, last.childNodes.length)
+        window.getSelection().removeAllRanges()
+        window.getSelection().addRange(range)
+        document.dispatchEvent(new MouseEvent('mouseup'))
+        return true
+      },
+      [from, to],
+    )
+  const across = await selectBetween('.chat-list .md[data-quotable]', '.chat-list .md[data-quotable]')
+  await page.waitForTimeout(300)
+  check('a selection across two replies offers no quote', across && (await addToChat.count()) === 0)
+  const onTool = await selectBetween('.chat-list .chat-tool summary', '.chat-list .chat-tool summary')
+  await page.waitForTimeout(300)
+  check('a selection on a tool call offers no quote', onTool && (await addToChat.count()) === 0)
+  // Scrolled out of view, the offer goes.
+  await lastReply.scrollIntoViewIfNeeded()
+  await lastReply.click({ clickCount: 3 })
+  await addToChat.waitFor({ timeout: 3_000 })
+  await chat.locator('.chat-list').evaluate((el) => {
+    el.scrollTop = 0
+  })
+  check('the offer goes when its selection is scrolled out of view', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  await page.evaluate(() => window.getSelection().removeAllRanges())
+
   // A command the agent runs itself shows in the conversation, with what it printed.
   await box.fill('/rename docs review')
   await box.press('Enter')
