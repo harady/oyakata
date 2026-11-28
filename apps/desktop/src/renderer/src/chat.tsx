@@ -19,6 +19,7 @@ import {
   type ChatShown,
   type ChatTurnSteps,
   isFeedbackChoice,
+  keyedChoices,
   screenChoices,
   type AskQuestion,
   type AskSelection,
@@ -33,6 +34,7 @@ import {
   unshownMessages,
   vendorById,
   type ApprovalRequest,
+  type KeyedChoice,
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
@@ -1051,6 +1053,9 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
         </span>
       </div>
       {request.detail && <pre className="approval-detail">{request.detail}</pre>}
+      {request.answerByKeys ? (
+        <KeyedApprovalActions request={request} onShowTerminal={props.onShowTerminal} />
+      ) : (
       <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
           {t('Yes')}
@@ -1067,6 +1072,48 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
           {t('Show terminal')}
         </button>
       </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The choices of an approval prompt that is answered in the terminal (Codex), read off
+ * the terminal's screen as the agent words them. A button presses the key the prompt
+ * names, as a person would; the question closes as soon as it is pressed.
+ */
+function KeyedApprovalActions(props: { request: ApprovalRequest; onShowTerminal: () => void }) {
+  const { sessionId } = props.request
+  const [choices, setChoices] = useState<KeyedChoice[] | null>(null)
+  const [sent, setSent] = useState(false)
+  useEffect(() => {
+    // The prompt is drawn a moment after the hook; look for it for a few seconds.
+    let tries = 0
+    const timer = setInterval(() => {
+      const found = keyedChoices(terminals.screenLines(sessionId))
+      if (found.length || ++tries > 30) {
+        setChoices(found)
+        clearInterval(timer)
+      }
+    }, 200)
+    return () => clearInterval(timer)
+  }, [sessionId])
+  const press = (c: KeyedChoice) => {
+    if (!terminals.typeKeys(sessionId, [{ raw: c.key }])) return
+    setSent(true)
+    approvals.answeredInTerminal(props.request)
+  }
+  return (
+    <div className="approval-actions">
+      {choices?.length === 0 && <span className="composer-note">{t('Answer it in the terminal.')}</span>}
+      {choices?.map((c) => (
+        <button key={c.number} className={c.number === 1 ? 'primary' : 'mini'} disabled={sent} onClick={() => press(c)}>
+          {c.label}
+        </button>
+      ))}
+      <button className="link approval-terminal" onClick={props.onShowTerminal}>
+        {t('Show terminal')}
+      </button>
     </div>
   )
 }

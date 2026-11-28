@@ -50,18 +50,42 @@ const history = [
 writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 
 // The stand-in agent. Bracketed paste on, as the Codex terminal app has it.
+// Asked to "run the build", it asks for approval as Codex does: it sends the
+// PermissionRequest hook through the relay the app gave it (in its -c
+// arguments) and draws Codex's prompt, then waits for a key.
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 const file = process.env.OYAKATA_E2E_ROLLOUT
-process.stdout.write('\\x1b[?2004h' + 'stand-in codex ready\\r\\n')
+const hookArg = process.argv.find((a) => a.startsWith('hooks.PermissionRequest='))
+const relay = hookArg && /command='([^']+)'/.exec(hookArg)?.[1]
+process.stdout.write('\\x1b[?2004h' + 'stand-in codex ready' + (relay ? ' with hooks' : '') + '\\r\\n')
 let n = 0
 let buf = ''
+let asking = false
 const line = (payload) => JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload })
+const ask = () => {
+  const body = JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'x', tool_name: 'Bash', tool_input: { command: 'pnpm build', description: 'The build writes to dist.' } })
+  spawnSync(process.platform === 'win32' ? 'cmd.exe' : relay, process.platform === 'win32' ? ['/c', relay] : [], { input: body })
+  asking = true
+  process.stdout.write(
+    'Would you like to run the following command?\\r\\n $ pnpm build\\r\\n' +
+      '\\u203a 1. Yes, proceed (y)\\r\\n' +
+      "  2. Yes, and don't ask again for commands that start with \`pnpm build\` (p)\\r\\n" +
+      '  3. No, and tell Codex what to do differently (esc)\\r\\n\\r\\nPress enter to confirm or esc to cancel\\r\\n',
+  )
+}
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
+  if (asking) {
+    asking = false
+    const answer = d === 'y' ? 'proceed' : d === 'p' ? 'always' : d === '\\x1b' ? 'declined' : 'key ' + JSON.stringify(d)
+    process.stdout.write('approval: ' + answer + '\\r\\n')
+    return
+  }
   buf += d
   let i
   while ((i = buf.search(/[\\r\\n]/)) >= 0) {
@@ -69,6 +93,10 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    if (text === 'run the build') {
+      ask()
+      continue
+    }
     n++
     appendFileSync(
       file,
@@ -172,6 +200,36 @@ try {
     .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('got: Please summarize the roadmap'), null, { timeout: 5_000 })
     .then(() => true, () => false)
   check('the stand-in got it in its terminal', reached)
+
+  // An approval: the card shows Codex's own choices, and a button presses the prompt's key.
+  check('the stand-in got the hook relay', await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('ready with hooks')))
+  await showAs('Chat')
+  const card = chat.getByRole('alertdialog')
+  const askFor = async () => {
+    await box.fill('run the build')
+    await box.press('Enter')
+    await card.getByRole('button', { name: 'Yes, proceed' }).waitFor({ timeout: 10_000 })
+  }
+  // The terminal is drawn only while it is shown, so it is shown to read what the stand-in got.
+  const terminalHas = async (text) => {
+    await showAs('Terminal')
+    const seen = await page
+      .waitForFunction((t) => document.querySelector('.pane .xterm-rows')?.textContent.includes(t), text, { timeout: 5_000 })
+      .then(() => true, () => false)
+    await showAs('Chat')
+    return seen
+  }
+  await askFor()
+  const buttons = await card.locator('.approval-actions button:not(.link)').allInnerTexts()
+  check('the card offers Codex’s choices, without the key hints', buttons.join(' | ') === "Yes, proceed | Yes, and don't ask again for commands that start with `pnpm build` | No, and tell Codex what to do differently", buttons.join(' | '))
+  check('the card shows the command', (await card.locator('.approval-detail').innerText()).includes('pnpm build'))
+  await shot('codex-chat-3-approval.png')
+  await card.getByRole('button', { name: 'Yes, proceed' }).click()
+  check('Yes presses y in the terminal', await terminalHas('approval: proceed'))
+  check('the card closes once answered', await card.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  await askFor()
+  await card.getByRole('button', { name: 'No, and tell Codex what to do differently' }).click()
+  check('No presses Esc in the terminal', await terminalHas('approval: declined'))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

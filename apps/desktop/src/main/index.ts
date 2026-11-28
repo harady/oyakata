@@ -44,7 +44,7 @@ import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent } from './agentCheck'
 import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, showApproval } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { cliAnswered, handleCli, installCli } from './cli'
@@ -640,7 +640,14 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
-    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), recordClaudeStatusLine, (payload) =>
+    }, (sessionId, body, reply, gone) => {
+      // Codex's prompt is answered with keys in its terminal; its hook gets no decision.
+      if (codexSessions.has(sessionId)) {
+        showApproval(sessionId, body)
+        return false
+      }
+      return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
+    }, recordClaudeStatusLine, (payload) =>
       handleCli(payload, (id) => ptys.has(id), (id, sessionId, request) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false
         send('cli:request', id, sessionId, request)

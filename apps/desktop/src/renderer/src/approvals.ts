@@ -42,6 +42,15 @@ export function useApproval(sessionId: string): ApprovalRequest | undefined {
   return useSyncExternalStore(subscribe, () => bySession.get(sessionId))
 }
 
+/** A prompt answered by pressing its key in the terminal: it closes now, and the main process lets it go. */
+export function answeredInTerminal(request: ApprovalRequest): void {
+  if (bySession.get(request.sessionId)?.id === request.id) {
+    bySession.delete(request.sessionId)
+    changed()
+  }
+  window.oyakata.releaseApprovals(request.sessionId)
+}
+
 /** Answers from the chat. The prompt disappears when the main process confirms it. */
 export async function answer(request: ApprovalRequest, a: ApprovalAnswer): Promise<boolean> {
   const ok = await window.oyakata.answerApproval(request.id, a)

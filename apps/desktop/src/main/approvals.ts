@@ -53,6 +53,22 @@ export function holdApproval(sessionId: string, body: unknown, reply: (body: str
   return true
 }
 
+/**
+ * Shows a Codex permission request in the chat. Codex's hook cannot wait for
+ * an answer, so nothing is held: the chat presses the prompt's keys in the
+ * terminal instead, and the question is released when the session moves on.
+ */
+export function showApproval(sessionId: string, body: unknown): void {
+  if (!sessionId || !notify) return
+  const parsed = parsePermissionRequest(randomBytes(8).toString('hex'), sessionId, body)
+  if (!parsed || parsed.answerInTerminal) return
+  const request: ApprovalRequest = { ...parsed, suggestions: [], answerByKeys: true }
+  releaseSession(sessionId)
+  const timer = setTimeout(() => finish(request.id, null), HOLD_MS)
+  pending.set(request.id, { request, reply: () => {}, timer })
+  notify.request(request)
+}
+
 /** The user clicked in the chat. False when the question was already settled. */
 export function answerApproval(id: string, answer: ApprovalAnswer): boolean {
   return finish(id, answer)
@@ -89,4 +105,6 @@ export const SETTLING_EVENTS = new Set([
   'Stop',
   'StopFailure',
   'SessionEnd',
+  // Codex: the turn was stopped (Esc, which also declines its approval prompt).
+  'Interrupt',
 ])

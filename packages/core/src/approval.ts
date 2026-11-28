@@ -34,6 +34,11 @@ export interface ApprovalRequest {
   questions?: AskQuestion[]
   /** The plan an ExitPlanMode asks to go ahead with, as Markdown. */
   plan?: string
+  /**
+   * Answered by pressing the prompt's keys in the terminal, as a person would,
+   * instead of through the hook (Codex: its hook cannot wait for the chat).
+   */
+  answerByKeys?: true
 }
 
 export type ApprovalAnswer =
