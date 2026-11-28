@@ -45,6 +45,7 @@ import {
   removeSession,
   removeWorkbench,
   renameWorkbench,
+  applyCliRequest,
   resizeSplit,
   setActiveWorkbench,
   setPaneSession,
@@ -169,6 +170,18 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
+  useEffect(
+    () =>
+      window.oyakata.onCliRequest((id, sessionId, request) => {
+        const current = stateRef.current
+        if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        const { reply } = applyCliRequest(current, sessionId, request)
+        if (reply.ok) update((s) => applyCliRequest(s, sessionId, request).state)
+        window.oyakata.answerCli(id, reply)
+      }),
+    [update],
+  )
 
   // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab of the focused pane.
   const cycleRef = useRef<(step: 1 | -1) => void>(() => {})
