@@ -207,6 +207,14 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The usage bar sits at the bottom left, as in Orca, and its details open above it on the left.
 - `e2e/settings.e2e.mjs` checks that there is no native menu bar, the menu's groups and a group opening to the side, File → Settings…, Ctrl+, and zooming; `e2e/layout.e2e.mjs` that a pane with one session keeps one tab.
 
+## Done (updates that announce themselves, the view from the tab, and the window's place)
+
+- A build can carry its own update folder: `updateFolder` in its `package.json`, set when building with `electron-builder -c.extraMetadata.updateFolder=<path>`. While the Update from setting names no folder, the installed app checks that one, so a copy built for one computer finds the next build there without being set up. Settings show it as the source, and **Use this build's folder** goes back to it after choosing another.
+- A folder source is watched: when a new `latest.yml` lands there, the app checks within about two seconds instead of at the next four-hourly check, downloads the update and shows **Update x.y.z ready · Restart** in the top bar.
+- The **Terminal | Chat** switch left the pane header. As in Orca, a tab's right-click menu shows the session as a chat or as its terminal, and closes the tab. The New session page still starts a session either way.
+- The window opens at the size and place it had when it was last closed, maximized if it was, as Orca and the Claude desktop app do (`window.json` in the data folder; `packages/core/src/windowPlace.ts`, unit tested). A place that no screen shows any more (a screen was unplugged) opens centered instead, and the size stays between the minimum and the largest screen.
+- `e2e/chat.e2e.mjs` and `e2e/codex-chat.e2e.mjs` switch views from the tab menu and check that the header has no switch; `e2e/layout.e2e.mjs` checks that the window size is saved. The update flow was checked on a real build, hidden: the build's own folder was used with no setting, and a version dropped into it later was downloaded and offered in the top bar.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

@@ -195,13 +195,14 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
       <div className="setting">
         <span className="setting-name">Update from</span>
         <div className="update-row">
-          <span className="update-source" title={folder}>
-            {folder ?? 'GitHub Releases'}
+          {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
+          <span className="update-source" title={folder ?? info?.defaultUpdateFolder}>
+            {folder ?? info?.defaultUpdateFolder ?? 'GitHub Releases'}
           </span>
-          <button onClick={() => void choose()}>{folder ? 'Change folder…' : 'Use a folder…'}</button>
+          <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? 'Change folder…' : 'Use a folder…'}</button>
           {folder && (
             <button className="link" onClick={() => setFolder(null)}>
-              Use GitHub Releases
+              {info?.defaultUpdateFolder ? 'Use this build’s folder' : 'Use GitHub Releases'}
             </button>
           )}
         </div>

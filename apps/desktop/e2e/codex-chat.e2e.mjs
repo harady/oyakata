@@ -117,11 +117,26 @@ const shot = async (name) => {
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
+
+// Terminal or chat is chosen from the tab's right-click menu, as in Orca.
+const tabMenuItems = async () => {
+  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  const items = await page.locator('.tab-menu .menu-item .mi-label').allInnerTexts()
+  await page.keyboard.press('Escape')
+  return items
+}
+const showAs = async (name) => {
+  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitemradio', { name, exact: true }).click()
+}
+
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in codex ready'), null, { timeout: 30_000 })
-  check('a Codex pane offers Terminal and Chat', (await page.locator('.view-switch button').allInnerTexts()).join(',') === 'Terminal,Chat')
+  check('a Codex tab offers Chat and Terminal on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Close tab')
+  check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
-  await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()
+  await showAs('Chat')
   const chat = page.locator('.chat')
   await chat.locator('.md table').waitFor({ timeout: 15_000 })
   const users = await chat.locator('.chat-user-text').allInnerTexts()
@@ -147,7 +162,7 @@ try {
   check('the sent message appears once', after.filter((t) => t === 'Please summarize the roadmap').length === 1, after.join(' | '))
   await shot('codex-chat-2-sent.png')
 
-  await page.locator('.view-switch').getByRole('radio', { name: 'Terminal' }).click()
+  await showAs('Terminal')
   const reached = await page
     .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('got: Please summarize the roadmap'), null, { timeout: 5_000 })
     .then(() => true, () => false)

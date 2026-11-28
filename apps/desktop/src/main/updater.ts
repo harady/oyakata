@@ -10,6 +10,12 @@
 //   the Update folder setting names one (builds made locally, before they are
 //   released). The folder is served to electron-updater over a loopback-only
 //   HTTP server, so downloads are checked against `latest.yml` as usual.
+// - A build can name its own update folder (`updateFolder` in its package.json,
+//   set when building with `electron-builder -c.extraMetadata.updateFolder=<path>`).
+//   It is used while the setting names none, so a copy built for one computer
+//   finds that computer's builds without being set up.
+// - A folder is watched: a new `latest.yml` there is checked within seconds,
+//   not at the next timed check.
 // - Development builds never check.
 // - Automated test runs (OYAKATA_HIDDEN=1) check and download but never
 //   install: the installer always writes to the real install folder, so a test
@@ -19,7 +25,7 @@
 
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { basename, join } from 'node:path'
@@ -36,6 +42,48 @@ let folder: string | undefined
 let folderServer: { server: Server; folder: string; url: string } | null = null
 /** The source changed while a check was running: check again when it ends. */
 let recheck = false
+let watcher: { watcher: FSWatcher; folder: string } | null = null
+let watchTimer: ReturnType<typeof setTimeout> | undefined
+let builtIn: string | null | undefined
+
+/** The update folder this build was made with, if any (see the top of this file). */
+export function builtInUpdateFolder(): string | undefined {
+  if (builtIn === undefined) {
+    try {
+      const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { updateFolder?: unknown }
+      builtIn = typeof pkg.updateFolder === 'string' && pkg.updateFolder.trim() ? pkg.updateFolder.trim() : null
+    } catch {
+      builtIn = null
+    }
+  }
+  return builtIn ?? undefined
+}
+
+/** The folder updates come from: the setting's, else the build's own. None means GitHub Releases. */
+const sourceFolder = (): string | undefined => folder ?? builtInUpdateFolder()
+
+/** Watches a folder source, so a new `latest.yml` there is checked at once. Only one folder at a time. */
+function watchFolder(dir: string | undefined): void {
+  if (watcher?.folder === dir) return
+  watcher?.watcher.close()
+  watcher = null
+  if (!dir) return
+  try {
+    const w = watch(dir, (_event, name) => {
+      if (name && String(name).toLowerCase() !== 'latest.yml') return
+      // `latest.yml` is written last, after the installer; wait for it to settle.
+      clearTimeout(watchTimer)
+      watchTimer = setTimeout(() => void checkForUpdates(), 2000)
+    })
+    w.on('error', () => {
+      w.close()
+      if (watcher?.watcher === w) watcher = null
+    })
+    watcher = { watcher: w, folder: dir }
+  } catch {
+    // A folder that does not exist yet is still checked by the timer.
+  }
+}
 
 /** Read through a call, so TypeScript does not narrow it across awaits and events. */
 const current = (): UpdateStatus => status
@@ -55,7 +103,7 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 function shortReason(err: unknown): string {
   const text = messageOf(err)
   if (/ENOENT|404|Cannot find/i.test(text)) {
-    return folder ? 'No update files in the update folder yet.' : 'No release found.'
+    return sourceFolder() ? 'No update files in the update folder yet.' : 'No release found.'
   }
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/i.test(text)) return 'Could not reach the update server.'
   return (text.split('\n')[0] ?? '').slice(0, 200)
@@ -97,8 +145,10 @@ function closeFolderServer(): void {
 
 async function useSource(): Promise<void> {
   const url = process.env.OYAKATA_UPDATE_URL
+  const dir = sourceFolder()
+  watchFolder(url ? undefined : dir)
   if (url) autoUpdater.setFeedURL({ provider: 'generic', url })
-  else if (folder) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(folder) })
+  else if (dir) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(dir) })
   else {
     closeFolderServer()
     // The same place as `publish` in electron-builder.yml.
@@ -172,5 +222,7 @@ export function restartToUpdate(): void {
 }
 
 export function stopUpdater(): void {
+  clearTimeout(watchTimer)
+  watchFolder(undefined)
   closeFolderServer()
 }

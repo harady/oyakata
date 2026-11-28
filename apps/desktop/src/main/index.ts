@@ -28,6 +28,8 @@ import {
   sessionEnv,
   type ApprovalAnswer,
   type VendorId,
+  WINDOW_DEFAULT_SIZE,
+  WINDOW_MIN_SIZE,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { checkAgent } from './agentCheck'
@@ -36,7 +38,8 @@ import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
-import { checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
+import { keepWindowPlace, savedWindowPlace } from './windowPlace'
+import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
 
 const ptys = new Map<string, IPty>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -250,7 +253,7 @@ function send(channel: string, ...args: unknown[]): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild }))
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
   ipcMain.on('update:restart', () => restartToUpdate())
   ipcMain.on('update:check', () => void checkForUpdates())
@@ -436,11 +439,14 @@ function runMenuAction(action: unknown): void {
 
 function createWindow(): void {
   if (customTitleBar) Menu.setApplicationMenu(null)
+  // The last size and place, as Orca and the Claude desktop app keep theirs. Test runs keep their own.
+  const place = hiddenWindow ? null : savedWindowPlace()
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    minWidth: 800,
-    minHeight: 500,
+    width: place?.width ?? WINDOW_DEFAULT_SIZE.width,
+    height: place?.height ?? WINDOW_DEFAULT_SIZE.height,
+    ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : {}),
+    minWidth: WINDOW_MIN_SIZE.width,
+    minHeight: WINDOW_MIN_SIZE.height,
     title: isDevBuild ? `${productName} (development build)` : productName,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
     ...(customTitleBar ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
@@ -458,6 +464,9 @@ function createWindow(): void {
   })
 
   if (hiddenWindow) mainWindow.once('ready-to-show', () => mainWindow?.showInactive())
+  if (place?.maximized) mainWindow.maximize()
+  // Saved in test runs too (to their own data folder), so the saving can be checked.
+  keepWindowPlace(mainWindow)
   // The window buttons follow the theme, like the top bar they are drawn over.
   if (customTitleBar) {
     const recolor = () => mainWindow?.setTitleBarOverlay(titleBarColors())

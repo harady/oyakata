@@ -46,6 +46,8 @@ export interface AppInfo {
   version: string
   /** Running from source (`pnpm dev`), not an installed copy. */
   isDevBuild: boolean
+  /** The update folder this build was made with, used while the Update from setting names none. */
+  defaultUpdateFolder?: string
 }
 
 /** Where an update stands. Only installed copies check for updates. */

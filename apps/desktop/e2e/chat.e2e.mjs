@@ -142,11 +142,26 @@ const shot = async (name) => {
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
+
+// Terminal or chat is chosen from the tab's right-click menu, as in Orca.
+const tabMenuItems = async () => {
+  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  const items = await page.locator('.tab-menu .menu-item .mi-label').allInnerTexts()
+  await page.keyboard.press('Escape')
+  return items
+}
+const showAs = async (name) => {
+  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitemradio', { name, exact: true }).click()
+}
+
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
-  check('a Claude Code pane offers Terminal and Chat', (await page.locator('.view-switch button').allInnerTexts()).join(',') === 'Terminal,Chat')
+  check('a Claude Code tab offers Chat and Terminal on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Close tab')
+  check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
-  await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()
+  await showAs('Chat')
   const chat = page.locator('.chat')
   await chat.locator('.md table').waitFor({ timeout: 15_000 })
   check('the terminal is hidden, not stopped', await page.locator('.pane-body.hidden').count() === 1)
@@ -178,14 +193,14 @@ try {
   await shot('chat-2-sent.png')
 
   // The same conversation in the terminal.
-  await page.locator('.view-switch').getByRole('radio', { name: 'Terminal' }).click()
+  await showAs('Terminal')
   check('Terminal shows the terminal again', (await page.locator('.chat').count()) === 0 && (await page.locator('.pane-body.hidden').count()) === 0)
   const reached = await page
     .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('got: Please summarize the roadmap'), null, { timeout: 5_000 })
     .then(() => true, () => false)
   check('the agent got the message in its terminal, which is redrawn', reached, reached ? '' : await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(0, 300)))
 
-  await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()
+  await showAs('Chat')
   // A permission prompt, answered from the chat.
   const card = chat.locator('.approval')
   await box.fill('write notes.md')
@@ -210,10 +225,10 @@ try {
   await box.fill('write later.md')
   await box.press('Enter')
   await card.waitFor({ timeout: 15_000 })
-  await page.locator('.view-switch').getByRole('radio', { name: 'Terminal' }).click()
+  await showAs('Terminal')
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('1')
-  await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()
+  await showAs('Chat')
   await chat.getByText('Decision: answered in the terminal').waitFor({ timeout: 10_000 })
   const gone = await card.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false)
   check('a prompt answered in the terminal leaves the chat', gone)
@@ -221,7 +236,7 @@ try {
   check('and the late reply from the app changes nothing', !(await chat.innerText()).includes('Decision for later.md'))
 
   // Dark theme, for the report.
-  await page.locator('.view-switch').getByRole('radio', { name: 'Chat' }).click()
+  await showAs('Chat')
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.keyboard.press('Escape')

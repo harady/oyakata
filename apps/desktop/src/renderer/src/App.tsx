@@ -915,23 +915,55 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
   )
 }
 
-/** Terminal or chat: two views of the same running agent. */
-function ViewSwitch(props: { view: SessionView; onChange: (view: SessionView) => void }) {
+/**
+ * A tab's right-click menu, as in Orca: whether the session is shown as a chat
+ * or as its terminal (two views of the same running agent), and closing the tab.
+ */
+function TabMenu(props: {
+  at: { x: number; y: number }
+  session: Session
+  onView: (view: SessionView) => void
+  onCloseTab: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [onClose])
+  const view = props.session.view ?? 'terminal'
+  const pick = (fn: () => void) => () => {
+    fn()
+    onClose()
+  }
   return (
-    <span className="view-switch" role="radiogroup" aria-label="View" onMouseDown={(e) => e.stopPropagation()}>
-      {(['terminal', 'chat'] as const).map((v) => (
-        <button
-          key={v}
-          role="radio"
-          aria-checked={props.view === v}
-          className={props.view === v ? 'on' : ''}
-          title={v === 'chat' ? 'Show the conversation as a chat' : 'Show the terminal'}
-          onClick={() => props.onChange(v)}
-        >
-          {v === 'chat' ? 'Chat' : 'Terminal'}
-        </button>
-      ))}
-    </span>
+    <div
+      ref={ref}
+      className="options-menu tab-menu"
+      role="menu"
+      aria-label="Tab"
+      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 170) }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <MenuList>
+        {!props.session.draft && hasChatView(props.session.vendor) && (
+          <>
+            <p className="menu-note">Show as</p>
+            <MenuItem label="Chat" checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
+            <MenuItem label="Terminal" checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
+            <hr />
+          </>
+        )}
+        <MenuItem label="Close tab" detail="The session keeps running" onPick={pick(props.onCloseTab)} />
+      </MenuList>
+    </div>
   )
 }
 
@@ -1020,6 +1052,9 @@ function Pane(props: {
   const headRef = useRef<HTMLElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
+  const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const closeTabMenu = useCallback(() => setTabMenu(null), [])
+  const menuSession = tabMenu ? props.tabs.find((t) => t.id === tabMenu.sessionId) : undefined
   const { session } = props
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabs.length > 1
@@ -1129,7 +1164,11 @@ function Pane(props: {
                       tabIndex={on ? 0 : -1}
                       className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === t.id ? 'dragging' : ''}`}
                       data-vendor={t.vendor}
-                      title={`${t.title}\n${vendorById(t.vendor).label} · ${folderName(t.cwd)} · ${STATUS_LABEL[st]}`}
+                      title={`${t.title}\n${vendorById(t.vendor).label} · ${folderName(t.cwd)} · ${STATUS_LABEL[st]}${!t.draft && hasChatView(t.vendor) ? '\nRight-click to show it as a chat or as its terminal' : ''}`}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setTabMenu({ sessionId: t.id, x: e.clientX, y: e.clientY })
+                      }}
                       draggable
                       onDragStart={(e) => startDrag(e, t.id)}
                       onDragEnd={props.onDragEnd}
@@ -1173,8 +1212,17 @@ function Pane(props: {
                 Cancel
               </button>
             )}
-            {!isDraft && hasChatView(session.vendor) && (
-              <ViewSwitch view={session.view ?? 'terminal'} onChange={(view) => props.onSetView(session, view)} />
+            {tabMenu && menuSession && (
+              <TabMenu
+                at={tabMenu}
+                session={menuSession}
+                onView={(view) => {
+                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
+                  props.onSetView(menuSession, view)
+                }}
+                onCloseTab={() => props.onCloseTab(menuSession.id)}
+                onClose={closeTabMenu}
+              />
             )}
             {!isDraft && <StatusBadge status={props.status} short />}
             {props.status === 'exited' && (
