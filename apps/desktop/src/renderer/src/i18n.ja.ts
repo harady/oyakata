@@ -197,6 +197,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sent messages': '送ったメッセージ',
   'Copy code': 'コードをコピー',
   Copied: 'コピーしました',
+  'Add to chat': 'チャットに追加',
   Queued: '順番待ち',
   'Sending…': '送信中…',
   'Drop to attach': 'ここに落とすと添付します',

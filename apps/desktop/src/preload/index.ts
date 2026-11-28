@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { ApprovalRequest, ChatEntry, VendorUsage } from '@oyakata/core'
+import type { ApprovalRequest, ChatEntry, ChosenName, CliRequest, VendorUsage } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -99,6 +99,18 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, vendorSessionId: string) => listener(id, vendorSessionId)
     ipcRenderer.on('agent:vendor-session', handler)
     return () => ipcRenderer.removeListener('agent:vendor-session', handler)
+  },
+  onCliRequest: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: CliRequest) => listener(id, sessionId, request)
+    ipcRenderer.on('cli:request', handler)
+    return () => ipcRenderer.removeListener('cli:request', handler)
+  },
+  answerCli: (id, reply) => ipcRenderer.send('cli:reply', id, reply),
+  chosenNames: () => ipcRenderer.invoke('claude:names'),
+  onChosenNames: (listener) => {
+    const handler = (_e: IpcRendererEvent, names: ChosenName[]) => listener(names)
+    ipcRenderer.on('claude:names', handler)
+    return () => ipcRenderer.removeListener('claude:names', handler)
   },
 }
 

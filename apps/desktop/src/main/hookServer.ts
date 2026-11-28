@@ -6,11 +6,13 @@
 // @oyakata/core); Codex sessions through a relay script (see `codexHookRelay`).
 // Both send the hook JSON with `hook_event_name` and `session_id`.
 // Claude Code's status line relay posts its payload to `/usage/<secret>`.
+// The `oyakata` command run inside a session posts to `/cli/<secret>` (see
+// `CLI_SCRIPT` in @oyakata/core) and gets back the text to print.
 
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { parseClaudeHookPayload } from '@oyakata/core'
+import { parseClaudeHookPayload, type CliReply } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 
 const MAX_BODY = 1024 * 1024
@@ -22,6 +24,8 @@ export interface HookServer {
   baseEndpoint(): string
   /** The URL a Claude Code status line relay posts its payload to. */
   usageEndpoint(): string
+  /** The URL the `oyakata` command posts to. */
+  cliEndpoint(): string
   close(): void
 }
 
@@ -36,6 +40,7 @@ export async function startHookServer(
   onEvent: (event: AgentEvent) => void,
   holdPermission?: PermissionHolder,
   onStatusLine?: (payload: unknown) => void,
+  onCli?: (payload: unknown) => Promise<CliReply>,
 ): Promise<HookServer> {
   const secret = randomBytes(16).toString('hex')
   const server: Server = createServer((req, res) => {
@@ -43,7 +48,8 @@ export async function startHookServer(
     // Without a session, the renderer matches the event by the vendor's session ID (Grok Build).
     const sessionId = url.searchParams.get('session') ?? ''
     const usage = url.pathname === `/usage/${secret}`
-    if (req.method !== 'POST' || (!usage && url.pathname !== `/hook/${secret}`)) {
+    const cli = url.pathname === `/cli/${secret}`
+    if (req.method !== 'POST' || (!usage && !cli && url.pathname !== `/hook/${secret}`)) {
       res.writeHead(404).end()
       return
     }
@@ -61,6 +67,14 @@ export async function startHookServer(
         if (!tooBig) payload = JSON.parse(body)
       } catch {
         // Fall back to the event name in the URL.
+      }
+      if (cli) {
+        const answer = (reply: CliReply) => {
+          if (!res.writableEnded && !res.destroyed) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply))
+        }
+        if (tooBig || !onCli) answer({ ok: false, message: 'oyakata: the app cannot take this request' })
+        else onCli(payload).then(answer, (err) => answer({ ok: false, message: `oyakata: ${err instanceof Error ? err.message : String(err)}` }))
+        return
       }
       if (usage) {
         res.writeHead(204).end()
@@ -98,6 +112,7 @@ export async function startHookServer(
   return {
     baseEndpoint: () => `http://127.0.0.1:${port}/hook/${secret}`,
     usageEndpoint: () => `http://127.0.0.1:${port}/usage/${secret}`,
+    cliEndpoint: () => `http://127.0.0.1:${port}/cli/${secret}`,
     endpointFor: (sessionId) => `http://127.0.0.1:${port}/hook/${secret}?session=${encodeURIComponent(sessionId)}`,
     close: () => server.close(),
   }

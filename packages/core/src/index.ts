@@ -32,6 +32,14 @@ export interface Session {
   /** Absolute path of the folder the agent runs in. */
   cwd: string
   title: string
+  /**
+   * When the title was last chosen, by the `oyakata` command or by the agent's
+   * own rename (Claude Code's `/rename`). The later choice is shown. Unset
+   * while the title is the default one.
+   */
+  titleSince?: number
+  /** The last name seen given with Claude Code's `/rename`, so seeing it again changes nothing. */
+  chosenName?: string
   createdAt: number
   /** The vendor's own conversation ID, used to resume after a restart. */
   vendorSessionId?: string
@@ -64,6 +72,7 @@ export * from './composerPicker.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
+export * from './chatQuote.ts'
 export * from './layout.ts'
 export * from './launch.ts'
 export * from './agentDefaults.ts'
@@ -73,6 +82,9 @@ export * from './usage.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './devData.ts'
+export * from './cli.ts'
+export * from './names.ts'
+import { cleanName } from './names.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -134,9 +146,9 @@ export function addWorkbench(state: AppState, name: string): AppState {
 }
 
 export function renameWorkbench(state: AppState, id: string, name: string): AppState {
-  const trimmed = name.trim()
-  if (!trimmed) return state
-  return mapWorkbench(state, id, (w) => ({ ...w, name: trimmed }))
+  const clean = cleanName(name)
+  if (!clean) return state
+  return mapWorkbench(state, id, (w) => ({ ...w, name: clean }))
 }
 
 /** Removes a workbench. Its sessions keep running; they are only no longer shown there. */
@@ -318,10 +330,14 @@ export function pruneDrafts(state: AppState): AppState {
   return sessions.length === state.sessions.length ? state : { ...state, sessions }
 }
 
-export function renameSession(state: AppState, id: string, title: string): AppState {
-  const trimmed = title.trim()
-  if (!trimmed) return state
-  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title: trimmed } : s)) }
+/**
+ * Renames a session. `at` is when the name was chosen: a later rename from
+ * elsewhere (Claude Code's `/rename`) replaces it, an earlier one does not.
+ */
+export function renameSession(state: AppState, id: string, title: string, at: number): AppState {
+  const name = cleanName(title)
+  if (!name) return state
+  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title: name, titleSince: at } : s)) }
 }
 
 /** Vendors whose conversation can be shown as a chat. Claude Code and Codex; the others follow. */
@@ -401,9 +417,11 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, draft: _draft, ...rest } = x
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, ...rest } = x
     const out: Session = rest
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
+    if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
+    if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch

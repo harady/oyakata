@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -157,6 +157,12 @@ export interface OyakataApi {
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** The vendor conversation ID of a session was found (Codex). */
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
+  /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
+  onCliRequest(listener: (id: string, sessionId: string, request: CliRequest) => void): () => void
+  answerCli(id: string, reply: CliReply): void
+  /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
+  chosenNames(): Promise<ChosenName[]>
+  onChosenNames(listener: (names: ChosenName[]) => void): () => void
 }
 
 export type MenuAction =

@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shel
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
 import {
@@ -30,6 +30,10 @@ import {
   parseClaudePeer,
   peerNameFor,
   sessionEnv,
+  withCliEnv,
+  CLI_SESSION_VAR,
+  CLI_URL_VAR,
+  CLI_RUNTIME_VAR,
   type ClaudePeer,
   type ApprovalAnswer,
   type VendorId,
@@ -45,6 +49,8 @@ import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
+import { cliAnswered, handleCli, installCli } from './cli'
+import { currentChosenNames, stopWatchingChosenNames, watchChosenNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
@@ -54,6 +60,8 @@ const ptys = new Map<string, IPty>()
 const statusSources = new Map<string, StatusSource>()
 let mainWindow: BrowserWindow | null = null
 let hookServer: HookServer | null = null
+/** The folder with the `oyakata` command, put first on each session's PATH. */
+let cliBinDir: string | null = null
 
 // Development and test hooks:
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
@@ -281,6 +289,17 @@ function send(channel: string, ...args: unknown[]): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
 }
 
+/** The environment a session starts with: the app's own, plus the `oyakata` command when it is ready. */
+function sessionEnvWithCli(sessionId: string): Record<string, string> {
+  const env = sessionEnv(process.env)
+  // Started from a session of another copy of the app: its command must not reach that copy.
+  delete env[CLI_SESSION_VAR]
+  delete env[CLI_URL_VAR]
+  delete env[CLI_RUNTIME_VAR]
+  if (!hookServer || !cliBinDir) return env
+  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(), runtime: process.execPath, binDir: cliBinDir, delimiter })
+}
+
 function registerIpc(): void {
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
@@ -422,7 +441,7 @@ function registerIpc(): void {
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
         cwd,
-        env: { ...sessionEnv(process.env), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        env: { ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
       })
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
@@ -454,6 +473,8 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
+  ipcMain.handle('claude:names', () => currentChosenNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
@@ -630,7 +651,14 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
-    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), recordClaudeStatusLine)
+    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), recordClaudeStatusLine, (payload) =>
+      handleCli(payload, (id) => ptys.has(id), (id, sessionId, request) => {
+        if (!mainWindow || mainWindow.isDestroyed()) return false
+        send('cli:request', id, sessionId, request)
+        return true
+      }),
+    )
+    cliBinDir = installCli(app.getPath('userData'), process.platform)
     onApprovals({
       request: (request) => send('approval:request', request),
       cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
@@ -640,6 +668,7 @@ app.whenReady().then(async () => {
     console.error('Could not start the status hook server:', err)
   }
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
+  watchChosenNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
   registerIpc()
   createWindow()
@@ -658,6 +687,7 @@ app.on('before-quit', () => {
   releaseAll()
   hookServer?.close()
   stopAllCodexWatches()
+  stopWatchingChosenNames()
   unwatchAllChats()
   removeGrokEndpoint()
   stopUpdater()

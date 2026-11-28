@@ -522,6 +522,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Dragging files over the chat: the whole chat shows it will take them. */
 .chat { position: relative; }
 .chat-drop { position: absolute; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--focus); border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--ink); font-weight: 700; pointer-events: none; }
+/* Selected text in a reply offers itself to the message box as a quote. */
+.quote-selection { position: absolute; z-index: 20; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
+.quote-selection:hover { background: var(--field); }
+/* A code block's language and copy button are not part of a quoted reply. */
+.code-head, .code-float { user-select: none; }
 
 /* The message box's pickers (/ commands and skills, @ files) and its + menu. */
 .composer-box { position: relative; }
