@@ -7,6 +7,7 @@ import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, u
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
+  isImageFile,
   reduceChat,
   unshownMessages,
   vendorById,
@@ -23,6 +24,7 @@ import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
 import { droppedFile } from './files'
+import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
 
@@ -238,6 +240,16 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       if (added.length) setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))])
     })
   }
+  // Files chosen in the ＋ menu's dialog: they have paths already; images get a small picture.
+  const addPaths = (paths: readonly string[]) => {
+    void Promise.all(
+      paths.map(async (path): Promise<PendingAttachment> => {
+        const image = isImageFile(path)
+        const preview = image ? ((await window.oyakata.imagePreview(path)) ?? undefined) : undefined
+        return { id: nextAttachmentId++, path, image, name: path.split(/[\\/]/).pop() || path, preview }
+      }),
+    ).then((added) => setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))]))
+  }
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
     else draftAttachments.delete(session.id)
@@ -297,6 +309,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onSent={onSent}
         attachments={attachments}
         onAddFiles={addFiles}
+        onAddPaths={addPaths}
         onRemoveAttachment={(id) => setAttachments((now) => now.filter((a) => a.id !== id))}
         onClearAttachments={() => setAttachments([])}
         onShowTerminal={props.onShowTerminal}
@@ -376,6 +389,7 @@ function Composer(props: {
   onSent: (text: string, files: number) => void
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
+  onAddPaths: (paths: readonly string[]) => void
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
   onShowTerminal: () => void
@@ -391,6 +405,7 @@ function Composer(props: {
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
+  const picker = usePicker(session, text, setText, ref)
 
   const attachments = props.attachments
   const canSend = Boolean(text.trim()) || attachments.length > 0
@@ -399,6 +414,8 @@ function Composer(props: {
     if (!canSend) return false
     if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
       props.onSent(text.trim(), attachments.length)
+      // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
+      if (picker.opensInTerminal(text)) props.onShowTerminal()
       setText('')
       props.onClearAttachments()
       setFailed(false)
@@ -419,6 +436,7 @@ function Composer(props: {
   const working = status === 'working'
   const steer = () => terminals.sendEscape(session.id)
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (picker.onKeyDown(e)) return
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not send.
     if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
     const chord = e.ctrlKey || e.metaKey
@@ -483,6 +501,7 @@ function Composer(props: {
         </ul>
       )}
       <div className="composer-box">
+        <PickerList picker={picker} />
         {attachments.length > 0 && (
           <ul className="composer-attachments" aria-label={t('Attached files')}>
             {attachments.map((a) => (
@@ -500,6 +519,19 @@ function Composer(props: {
             ))}
           </ul>
         )}
+        <PlusMenu
+          disabled={!running}
+          onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
+          onInsert={(sigil) => {
+            const value = text && !/\s$/.test(text) ? `${text} ${sigil}` : `${text}${sigil}`
+            setText(value)
+            requestAnimationFrame(() => {
+              ref.current?.focus()
+              ref.current?.setSelectionRange(value.length, value.length)
+              picker.onCaret()
+            })
+          }}
+        />
         <textarea
           ref={ref}
           rows={1}
@@ -507,7 +539,11 @@ function Composer(props: {
           placeholder={running ? t('Message {agent}…', { agent: label }) : t('{agent} is not running', { agent: label })}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            picker.onCaret()
+          }}
+          onSelect={picker.onCaret}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />

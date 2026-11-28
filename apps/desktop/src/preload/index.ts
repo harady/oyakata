@@ -39,6 +39,10 @@ const api: OyakataApi = {
     }
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
+  imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
+  pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
+  composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
+  composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
   messageName: (vendorSessionId) => ipcRenderer.invoke('agent:messageName', vendorSessionId),
   watchChat: (sessionId, vendor, vendorSessionId) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),

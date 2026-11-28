@@ -1,0 +1,125 @@
+// What the chat message box's pickers list: an agent's own commands and
+// skills found on disk (the built-in commands come from core), and the files
+// of a session's folder. Only read; nothing here is ever written.
+
+import { execFile } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join, relative, sep } from 'node:path'
+import { readFrontMatter, type CommandItem } from '@oyakata/core'
+
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+function entries(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+  } catch {
+    return []
+  }
+}
+
+/** Markdown command files: `<dir>/<name>.md` is `/<prefix><name>`. */
+function commandFiles(dir: string, prefix = ''): CommandItem[] {
+  return entries(dir)
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => ({ name: `${prefix}${f.slice(0, -3)}`, description: readFrontMatter(readText(join(dir, f)) ?? '')?.description, kind: 'command' as const }))
+}
+
+/** Skills: `<dir>/<folder>/SKILL.md`, named by its front matter or its folder. */
+function skillFolders(dir: string): CommandItem[] {
+  const out: CommandItem[] = []
+  for (const folder of entries(dir)) {
+    const text = readText(join(dir, folder, 'SKILL.md'))
+    if (text === null) continue
+    const meta = readFrontMatter(text)
+    out.push({ name: meta?.name || folder, description: meta?.description, kind: 'skill' })
+  }
+  return out
+}
+
+/** The commands and skills an agent has on disk, for the user and for the session's folder. */
+export function discoveredCommands(vendor: string, cwd: string): CommandItem[] {
+  if (vendor === 'claude') {
+    const home = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+    return [
+      ...commandFiles(join(cwd, '.claude', 'commands')),
+      ...skillFolders(join(cwd, '.claude', 'skills')),
+      ...commandFiles(join(home, 'commands')),
+      ...skillFolders(join(home, 'skills')),
+    ]
+  }
+  if (vendor === 'codex') {
+    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+    return commandFiles(join(home, 'prompts'), 'prompts:')
+  }
+  return []
+}
+
+/** At most this many files are listed; a bigger folder is searched by its first ones. */
+const FILE_LIMIT = 20000
+const SKIP = new Set(['.git', 'node_modules', 'dist', 'out', 'build', '.next', '.cache', '__pycache__', '.venv'])
+
+/** Files under a folder without git: a walk that leaves out build output and dependencies. */
+function walk(root: string): string[] {
+  const out: string[] = []
+  const stack = [root]
+  while (stack.length && out.length < FILE_LIMIT) {
+    const dir = stack.pop()!
+    let list: import('node:fs').Dirent[]
+    try {
+      list = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const d of list) {
+      if (d.isDirectory()) {
+        if (!SKIP.has(d.name) && !d.name.startsWith('.')) stack.push(join(dir, d.name))
+      } else if (d.isFile()) {
+        out.push(relative(root, join(dir, d.name)).split(sep).join('/'))
+        if (out.length >= FILE_LIMIT) break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * The files of a folder, relative to it, with `/` between parts: in a git
+ * repository the tracked and new files that are not ignored (as git sees
+ * them), elsewhere a walk of the folder.
+ */
+export function folderFiles(cwd: string): Promise<string[]> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['ls-files', '--cached', '--others', '--exclude-standard'],
+      { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 15000 },
+      (err, stdout) => {
+        if (err) {
+          resolve(walk(cwd))
+          return
+        }
+        resolve(stdout.split('\n').filter(Boolean).slice(0, FILE_LIMIT))
+      },
+    )
+  })
+}
+
+/** A small picture of an image file for the message box, as a data URL; null when it is not one or too large. */
+export function imagePreview(path: string): string | null {
+  const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+  const type = types[basename(path).split('.').pop()?.toLowerCase() ?? '']
+  if (!type) return null
+  try {
+    const data = readFileSync(path)
+    return data.byteLength <= 8 * 1024 * 1024 ? `data:${type};base64,${data.toString('base64')}` : null
+  } catch {
+    return null
+  }
+}

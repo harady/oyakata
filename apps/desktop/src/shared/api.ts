@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, CommandItem, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -80,6 +80,14 @@ export interface OyakataApi {
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>
+  /** Asks for files to attach; empty when none were chosen. */
+  pickFiles(): Promise<string[]>
+  /** A small picture of an image file, as a data URL; null when it is not one. */
+  imagePreview(path: string): Promise<string | null>
+  /** An agent's commands and skills on disk, for the user and for a folder. */
+  composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
+  /** A folder's files, relative to it. */
+  composerFiles(cwd: string): Promise<string[]>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings.

@@ -20,6 +20,9 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
 const claudeConfig = join(userData, 'claude-config')
 mkdirSync(shotsDir, { recursive: true })
+// A skill of the user's own, which the / picker lists beside the built-in commands.
+mkdirSync(join(claudeConfig, 'skills', 'voice-check'), { recursive: true })
+writeFileSync(join(claudeConfig, 'skills', 'voice-check', 'SKILL.md'), '---\nname: voice-check\ndescription: Check a narration for misread words\n---\n# Voice check\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // A conversation so far: a question, a tool call with its result, and an answer with a table.
@@ -294,6 +297,48 @@ try {
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
   await chat.getByRole('textbox').fill('')
+
+  // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
+  const input = chat.getByRole('textbox')
+  const picker = chat.locator('.picker')
+  await input.click()
+  await input.type('/')
+  await picker.waitFor({ timeout: 5_000 })
+  const listed = await picker.locator('.picker-label').allInnerTexts()
+  check('/ lists the built-in commands and the user’s skills', listed.includes('/compact') && listed.includes('/voice-check'), listed.join(' '))
+  await shot('chat-11-commands.png')
+  await input.type('comp')
+  check('typing narrows the list', (await picker.locator('.picker-label').first().innerText()) === '/compact')
+  await input.press('Enter')
+  check('Enter puts the command in the box instead of sending', (await input.inputValue()) === '/compact ' && (await picker.count()) === 0, await input.inputValue())
+  // A skill can follow other words; a command cannot.
+  await input.fill('')
+  await input.type('please use /voi')
+  check('after a space, / offers skills only', (await picker.locator('.picker-label').allInnerTexts()).join(' ') === '/voice-check')
+  await input.press('Escape')
+  check('Esc closes the picker and keeps the text', (await picker.count()) === 0 && (await input.inputValue()) === 'please use /voi')
+  // @ lists the files of the session's folder.
+  await input.fill('')
+  await input.type('look at @READ')
+  await picker.waitFor({ timeout: 10_000 })
+  check('@ lists the folder’s files', (await picker.locator('.picker-label').first().innerText()) === 'README.md')
+  await shot('chat-12-files.png')
+  await input.press('Tab')
+  check('Tab picks the file as @path', (await input.inputValue()) === 'look at @README.md ', await input.inputValue())
+  // The + menu: attach, or start either picker.
+  await input.fill('')
+  await chat.getByRole('button', { name: 'Add', exact: true }).click()
+  const plusItems = await chat.locator('.plus-menu li').allInnerTexts()
+  check('+ offers files, commands and file mentions', plusItems.length === 3, plusItems.join(' | '))
+  await chat.locator('.plus-menu li', { hasText: 'Mention a file' }).click()
+  check('Mention a file starts the @ picker', (await input.inputValue()) === '@' && (await picker.waitFor({ timeout: 10_000 }).then(() => true, () => false)))
+  await input.fill('')
+  // A command that opens the agent's own screen switches the pane to the terminal.
+  await input.fill('/model')
+  await input.press('Escape')
+  await input.press('Enter')
+  check('/model, sent, shows the terminal where the agent asks', await page.locator('.chat').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  await showAs('Chat')
 
 
   // The same conversation in the terminal.

@@ -36,6 +36,7 @@ import {
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
+import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent } from './agentCheck'
 import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
@@ -341,6 +342,17 @@ function registerIpc(): void {
     else clipboard.writeText(text)
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
+  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
+  ipcMain.handle('dialog:pickFiles', async () => {
+    if (!mainWindow) return []
+    const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile', 'multiSelections'] })
+    return result.canceled ? [] : result.filePaths
+  })
+  // The chat box's pickers: an agent's commands and skills on disk, and a folder's files.
+  ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown) =>
+    typeof vendor === 'string' && typeof cwd === 'string' ? discoveredCommands(vendor, cwd) : [],
+  )
+  ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )

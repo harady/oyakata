@@ -1,0 +1,190 @@
+// The message box's pickers and ＋ menu. Typing `/` lists the agent's
+// commands and skills, `@` the files of the session's folder; arrows move,
+// Enter or Tab picks, Esc closes. The ＋ menu attaches files or starts either
+// picker. The lists come from the main process and are kept while the box is shown.
+
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { applyPick, builtInCommands, pickerTrigger, rankCommands, rankFiles, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { t } from './i18n'
+
+/** A folder's file list is read again when the picker opens after this long. */
+const FILES_FRESH_MS = 30_000
+
+type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'file'; opensInTerminal?: boolean }
+
+export interface Picker {
+  trigger: PickerTrigger | null
+  items: Item[]
+  index: number
+  setIndex: (i: number) => void
+  pick: (item: Item) => void
+  /** Handles the picker's keys; true when it took the key. */
+  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean
+  /** Follows the caret, so the picker knows what is being typed. */
+  onCaret: () => void
+  /** Whether a lone command in this text opens the agent's own screen. */
+  opensInTerminal: (text: string) => boolean
+}
+
+export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>): Picker {
+  const [caret, setCaret] = useState(text.length)
+  const [index, setIndex] = useState(0)
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const [commands, setCommands] = useState<CommandItem[] | null>(null)
+  const [files, setFiles] = useState<string[] | null>(null)
+  const filesAt = useRef(0)
+
+  // Esc closes the picker until the text changes.
+  const trigger = dismissed === text ? null : pickerTrigger(text.slice(0, caret))
+
+  useEffect(() => {
+    if (trigger?.kind === 'command' && commands === null) {
+      void window.oyakata.composerCommands(session.vendor, session.cwd).then(setCommands, () => setCommands([]))
+    }
+    if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > FILES_FRESH_MS)) {
+      filesAt.current = Date.now()
+      void window.oyakata.composerFiles(session.cwd).then(setFiles, () => setFiles([]))
+    }
+  }, [trigger?.kind, commands, files, session.vendor, session.cwd])
+
+  let items: Item[] = []
+  if (trigger?.kind === 'command') {
+    const seen = new Set<string>()
+    const all = [...builtInCommands(session.vendor), ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name))
+    // After a space, `/` is for a skill; a command only works at the start of a message.
+    const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
+    items = rankCommands(allowed, trigger.query).map((c) => ({
+      key: `${c.kind}:${c.name}`,
+      token: `/${c.name}`,
+      label: `/${c.name}`,
+      detail: c.description,
+      kind: c.kind,
+      opensInTerminal: c.opensInTerminal,
+    }))
+  } else if (trigger?.kind === 'file') {
+    items = rankFiles(files ?? [], trigger.query).map((path) => ({ key: `file:${path}`, token: `@${path}`, label: path, kind: 'file' }))
+  }
+  const open = trigger !== null && items.length > 0
+  const at = Math.min(index, Math.max(0, items.length - 1))
+
+  // A new query starts at the top of the list.
+  useEffect(() => setIndex(0), [trigger?.kind, trigger?.query])
+
+  const pick = (item: Item) => {
+    if (!trigger) return
+    const next = applyPick(text, caret, trigger, item.token)
+    setText(next.text)
+    setCaret(next.caret)
+    requestAnimationFrame(() => {
+      box.current?.focus()
+      box.current?.setSelectionRange(next.caret, next.caret)
+    })
+  }
+
+  return {
+    trigger: open ? trigger : null,
+    items: open ? items : [],
+    index: at,
+    setIndex,
+    pick,
+    onCaret: () => setCaret(box.current?.selectionStart ?? text.length),
+    onKeyDown: (e) => {
+      if (!open || e.nativeEvent.isComposing || e.keyCode === 229) return false
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        setIndex((at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
+        return true
+      }
+      if ((e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') {
+        e.preventDefault()
+        const item = items[at]
+        if (item) pick(item)
+        return true
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setDismissed(text)
+        return true
+      }
+      return false
+    },
+    opensInTerminal: (value) => {
+      const name = /^\/(\S+)$/.exec(value.trim())?.[1]
+      return Boolean(name && builtInCommands(session.vendor).some((c) => c.name === name && c.opensInTerminal))
+    },
+  }
+}
+
+/** The picker's list, above the message box. */
+export function PickerList(props: { picker: Picker }) {
+  const { picker } = props
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [picker.index])
+  if (!picker.trigger) return null
+  return (
+    <ul className="picker" role="listbox" ref={list} aria-label={picker.trigger.kind === 'file' ? t('Files') : t('Commands and skills')}>
+      {picker.items.map((item, i) => (
+        <li
+          key={item.key}
+          role="option"
+          aria-selected={i === picker.index}
+          className={i === picker.index ? 'on' : ''}
+          onMouseEnter={() => picker.setIndex(i)}
+          // Keep the box focused, so the pick lands where the caret is.
+          onMouseDown={(e) => {
+            e.preventDefault()
+            picker.pick(item)
+          }}
+        >
+          <span className="picker-label">{item.label}</span>
+          {item.detail && <span className="picker-detail">{item.detail}</span>}
+          {item.kind === 'skill' && <span className="picker-kind">{t('Skill')}</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The ＋ at the left of the message box: attach files, or start the `/` or `@` picker. */
+export function PlusMenu(props: { disabled: boolean; onAttach: () => void; onInsert: (sigil: '/' | '@') => void }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => root.current && !root.current.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', close, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', close, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  const choose = (fn: () => void) => () => {
+    setOpen(false)
+    fn()
+  }
+  return (
+    <div className="plus" ref={root}>
+      <button type="button" className="plus-button" disabled={props.disabled} aria-label={t('Add')} aria-expanded={open} onClick={() => setOpen(!open)}>
+        +
+      </button>
+      {open && (
+        <ul className="plus-menu" role="menu">
+          <li role="menuitem" onClick={choose(props.onAttach)}>
+            {t('Add files or photos…')}
+          </li>
+          <li role="menuitem" onClick={choose(() => props.onInsert('/'))}>
+            {t('Commands and skills')} <kbd>/</kbd>
+          </li>
+          <li role="menuitem" onClick={choose(() => props.onInsert('@'))}>
+            {t('Mention a file')} <kbd>@</kbd>
+          </li>
+        </ul>
+      )}
+    </div>
+  )
+}
