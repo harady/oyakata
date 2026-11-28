@@ -23,7 +23,6 @@ import {
   type AskQuestion,
   type AskSelection,
   type KeyStep,
-  isImageFile,
   latestTodos,
   type ChatTodo,
   summarizeToolRun,
@@ -44,7 +43,8 @@ import {
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
-import { droppedFile, openFile } from './files'
+import { openFile } from './files'
+import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
@@ -496,24 +496,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const [attachments, setAttachments] = useState<PendingAttachment[]>(() => draftAttachments.get(session.id) ?? [])
-  const [dropping, setDropping] = useState(false)
-  const addFiles = (files: readonly File[]) => {
-    void Promise.all(files.map(pendingAttachment)).then((list) => {
-      const added = list.filter((a): a is PendingAttachment => a !== null)
-      if (added.length) setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))])
-    })
-  }
-  // Files chosen in the ＋ menu's dialog: they have paths already; images get a small picture.
-  const addPaths = (paths: readonly string[]) => {
-    void Promise.all(
-      paths.map(async (path): Promise<PendingAttachment> => {
-        const image = isImageFile(path)
-        const preview = image ? ((await window.oyakata.imagePreview(path)) ?? undefined) : undefined
-        return { id: nextAttachmentId++, path, image, name: path.split(/[\\/]/).pop() || path, preview }
-      }),
-    ).then((added) => setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))]))
-  }
+  const { attachments, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
+  const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
     else draftAttachments.delete(session.id)
@@ -525,28 +509,9 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [items])
 
-  const hasFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes('Files')
   return (
     <ChatFolder.Provider value={session.cwd}>
-    <div
-      ref={chatRef}
-      className={`chat${dropping ? ' dropping' : ''}`}
-      onDragOver={(e) => {
-        if (!hasFiles(e)) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'copy'
-        setDropping(true)
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
-      }}
-      onDrop={(e) => {
-        if (!hasFiles(e)) return
-        e.preventDefault()
-        setDropping(false)
-        addFiles(Array.from(e.dataTransfer.files))
-      }}
-    >
+    <div ref={chatRef} className={`chat${dropping ? ' dropping' : ''}`} {...dropHandlers}>
       <div
         className="chat-list"
         ref={listRef}
@@ -590,21 +555,14 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onAddFiles={addFiles}
         onAddPaths={addPaths}
         todos={latestTodos(items)}
-        onRemoveAttachment={(id) => setAttachments((now) => now.filter((a) => a.id !== id))}
-        onClearAttachments={() => setAttachments([])}
+        onRemoveAttachment={remove}
+        onClearAttachments={clear}
         onShowTerminal={props.onShowTerminal}
         addQuote={addQuote}
       />
     </div>
     </ChatFolder.Provider>
   )
-}
-
-/** A file in the message box: where it is, and a small picture of it when it is an image. */
-interface PendingAttachment extends ChatAttachment {
-  id: number
-  name: string
-  preview?: string
 }
 
 // Drafts: what was typed but not sent stays with its session, across switching tabs or views
@@ -636,31 +594,6 @@ function saveDraftText(sessionId: string, text: string): void {
   } catch {
     // Storage can be full or unavailable; the draft then lasts only while the box is shown.
   }
-}
-
-let nextAttachmentId = 1
-/** Images larger than this are attached without a picture in the box. */
-const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
-
-function readDataUrl(file: File): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)
-    reader.onerror = () => resolve(undefined)
-    reader.readAsDataURL(file)
-  })
-}
-
-/**
- * A dropped or pasted file, ready to send. A file on disk is sent by its path;
- * a pasted image with no file (a screenshot on the clipboard) is saved first.
- * Null for something that is neither (a pasted folder that could not be read).
- */
-async function pendingAttachment(file: File): Promise<PendingAttachment | null> {
-  const found = await droppedFile(file)
-  if (!found) return null
-  const preview = found.image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
-  return { ...found, id: nextAttachmentId++, preview }
 }
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
@@ -804,23 +737,7 @@ function Composer(props: {
       )}
       <div className="composer-box">
         <PickerList picker={picker} />
-        {attachments.length > 0 && (
-          <ul className="composer-attachments" aria-label={t('Attached files')}>
-            {attachments.map((a) => (
-              <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.path}>
-                {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
-                <button
-                  type="button"
-                  className="attachment-remove"
-                  aria-label={t('Remove {name}', { name: a.name })}
-                  onClick={() => props.onRemoveAttachment(a.id)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
         <PlusMenu
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}

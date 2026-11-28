@@ -368,6 +368,9 @@ const FIRST_MESSAGE_TIMEOUT_MS = 90_000
 
 interface FirstMessage {
   text: string
+  /** The agent, for how attached files are pasted, and the files themselves. */
+  vendor: string
+  attachments: readonly ChatAttachment[]
   lastOutputAt: number
   since: number
   timer: ReturnType<typeof setInterval>
@@ -399,15 +402,22 @@ function confirmSubmitted(sessionId: string, tries: number): void {
 }
 
 /**
- * Sends a session's first message (a handoff brief) once its agent has
- * started and drawn its prompt: the terminal has printed something and then
- * stayed still for a moment.
+ * Sends a session's first message (a handoff brief, or what was written on the New session
+ * page, with its attached files) once its agent has started and drawn its prompt: the
+ * terminal has printed something and then stayed still for a moment.
  */
-export function sendWhenReady(sessionId: string, text: string, onDone?: (sent: boolean) => void): void {
+export function sendWhenReady(
+  sessionId: string,
+  text: string,
+  onDone?: (sent: boolean) => void,
+  files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
+): void {
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
   const m: FirstMessage = {
     text,
+    vendor: files.vendor,
+    attachments: files.attachments,
     lastOutputAt: 0,
     since: Date.now(),
     timer: setInterval(() => {
@@ -424,7 +434,7 @@ export function sendWhenReady(sessionId: string, text: string, onDone?: (sent: b
         return
       }
       if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt || now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
-      finish(sendMessage(sessionId, m.text))
+      finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }
   firstMessages.set(sessionId, m)

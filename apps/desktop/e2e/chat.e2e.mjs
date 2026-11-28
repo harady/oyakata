@@ -664,6 +664,42 @@ try {
   await page.waitForTimeout(4000)
   const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
   check('an agent that had finished is not asked again', asks === 1, String(asks))
+
+  // The New session page takes files too: dropped on the page or pasted into its box, shown
+  // as in the chat, and given to the agent with the first message.
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const drop = new DataTransfer()
+    drop.items.add(new File([bytes], 'first.png', { type: 'image/png' }))
+    const target = document.querySelector('.new-page .new-scroll')
+    target.dispatchEvent(new DragEvent('dragover', { dataTransfer: drop, bubbles: true, cancelable: true }))
+    target.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }))
+    const paste = new DataTransfer()
+    paste.items.add(new File([bytes], '', { type: 'image/png' }))
+    document.querySelector('.new-page textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: paste, bubbles: true, cancelable: true }))
+  }, PNG)
+  const draftThumbs = draft.locator('.composer-attachments .attachment')
+  const bothShown = await page
+    .waitForFunction(() => document.querySelectorAll('.new-page .composer-attachments .attachment img').length === 2, null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  check('on the New session page, a dropped and a pasted image show as small pictures', bothShown)
+  await shot('chat-23-new-session-attachments.png')
+  await draftThumbs.nth(1).getByRole('button').click()
+  check('× takes one out', (await draftThumbs.count()) === 1)
+  await draft.getByRole('textbox').fill('Look at this')
+  await draft.getByRole('button', { name: /Start chat/ }).click()
+  // The stand-in agent prints what it got; a new session's chat waits for the agent to name its
+  // conversation, which the stand-in does not, so its terminal is read.
+  await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
+  await showAs('Terminal')
+  const firstWithImage = await page
+    .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })
+    .then(() => true, () => false)
+  check('the image goes to the agent with the first message, by its path', firstWithImage)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

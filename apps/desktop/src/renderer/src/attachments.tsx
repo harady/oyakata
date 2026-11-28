@@ -1,0 +1,115 @@
+// Files and images waiting in a message box (the chat's, and the New session page's) until
+// the message is sent: dropped, pasted or chosen, shown as small pictures or names, each
+// with × to take it out again.
+
+import { useState, type DragEvent } from 'react'
+import { isImageFile, type ChatAttachment } from '@oyakata/core'
+import { droppedFile } from './files'
+import { t } from './i18n'
+
+/** A file in the message box: where it is, and a small picture of it when it is an image. */
+export interface PendingAttachment extends ChatAttachment {
+  id: number
+  name: string
+  preview?: string
+}
+
+let nextAttachmentId = 1
+/** Images larger than this are attached without a picture in the box. */
+const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
+
+function readDataUrl(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)
+    reader.onerror = () => resolve(undefined)
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * A dropped or pasted file, ready to send. A file on disk is sent by its path;
+ * a pasted image with no file (a screenshot on the clipboard) is saved first.
+ * Null for something that is neither (a pasted folder that could not be read).
+ */
+async function pendingAttachment(file: File): Promise<PendingAttachment | null> {
+  const found = await droppedFile(file)
+  if (!found) return null
+  const preview = found.image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
+  return { ...found, id: nextAttachmentId++, preview }
+}
+
+/** Files chosen in a dialog: they have paths already; images get a small picture. */
+function pickedAttachment(path: string): Promise<PendingAttachment> {
+  const image = isImageFile(path)
+  return (image ? window.oyakata.imagePreview(path) : Promise.resolve(null)).then((preview) => ({
+    id: nextAttachmentId++,
+    path,
+    image,
+    name: path.split(/[\\/]/).pop() || path,
+    preview: preview ?? undefined,
+  }))
+}
+
+/** A message box's attachments, with ways to add files (dropped, pasted or chosen) and take them out. */
+export function useAttachments(initial: () => PendingAttachment[] = () => []) {
+  const [attachments, setAttachments] = useState<PendingAttachment[]>(initial)
+  // A file already in the box is not added twice.
+  const add = (added: readonly (PendingAttachment | null)[]) => {
+    const found = added.filter((a): a is PendingAttachment => a !== null)
+    if (found.length) setAttachments((now) => [...now, ...found.filter((a) => !now.some((n) => n.path === a.path))])
+  }
+  return {
+    attachments,
+    addFiles: (files: readonly File[]) => void Promise.all(files.map(pendingAttachment)).then(add),
+    addPaths: (paths: readonly string[]) => void Promise.all(paths.map(pickedAttachment)).then(add),
+    remove: (id: number) => setAttachments((now) => now.filter((a) => a.id !== id)),
+    clear: () => setAttachments([]),
+  }
+}
+
+/**
+ * Dropping files on an area: whether something is being dragged over it, and the handlers
+ * to put on it. Only files count; dragged text is left to the box.
+ */
+export function useFileDrop(onFiles: (files: File[]) => void, enabled = true) {
+  const [dropping, setDropping] = useState(false)
+  const hasFiles = (e: DragEvent<HTMLElement>) => enabled && e.dataTransfer.types.includes('Files')
+  return {
+    dropping,
+    handlers: {
+      onDragOver: (e: DragEvent<HTMLElement>) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setDropping(true)
+      },
+      onDragLeave: (e: DragEvent<HTMLElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      },
+      onDrop: (e: DragEvent<HTMLElement>) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        setDropping(false)
+        onFiles(Array.from(e.dataTransfer.files))
+      },
+    },
+  }
+}
+
+/** The files waiting in a message box: a small picture for an image, the name otherwise, and × to take one out. */
+export function AttachmentList(props: { attachments: readonly PendingAttachment[]; onRemove: (id: number) => void }) {
+  if (!props.attachments.length) return null
+  return (
+    <ul className="composer-attachments" aria-label={t('Attached files')}>
+      {props.attachments.map((a) => (
+        <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.path}>
+          {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
+          <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
+            ×
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
