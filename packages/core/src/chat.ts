@@ -31,6 +31,13 @@ export interface ChatTool {
   summary: string
   result?: string
   isError?: boolean
+  /** The agent's task list, when the call sets it (Claude Code's TodoWrite, Codex's update_plan). */
+  todos?: ChatTodo[]
+}
+/** One item of an agent's task list. */
+export interface ChatTodo {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
 }
 /** Something that happened but was not said, such as an interruption. */
 export interface ChatNotice {
@@ -236,10 +243,43 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text })
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
-      out.push({ kind: 'tool', id: str(block.id) || `${uuid}:${index}`, name, summary: toolSummary(name, block.input) })
+      const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined
+      out.push({ kind: 'tool', id: str(block.id) || `${uuid}:${index}`, name, summary: todos ? todoSummary(todos) : toolSummary(name, block.input), ...(todos ? { todos } : {}) })
     }
   })
   return out
+}
+
+/**
+ * An agent's task list from a call's input: Claude Code's TodoWrite (`todos`
+ * of `content` and `status`) or Codex's update_plan (`plan` of `step` and
+ * `status`). Undefined when the input holds none.
+ */
+export function parseTodos(input: unknown): ChatTodo[] | undefined {
+  const o = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+  const list = Array.isArray(o.todos) ? o.todos : Array.isArray(o.plan) ? o.plan : null
+  if (!list) return undefined
+  const todos = list.flatMap((item): ChatTodo[] => {
+    const t = item && typeof item === 'object' ? (item as Record<string, unknown>) : {}
+    const text = str(t.content) || str(t.step)
+    const status = t.status === 'completed' || t.status === 'in_progress' ? t.status : 'pending'
+    return text ? [{ text, status }] : []
+  })
+  return todos.length ? todos : undefined
+}
+
+/** A task list in a few words, for its tool row: "2 of 5 done". */
+export function todoSummary(todos: readonly ChatTodo[]): string {
+  return `${todos.filter((t) => t.status === 'completed').length} of ${todos.length} done`
+}
+
+/** The agent's latest task list in the conversation, or null when it has none. */
+export function latestTodos(items: readonly ChatItem[]): ChatTodo[] | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]
+    if (item?.kind === 'tool' && item.todos) return item.todos
+  }
+  return null
 }
 
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */

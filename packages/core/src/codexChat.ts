@@ -12,7 +12,16 @@
 // that cannot be understood is skipped. Text Codex adds to a turn (the
 // project's AGENTS.md, the environment, image wrappers) is left out.
 
-import { TOOL_RESULT_LIMIT, type ChatEntry } from './chat.ts'
+import { parseTodos, todoSummary, TOOL_RESULT_LIMIT, type ChatEntry } from './chat.ts'
+
+/** A call's JSON arguments, or null when they are not JSON. */
+function parseArgs(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
 
 type Obj = Record<string, unknown>
 
@@ -195,7 +204,8 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
     case 'custom_tool_call': {
       const raw = type === 'function_call' ? str(payload.arguments) : str(payload.input)
       const { name, summary } = codexToolSummary(str(payload.name) || 'Tool', raw)
-      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary }]
+      const todos = payload.name === 'update_plan' ? parseTodos(parseArgs(raw)) : undefined
+      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}) }]
     }
     case 'local_shell_call': {
       const action = obj(payload.action)

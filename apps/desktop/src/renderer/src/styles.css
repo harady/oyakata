@@ -558,3 +558,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .question-other { margin-top: 6px; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 5px 10px; font: inherit; }
 .plan-text { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; margin: 6px 0; }
 .plan-feedback textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }
+
+/* The agent's task list above the message box. */
+.task-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
+.task-panel summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; min-width: 0; }
+.task-panel summary::-webkit-details-marker { display: none; }
+.task-panel-title { font-weight: 700; flex-shrink: 0; }
+.task-panel-count { color: var(--muted); flex-shrink: 0; font-size: 12px; }
+.task-panel-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--work); }
+.task-list { list-style: none; margin: 6px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.task { display: flex; gap: 8px; align-items: baseline; }
+.task-mark { width: 14px; flex-shrink: 0; text-align: center; }
+.task.completed .task-text { color: var(--muted); text-decoration: line-through; }
+.task.completed .task-mark { color: var(--done); }
+.task.in_progress .task-mark, .task.in_progress .task-text { color: var(--work); font-weight: 600; }

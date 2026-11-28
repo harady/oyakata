@@ -36,6 +36,8 @@ const history = [
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: '# Roadmap' }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```' }] } },
+  // The agent's task list, one item done and one under way.
+  { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
 const template = join(userData, 'history.jsonl')
@@ -267,6 +269,15 @@ try {
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
+  // The agent's task list sits above the message box while some of it is left.
+  const tasks = chat.locator('.task-panel')
+  const taskHead = (await tasks.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
+  check('the task list shows how far along it is and what is under way', taskHead === 'Tasks 1 of 3 done ◐ Draft the summary', taskHead)
+  await tasks.locator('summary').click()
+  check('and opens to list every item', (await tasks.locator('.task').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim()).join(' | ') === '✓ Read the roadmap | ◐ Draft the summary | ○ Check the links')
+  await shot('chat-16-tasks.png')
+  await tasks.locator('summary').click()
+  check('its row in the conversation says how many are done', (await chat.locator('.chat-tool', { hasText: 'TodoWrite' }).innerText()).includes('1 of 3 done'))
   // Calls between two replies show as one row that says what they did, and opens to list them.
   const run = chat.locator('.chat-tool-run')
   const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()

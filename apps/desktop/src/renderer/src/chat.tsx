@@ -16,6 +16,8 @@ import {
   type AskSelection,
   type KeyStep,
   isImageFile,
+  latestTodos,
+  type ChatTodo,
   summarizeToolRun,
   type ChatToolRun,
   type ToolKind,
@@ -371,6 +373,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}
+        todos={latestTodos(items)}
         onRemoveAttachment={(id) => setAttachments((now) => now.filter((a) => a.id !== id))}
         onClearAttachments={() => setAttachments([])}
         onShowTerminal={props.onShowTerminal}
@@ -451,6 +454,8 @@ function Composer(props: {
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
+  /** The agent's latest task list, shown above the box while some of it is left. */
+  todos: readonly ChatTodo[] | null
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
   onShowTerminal: () => void
@@ -545,6 +550,7 @@ function Composer(props: {
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
+      {props.todos && props.todos.some((t) => t.status !== 'completed') && <TaskPanel todos={props.todos} />}
       {props.sent.length > 0 && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
           {props.sent.map((m, i) => (
@@ -617,6 +623,37 @@ function Composer(props: {
         </button>
       </div>
     </div>
+  )
+}
+
+const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
+
+/**
+ * The agent's task list, above the message box while some of it is left: folded, it says
+ * how far along it is and what is being done; open, it lists every item.
+ */
+function TaskPanel(props: { todos: readonly ChatTodo[] }) {
+  const { todos } = props
+  const done = todos.filter((t) => t.status === 'completed').length
+  const now = todos.find((t) => t.status === 'in_progress')
+  return (
+    <details className="task-panel">
+      <summary>
+        <span className="task-panel-title">{t('Tasks')}</span>
+        <span className="task-panel-count">{t('{done} of {all} done', { done, all: todos.length })}</span>
+        {now && <span className="task-panel-now">◐ {now.text}</span>}
+      </summary>
+      <ul className="task-list">
+        {todos.map((todo, i) => (
+          <li key={i} className={`task ${todo.status}`}>
+            <span className="task-mark" aria-hidden>
+              {TODO_MARK[todo.status]}
+            </span>
+            <span className="task-text">{todo.text}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

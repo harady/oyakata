@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   chatInput,
+  latestTodos,
+  parseTodos,
   chatPastes,
   terminalDropPastes,
   isImageFile,
@@ -187,4 +189,25 @@ test('files dropped on a terminal: paths quoted when they have spaces, images on
   assert.deepEqual(terminalDropPastes('claude', [shot, plain, notes]), ['"C:\\My Shots\\a.png"', 'C:\\tmp\\b.png', 'C:\\work\\notes.md '])
   assert.deepEqual(terminalDropPastes('codex', [shot, notes]), ['"C:\\My Shots\\a.png" C:\\work\\notes.md '])
   assert.deepEqual(terminalDropPastes('shell', []), [])
+})
+
+test('a task list is read from Claude Code and Codex calls, and the latest one is the one shown', () => {
+  const items = read(
+    { type: 'assistant', uuid: 'p1', message: { content: [{ type: 'tool_use', id: 'todo1', name: 'TodoWrite', input: { todos: [{ content: 'Read the code', status: 'completed', activeForm: 'Reading' }, { content: 'Fix the bug', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }] } }] } },
+  )
+  const tool = items[0]
+  assert.ok(tool && tool.kind === 'tool')
+  assert.deepEqual(tool.todos, [
+    { text: 'Read the code', status: 'completed' },
+    { text: 'Fix the bug', status: 'in_progress' },
+    { text: 'Run the tests', status: 'pending' },
+  ])
+  assert.equal(tool.summary, '1 of 3 done')
+  assert.deepEqual(parseTodos({ plan: [{ step: 'Look around', status: 'completed' }, { step: 'Write it', status: 'weird' }] }), [
+    { text: 'Look around', status: 'completed' },
+    { text: 'Write it', status: 'pending' },
+  ])
+  assert.equal(parseTodos({ todos: [] }), undefined)
+  assert.equal(latestTodos(items)?.length, 3)
+  assert.equal(latestTodos([]), null)
 })
