@@ -13,6 +13,8 @@ import {
   terminalFontSize,
   TERMINAL_FONT_SIZE,
   THEME_CHOICES,
+  LANGUAGE_CHOICES,
+  languageSetting,
   themeSetting,
   updateSettings,
   vendorById,
@@ -25,13 +27,14 @@ import {
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
+import { t } from './i18n'
 
 type Update = (fn: (s: AppState) => AppState) => void
 
 const GROUPS = [
-  { id: 'general', label: 'General' },
-  { id: 'new-sessions', label: 'New sessions' },
-  { id: 'agents', label: 'Agents' },
+  { id: 'general', label: () => t('General') },
+  { id: 'new-sessions', label: () => t('New sessions') },
+  { id: 'agents', label: () => t('Agents') },
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
@@ -50,13 +53,13 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <section className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <header className="modal-head">
-          <h1 id="settings-title">Settings</h1>
-          <button className="mini" aria-label="Close settings" onClick={props.onClose}>
+          <h1 id="settings-title">{t('Settings')}</h1>
+          <button className="mini" aria-label={t('Close settings')} onClick={props.onClose}>
             ×
           </button>
         </header>
         <div className="settings-body">
-          <nav className="settings-nav" aria-label="Settings groups">
+          <nav className="settings-nav" aria-label={t('Settings groups')}>
             {GROUPS.map((g) => (
               <button
                 key={g.id}
@@ -64,7 +67,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
                 aria-current={g.id === group ? 'page' : undefined}
                 onClick={() => setGroup(g.id)}
               >
-                {g.label}
+                {g.label()}
               </button>
             ))}
           </nav>
@@ -81,44 +84,63 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
 
 function GeneralGroup(props: { settings: AppSettings | undefined; update: Update }) {
   const theme = themeSetting(props.settings)
+  const language = languageSetting(props.settings)
   const size = terminalFontSize(props.settings)
   const setSize = (terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
   return (
     <>
-      <h2>General</h2>
+      <h2>{t('General')}</h2>
       <div className="setting">
         <span className="setting-name" id="theme-label">
-          Theme
+          {t('Theme')}
         </span>
         <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
-          {THEME_CHOICES.map((t) => (
+          {THEME_CHOICES.map((choice) => (
             <button
-              key={t.id}
+              key={choice.id}
               role="radio"
-              aria-checked={t.id === theme}
-              className={t.id === theme ? 'on' : ''}
-              onClick={() => props.update((s) => updateSettings(s, { theme: t.id }))}
+              aria-checked={choice.id === theme}
+              className={choice.id === theme ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { theme: choice.id }))}
             >
-              {t.label}
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name" id="language-label">
+          {t('Language')}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="language-label">
+          {LANGUAGE_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === language}
+              className={choice.id === language ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { language: choice.id }))}
+            >
+              {t(choice.label)}
             </button>
           ))}
         </div>
       </div>
       <div className="setting">
         <span className="setting-name" id="font-label">
-          Terminal text size
+          {t('Terminal text size')}
         </span>
         <div className="stepper" role="group" aria-labelledby="font-label">
-          <button aria-label="Smaller" disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
+          <button aria-label={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
             −
           </button>
           <output aria-live="polite">{size}px</output>
-          <button aria-label="Larger" disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
+          <button aria-label={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
             ＋
           </button>
           {size !== TERMINAL_FONT_SIZE.default && (
             <button className="link" onClick={() => setSize(TERMINAL_FONT_SIZE.default)}>
-              Reset
+              {t('Reset')}
             </button>
           )}
         </div>
@@ -131,17 +153,19 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
 function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean): string {
   switch (status.kind) {
     case 'none':
-      return info?.isDevBuild ? 'Development builds do not update.' : ''
+      return info?.isDevBuild ? t('Development builds do not update.') : ''
     case 'checking':
-      return 'Checking for updates…'
+      return t('Checking for updates…')
     case 'up-to-date':
-      return 'Up to date.'
+      return t('Up to date.')
     case 'downloading':
-      return `Downloading ${status.version}… ${status.percent}%`
+      return t('Downloading {version}… {percent}%', { version: status.version, percent: status.percent })
     case 'ready':
-      return `${status.version} is ready. It is installed when you restart${onQuit ? ' or quit' : ''}.`
+      return onQuit
+        ? t('{version} is ready. It is installed when you restart or quit.', { version: status.version })
+        : t('{version} is ready. It is installed when you restart.', { version: status.version })
     case 'failed':
-      return status.message
+      return t(status.message)
   }
 }
 
@@ -171,9 +195,9 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
   const busy = status.kind === 'checking' || status.kind === 'downloading'
   return (
     <>
-      <h3 className="setting-group">Updates</h3>
+      <h3 className="setting-group">{t('Updates')}</h3>
       <div className="setting">
-        <span className="setting-name">Version</span>
+        <span className="setting-name">{t('Version')}</span>
         <div className="update-row">
           <span className="update-version">{info?.version ?? ''}</span>
           <span className="hint update-status" role="status">
@@ -181,41 +205,43 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           </span>
           {status.kind === 'ready' ? (
             <button className="primary" onClick={() => window.oyakata.restartToUpdate()}>
-              Restart to update
+              {t('Restart to update')}
             </button>
           ) : (
             !info?.isDevBuild && (
               <button disabled={busy} onClick={() => window.oyakata.checkForUpdates()}>
-                Check for updates
+                {t('Check for updates')}
               </button>
             )
           )}
         </div>
       </div>
       <div className="setting">
-        <span className="setting-name">Update from</span>
+        <span className="setting-name">{t('Update from')}</span>
         <div className="update-row">
           {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
           <span className="update-source" title={folder ?? info?.defaultUpdateFolder}>
-            {folder ?? info?.defaultUpdateFolder ?? 'GitHub Releases'}
+            {folder ?? info?.defaultUpdateFolder ?? t('GitHub Releases')}
           </span>
-          <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? 'Change folder…' : 'Use a folder…'}</button>
+          <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? t('Change folder…') : t('Use a folder…')}</button>
           {folder && (
             <button className="link" onClick={() => setFolder(null)}>
-              {info?.defaultUpdateFolder ? 'Use this build’s folder' : 'Use GitHub Releases'}
+              {info?.defaultUpdateFolder ? t('Use this build’s folder') : t('Use GitHub Releases')}
             </button>
           )}
         </div>
       </div>
       <div className="setting">
-        <span className="setting-name">When you quit</span>
+        <span className="setting-name">{t('When you quit')}</span>
         <label className="check">
           <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
-          Install a downloaded update
+          {t('Install a downloaded update')}
         </label>
       </div>
       <p className="hint setting-note">
-        Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.
+        {t(
+          'Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.',
+        )}
       </p>
     </>
   )
@@ -224,11 +250,11 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
 function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Update }) {
   return (
     <>
-      <h2>New sessions</h2>
-      <p className="hint">What the New session page starts with. You can still change it there for each session.</p>
+      <h2>{t('New sessions')}</h2>
+      <p className="hint">{t('What the New session page starts with. You can still change it there for each session.')}</p>
       <div className="setting">
         <label className="setting-name" htmlFor="default-agent">
-          Agent
+          {t('Agent')}
         </label>
         <select
           id="default-agent"
@@ -274,9 +300,9 @@ function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefine
 function AgentsGroup(props: { settings: AppSettings | undefined; update: Update }) {
   return (
     <>
-      <h2>Agents</h2>
+      <h2>{t('Agents')}</h2>
       <p className="hint">
-        The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.
+        {t('The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.')}
       </p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
@@ -309,7 +335,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
       <div className="agent-status">
         <SignInNote vendor={vendor} command={command} check={check} />
         <button className="mini" onClick={recheck} disabled={!check}>
-          Check again
+          {t('Check again')}
         </button>
       </div>
     </li>

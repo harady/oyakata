@@ -4,6 +4,8 @@ import type { AgentEvent, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
+  // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
+  languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (listener) => {
@@ -27,6 +29,7 @@ const api: OyakataApi = {
   },
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
   menuAction: (action) => ipcRenderer.send('menu:action', action),
+  setLanguage: (language) => ipcRenderer.send('language:set', language),
   watchChat: (sessionId, vendor, vendorSessionId) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
   readConversation: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:read', vendor, vendorSessionId),

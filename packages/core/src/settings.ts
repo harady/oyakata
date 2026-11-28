@@ -19,11 +19,23 @@ export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
 
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 
+/** The language of the app's own words. Agents and terminals are not translated. */
+export type Language = 'en' | 'ja'
+export type LanguageSetting = 'system' | Language
+/** Each language is named in itself, as language menus usually do. */
+export const LANGUAGE_CHOICES: readonly { id: LanguageSetting; label: string }[] = [
+  { id: 'system', label: 'Match the system' },
+  { id: 'en', label: 'English' },
+  { id: 'ja', label: '日本語' },
+]
+
 export interface AppSettings {
   /** Light or dark. Missing means the system's choice. */
   theme?: ThemeSetting
   /** Text size in the terminals, in pixels. */
   terminalFontSize?: number
+  /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
+  language?: Language
   /** The agent the new session form starts with. */
   defaultVendor?: VendorId
   /** Each agent's model, effort and permission mode for new sessions. */
@@ -66,6 +78,17 @@ export function resolvedTheme(settings: AppSettings | undefined, systemDark: boo
   return theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
 }
 
+export function languageSetting(settings: AppSettings | undefined): LanguageSetting {
+  return settings?.language ?? 'system'
+}
+
+/** The language to show, given the system's (a BCP 47 tag such as `ja-JP` or `en-US`). */
+export function resolvedLanguage(settings: AppSettings | undefined, systemLanguage: string): Language {
+  const setting = languageSetting(settings)
+  if (setting !== 'system') return setting
+  return systemLanguage.toLowerCase().startsWith('ja') ? 'ja' : 'en'
+}
+
 export function terminalFontSize(settings: AppSettings | undefined): number {
   return cleanFontSize(settings?.terminalFontSize) ?? TERMINAL_FONT_SIZE.default
 }
@@ -91,12 +114,19 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>> & { installUpdatesOnQuit?: boolean },
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>> & {
+    installUpdatesOnQuit?: boolean
+    language?: LanguageSetting
+  },
 ): AppState {
   const next: AppSettings = { ...state.settings }
   if ('theme' in patch) {
     if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
     else delete next.theme
+  }
+  if ('language' in patch) {
+    if (patch.language === 'en' || patch.language === 'ja') next.language = patch.language
+    else delete next.language
   }
   if ('terminalFontSize' in patch) {
     const size = cleanFontSize(patch.terminalFontSize)
@@ -167,6 +197,7 @@ export function parseSettings(raw: unknown): AppSettings {
   const settings: AppSettings = { commands: {} }
 
   if (r.theme === 'light' || r.theme === 'dark') settings.theme = r.theme
+  if (r.language === 'en' || r.language === 'ja') settings.language = r.language
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor

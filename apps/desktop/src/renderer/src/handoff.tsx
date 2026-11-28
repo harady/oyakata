@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { handoffPrompt, reduceChat, vendorById, VENDORS, type Session, type VendorId } from '@oyakata/core'
 import { MenuList } from './agents'
+import { t } from './i18n'
 
 /** The brief for the receiving agent, from the source's own conversation file. */
 export async function buildHandoff(session: Session): Promise<string> {
@@ -32,7 +33,7 @@ export function HandOffButton(props: { session: Session; onPick: (vendor: Vendor
     <div className="chip-wrap" ref={ref} onMouseDown={(e) => e.stopPropagation()}>
       <button
         className="mini"
-        title="Continue this conversation with another agent, beside this one"
+        title={t('Continue this conversation with another agent, beside this one')}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
@@ -41,12 +42,12 @@ export function HandOffButton(props: { session: Session; onPick: (vendor: Vendor
           setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 268)), top: r.bottom + 4 })
         }}
       >
-        Hand off
+        {t('Hand off')}
       </button>
       {at && (
-        <div className="options-menu" role="menu" aria-label="Hand off to" style={{ left: at.left, top: at.top }}>
+        <div className="options-menu" role="menu" aria-label={t('Hand off to')} style={{ left: at.left, top: at.top }}>
           <MenuList>
-            <p className="menu-heading">Continue with</p>
+            <p className="menu-heading">{t('Continue with')}</p>
             {others.map((v) => (
               <button
                 key={v.id}
@@ -62,7 +63,7 @@ export function HandOffButton(props: { session: Session; onPick: (vendor: Vendor
                 </span>
               </button>
             ))}
-            <p className="menu-note">Opens beside this one in the same folder, with the conversation so far as its first message. This one keeps running.</p>
+            <p className="menu-note">{t('Opens beside this one in the same folder, with the conversation so far as its first message. This one keeps running.')}</p>
           </MenuList>
         </div>
       )}

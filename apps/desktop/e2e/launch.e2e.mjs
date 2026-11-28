@@ -45,7 +45,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1' },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {

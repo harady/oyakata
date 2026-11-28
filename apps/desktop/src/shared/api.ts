@@ -62,6 +62,8 @@ export type UpdateStatus =
 
 export interface OyakataApi {
   platform: string
+  /** OYAKATA_LANGUAGE, when set: the language to use as the system's (tests use English). Empty otherwise. */
+  languageOverride: string
   appInfo(): Promise<AppInfo>
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
@@ -89,6 +91,8 @@ export interface OyakataApi {
   setTheme(theme: 'system' | 'light' | 'dark'): void
   /** Something the app's ☰ menu or a shortcut asks of the window: edit, zoom, full screen, quit, about. */
   menuAction(action: MenuAction): void
+  /** Tells the main process the app's language, for the words it shows itself (the About box). */
+  setLanguage(language: 'en' | 'ja'): void
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
   /** Follows a Claude Code or Codex conversation file. */
   watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string): Promise<boolean>

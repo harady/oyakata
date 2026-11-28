@@ -18,6 +18,7 @@ import {
 } from '@oyakata/core'
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
+import { t } from './i18n'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
 
@@ -86,13 +87,13 @@ function ToolRow(props: { tool: ChatTool }) {
   return (
     <details className={`chat-tool ${state}`}>
       <summary>
-        <span className="tool-icon" aria-label={state === 'running' ? 'Running' : state === 'error' ? 'Failed' : 'Done'}>
+        <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
           {icon}
         </span>
         <span className="tool-name">{tool.name}</span>
         <span className="tool-summary">{tool.summary}</span>
       </summary>
-      {tool.result !== undefined && <pre className="tool-result">{tool.result || '(no output)'}</pre>}
+      {tool.result !== undefined && <pre className="tool-result">{tool.result || t('(no output)')}</pre>}
     </details>
   )
 }
@@ -106,7 +107,7 @@ function ChatMessage(props: { item: ChatItem }) {
           {item.images.length > 0 && (
             <div className="chat-images">
               {item.images.map((src, i) => (
-                <img key={i} src={src} alt={`Pasted image ${i + 1}`} />
+                <img key={i} src={src} alt={t('Pasted image {n}', { n: i + 1 })} />
               ))}
             </div>
           )}
@@ -118,7 +119,7 @@ function ChatMessage(props: { item: ChatItem }) {
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':
-      return <p className="chat-notice">— {item.text} —</p>
+      return <p className="chat-notice">— {t(item.text)} —</p>
   }
 }
 
@@ -143,14 +144,14 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         className="chat-list"
         ref={listRef}
         role="log"
-        aria-label={`Conversation with ${label}`}
+        aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={(e) => {
           const el = e.currentTarget
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         }}
       >
         {items.length === 0 ? (
-          <p className="chat-empty">{loaded ? `No messages yet. Write to ${label} below.` : 'Loading the conversation…'}</p>
+          <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
           items.map((item) => <ChatMessage key={`${item.kind}:${item.id}`} item={item} />)
         )}
@@ -199,39 +200,39 @@ function Composer(props: { session: Session; status: SessionStatus; onShowTermin
       ) : (
         status === 'needs-approval' && (
           <div className="composer-note ask" role="status">
-            <span>! {label} is asking for your approval. Answer it in the terminal.</span>
+            <span>! {t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}</span>
             <button className="mini" onClick={props.onShowTerminal}>
-              Show terminal
+              {t('Show terminal')}
             </button>
           </div>
         )
       )}
       {status === 'working' && !approval && (
         <div className="composer-note work" role="status">
-          <span>◐ Working…</span>
-          <button className="mini" title="Press Esc in the agent: stops the current turn" onClick={() => terminals.sendEscape(session.id)}>
-            Stop
+          <span>◐ {t('Working…')}</span>
+          <button className="mini" title={t('Press Esc in the agent: stops the current turn')} onClick={() => terminals.sendEscape(session.id)}>
+            {t('Stop')}
           </button>
         </div>
       )}
       {!running && status !== 'not-started' && (
         <div className="composer-note" role="status">
-          ■ {label} is not running. Restart it from the pane header.
+          ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
         </div>
       )}
-      {failed && running && <div className="composer-note ask">The message could not be sent. Try again in a moment.</div>}
+      {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
       <div className="composer-box">
         <textarea
           ref={ref}
           rows={1}
           value={text}
-          placeholder={running ? `Message ${label}…` : `${label} is not running`}
+          placeholder={running ? t('Message {agent}…', { agent: label }) : t('{agent} is not running', { agent: label })}
           disabled={!running}
-          aria-label={`Message ${label}`}
+          aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <button className="primary send" disabled={!running || !text.trim()} onClick={send} aria-label="Send">
+        <button className="primary send" disabled={!running || !text.trim()} onClick={send} aria-label={t('Send')}>
           ↑
         </button>
       </div>
@@ -251,32 +252,36 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
     void approvals.answer(request, a).finally(() => setBusy(false))
   }
   const oneLine = request.detail === request.summary
+  // The bold tool name sits inside the sentence, so the translated sentence is split at it.
+  const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
-    <div className="approval" role="alertdialog" aria-label={`${label} asks to use ${request.toolName}`}>
+    <div className="approval" role="alertdialog" aria-label={t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           !
         </span>
         <span>
-          {label} wants to use <b>{request.toolName}</b>
+          {wantsBefore}
+          <b>{request.toolName}</b>
+          {wantsAfter}
           {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
         </span>
       </div>
       {request.detail && <pre className="approval-detail">{request.detail}</pre>}
       <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
-          Yes
+          {t('Yes')}
         </button>
         {request.suggestions.map((s, i) => (
           <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
-            {s.label}
+            {t(s.label)}
           </button>
         ))}
         <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
-          No
+          {t('No')}
         </button>
         <button className="link approval-terminal" onClick={props.onShowTerminal}>
-          Show terminal
+          {t('Show terminal')}
         </button>
       </div>
     </div>

@@ -4,7 +4,6 @@ import {
   canHandOffFrom,
   handOffSession,
   newId,
-  attentionLabel,
   canResume,
   addWorkbench,
   closePane,
@@ -31,6 +30,7 @@ import {
   hasLaunchOptions,
   newSessionDefaults,
   resolvedTheme,
+  resolvedLanguage,
   setLaunchOptions,
   setSessionView,
   type SessionView,
@@ -72,6 +72,7 @@ import { MenuItem, MenuList, SessionOptionsChips } from './agents'
 import { NewSessionPage } from './newSession'
 import { AgentMark } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
+import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
@@ -130,8 +131,8 @@ export function App() {
   }, [])
   useEffect(() => {
     if (!state) return
-    const t = setTimeout(() => void window.oyakata.saveState(state), 300)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => void window.oyakata.saveState(state), 300)
+    return () => clearTimeout(timer)
   }, [state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
@@ -172,7 +173,9 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  if (!state) return <div className="loading">Loading…</div>
+  if (!state) return <div className="loading">{t('Loading…')}</div>
+  // Every text below is drawn in this language (see i18n.ts).
+  setLanguage(resolvedLanguage(state.settings, systemLanguage()))
 
   const wb = activeWorkbench(state)
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
@@ -467,9 +470,9 @@ function SidebarResizer(props: { width: number; onChange: (width: number) => voi
       className="sidebar-resizer"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Sidebar width"
+      aria-label={t('Sidebar width')}
       aria-valuenow={props.width}
-      title="Drag to resize the sidebar. Double-click for the default width."
+      title={t('Drag to resize the sidebar. Double-click for the default width.')}
       style={{ left: props.width - 3 }}
       onMouseDown={start}
       onDoubleClick={() => {
@@ -510,7 +513,7 @@ function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number)
       className={`divider divider-${props.direction}`}
       role="separator"
       aria-orientation={horizontal ? 'vertical' : 'horizontal'}
-      title="Drag to resize"
+      title={t('Drag to resize')}
       onMouseDown={start}
     />
   )
@@ -534,17 +537,17 @@ function Brand() {
         </span>
       )}
       {info?.isDevBuild && (
-        <span className="dev-mark" title="Running from source. Its data is kept apart from the installed app.">
-          Dev
+        <span className="dev-mark" title={t('Running from source. Its data is kept apart from the installed app.')}>
+          {t('Dev')}
         </span>
       )}
       {update.kind === 'ready' && (
         <button
           className="update-ready"
-          title="Sessions resume after the restart. Otherwise the update is installed when you quit."
+          title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
           onClick={() => window.oyakata.restartToUpdate()}
         >
-          Update {update.version} ready · Restart
+          {t('Update {version} ready · Restart', { version: update.version })}
         </button>
       )}
     </>
@@ -573,8 +576,8 @@ function TopBar(props: {
       />
       <Brand />
       <span className="topbar-spacer" />
-      <button className="settings-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
-        ⚙ Settings
+      <button className="settings-btn" aria-label={t('Settings')} title={t('Settings')} onClick={() => setShowSettings(true)}>
+        ⚙ {t('Settings')}
       </button>
       {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
     </header>
@@ -672,25 +675,25 @@ function Sidebar(props: {
   return (
     <aside className="sidebar">
       <button className="side-new block" onClick={open}>
-        ＋ New session
+        ＋ {t('New session')}
       </button>
 
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
-      <section className="side-section" aria-label="Workbenches">
+      <section className="side-section" aria-label={t('Workbenches')}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:workbenches')} onClick={() => toggleFolded('section:workbenches')}>
             <span className="chevron" aria-hidden="true">
               {isFolded('section:workbenches') ? '›' : '⌄'}
             </span>
-            <span className="section-name">Workbenches</span>
+            <span className="section-name">{t('Workbenches')}</span>
             {isFolded('section:workbenches') && <span className="section-current">{activeWorkbench(props.state).name}</span>}
           </button>
           <button
             className="head-action"
-            title="New workbench"
-            aria-label="New workbench"
+            title={t('New workbench')}
+            aria-label={t('New workbench')}
             onClick={() => {
-              props.update((s) => addWorkbench(s, `Workbench ${s.workbenches.length + 1}`))
+              props.update((s) => addWorkbench(s, t('Workbench {n}', { n: s.workbenches.length + 1 })))
               props.onSwitch()
             }}
           >
@@ -706,7 +709,7 @@ function Sidebar(props: {
                     className="wb-edit"
                     autoFocus
                     defaultValue={w.name}
-                    aria-label="Workbench name"
+                    aria-label={t('Workbench name')}
                     onBlur={(e) => {
                       props.update((s) => renameWorkbench(s, w.id, e.currentTarget.value))
                       setEditingWb(null)
@@ -720,7 +723,7 @@ function Sidebar(props: {
                   <button
                     className="workbench"
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
-                    title="Click to switch. Double-click to rename."
+                    title={t('Click to switch. Double-click to rename.')}
                     onClick={() => {
                       props.update((s) => setActiveWorkbench(s, w.id))
                       props.onSwitch()
@@ -734,10 +737,10 @@ function Sidebar(props: {
                 {props.state.workbenches.length > 1 && editingWb !== w.id && (
                   <button
                     className="row-action"
-                    aria-label={`Remove workbench ${w.name}`}
-                    title="Remove this workbench (its sessions keep running)"
+                    aria-label={t('Remove workbench {name}', { name: w.name })}
+                    title={t('Remove this workbench (its sessions keep running)')}
                     onClick={() => {
-                      if (confirm(`Remove the workbench "${w.name}"? Its sessions keep running.`)) {
+                      if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) {
                         props.update((s) => removeWorkbench(s, w.id))
                       }
                     }}
@@ -752,30 +755,32 @@ function Sidebar(props: {
       </section>
 
       {/* Sessions, grouped by project by default, as in Orca and the Claude desktop app. */}
-      <section className="side-section" aria-label="Sessions">
+      <section className="side-section" aria-label={t('Sessions')}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:sessions')} onClick={() => toggleFolded('section:sessions')}>
             <span className="chevron" aria-hidden="true">
               {isFolded('section:sessions') ? '›' : '⌄'}
             </span>
-            <span className="section-name">{listView.groupBy === 'folder' ? 'Projects' : 'Sessions'}</span>
+            <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
           <ListViewMenu view={listView} onChange={changeListView} />
-          <button className="head-action" title="New session" aria-label="New session in a folder" onClick={open}>
+          <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             ＋
           </button>
         </div>
         {!isFolded('section:sessions') && (
           <>
-            {listed.length === 0 && <p className="hint">No sessions yet.</p>}
+            {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
             {groups.map((g) => {
               const folded = g.label !== '' && isFolded(g.key)
+              // Folder names are the user's own; status and date headings are the app's words.
+              const heading = listView.groupBy === 'folder' ? g.label : t(g.label)
               return (
-                <section key={g.key} className="project" aria-label={g.label ? `${g.label}` : 'All sessions'}>
+                <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
                     <div className="project-head">
-                      <button className="project-toggle" aria-expanded={!folded} title={g.detail ?? g.label} onClick={() => toggleFolded(g.key)}>
-                        <span className="project-name">{g.label}</span>
+                      <button className="project-toggle" aria-expanded={!folded} title={g.detail ?? heading} onClick={() => toggleFolded(g.key)}>
+                        <span className="project-name">{heading}</span>
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
                         </span>
@@ -784,8 +789,8 @@ function Sidebar(props: {
                       {listView.groupBy === 'folder' && g.detail && (
                         <button
                           className="row-action"
-                          title={`New session in ${g.label}`}
-                          aria-label={`New session in ${g.label}`}
+                          title={t('New session in {folder}', { folder: heading })}
+                          aria-label={t('New session in {folder}', { folder: heading })}
                           onClick={() => openIn(g.detail!)}
                         >
                           ＋
@@ -804,7 +809,7 @@ function Sidebar(props: {
                               className="session"
                               data-vendor={s.vendor}
                               onClick={() => props.onShow(s.id)}
-                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? `In: ${shownIn.join(', ')}` : 'Not in any workbench'}\nClick to show in the focused pane, or drag onto a pane (edges open a new pane)`}
+                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -819,10 +824,10 @@ function Sidebar(props: {
                             </button>
                             <button
                               className="row-action s-remove"
-                              aria-label={`Remove ${s.title}`}
-                              title="Stop and remove this session"
+                              aria-label={t('Remove {title}', { title: s.title })}
+                              title={t('Stop and remove this session')}
                               onClick={() => {
-                                if (confirm(`Stop and remove "${s.title}"?`)) props.onRemove(s.id)
+                                if (confirm(t('Stop and remove "{title}"?', { title: s.title }))) props.onRemove(s.id)
                               }}
                             >
                               ×
@@ -842,8 +847,13 @@ function Sidebar(props: {
   )
 }
 
-const GROUP_BY_LABEL: Record<GroupBy, string> = { folder: 'Folder', status: 'Status', date: 'Date', none: 'None' }
-const SORT_BY_LABEL: Record<SortBy, string> = { updated: 'Last updated', created: 'Created', name: 'Name' }
+const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
+  folder: () => t('Folder'),
+  status: () => t('Status'),
+  date: () => t('Date'),
+  none: () => t('None'),
+}
+const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
 /** The ⚙ on the sessions heading: how they are grouped and sorted, as in the Claude desktop app's sidebar menu. */
 function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void }) {
@@ -867,8 +877,8 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
     <div className="chip-wrap" ref={ref}>
       <button
         className="head-action"
-        title="Group and sort"
-        aria-label="Group and sort"
+        title={t('Group and sort')}
+        aria-label={t('Group and sort')}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
@@ -880,20 +890,20 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
         ⚙
       </button>
       {at && (
-        <div className="options-menu" role="menu" aria-label="Group and sort" style={{ left: at.left, top: at.top }}>
+        <div className="options-menu" role="menu" aria-label={t('Group and sort')} style={{ left: at.left, top: at.top }}>
           <MenuList>
-            <p className="menu-heading">Group by</p>
+            <p className="menu-heading">{t('Group by')}</p>
             {(Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((g) => (
-              <MenuItem key={g} label={GROUP_BY_LABEL[g]} checked={view.groupBy === g} onPick={() => set({ groupBy: g })} />
+              <MenuItem key={g} label={GROUP_BY_LABEL[g]()} checked={view.groupBy === g} onPick={() => set({ groupBy: g })} />
             ))}
             <hr />
-            <p className="menu-heading">Sort by</p>
+            <p className="menu-heading">{t('Sort by')}</p>
             {(Object.keys(SORT_BY_LABEL) as SortBy[]).map((s) => (
-              <MenuItem key={s} label={SORT_BY_LABEL[s]} checked={view.sortBy === s} onPick={() => set({ sortBy: s })} />
+              <MenuItem key={s} label={SORT_BY_LABEL[s]()} checked={view.sortBy === s} onPick={() => set({ sortBy: s })} />
             ))}
             <hr />
-            <MenuItem label={byName ? 'Z to A' : 'Newest first'} checked={!view.ascending} onPick={() => set({ ascending: false })} />
-            <MenuItem label={byName ? 'A to Z' : 'Oldest first'} checked={view.ascending} onPick={() => set({ ascending: true })} />
+            <MenuItem label={byName ? t('Z to A') : t('Newest first')} checked={!view.ascending} onPick={() => set({ ascending: false })} />
+            <MenuItem label={byName ? t('A to Z') : t('Oldest first')} checked={view.ascending} onPick={() => set({ ascending: true })} />
             <hr />
             <button
               className="menu-item"
@@ -905,7 +915,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
               }}
             >
               <span className="mi-text">
-                <span className="mi-label">Reset to default</span>
+                <span className="mi-label">{t('Reset to default')}</span>
               </span>
             </button>
           </MenuList>
@@ -948,20 +958,20 @@ function TabMenu(props: {
       ref={ref}
       className="options-menu tab-menu"
       role="menu"
-      aria-label="Tab"
+      aria-label={t('Tab')}
       style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 170) }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
         {!props.session.draft && hasChatView(props.session.vendor) && (
           <>
-            <p className="menu-note">Show as</p>
-            <MenuItem label="Chat" checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
-            <MenuItem label="Terminal" checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
+            <p className="menu-note">{t('Show as')}</p>
+            <MenuItem label={t('Chat')} checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
+            <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
             <hr />
           </>
         )}
-        <MenuItem label="Close tab" detail="The session keeps running" onPick={pick(props.onCloseTab)} />
+        <MenuItem label={t('Close tab')} detail={t('The session keeps running')} onPick={pick(props.onCloseTab)} />
       </MenuList>
     </div>
   )
@@ -981,20 +991,23 @@ const STATUS_ICON: Record<SessionStatus, string> = {
 function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
   const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
   return (
-    <span className={`status st-${props.status}`} title={STATUS_LABEL[props.status]}>
+    <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
       <span className="st-icon" aria-hidden="true">
         {STATUS_ICON[props.status]}
       </span>
-      {label}
+      {t(label)}
     </span>
   )
 }
 
 /** Count of sessions in a workbench that need the user. */
 function AttentionBadge(props: { summary: { needsApproval: number; waiting: number } }) {
-  const label = attentionLabel(props.summary)
-  if (!label) return null
   const { needsApproval, waiting } = props.summary
+  const parts: string[] = []
+  if (needsApproval) parts.push(needsApproval === 1 ? t('{count} needs approval', { count: needsApproval }) : t('{count} need approval', { count: needsApproval }))
+  if (waiting) parts.push(t('{count} waiting', { count: waiting }))
+  if (parts.length === 0) return null
+  const label = parts.join(', ')
   return (
     <span className={`wb-badge ${needsApproval ? 'approval' : 'waiting'}`} title={label} aria-label={label}>
       {needsApproval ? `! ${needsApproval}` : ''}
@@ -1054,7 +1067,7 @@ function Pane(props: {
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
-  const menuSession = tabMenu ? props.tabs.find((t) => t.id === tabMenu.sessionId) : undefined
+  const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const { session } = props
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabs.length > 1
@@ -1116,22 +1129,22 @@ function Pane(props: {
   }
   // The ＋ sits right after the tabs, as in Orca's tab bar (or among the buttons of an empty pane).
   const newButton = (
-    <button className="tab-new" title="New session in this pane" aria-label="New session in this pane" onClick={props.onNewHere}>
+    <button className="tab-new" title={t('New session in this pane')} aria-label={t('New session in this pane')} onClick={props.onNewHere}>
       ＋
     </button>
   )
   const paneButtons = (
     <>
-      <button className="mini icon" title="Split right" aria-label="Split right" onClick={() => props.onSplit('right')}>
+      <button className="mini icon" title={t('Split right')} aria-label={t('Split right')} onClick={() => props.onSplit('right')}>
         ◫
       </button>
-      <button className="mini icon" title="Split down" aria-label="Split down" onClick={() => props.onSplit('bottom')}>
+      <button className="mini icon" title={t('Split down')} aria-label={t('Split down')} onClick={() => props.onSplit('bottom')}>
         ⊟
       </button>
       <button
         className="mini icon"
-        title={session ? 'Close this pane (its sessions keep running)' : 'Close this pane'}
-        aria-label="Close pane"
+        title={session ? t('Close this pane (its sessions keep running)') : t('Close this pane')}
+        aria-label={t('Close pane')}
         onClick={props.onClose}
       >
         ×
@@ -1152,45 +1165,45 @@ function Pane(props: {
         <>
           {/* Tabs even for one session, as in Orca: each says by its mark which agent it runs. */}
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
-            <div className="tab-row" role="tablist" aria-label="Sessions in this pane">
-                {props.tabs.map((t, i) => {
-                  const st = props.statusOf(t.id)
-                  const on = t.id === session.id
+            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
+                {props.tabs.map((tab, i) => {
+                  const st = props.statusOf(tab.id)
+                  const on = tab.id === session.id
                   return (
                     <div
-                      key={t.id}
+                      key={tab.id}
                       role="tab"
                       aria-selected={on}
                       tabIndex={on ? 0 : -1}
-                      className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === t.id ? 'dragging' : ''}`}
-                      data-vendor={t.vendor}
-                      title={`${t.title}\n${vendorById(t.vendor).label} · ${folderName(t.cwd)} · ${STATUS_LABEL[st]}${!t.draft && hasChatView(t.vendor) ? '\nRight-click to show it as a chat or as its terminal' : ''}`}
+                      className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
+                      data-vendor={tab.vendor}
+                      title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}`}
                       onContextMenu={(e) => {
                         e.preventDefault()
-                        setTabMenu({ sessionId: t.id, x: e.clientX, y: e.clientY })
+                        setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
                       }}
                       draggable
-                      onDragStart={(e) => startDrag(e, t.id)}
+                      onDragStart={(e) => startDrag(e, tab.id)}
                       onDragEnd={props.onDragEnd}
-                      onClick={() => props.onActivate(t.id)}
+                      onClick={() => props.onActivate(tab.id)}
                       onMouseDown={(e) => {
                         // Middle click closes the tab, as in Orca and most editors.
                         if (e.button === 1) {
                           e.preventDefault()
-                          props.onCloseTab(t.id)
+                          props.onCloseTab(tab.id)
                         }
                       }}
                     >
-                      <AgentMark vendor={t.vendor} />
-                      <span className="tab-title">{t.title}</span>
+                      <AgentMark vendor={tab.vendor} />
+                      <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
                       <TabStatus status={st} />
                       <button
                         className="tab-x"
-                        aria-label={`Close tab ${t.title}`}
-                        title="Close this tab (the session keeps running)"
+                        aria-label={t('Close tab {title}', { title: tab.title })}
+                        title={t('Close this tab (the session keeps running)')}
                         onClick={(e) => {
                           e.stopPropagation()
-                          props.onCloseTab(t.id)
+                          props.onCloseTab(tab.id)
                         }}
                       >
                         ×
@@ -1208,8 +1221,8 @@ function Pane(props: {
                 </div>
             </div>
             {isDraft && (
-              <button className="mini" title="Close the New session page" onClick={() => props.draft.onDraftCancel(session)}>
-                Cancel
+              <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
+                {t('Cancel')}
               </button>
             )}
             {tabMenu && menuSession && (
@@ -1228,25 +1241,25 @@ function Pane(props: {
             {props.status === 'exited' && (
               <button
                 className="mini"
-                title={session.vendorSessionId ? 'Start again and resume the conversation' : 'Start again'}
+                title={session.vendorSessionId ? t('Start again and resume the conversation') : t('Start again')}
                 onClick={() => terminals.restart(session)}
               >
-                Restart
+                {t('Restart')}
               </button>
             )}
             {session.vendorSessionId && canResume(session.vendor) && ['running', 'waiting', 'exited'].includes(props.status) && (
               <button
                 className="mini"
-                title="Stop this conversation and start a new one in the same folder"
-                aria-label="New conversation"
+                title={t('Stop this conversation and start a new one in the same folder')}
+                aria-label={t('New conversation')}
                 onClick={() => {
-                  if (confirm(`Start a new conversation in "${session.title}"? The current one will no longer be resumed here.`)) {
+                  if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: session.title }))) {
                     props.onStartFresh(session)
                   }
                 }}
               >
-                <span className="label-long">New conversation</span>
-                <span className="label-short">New</span>
+                <span className="label-long">{t('New conversation')}</span>
+                <span className="label-short">{t('New')}</span>
               </button>
             )}
             {canHandOffFrom(session.vendor) && session.vendorSessionId && (
@@ -1283,18 +1296,18 @@ function Pane(props: {
       ) : (
         <>
           <header ref={headRef} className="pane-head empty">
-            <span className="p-folder">Empty pane</span>
+            <span className="p-folder">{t('Empty pane')}</span>
             {newButton}
             {paneButtons}
           </header>
           <div className="pane-empty">
             <span>
               {props.focused
-                ? 'Pick a session in the sidebar, or drag one here.'
-                : 'Click to focus this pane, or drag a session here.'}
+                ? t('Pick a session in the sidebar, or drag one here.')
+                : t('Click to focus this pane, or drag a session here.')}
             </span>
             <button className="mini empty-new" onClick={props.onNewHere}>
-              ＋ New session here
+              ＋ {t('New session here')}
             </button>
           </div>
         </>
@@ -1347,7 +1360,7 @@ function TabStatus(props: { status: SessionStatus }) {
   const { status } = props
   if (status === 'not-started' || status === 'running') return null
   return (
-    <span className={`tab-status ts-${status}`} title={STATUS_LABEL[status]} aria-label={STATUS_LABEL[status]}>
+    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])}>
       {STATUS_ICON[status]}
     </span>
   )

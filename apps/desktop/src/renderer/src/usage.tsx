@@ -17,6 +17,7 @@ import {
   type VendorUsage,
 } from '@oyakata/core'
 import { useAgentCheck } from './agents'
+import { currentLanguage, t } from './i18n'
 
 /** Vendors that offer a way to read usage. */
 const USAGE_VENDORS: VendorId[] = ['claude', 'codex']
@@ -34,18 +35,18 @@ function loadShow(): Show {
   }
 }
 
-const STATE_WORDS: Record<Exclude<VendorUsage['state'], 'ok'>, string> = {
-  'signed-out': 'Not signed in',
-  'no-limits': 'No limits reported',
-  waiting: 'Shows after a reply',
-  unavailable: 'Usage unavailable',
+const STATE_WORDS: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = {
+  'signed-out': () => t('Not signed in'),
+  'no-limits': () => t('No limits reported'),
+  waiting: () => t('Shows after a reply'),
+  unavailable: () => t('Usage unavailable'),
 }
 
-const STATE_DETAIL: Record<Exclude<VendorUsage['state'], 'ok'>, string> = {
-  'signed-out': 'Sign in from a session, then refresh.',
-  'no-limits': 'This sign-in reports no subscription limits (an API key, for example).',
-  waiting: 'Claude Code reports usage to Oyakata sessions after each reply. Start or continue a Claude session.',
-  unavailable: 'The last reading could not be taken.',
+const STATE_DETAIL: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = {
+  'signed-out': () => t('Sign in from a session, then refresh.'),
+  'no-limits': () => t('This sign-in reports no subscription limits (an API key, for example).'),
+  waiting: () => t('Claude Code reports usage to Oyakata sessions after each reply. Start or continue a Claude session.'),
+  unavailable: () => t('The last reading could not be taken.'),
 }
 
 export function UsageBar(props: { state: AppState }) {
@@ -123,7 +124,7 @@ export function UsageBar(props: { state: AppState }) {
         className={`usage-summary ${open ? 'on' : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Subscription usage. Click for details."
+        title={t('Subscription usage. Click for details.')}
         onClick={() => setOpen((o) => !o)}
       >
         {shown.map((u) => (
@@ -131,19 +132,19 @@ export function UsageBar(props: { state: AppState }) {
         ))}
       </button>
       {open && (
-        <div className="usage-panel" role="dialog" aria-label="Usage">
+        <div className="usage-panel" role="dialog" aria-label={t('Usage')}>
           <div className="usage-panel-head">
-            <strong>Usage</strong>
-            <span className="usage-switch" role="group" aria-label="Show">
+            <strong>{t('Usage')}</strong>
+            <span className="usage-switch" role="group" aria-label={t('Show')}>
               <button className={show === 'used' ? 'on' : ''} aria-pressed={show === 'used'} onClick={() => setShow('used')}>
-                Used
+                {t('Used')}
               </button>
               <button className={show === 'left' ? 'on' : ''} aria-pressed={show === 'left'} onClick={() => setShow('left')}>
-                Left
+                {t('Left')}
               </button>
             </span>
-            <button className="mini" disabled={busy} onClick={() => refresh(true)} title="Read the usage again now">
-              {busy ? 'Refreshing…' : 'Refresh'}
+            <button className="mini" disabled={busy} onClick={() => refresh(true)} title={t('Read the usage again now')}>
+              {busy ? t('Refreshing…') : t('Refresh')}
             </button>
           </div>
           {sorted.map((u) => (
@@ -181,19 +182,19 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show }) {
         windows.length > 0 ? (
           windows.map((w) => (
             <span key={w.label} className={`usage-win ${w === top ? 'top' : ''} ${u.state !== 'ok' ? 'stale' : ''}`}>
-              <span className="usage-win-label">{w.label}</span>
+              <span className="usage-win-label">{t(w.label)}</span>
               <Meter window={w} show={show} small />
               <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>
                 {usageLevel(w.usedPercent) !== 'normal' && show === 'used' ? '! ' : ''}
-                {shownPercent(w, show)}%{show === 'left' ? ' left' : ''}
+                {show === 'left' ? t('{percent}% left', { percent: shownPercent(w, show) }) : `${shownPercent(w, show)}%`}
               </span>
             </span>
           ))
         ) : (
-          <span className="usage-note">Reset since last reading</span>
+          <span className="usage-note">{t('Reset since last reading')}</span>
         )
       ) : (
-        <span className="usage-note">{STATE_WORDS[u.state as Exclude<VendorUsage['state'], 'ok'>]}</span>
+        <span className="usage-note">{STATE_WORDS[u.state as Exclude<VendorUsage['state'], 'ok'>]()}</span>
       )}
     </span>
   )
@@ -211,25 +212,44 @@ function VendorDetail(props: { usage: VendorUsage; now: number; show: Show }) {
         <strong>{vendorById(u.vendor).label}</strong>
         {u.plan && <span className="usage-plan">{u.plan}</span>}
         {(u.state === 'ok' || u.state === 'unavailable') && u.windows.length > 0 && (
-          <span className="usage-read">Read {formatAgo(u.readAt, now)}</span>
+          <span className="usage-read">{t('Read {ago}', { ago: agoText(u.readAt, now) })}</span>
         )}
       </div>
       {u.state !== 'ok' && (
         <p className="usage-state">
-          {STATE_WORDS[u.state as Exclude<VendorUsage['state'], 'ok'>]}. {u.detail ?? STATE_DETAIL[u.state as Exclude<VendorUsage['state'], 'ok'>]}
+          {STATE_WORDS[u.state as Exclude<VendorUsage['state'], 'ok'>]()}. {u.detail ?? STATE_DETAIL[u.state as Exclude<VendorUsage['state'], 'ok'>]()}
         </p>
       )}
       {windows.map((w) => (
         <div key={w.label} className={`usage-row ${u.state !== 'ok' ? 'stale' : ''}`}>
-          <span className="usage-row-label">{w.label}</span>
+          <span className="usage-row-label">{t(w.label)}</span>
           <Meter window={w} show={show} />
           <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>
-            {shownPercent(w, show)}% {show === 'used' ? 'used' : 'left'}
+            {show === 'used' ? t('{percent}% used', { percent: shownPercent(w, show) }) : t('{percent}% left', { percent: shownPercent(w, show) })}
           </span>
-          <span className="usage-reset">{w.resetsAt ? `Resets in ${formatResetIn(w.resetsAt, now)}` : ''}</span>
+          <span className="usage-reset">{w.resetsAt ? t('Resets in {time}', { time: resetText(w.resetsAt, now) }) : ''}</span>
         </div>
       ))}
-      {gone > 0 && u.state === 'ok' && <p className="usage-state">{gone === 1 ? 'A window has' : 'Some windows have'} reset since this reading.</p>}
+      {gone > 0 && u.state === 'ok' && <p className="usage-state">{gone === 1 ? t('A window has reset since this reading.') : t('Some windows have reset since this reading.')}</p>}
     </section>
   )
+}
+
+/** "5 min ago" from core's formatAgo, in the app's language. */
+function agoText(at: number, now: number): string {
+  const text = formatAgo(at, now)
+  const m = /^(\d+) (min|h|d) ago$/.exec(text)
+  if (!m) return t(text)
+  const n = Number(m[1])
+  if (m[2] === 'min') return t('{n} min ago', { n })
+  if (m[2] === 'h') return t('{n} h ago', { n })
+  return t('{n} d ago', { n })
+}
+
+/** "2d 3h" from core's formatResetIn, in the app's language ("2日 3時間" in Japanese). */
+function resetText(resetsAt: number, now: number): string {
+  const text = formatResetIn(resetsAt, now)
+  if (text === 'now') return t('now')
+  if (currentLanguage() !== 'ja') return text
+  return text.replace(/(\d+)d/g, '$1日').replace(/(\d+)h/g, '$1時間').replace(/(\d+)m/g, '$1分')
 }

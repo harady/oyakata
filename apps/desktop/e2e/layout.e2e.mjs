@@ -43,7 +43,7 @@ const launch = () =>
   electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1' },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
   })
 
 let failed = 0

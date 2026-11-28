@@ -60,7 +60,7 @@ const check = (name, ok, detail = '') => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_USAGE_FIXTURE: fixture },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {

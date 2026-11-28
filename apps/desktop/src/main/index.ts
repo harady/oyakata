@@ -306,6 +306,10 @@ function registerIpc(): void {
 
   // The app's own menu (the ☰ in the top bar) and its shortcuts.
   ipcMain.on('menu:action', (_e, action: unknown) => runMenuAction(action))
+  // The page's language, for the few words the main process shows itself.
+  ipcMain.on('language:set', (_e, language: unknown) => {
+    uiLanguage = language === 'ja' ? 'ja' : 'en'
+  })
 
   ipcMain.handle('usage:read', (_e, commands: unknown, force: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
@@ -404,6 +408,9 @@ function titleBarColors(): { color: string; symbolColor: string; height: number 
   return { color: dark ? '#171717' : '#f7f7f7', symbolColor: dark ? '#ededed' : '#171717', height: TITLE_BAR_HEIGHT }
 }
 
+/** The app's language (see the renderer's i18n.ts); only the About box uses it here. */
+let uiLanguage: 'en' | 'ja' = 'en'
+
 /** What the ☰ menu and its shortcuts ask of the window. Unknown actions are ignored. */
 function runMenuAction(action: unknown): void {
   const w = mainWindow
@@ -429,9 +436,12 @@ function runMenuAction(action: unknown): void {
     case 'about':
       void dialog.showMessageBox(w, {
         type: 'info',
-        title: `About ${productName}`,
+        title: uiLanguage === 'ja' ? `${productName} について` : `About ${productName}`,
         message: `${productName} ${app.getVersion()}`,
-        detail: 'A desktop workbench for running coding agents from any vendor, side by side.',
+        detail:
+          uiLanguage === 'ja'
+            ? 'いろいろな会社のコーディングエージェントを、並べて動かすためのデスクトップの作業台です。'
+            : 'A desktop workbench for running coding agents from any vendor, side by side.',
       })
       return
   }

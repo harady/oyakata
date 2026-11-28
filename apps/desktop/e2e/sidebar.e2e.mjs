@@ -54,7 +54,7 @@ const settle = (page) => page.waitForTimeout(500)
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1' },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 const page = await app.firstWindow()
 page.on('dialog', (d) => void d.accept())

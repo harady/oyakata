@@ -20,6 +20,7 @@ import {
   type StatusEvent,
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
+import { t } from './i18n'
 
 interface Entry {
   term: Terminal
@@ -105,7 +106,7 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (!e) return
     clearQuietTimer(e)
-    e.term.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`)
+    e.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
     apply(id, { kind: 'exited' })
   })
   window.oyakata.onAgentEvent((event) => {
@@ -204,7 +205,7 @@ async function start(session: Session, e: Entry): Promise<void> {
     platform: window.oyakata.platform,
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
-  if (plan.resumed) e.term.write(`\x1b[90m[resuming the previous conversation]\x1b[0m\r\n`)
+  if (plan.resumed) e.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -220,7 +221,7 @@ async function start(session: Session, e: Entry): Promise<void> {
   if (res.ok) {
     e.statusSource = res.statusSource
   } else {
-    e.term.write(`\x1b[31mCould not start: ${res.error}\x1b[0m\r\n`)
+    e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
     apply(session.id, { kind: 'exited' })
   }
 }
@@ -343,7 +344,7 @@ export function sendWhenReady(sessionId: string, text: string, onDone?: (sent: b
         onDone?.(sent)
       }
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
-        e?.term.write('\r\n\x1b[33m[Oyakata could not send the handoff: the agent did not get ready]\x1b[0m\r\n')
+        e?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the handoff: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
         return
       }

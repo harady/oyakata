@@ -40,7 +40,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1' },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -112,7 +112,7 @@ try {
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
   check('settings have three groups', groups.join(',') === 'General,New sessions,Agents', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
-  check('the theme follows the system at first', (await modal.getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
+  check('the theme follows the system at first', (await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
   // Updates: a development build shows its version and never checks. The version is read once the group opens.
   await page.waitForFunction(() => /\d/.test(document.querySelector('.modal .update-version')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
   check('the version is shown', /^\d+\.\d+\.\d+$/.test(await modal.locator('.update-version').innerText()))
@@ -177,10 +177,23 @@ try {
 
   // Back to the system theme.
   await page.getByRole('button', { name: 'Settings' }).click()
-  await modal.getByRole('radio', { name: 'Match the system' }).click()
+  await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).click()
   await page.waitForTimeout(500)
   check('returning to the system theme stores nothing', !('theme' in saved().settings))
   check('the window frame follows the system again', (await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)) === 'system')
+
+  // Language: Japanese turns the app's own words into Japanese at once; "Match the system" goes back (English here).
+  await modal.getByRole('radiogroup', { name: 'Language' }).getByRole('radio', { name: '日本語' }).click()
+  await page.waitForTimeout(500)
+  check('choosing 日本語 is saved', saved().settings.language === 'ja')
+  const jaNav = await page.locator('.modal.settings .settings-nav button').allInnerTexts()
+  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント', jaNav.join(','))
+  check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
+  check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
+  await shot('settings-5-japanese.png')
+  await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
+  await page.waitForTimeout(500)
+  check('back to the system language stores nothing, and shows English here', !('language' in saved().settings) && (await page.locator('.side-new').innerText()).includes('New session'))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

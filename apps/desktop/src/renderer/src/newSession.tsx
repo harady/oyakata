@@ -20,6 +20,7 @@ import {
 } from '@oyakata/core'
 import { SessionOptionsChips, useAgentCheck } from './agents'
 import { AgentMark } from './agentMark'
+import { t } from './i18n'
 
 export function NewSessionPage(props: {
   session: Session
@@ -63,9 +64,9 @@ export function NewSessionPage(props: {
     <div className="new-page">
       <div className="new-scroll">
         <div className="new-picks">
-          <section className="new-card" aria-label="Agent">
-            <h3>Agent</h3>
-            <div className="pick-list" role="radiogroup" aria-label="Agent">
+          <section className="new-card" aria-label={t('Agent')}>
+            <h3>{t('Agent')}</h3>
+            <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
               {VENDORS.map((v) => (
                 <AgentOption
                   key={v.id}
@@ -77,9 +78,9 @@ export function NewSessionPage(props: {
               ))}
             </div>
           </section>
-          <section className="new-card" aria-label="Folder">
-            <h3>Folder</h3>
-            <div className="pick-list" role="radiogroup" aria-label="Folder">
+          <section className="new-card" aria-label={t('Folder')}>
+            <h3>{t('Folder')}</h3>
+            <div className="pick-list" role="radiogroup" aria-label={t('Folder')}>
               {folders.map((f) => (
                 <button
                   key={f}
@@ -102,7 +103,7 @@ export function NewSessionPage(props: {
               ))}
               <button className="pick-item more" onClick={chooseFolder}>
                 <span className="pi-text">
-                  <span className="pi-label">Choose a folder…</span>
+                  <span className="pi-label">{t('Choose a folder…')}</span>
                 </span>
               </button>
             </div>
@@ -115,29 +116,29 @@ export function NewSessionPage(props: {
             ref={ref}
             rows={2}
             value={text}
-            placeholder={shell ? 'A command to run (optional)' : `Describe a task for ${label} (optional)`}
-            aria-label={shell ? 'Command to run' : `First message to ${label}`}
+            placeholder={shell ? t('A command to run (optional)') : t('Describe a task for {agent} (optional)', { agent: label })}
+            aria-label={shell ? t('Command to run') : t('First message to {agent}', { agent: label })}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
           />
           <button
             className="primary start"
             disabled={!ready}
-            title={ready ? undefined : 'Choose a folder first'}
+            title={ready ? undefined : t('Choose a folder first')}
             onClick={() => start(chat ? 'chat' : 'terminal')}
           >
-            {chat ? 'Start chat' : 'Start'} <kbd>↵</kbd>
+            {chat ? t('Start chat') : t('Start')} <kbd>↵</kbd>
           </button>
         </div>
         <div className="new-foot">
           {chat ? (
             <button className="link-button" disabled={!ready} onClick={() => start('terminal')}>
-              Start in the terminal <kbd>Ctrl+↵</kbd>
+              {t('Start in the terminal')} <kbd>Ctrl+↵</kbd>
             </button>
           ) : (
             <span />
           )}
-          {!ready && <span className="new-note">Choose a folder to start in.</span>}
+          {!ready && <span className="new-note">{t('Choose a folder to start in.')}</span>}
           <span className="new-chips">
             {hasLaunchOptions(session.vendor) && (
               <SessionOptionsChips
@@ -160,28 +161,28 @@ function AgentOption(props: { vendor: VendorId; command: string; checked: boolea
   const v = vendorById(props.vendor)
   const note =
     props.vendor === 'shell'
-      ? 'A plain terminal'
+      ? t('A plain terminal')
       : !hasLaunchOptions(props.vendor)
         ? ''
         : !check
-          ? 'Checking…'
+          ? t('Checking…')
           : check.installed === false
-            ? 'Not installed'
+            ? t('Not installed')
             : check.signIn === 'signed-out'
-              ? 'Not signed in'
+              ? t('Not signed in')
               : ''
   return (
     <button
-      className={`pick-item agent ${note === 'Not installed' ? 'missing' : ''}`}
+      className={`pick-item agent ${check?.installed === false && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}
       role="radio"
       aria-checked={props.checked}
       data-vendor={props.vendor}
-      title={props.vendor === 'shell' ? undefined : `Runs ${props.command}`}
+      title={props.vendor === 'shell' ? undefined : t('Runs {command}', { command: props.command })}
       onClick={props.onPick}
     >
       <AgentMark vendor={props.vendor} />
       <span className="pi-text">
-        <span className="pi-label">{v.label}</span>
+        <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
       </span>
       {note && <span className="pi-hint">{note}</span>}
       {props.checked && (

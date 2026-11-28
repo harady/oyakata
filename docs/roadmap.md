@@ -215,6 +215,14 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The window opens at the size and place it had when it was last closed, maximized if it was, as Orca and the Claude desktop app do (`window.json` in the data folder; `packages/core/src/windowPlace.ts`, unit tested). A place that no screen shows any more (a screen was unplugged) opens centered instead, and the size stays between the minimum and the largest screen.
 - `e2e/chat.e2e.mjs` and `e2e/codex-chat.e2e.mjs` switch views from the tab menu and check that the header has no switch; `e2e/layout.e2e.mjs` checks that the window size is saved. The update flow was checked on a real build, hidden: the build's own folder was used with no setting, and a version dropped into it later was downloaded and offered in the top bar.
 
+## Done (the app's words in English or Japanese)
+
+- Settings → General → **Language**: Match the system (Japanese on a Japanese system, English otherwise), English or 日本語. The change shows at once and is stored only when chosen.
+- The app's own words go through `t()` (`apps/desktop/src/renderer/src/i18n.ts`). English is the source: the English text is the key, so code reads as the screen does, and a text with no translation shows in English. Changing parts are `{name}` placeholders, so a translation can order them its own way. Japanese is in `i18n.ja.ts`, worded as the Japanese Claude desktop app words the same things.
+- Words that come from the core package (statuses, sidebar groups, permission modes, model aliases, usage windows) are translated where they are shown. Times in the usage bar ("5 min ago", "2d 3h") are put into Japanese there too.
+- Not translated: agent and product names, model IDs, commands, paths, keyboard shortcuts, and everything from the agents themselves (terminals, conversations). The About box, drawn by the main process, follows the language too.
+- Tests run in English on any system: `OYAKATA_LANGUAGE=en` stands in for the system language. `e2e/settings.e2e.mjs` checks that 日本語 turns the settings and the sidebar Japanese at once, sets `lang="ja"` on the page, and that Match the system goes back without storing anything.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

@@ -11,6 +11,9 @@ import {
   installsUpdatesOnQuit,
   themeSetting,
   updateSettings,
+  languageSetting,
+  parseSettings,
+  resolvedLanguage,
 } from './index.ts'
 
 test('a fresh install follows the system theme with the default text size', () => {
@@ -82,4 +85,17 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal(installsUpdatesOnQuit(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { installUpdatesOnQuit: true })
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
+})
+
+test('the language follows the system until one is chosen, and only a choice is stored', () => {
+  assert.equal(resolvedLanguage(undefined, 'ja-JP'), 'ja')
+  assert.equal(resolvedLanguage(undefined, 'en-US'), 'en')
+  assert.equal(resolvedLanguage(undefined, 'de-DE'), 'en')
+  let state = updateSettings(createInitialState(), { language: 'ja' })
+  assert.equal(resolvedLanguage(state.settings, 'en-US'), 'ja')
+  assert.equal(languageSetting(state.settings), 'ja')
+  state = updateSettings(state, { language: 'system' })
+  assert.equal('language' in (state.settings ?? {}), false)
+  assert.equal(parseSettings({ language: 'fr' }).language, undefined)
+  assert.equal(parseSettings({ language: 'en' }).language, 'en')
 })

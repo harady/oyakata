@@ -1,0 +1,38 @@
+// The app's own words in the user's language (the Language setting, or the
+// system's). English is the source: the English text is the key, so the code
+// reads as the screen does, and a text with no translation shows in English.
+// Agents, terminals and conversations are never translated.
+//
+// To translate: add the English text and its translation to i18n.ja.ts.
+// Texts with parts that change use {name} placeholders, filled from `values`,
+// so a translation can put them in its own order.
+
+import type { Language } from '@oyakata/core'
+import { ja } from './i18n.ja'
+
+const DICTIONARIES: Record<Language, Readonly<Record<string, string>>> = { en: {}, ja }
+
+let language: Language = 'en'
+
+/** Sets the language the next render uses. Called by the app before it draws. */
+export function setLanguage(next: Language): void {
+  if (next === language) return
+  language = next
+  document.documentElement.lang = next
+  window.oyakata.setLanguage(next)
+}
+
+export function currentLanguage(): Language {
+  return language
+}
+
+/** The system's language: OYAKATA_LANGUAGE when set (tests run in English), else the system's. */
+export function systemLanguage(): string {
+  return window.oyakata.languageOverride || navigator.language || 'en'
+}
+
+/** An English text in the current language. `{name}` placeholders are filled from `values`. */
+export function t(text: string, values?: Record<string, string | number>): string {
+  const out = DICTIONARIES[language][text] ?? text
+  return values ? out.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all)) : out
+}

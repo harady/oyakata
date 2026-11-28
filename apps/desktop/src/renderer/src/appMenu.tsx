@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { MenuAction } from '../../shared/api'
+import { t } from './i18n'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
 
@@ -17,54 +18,54 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
 
   const groups: { name: string; items: Item[] }[] = [
     {
-      name: 'File',
+      name: t('File'),
       items: [
-        { label: 'New session', run: props.onNewSession },
+        { label: t('New session'), run: props.onNewSession },
         'separator',
-        { label: 'Settings…', keys: 'Ctrl+,', run: props.onSettings },
+        { label: t('Settings…'), keys: 'Ctrl+,', run: props.onSettings },
         'separator',
-        { label: 'Quit', run: win('quit') },
+        { label: t('Quit'), run: win('quit') },
       ],
     },
     {
-      name: 'Edit',
+      name: t('Edit'),
       items: [
-        { label: 'Undo', keys: 'Ctrl+Z', run: win('undo') },
-        { label: 'Redo', keys: 'Ctrl+Y', run: win('redo') },
+        { label: t('Undo'), keys: 'Ctrl+Z', run: win('undo') },
+        { label: t('Redo'), keys: 'Ctrl+Y', run: win('redo') },
         'separator',
-        { label: 'Cut', keys: 'Ctrl+X', run: win('cut') },
-        { label: 'Copy', keys: 'Ctrl+C', run: win('copy') },
-        { label: 'Paste', keys: 'Ctrl+V', run: win('paste') },
-        { label: 'Select all', keys: 'Ctrl+A', run: win('selectAll') },
+        { label: t('Cut'), keys: 'Ctrl+X', run: win('cut') },
+        { label: t('Copy'), keys: 'Ctrl+C', run: win('copy') },
+        { label: t('Paste'), keys: 'Ctrl+V', run: win('paste') },
+        { label: t('Select all'), keys: 'Ctrl+A', run: win('selectAll') },
       ],
     },
     {
-      name: 'View',
+      name: t('View'),
       items: [
-        { label: 'Zoom in', keys: 'Ctrl+=', run: win('zoomIn') },
-        { label: 'Zoom out', keys: 'Ctrl+-', run: win('zoomOut') },
-        { label: 'Actual size', keys: 'Ctrl+0', run: win('resetZoom') },
+        { label: t('Zoom in'), keys: 'Ctrl+=', run: win('zoomIn') },
+        { label: t('Zoom out'), keys: 'Ctrl+-', run: win('zoomOut') },
+        { label: t('Actual size'), keys: 'Ctrl+0', run: win('resetZoom') },
         'separator',
-        { label: 'Full screen', keys: 'F11', run: win('fullScreen') },
+        { label: t('Full screen'), keys: 'F11', run: win('fullScreen') },
         'separator',
-        { label: 'Reload', run: win('reload') },
-        { label: 'Developer tools', keys: 'Ctrl+Shift+I', run: win('devTools') },
+        { label: t('Reload'), run: win('reload') },
+        { label: t('Developer tools'), keys: 'Ctrl+Shift+I', run: win('devTools') },
       ],
     },
     {
-      name: 'Window',
+      name: t('Window'),
       items: [
-        { label: 'Minimize', run: win('minimize') },
-        { label: 'Maximize', run: win('maximize') },
+        { label: t('Minimize'), run: win('minimize') },
+        { label: t('Maximize'), run: win('maximize') },
         'separator',
-        { label: 'Close window', run: win('close') },
+        { label: t('Close window'), run: win('close') },
       ],
     },
     {
-      name: 'Help',
+      name: t('Help'),
       items: [
-        { label: 'Check for updates…', run: props.onCheckForUpdates },
-        { label: 'About Oyakata', run: win('about') },
+        { label: t('Check for updates…'), run: props.onCheckForUpdates },
+        { label: t('About Oyakata'), run: win('about') },
       ],
     },
   ]
@@ -93,8 +94,8 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
     <div className="app-menu" ref={ref}>
       <button
         className="app-menu-button"
-        aria-label="Menu"
-        title="Menu"
+        aria-label={t('Menu')}
+        title={t('Menu')}
         aria-haspopup="menu"
         aria-expanded={open}
         onMouseDown={keepFocus}
@@ -103,7 +104,7 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
         ☰
       </button>
       {open && (
-        <div className="app-menu-pop" role="menu" aria-label="Menu">
+        <div className="app-menu-pop" role="menu" aria-label={t('Menu')}>
           {groups.map((g) => (
             <button
               key={g.name}
