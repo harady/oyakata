@@ -390,6 +390,39 @@ try {
   await showAs('Terminal')
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
+
+  // Text selected in a reply can be added to the message box as a quote, after the draft.
+  const addToChat = chat.locator('.quote-selection')
+  // Selects the whole of the last element that matches, as a drag with the mouse would; returns its text.
+  const selectLast = (selector) =>
+    page.evaluate((selector) => {
+      const all = document.querySelectorAll(selector)
+      const el = all[all.length - 1]
+      if (!el) return null
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new MouseEvent('mouseup'))
+      return el.textContent
+    }, selector)
+  // The conversation is read again after the view changed back.
+  await chat.getByText('Steered in: Change of plan').waitFor({ timeout: 15_000 })
+  const ownText = await selectLast('.chat-list .chat-user-text')
+  await page.waitForTimeout(300)
+  check('selecting the user’s own message offers no quote', ownText !== null && (await addToChat.count()) === 0)
+  const replyText = await selectLast('.chat-list .md[data-quotable] p')
+  check('selecting text in a reply offers Add to chat', replyText !== null && (await addToChat.waitFor({ timeout: 3_000 }).then(() => true, () => false)))
+  await shot('chat-17-quote.png')
+  await addToChat.click()
+  const quoted = await chat.getByRole('textbox').inputValue()
+  check('Add to chat puts the text in the box as a quote, after the draft', quoted === `a half-written thought\n\n> ${replyText}\n\n`, JSON.stringify(quoted))
+  const cursorAtEnd = await page
+    .waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.selectionStart === document.activeElement.value.length, null, { timeout: 3_000 })
+    .then(() => true, () => false)
+  check('without sending, and with the cursor at the end of the box', cursorAtEnd)
+  check('and the offer goes', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').fill('')
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.

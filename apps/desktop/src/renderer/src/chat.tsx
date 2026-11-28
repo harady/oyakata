@@ -3,13 +3,15 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
+  appendChatQuote,
   askAnswered,
   askAnswerKeys,
   foldFinishedTurns,
+  formatChatQuote,
   type ChangedFile,
   type DiffLine,
   groupToolRuns,
@@ -160,10 +162,13 @@ const MARKDOWN: Components = {
   ),
 }
 
-/** Markdown with tables. Raw HTML in a message is shown as text, never run. */
-const MessageText = memo(function MessageText(props: { text: string }) {
+/**
+ * Markdown with tables. Raw HTML in a message is shown as text, never run. An agent's reply
+ * in the conversation is quotable: text selected in it can be added to the message box.
+ */
+const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean }) {
   return (
-    <div className="md">
+    <div className="md" data-quotable={props.quotable ? '' : undefined}>
       <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
         {props.text}
       </Markdown>
@@ -364,12 +369,86 @@ function ChatMessage(props: { item: ChatItem }) {
         </div>
       )
     case 'text':
-      return <MessageText text={item.text} />
+      return <MessageText text={item.text} quotable />
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':
       return <p className="chat-notice">— {t(item.text)} —</p>
   }
+}
+
+function QuoteIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="currentColor">
+      <path d="M2 9.5C2 6.6 3.6 4.6 6.2 4l.5 1.1C5.3 5.6 4.6 6.6 4.5 7.6H6.5V12H2V9.5zm7.5 0c0-2.9 1.6-4.9 4.2-5.5l.5 1.1c-1.4.5-2.1 1.5-2.2 2.5H14V12H9.5V9.5z" />
+    </svg>
+  )
+}
+
+/** Text selected in an agent's reply, and where its last line ends in the chat. */
+interface QuotableSelection {
+  text: string
+  top: number
+  left: number
+}
+
+/**
+ * The selection, when it lies within one of the agent's replies in the list. Tool calls,
+ * the user's own messages and notices are not quoted.
+ */
+function readQuotableSelection(list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null
+  const range = selection.getRangeAt(0)
+  const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('[data-quotable]') ?? null
+  const reply = replyOf(range.startContainer)
+  if (!reply || reply !== replyOf(range.endContainer) || !list.contains(reply)) return null
+  const text = selection.toString()
+  if (!text.trim()) return null
+  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
+  const last = rects[rects.length - 1] ?? range.getBoundingClientRect()
+  const box = chat.getBoundingClientRect()
+  return { text, top: last.bottom - box.top + 4, left: Math.max(8, Math.min(last.right - box.left, box.width - 130)) }
+}
+
+/**
+ * Follows the selection in the conversation: offered once the mouse is let go (or the
+ * selection is made with the keyboard), and gone when it is cleared or leaves a reply.
+ */
+function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef: RefObject<HTMLDivElement | null>): QuotableSelection | null {
+  const [found, setFound] = useState<QuotableSelection | null>(null)
+  useEffect(() => {
+    let pressed = false
+    const read = () => {
+      const list = listRef.current
+      const chat = chatRef.current
+      setFound(list && chat ? readQuotableSelection(list, chat) : null)
+    }
+    const down = () => {
+      pressed = true
+    }
+    const up = () => {
+      pressed = false
+      // The selection settles after mouseup; read it once it has.
+      setTimeout(read, 0)
+    }
+    const changed = () => {
+      if (pressed) setFound(null)
+      else read()
+    }
+    document.addEventListener('mousedown', down)
+    document.addEventListener('mouseup', up)
+    document.addEventListener('selectionchange', changed)
+    const list = listRef.current
+    list?.addEventListener('scroll', read)
+    return () => {
+      document.removeEventListener('mousedown', down)
+      document.removeEventListener('mouseup', up)
+      document.removeEventListener('selectionchange', changed)
+      list?.removeEventListener('scroll', read)
+    }
+  }, [listRef, chatRef])
+  return found
 }
 
 const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'quiet']
@@ -382,7 +461,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const { session, status } = props
   const { items, loaded } = useConversation(session)
   const listRef = useRef<HTMLDivElement>(null)
+  const chatRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  // Text selected in a reply, offered to the message box as a quote.
+  const selected = useQuotableSelection(listRef, chatRef)
+  const addQuote = useRef<((quote: string) => void) | null>(null)
+  const quote = (text: string) => {
+    window.getSelection()?.removeAllRanges()
+    addQuote.current?.(formatChatQuote(text))
+  }
   const label = vendorById(session.vendor).label
 
   // Messages sent from the box that the conversation does not show yet.
@@ -442,6 +529,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   return (
     <ChatFolder.Provider value={session.cwd}>
     <div
+      ref={chatRef}
       className={`chat${dropping ? ' dropping' : ''}`}
       // Esc here stops this session's agent, and a key that shows this session puts the keyboard in its box.
       data-session-id={session.id}
@@ -477,6 +565,19 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           foldFinishedTurns(groupToolRuns(items), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
       </div>
+      {selected && (
+        <button
+          type="button"
+          className="quote-selection"
+          style={{ top: selected.top, left: selected.left }}
+          // Pressing must not clear the selection before the click reads it.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => quote(selected.text)}
+        >
+          <QuoteIcon />
+          {t('Add to chat')}
+        </button>
+      )}
       {dropping && (
         <div className="chat-drop" aria-hidden="true">
           {t('Drop to attach')}
@@ -494,6 +595,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onRemoveAttachment={(id) => setAttachments((now) => now.filter((a) => a.id !== id))}
         onClearAttachments={() => setAttachments([])}
         onShowTerminal={props.onShowTerminal}
+        addQuote={addQuote}
       />
     </div>
     </ChatFolder.Provider>
@@ -577,6 +679,8 @@ function Composer(props: {
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
   onShowTerminal: () => void
+  /** Set by the box: adds a quote at the end of the draft and puts the cursor there, without sending. */
+  addQuote: MutableRefObject<((quote: string) => void) | null>
 }) {
   const { session, status } = props
   const [text, setTextState] = useState(() => draftText(session.id))
@@ -590,6 +694,17 @@ function Composer(props: {
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
   const picker = usePicker(session, text, setText, ref)
+  props.addQuote.current = (quote: string) => {
+    const value = appendChatQuote(text, quote)
+    setText(value)
+    requestAnimationFrame(() => {
+      const box = ref.current
+      if (!box) return
+      box.focus()
+      box.setSelectionRange(value.length, value.length)
+      box.scrollTop = box.scrollHeight
+    })
+  }
 
   const attachments = props.attachments
   const canSend = Boolean(text.trim()) || attachments.length > 0
