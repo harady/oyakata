@@ -271,7 +271,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .chat-images img { max-width: 220px; max-height: 160px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
 .chat-notice { color: var(--muted); font-size: 12px; text-align: center; margin: 0; }
-.md { line-height: 1.6; overflow-wrap: anywhere; }
+.md { line-height: var(--chat-leading, 1.6); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md blockquote { margin: 0 0 8px; }

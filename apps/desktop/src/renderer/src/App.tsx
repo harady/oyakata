@@ -111,7 +111,8 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
     const root = document.documentElement.style
     root.setProperty('--chat-text', `${chat.text}px`)
     root.setProperty('--chat-code', `${chat.code}px`)
-  }, [chat.text, chat.code])
+    root.setProperty('--chat-leading', String(chat.leading))
+  }, [chat.text, chat.code, chat.leading])
 }
 
 /** A session being dragged from the sidebar (no pane) or from a pane header. */

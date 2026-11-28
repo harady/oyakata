@@ -21,12 +21,13 @@ export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 
 /**
  * The chat view's text size: two steps rather than a slider, so the settings
- * stay short. Each step sizes the prose and the code (code a step smaller).
+ * stay short. Each step sizes the prose and the code (code a step smaller) and
+ * the space between lines; the large step also spaces lines more widely.
  */
 export type ChatTextSize = 'standard' | 'large'
-export const CHAT_TEXT_SIZES: Readonly<Record<ChatTextSize, { text: number; code: number }>> = {
-  standard: { text: 13, code: 12 },
-  large: { text: 15, code: 13 },
+export const CHAT_TEXT_SIZES: Readonly<Record<ChatTextSize, { text: number; code: number; leading: number }>> = {
+  standard: { text: 13, code: 12, leading: 1.6 },
+  large: { text: 14, code: 13, leading: 1.7 },
 }
 export const CHAT_TEXT_CHOICES: readonly { id: ChatTextSize; label: string }[] = [
   { id: 'standard', label: 'Standard' },
