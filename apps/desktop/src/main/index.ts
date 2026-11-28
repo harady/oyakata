@@ -21,6 +21,7 @@ import {
   quoteShellArg,
   cleanCommand,
   cleanFolder,
+  devDataFolderName,
   installsUpdatesOnQuit,
   parseSettings,
   type AppSettings,
@@ -62,13 +63,14 @@ let hookServer: HookServer | null = null
 /**
  * A development build has its own name and data folder, so it can run beside
  * an installed Oyakata without touching its state. Only one Oyakata runs per
- * data folder; a second launch focuses the first one.
+ * data folder; a second launch focuses the first one. Each checkout has its
+ * own data folder, so builds from two worktrees run side by side.
  */
 const isDevBuild = !app.isPackaged
 const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
-else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), productName))
+else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
 
