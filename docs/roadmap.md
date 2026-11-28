@@ -146,6 +146,15 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - **Last updated** is a new `lastActiveAt` on each session, set when it starts working, asks for approval or finishes a reply, and saved with it. Sessions that have done nothing yet count from when they were created.
 - `e2e/sidebar.e2e.mjs` checks the sections, switching, renaming, adding and removing workbenches, each grouping and sort, Reset to default, and that the choice comes back after a reload.
 
+## Done (tabs in a pane)
+
+- A pane can hold several sessions as tabs, as Orca's tab groups do. A pane with one session keeps its plain header; from the second session on, the header becomes a row of tabs. Each tab shows its agent's color, the title and, when it needs the user, the status symbol (`!` for approval), so a tab in the background still shows that it waits. The pane's status badge, view switch and buttons stay at the right and belong to the shown tab.
+- Click a tab to show it; Ctrl+Tab and Ctrl+Shift+Tab show the next and previous tab of the focused pane. × (or a middle click) closes a tab; the session keeps running and stays in the sidebar. Closing the last tab closes the pane.
+- Dragging: a session or tab dropped in the middle of a pane, or on its tab row, becomes a tab there (on the row, at the drop point; a line marks it). On a pane's edge it opens a new pane, as before. A tab dragged to an edge of its own pane splits off. A pane left with no tabs by a move closes. Dropping in the middle no longer swaps two panes.
+- Clicking a session in the sidebar shows its tab if a pane here already holds it, and otherwise opens it as a new tab in the focused pane (after the shown tab).
+- Layouts store a pane's tabs as `tabs` next to `sessionId` (the shown tab), only when there are two or more, so layouts saved before load unchanged. Tab logic is in `packages/core/src/layout.ts` (unit tested).
+- `e2e/layout.e2e.mjs` checks a header drop becoming a tab, the tab row and its saved order, clicking tabs, Ctrl+Tab both ways, splitting a tab off to its own edge, the plain header coming back, and closing a tab.
+
 ## Next, in order
 
 1. **Chat view for Codex**, through its own session files or `codex app-server`.

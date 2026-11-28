@@ -12,6 +12,12 @@ import {
   findPane,
   folderName,
   GRID_PRESETS,
+  activateTab,
+  closeTab,
+  cycleTab,
+  moveTab,
+  paneHolding,
+  tabsOf,
   groupSessions,
   DEFAULT_LIST_VIEW,
   isDefaultListView,
@@ -141,12 +147,32 @@ export function App() {
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
 
+  // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab of the focused pane (Claude Code and Orca use the same keys).
+  const cycleRef = useRef<(step: 1 | -1) => void>(() => {})
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.key !== 'Tab') return
+      e.preventDefault()
+      e.stopPropagation()
+      cycleRef.current(e.shiftKey ? -1 : 1)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
   if (!state) return <div className="loading">Loading…</div>
 
   const wb = activeWorkbench(state)
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  cycleRef.current = (step) => {
+    const next = cycleTab(wb.layout, focusedId, step)
+    const shown = findPane(next, focusedId)?.sessionId
+    if (next === wb.layout || !shown) return
+    changeLayout((l) => cycleTab(l, focusedId, step))
+    setTimeout(() => terminals.focusSession(shown), 0)
+  }
 
   const paneProps = {
     sessionsById,
@@ -171,6 +197,17 @@ export function App() {
       if (created) setFocusedPaneId(created)
     },
     onClose: (paneId: string) => changeLayout((l) => closePane(l, paneId)),
+    onActivate: (paneId: string, sessionId: string) => {
+      changeLayout((l) => activateTab(l, paneId, sessionId))
+      setFocusedPaneId(paneId)
+      setTimeout(() => terminals.focusSession(sessionId), 0)
+    },
+    onCloseTab: (paneId: string, sessionId: string) => changeLayout((l) => closeTab(l, paneId, sessionId)),
+    onTabDrop: (paneId: string, index: number) => {
+      if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
+      setFocusedPaneId(paneId)
+      setDrag(null)
+    },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
@@ -202,7 +239,16 @@ export function App() {
           state={state}
           statuses={statuses}
           onCreate={(input) => update((s) => addSession(s, input).state)}
-          onShow={(id) => changeLayout((l) => setPaneSession(l, focusedId, id))}
+          onShow={(id) => {
+            // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
+            const holder = paneHolding(wb.layout, id)
+            if (holder) {
+              changeLayout((l) => activateTab(l, holder.id, id))
+              setFocusedPaneId(holder.id)
+            } else {
+              changeLayout((l) => setPaneSession(l, focusedId, id))
+            }
+          }}
           onRemove={(id) => {
             terminals.dispose(id)
             update((s) => removeSession(s, id))
@@ -236,6 +282,9 @@ type PaneProps = {
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
+  onActivate: (paneId: string, sessionId: string) => void
+  onCloseTab: (paneId: string, sessionId: string) => void
+  onTabDrop: (paneId: string, index: number) => void
 }
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
@@ -248,6 +297,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         key={node.id}
         paneId={node.id}
         session={session}
+        tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
+        statusOf={props.statusOf}
         status={session ? props.statusOf(session.id) : 'not-started'}
         focused={node.id === props.focusedId}
         drag={props.drag}
@@ -255,6 +306,9 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onDragStart={props.onDragStart}
         onDragEnd={props.onDragEnd}
         onDrop={(side) => props.onDrop(node.id, side)}
+        onTabDrop={(index) => props.onTabDrop(node.id, index)}
+        onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
+        onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onStartFresh={props.onStartFresh}
@@ -937,6 +991,9 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
 function Pane(props: {
   paneId: string
   session: Session | null
+  /** Every session the pane holds, in tab order. Two or more show as tabs. */
+  tabs: Session[]
+  statusOf: (sessionId: string) => SessionStatus
   status: SessionStatus
   focused: boolean
   drag: DragSource | null
@@ -944,6 +1001,10 @@ function Pane(props: {
   onDragStart: (source: DragSource) => void
   onDragEnd: () => void
   onDrop: (side: DropSide) => void
+  /** A dragged session dropped on the tab row, before the tab at `index` (or at the end). */
+  onTabDrop: (index: number) => void
+  onActivate: (sessionId: string) => void
+  onCloseTab: (sessionId: string) => void
   onSplit: (side: 'right' | 'bottom') => void
   onClose: () => void
   onStartFresh: (session: Session) => void
@@ -952,8 +1013,11 @@ function Pane(props: {
   onSetView: (session: Session, view: SessionView) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
+  const headRef = useRef<HTMLElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
+  const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const { session } = props
+  const tabbed = props.tabs.length > 1
 
   // Move the session's terminal into this pane while it is shown.
   useEffect(() => {
@@ -969,15 +1033,45 @@ function Pane(props: {
   }, [session])
 
   useEffect(() => {
-    if (!props.drag) setDropSide(null)
+    if (!props.drag) {
+      setDropSide(null)
+      setTabDropAt(null)
+    }
   }, [props.drag])
 
   const isSource = props.drag?.fromPaneId === props.paneId
+  // A pane with other tabs can take its own dragged tab on an edge (to split), as in Orca.
+  const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   const chat = session?.view === 'chat' && hasChatView(session.vendor)
   // Back from the chat: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
     if (session && !chat) terminals.showSession(session.id)
   }, [chat, session])
+  const startDrag = (e: ReactDragEvent<HTMLElement>, sessionId: string) => {
+    e.stopPropagation()
+    e.dataTransfer.setData(DRAG_TYPE, sessionId)
+    e.dataTransfer.effectAllowed = 'move'
+    props.onDragStart({ sessionId, fromPaneId: props.paneId })
+  }
+  // The tab row (or the single header) takes drops as a new tab at the pointer.
+  const rowDrop = {
+    onDragOver: (e: ReactDragEvent<HTMLElement>) => {
+      if (!props.drag) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'move'
+      const at = tabIndexAt(e, props.tabs.length)
+      if (at !== tabDropAt) setTabDropAt(at)
+    },
+    onDragLeave: () => setTabDropAt(null),
+    onDrop: (e: ReactDragEvent<HTMLElement>) => {
+      if (!props.drag) return
+      e.preventDefault()
+      e.stopPropagation()
+      props.onTabDrop(tabIndexAt(e, props.tabs.length))
+      setTabDropAt(null)
+    },
+  }
   const paneButtons = (
     <>
       <button className="mini icon" title="Split right" aria-label="Split right" onClick={() => props.onSplit('right')}>
@@ -988,7 +1082,7 @@ function Pane(props: {
       </button>
       <button
         className="mini icon"
-        title={session ? 'Close this pane (the session keeps running)' : 'Close this pane'}
+        title={session ? 'Close this pane (its sessions keep running)' : 'Close this pane'}
         aria-label="Close pane"
         onClick={props.onClose}
       >
@@ -999,7 +1093,7 @@ function Pane(props: {
 
   return (
     <section
-      className={`pane ${props.focused ? 'focused' : ''} ${isSource ? 'drag-source' : ''}`}
+      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}`}
       data-vendor={session?.vendor}
       onMouseDown={() => {
         props.onFocus()
@@ -1009,21 +1103,68 @@ function Pane(props: {
       {session ? (
         <>
           <header
-            className="pane-head"
-            draggable
-            title="Drag to move this session to another pane"
-            onDragStart={(e) => {
-              e.dataTransfer.setData(DRAG_TYPE, session.id)
-              e.dataTransfer.effectAllowed = 'move'
-              props.onDragStart({ sessionId: session.id, fromPaneId: props.paneId })
-            }}
+            ref={headRef}
+            className={`pane-head ${tabbed ? 'tabbed' : ''} ${tabDropAt !== null ? 'tab-drop' : ''}`}
+            draggable={!tabbed}
+            title={tabbed ? undefined : 'Drag to move this session to another pane, or onto its tab row'}
+            onDragStart={tabbed ? undefined : (e) => startDrag(e, session.id)}
             onDragEnd={props.onDragEnd}
+            {...rowDrop}
           >
-            <span className="vendor-tag">{vendorById(session.vendor).label}</span>
-            <span className="p-title">{session.title}</span>
-            <span className="p-folder" title={session.cwd}>
-              {folderName(session.cwd)}
-            </span>
+            {tabbed ? (
+              <div className="tab-row" role="tablist" aria-label="Sessions in this pane">
+                {props.tabs.map((t, i) => {
+                  const st = props.statusOf(t.id)
+                  const on = t.id === session.id
+                  return (
+                    <div
+                      key={t.id}
+                      role="tab"
+                      aria-selected={on}
+                      tabIndex={on ? 0 : -1}
+                      className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === t.id ? 'dragging' : ''}`}
+                      data-vendor={t.vendor}
+                      title={`${t.title}\n${vendorById(t.vendor).label} · ${folderName(t.cwd)} · ${STATUS_LABEL[st]}`}
+                      draggable
+                      onDragStart={(e) => startDrag(e, t.id)}
+                      onDragEnd={props.onDragEnd}
+                      onClick={() => props.onActivate(t.id)}
+                      onMouseDown={(e) => {
+                        // Middle click closes the tab, as in Orca and most editors.
+                        if (e.button === 1) {
+                          e.preventDefault()
+                          props.onCloseTab(t.id)
+                        }
+                      }}
+                    >
+                      <span className="tab-dot" aria-hidden="true" />
+                      <span className="tab-title">{t.title}</span>
+                      <TabStatus status={st} />
+                      <button
+                        className="tab-x"
+                        aria-label={`Close tab ${t.title}`}
+                        title="Close this tab (the session keeps running)"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          props.onCloseTab(t.id)
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )
+                })}
+                <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`} />
+              </div>
+            ) : (
+              <>
+                <span className="vendor-tag">{vendorById(session.vendor).label}</span>
+                <span className="p-title">{session.title}</span>
+                <span className="p-folder" title={session.cwd}>
+                  {folderName(session.cwd)}
+                </span>
+              </>
+            )}
             {hasChatView(session.vendor) && (
               <ViewSwitch view={session.view ?? 'terminal'} onChange={(view) => props.onSetView(session, view)} />
             )}
@@ -1068,7 +1209,7 @@ function Pane(props: {
         </>
       ) : (
         <>
-          <header className="pane-head empty">
+          <header ref={headRef} className="pane-head empty">
             <span className="p-folder">Empty pane</span>
             {paneButtons}
           </header>
@@ -1079,20 +1220,23 @@ function Pane(props: {
           </div>
         </>
       )}
-      {props.drag && !isSource && (
+      {acceptsDrop && (
         // Covers the terminal while dragging, so the drop lands here and not in xterm.
+        // It starts below the header, which takes drops as tabs.
         <div
           className="drop-target"
+          style={{ top: session ? (headRef.current?.offsetHeight ?? 0) : 0 }}
           onDragOver={(e) => {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
-            const side = dropSideAt(e, session !== null)
+            const side = ownTabDrop(dropSideAt(e, session !== null))
             if (side !== dropSide) setDropSide(side)
           }}
           onDragLeave={() => setDropSide(null)}
           onDrop={(e) => {
             e.preventDefault()
-            props.onDrop(dropSideAt(e, session !== null))
+            const side = ownTabDrop(dropSideAt(e, session !== null))
+            if (side) props.onDrop(side)
             setDropSide(null)
           }}
         >
@@ -1100,5 +1244,32 @@ function Pane(props: {
         </div>
       )}
     </section>
+  )
+
+  /** A pane's own tab can go to an edge (to split it off), not back into the middle. */
+  function ownTabDrop(side: DropSide): DropSide | null {
+    return isSource && side === 'center' ? null : side
+  }
+}
+
+/** Where in a tab row the pointer is: before which tab (or at the end). */
+function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
+  const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('.tab')]
+  if (tabs.length === 0) return count
+  for (let i = 0; i < tabs.length; i++) {
+    const r = tabs[i]!.getBoundingClientRect()
+    if (e.clientX < r.left + r.width / 2) return i
+  }
+  return tabs.length
+}
+
+/** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
+function TabStatus(props: { status: SessionStatus }) {
+  const { status } = props
+  if (status === 'not-started' || status === 'running') return null
+  return (
+    <span className={`tab-status ts-${status}`} title={STATUS_LABEL[status]} aria-label={STATUS_LABEL[status]}>
+      {STATUS_ICON[status]}
+    </span>
   )
 }

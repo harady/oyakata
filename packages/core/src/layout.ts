@@ -1,6 +1,7 @@
 // Free layout: a workbench's view is a tree of splits with panes at the leaves.
 //
-// - A pane shows one session or nothing.
+// - A pane holds sessions as tabs and shows one of them (`sessionId`), or
+//   holds nothing. `tabs` is kept only when there are two or more.
 // - A split lays its children side by side (`row`) or stacked (`column`), and
 //   keeps one size per child as fractions that add up to 1.
 // - Every node has an ID, so the UI can keep a pane (and the terminal in it)
@@ -13,7 +14,10 @@ import { newId } from './ids.ts'
 export interface PaneNode {
   kind: 'pane'
   id: string
+  /** The session shown: the active tab. */
   sessionId: string | null
+  /** Every session in the pane, in tab order, when there are two or more. Includes `sessionId`. */
+  tabs?: string[]
 }
 
 export interface SplitNode {
@@ -57,9 +61,37 @@ export function panesOf(node: LayoutNode): PaneNode[] {
   return node.kind === 'pane' ? [node] : node.children.flatMap(panesOf)
 }
 
-/** Session IDs shown in a layout, once each, in reading order. */
+/** The sessions a pane holds, in tab order. */
+export function tabsOf(p: PaneNode): string[] {
+  if (p.tabs && p.tabs.length > 1) return p.tabs
+  return p.sessionId ? [p.sessionId] : []
+}
+
+/** A pane holding these tabs with one of them shown. `tabs` is dropped when one or none is left. */
+function withTabs(p: PaneNode, tabs: string[], active: string | null): PaneNode {
+  const { tabs: _old, ...rest } = p
+  const shown = active && tabs.includes(active) ? active : (tabs[0] ?? null)
+  return tabs.length > 1 ? { ...rest, sessionId: shown, tabs } : { ...rest, sessionId: shown }
+}
+
+/** Takes a session out of a pane. If it was shown, the tab after it (or else before it) is shown. */
+function withoutTab(p: PaneNode, sessionId: string): PaneNode {
+  const tabs = tabsOf(p)
+  const at = tabs.indexOf(sessionId)
+  if (at === -1) return p
+  const rest = tabs.filter((t) => t !== sessionId)
+  const active = p.sessionId === sessionId ? (rest[at] ?? rest[at - 1] ?? null) : p.sessionId
+  return withTabs(p, rest, active)
+}
+
+/** Session IDs held in a layout, every tab included, once each, in reading order. */
 export function sessionsInLayout(node: LayoutNode): string[] {
-  return [...new Set(panesOf(node).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))]
+  return [...new Set(panesOf(node).flatMap(tabsOf))]
+}
+
+/** The pane that holds a session as one of its tabs. */
+export function paneHolding(node: LayoutNode, sessionId: string): PaneNode | null {
+  return panesOf(node).find((p) => tabsOf(p).includes(sessionId)) ?? null
 }
 
 export function findPane(node: LayoutNode, paneId: string): PaneNode | null {
@@ -71,24 +103,81 @@ function mapPanes(node: LayoutNode, fn: (p: PaneNode) => PaneNode): LayoutNode {
   return { ...node, children: node.children.map((c) => mapPanes(c, fn)) }
 }
 
-/** Shows a session in a pane. A session appears at most once per layout, so any other pane showing it is emptied. */
-export function setPaneSession(node: LayoutNode, paneId: string, sessionId: string | null): LayoutNode {
+/**
+ * Shows a session in a pane, as a new tab after the shown one (or the shown
+ * tab, if the pane already holds it). A session is held by one pane per
+ * layout, so it leaves any other pane. `null` empties the pane.
+ */
+export function setPaneSession(node: LayoutNode, paneId: string, sessionId: string | null, index?: number): LayoutNode {
   if (!findPane(node, paneId)) return node
   return mapPanes(node, (p) => {
-    if (p.id === paneId) return { ...p, sessionId }
-    if (sessionId !== null && p.sessionId === sessionId) return { ...p, sessionId: null }
-    return p
+    if (p.id === paneId) {
+      if (sessionId === null) return withTabs(p, [], null)
+      const tabs = tabsOf(p).filter((t) => t !== sessionId)
+      const at = index ?? (p.sessionId && p.sessionId !== sessionId ? tabs.indexOf(p.sessionId) + 1 : tabsOf(p).indexOf(sessionId))
+      tabs.splice(at < 0 ? tabs.length : Math.min(at, tabs.length), 0, sessionId)
+      return withTabs(p, tabs, sessionId)
+    }
+    return sessionId !== null ? withoutTab(p, sessionId) : p
   })
 }
 
-/** Empties every pane that shows a session (the panes stay). */
-export function clearSession(node: LayoutNode, sessionId: string): LayoutNode {
-  return mapPanes(node, (p) => (p.sessionId === sessionId ? { ...p, sessionId: null } : p))
+/** Shows one of a pane's tabs. */
+export function activateTab(node: LayoutNode, paneId: string, sessionId: string): LayoutNode {
+  return mapPanes(node, (p) => (p.id === paneId && tabsOf(p).includes(sessionId) ? withTabs(p, tabsOf(p), sessionId) : p))
 }
 
-/** Removes every pane showing a session that is not in `known` (for state loaded from disk). */
+/** Shows the next (or with `step` -1, the previous) tab of a pane, wrapping around. */
+export function cycleTab(node: LayoutNode, paneId: string, step: 1 | -1): LayoutNode {
+  const p = findPane(node, paneId)
+  if (!p) return node
+  const tabs = tabsOf(p)
+  if (tabs.length < 2) return node
+  const at = Math.max(tabs.indexOf(p.sessionId ?? ''), 0)
+  return activateTab(node, paneId, tabs[(at + step + tabs.length) % tabs.length]!)
+}
+
+/** Closes a tab (the session keeps running). Closing a pane's last tab closes the pane. */
+export function closeTab(node: LayoutNode, paneId: string, sessionId: string): LayoutNode {
+  const p = findPane(node, paneId)
+  if (!p || !tabsOf(p).includes(sessionId)) return node
+  if (tabsOf(p).length === 1) return closePane(node, paneId)
+  return mapPanes(node, (q) => (q.id === paneId ? withoutTab(q, sessionId) : q))
+}
+
+/**
+ * Moves a tab to a place in a pane's tab row (or within its own row). A pane
+ * left with no tabs by the move is closed.
+ */
+export function moveTab(node: LayoutNode, sessionId: string, targetPaneId: string, index: number): LayoutNode {
+  const target = findPane(node, targetPaneId)
+  if (!target) return node
+  const from = paneHolding(node, sessionId)
+  if (from && from.id === target.id) {
+    const tabs = tabsOf(target)
+    const old = tabs.indexOf(sessionId)
+    const rest = tabs.filter((t) => t !== sessionId)
+    // Indexes count the tabs as they were, before this one was taken out.
+    const at = Math.min(Math.max(index > old ? index - 1 : index, 0), rest.length)
+    rest.splice(at, 0, sessionId)
+    return mapPanes(node, (p) => (p.id === target.id ? withTabs(p, rest, sessionId) : p))
+  }
+  const next = setPaneSession(node, target.id, sessionId, index)
+  if (from && tabsOf(findPane(next, from.id)!).length === 0) return closePane(next, from.id)
+  return next
+}
+
+/** Takes a session out of every pane (the panes stay, possibly empty). */
+export function clearSession(node: LayoutNode, sessionId: string): LayoutNode {
+  return mapPanes(node, (p) => withoutTab(p, sessionId))
+}
+
+/** Takes out every session that is not in `known` (for state loaded from disk). */
 export function keepKnownSessions(node: LayoutNode, known: Set<string>): LayoutNode {
-  return mapPanes(node, (p) => (p.sessionId !== null && !known.has(p.sessionId) ? { ...p, sessionId: null } : p))
+  return mapPanes(node, (p) => {
+    const tabs = tabsOf(p).filter((t) => known.has(t))
+    return tabs.length === tabsOf(p).length ? p : withTabs(p, tabs, p.sessionId)
+  })
 }
 
 /**
@@ -136,7 +225,7 @@ export function splitPane(
  */
 export function closePane(node: LayoutNode, paneId: string): LayoutNode {
   if (!findPane(node, paneId)) return node
-  if (node.kind === 'pane') return { ...node, sessionId: null }
+  if (node.kind === 'pane') return withTabs(node, [], null)
 
   const visit = (n: LayoutNode): LayoutNode | null => {
     if (n.kind === 'pane') return n.id === paneId ? null : n
@@ -191,10 +280,10 @@ export function resizeSplit(node: LayoutNode, splitId: string, index: number, de
 
 /**
  * Drops a session on a pane.
- * - `center`: shows it in that pane. If it came from another pane of this
- *   layout, the two panes swap sessions.
- * - an edge: opens a new pane on that side. If it came from another pane,
- *   that pane is closed, so the session moves.
+ * - `center`: adds it to that pane as a tab and shows it. A pane it came
+ *   from is closed if that leaves it with no tabs.
+ * - an edge: opens a new pane on that side. The session leaves the pane it
+ *   came from, which is closed if that leaves it with no tabs.
  */
 export function dropSession(
   node: LayoutNode,
@@ -206,18 +295,13 @@ export function dropSession(
   const target = findPane(node, targetPaneId)
   if (!target) return node
   const from = fromPaneId ? findPane(node, fromPaneId) : null
-  if (from && from.id === target.id) return node
+  // Its own pane: an edge splits the tab off into a new pane, but only when other tabs stay behind.
+  if (from && from.id === target.id && (side === 'center' || tabsOf(from).length < 2)) return node
 
-  if (side === 'center') {
-    const displaced = target.sessionId
-    let next = setPaneSession(node, target.id, sessionId)
-    if (from && displaced && displaced !== sessionId) next = setPaneSession(next, from.id, displaced)
-    return next
-  }
-  // Leave the source first, so the session is not shown twice for a moment.
-  let next = node
-  if (from) next = closePane(node, from.id)
-  else next = clearSession(node, sessionId)
+  if (side === 'center') return moveTab(node, sessionId, target.id, tabsOf(target).length)
+  // Leave the source first, so the session is not held twice for a moment.
+  let next = clearSession(node, sessionId)
+  if (from && tabsOf(findPane(next, from.id)!).length === 0) next = closePane(next, from.id)
   if (!findPane(next, target.id)) return node
   return splitPane(next, target.id, side, sessionId).layout
 }
@@ -254,8 +338,8 @@ function paneShape(node: LayoutNode, paneId: string, w = 16, h = 9): { w: number
 
 /** Shows a session in the first empty pane, or opens a new pane beside the largest one. */
 export function placeSession(node: LayoutNode, sessionId: string): LayoutNode {
-  if (panesOf(node).some((p) => p.sessionId === sessionId)) return node
-  const empty = panesOf(node).find((p) => p.sessionId === null)
+  if (paneHolding(node, sessionId)) return node
+  const empty = panesOf(node).find((p) => tabsOf(p).length === 0)
   if (empty) return setPaneSession(node, empty.id, sessionId)
   const target = largestPane(node)
   const shape = paneShape(node, target.id) ?? { w: 16, h: 9 }
@@ -265,11 +349,13 @@ export function placeSession(node: LayoutNode, sessionId: string): LayoutNode {
 /** Checks a layout loaded from disk. Returns null when it is not a usable tree. */
 export function parseLayout(raw: unknown, depth = 0): LayoutNode | null {
   if (!raw || typeof raw !== 'object' || depth > 32) return null
-  const n = raw as { kind?: unknown; id?: unknown; sessionId?: unknown; direction?: unknown; children?: unknown; sizes?: unknown }
+  const n = raw as { kind?: unknown; id?: unknown; sessionId?: unknown; tabs?: unknown; direction?: unknown; children?: unknown; sizes?: unknown }
   if (typeof n.id !== 'string' || !n.id) return null
   if (n.kind === 'pane') {
     const sessionId = typeof n.sessionId === 'string' ? n.sessionId : null
-    return { kind: 'pane', id: n.id, sessionId }
+    const tabs = Array.isArray(n.tabs) ? [...new Set(n.tabs.filter((t): t is string => typeof t === 'string'))] : []
+    if (sessionId && !tabs.includes(sessionId)) tabs.unshift(sessionId)
+    return withTabs({ kind: 'pane', id: n.id, sessionId: null }, tabs, sessionId)
   }
   if (n.kind !== 'split' || (n.direction !== 'row' && n.direction !== 'column') || !Array.isArray(n.children)) return null
   const children = n.children.map((c) => parseLayout(c, depth + 1))

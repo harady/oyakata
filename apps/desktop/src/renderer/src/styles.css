@@ -367,3 +367,26 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .menu-item:disabled { opacity: .45; cursor: default; background: transparent; }
 .session .status { flex: 0 0 auto; }
+
+/* Tabs in a pane: shown only when a pane holds two or more sessions (Orca's tab groups) */
+.pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
+.pane-head.tabbed > :not(.tab-row) { align-self: center; }
+.pane-head.tab-drop:not(.tabbed) { box-shadow: inset 0 -2px 0 var(--accent); }
+.tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
+.tab-row::-webkit-scrollbar { display: none; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 200px; min-width: 64px; cursor: pointer; user-select: none; }
+.tab:hover { background: var(--panel); color: var(--ink); }
+.tab.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--agent, var(--accent)); }
+.tab.dragging { opacity: .5; }
+.tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
+.tab-end { position: relative; flex: 1; min-width: 12px; }
+.tab-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--agent, var(--muted)); }
+.tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab-status { font-size: 11px; font-weight: 800; }
+.ts-needs-approval { color: var(--ask); }
+.ts-working { color: var(--work); }
+.ts-waiting, .ts-quiet { color: var(--done); }
+.ts-exited { color: var(--off); }
+.tab-x { border: 0; background: transparent; color: var(--muted); padding: 0 3px; border-radius: 4px; line-height: 16px; visibility: hidden; }
+.tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }
+.tab-x:hover { background: var(--off-soft); color: var(--ink); }

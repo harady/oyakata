@@ -1,7 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  activateTab,
+  clearSession,
   closePane,
+  closeTab,
+  cycleTab,
+  keepKnownSessions,
+  moveTab,
+  paneHolding,
+  parseLayout,
+  sessionsInLayout,
+  tabsOf,
   dropSession,
   gridLayout,
   MIN_FRACTION,
@@ -78,12 +88,77 @@ test('resizing moves one border and keeps both neighbors above the minimum', () 
   assert.ok(Math.abs((clamped as SplitNode).sizes.reduce((x, y) => x + y) - 1) < 1e-9)
 })
 
-test('dropping in the center shows the session there, and swaps when it came from another pane', () => {
+/** Each pane's tabs, with the shown one in brackets: "[a] x | b". */
+const tabsPicture = (n: LayoutNode) =>
+  panesOf(n)
+    .map((p) => tabsOf(p).map((t) => (t === p.sessionId ? `[${t}]` : t)).join(' ') || '_')
+    .join(' | ')
+
+test('dropping in the center adds the session there as a tab', () => {
   const g = gridLayout(2, 1, ['a', 'b'])
   const [pa, pb] = ids(g)
-  assert.equal(shape(dropSession(g, 'x', pa!, 'center')), 'row(x b)')
-  assert.equal(shape(dropSession(g, 'a', pb!, 'center', pa!)), 'row(b a)')
-  assert.equal(shape(dropSession(g, 'b', pa!, 'center')), 'row(b _)')
+  assert.equal(tabsPicture(dropSession(g, 'x', pa!, 'center')), 'a [x] | [b]')
+  // From another pane: that pane is left with no tabs, so it closes.
+  const moved = dropSession(g, 'a', pb!, 'center', pa!)
+  assert.equal(tabsPicture(moved), 'b [a]')
+  assert.equal(panesOf(moved).length, 1)
+  // From the sidebar while another pane holds it: it moves, and that pane, now without tabs, closes too.
+  assert.equal(tabsPicture(dropSession(g, 'b', pa!, 'center')), 'a [b]')
+})
+
+test('a pane holds tabs: shown, cycled, reordered, moved and closed', () => {
+  let l: LayoutNode = gridLayout(2, 1, ['a', 'b'])
+  const [pa, pb] = ids(l)
+  l = setPaneSession(l, pa!, 'c')
+  l = setPaneSession(l, pa!, 'd')
+  assert.equal(tabsPicture(l), 'a c [d] | [b]')
+  // A new tab goes right after the shown one.
+  l = activateTab(l, pa!, 'a')
+  l = setPaneSession(l, pa!, 'e')
+  assert.equal(tabsPicture(l), 'a [e] c d | [b]')
+  assert.equal(tabsPicture(cycleTab(l, pa!, 1)), 'a e [c] d | [b]')
+  assert.equal(tabsPicture(cycleTab(activateTab(l, pa!, 'a'), pa!, -1)), 'a e c [d] | [b]')
+  // Reorder within the row: d before a.
+  assert.equal(tabsPicture(moveTab(l, 'd', pa!, 0)), '[d] a e c | [b]')
+  assert.equal(tabsPicture(moveTab(l, 'a', pa!, 3)), 'e c [a] d | [b]')
+  // Move to another pane's row.
+  assert.equal(tabsPicture(moveTab(l, 'c', pb!, 0)), 'a [e] d | [c] b')
+  // Closing the shown tab shows the one after it; closing the last tab closes the pane.
+  assert.equal(tabsPicture(closeTab(l, pa!, 'e')), 'a [c] d | [b]')
+  const single = closeTab(l, pb!, 'b')
+  assert.equal(panesOf(single).length, 1)
+  assert.deepEqual(sessionsInLayout(l), ['a', 'e', 'c', 'd', 'b'])
+  assert.equal(paneHolding(l, 'c')?.id, pa)
+})
+
+test('a tab dragged to an edge of its own pane splits off into a new pane', () => {
+  let l: LayoutNode = gridLayout(1, 1, ['a'])
+  const [p] = ids(l)
+  l = setPaneSession(l, p!, 'b')
+  assert.equal(shape(dropSession(l, 'b', p!, 'right', p!)), 'row(a b)')
+  assert.equal(dropSession(l, 'b', p!, 'center', p!), l)
+  // A pane with one tab cannot split itself off.
+  const single = gridLayout(1, 1, ['a'])
+  assert.equal(dropSession(single, 'a', ids(single)[0]!, 'right', ids(single)[0]!), single)
+})
+
+test('a session removed everywhere leaves the tabs around it', () => {
+  let l: LayoutNode = gridLayout(1, 1, ['a'])
+  const [p] = ids(l)
+  l = setPaneSession(l, p!, 'b')
+  assert.equal(tabsPicture(clearSession(l, 'b')), '[a]')
+  assert.equal(tabsPicture(keepKnownSessions(l, new Set(['b']))), '[b]')
+  // One tab left: the pane goes back to holding a single session, with no tab list.
+  assert.equal('tabs' in panesOf(clearSession(l, 'b'))[0]!, false)
+})
+
+test('tabs survive a save and load; bad tab lists are cleaned', () => {
+  let l: LayoutNode = gridLayout(1, 1, ['a'])
+  l = setPaneSession(l, ids(l)[0]!, 'b')
+  assert.equal(tabsPicture(parseLayout(JSON.parse(JSON.stringify(l)))!), 'a [b]')
+  const raw = { kind: 'pane', id: 'p1', sessionId: 'x', tabs: ['y', 'y', 3, 'z'] }
+  assert.equal(tabsPicture(parseLayout(raw)!), 'x y z'.replace('x', '[x]'))
+  assert.equal(tabsPicture(parseLayout({ kind: 'pane', id: 'p1', sessionId: null, tabs: ['y', 'z'] })!), '[y] z')
 })
 
 test('dropping on an edge opens a pane there and moves the session out of its old pane', () => {

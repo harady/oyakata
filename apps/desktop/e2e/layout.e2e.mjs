@@ -52,6 +52,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).workbenches[0].layout
+const panesOfSaved = (n = saved()) => (n.kind === 'pane' ? [n] : n.children.flatMap((c) => panesOfSaved(c)))
 /** A compact picture of a layout: panes by session, splits as row(...) / col(...). */
 const shape = (n) =>
   n.kind === 'pane'
@@ -132,17 +133,40 @@ try {
   check('a sidebar drop on a right edge opens a pane there', shape(saved()) === 'col(row(col(alpha _) beta) row(gamma delta _))', shape(saved()))
   await shot('3-dropped-on-edge.png')
 
+  // A header dropped in the middle of another pane becomes a tab there; its old pane closes.
   const alpha = page.locator('.pane', { has: page.locator('.p-title', { hasText: 'Shell alpha' }) })
   await page.locator('.pane-head', { hasText: 'Shell beta' }).dragTo(alpha)
   await settle(page)
-  check('a header drop in the middle swaps the two panes', shape(saved()) === 'col(row(col(beta _) alpha) row(gamma delta _))', shape(saved()))
+  check('a header drop in the middle adds a tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
+  const tabbed = page.locator('.pane', { has: page.locator('.tab-row') })
+  const tabTitles = async () => tabbed.locator('.tab .tab-title').allInnerTexts()
+  check('the pane shows a tab row with both', (await tabTitles()).join(',') === 'Shell alpha,Shell beta', (await tabTitles()).join(','))
+  const savedTabs = () => JSON.stringify(panesOfSaved().find((p) => p.tabs)?.tabs)
+  check('the tabs are saved', savedTabs() === '["s_alpha","s_beta"]', savedTabs())
+  await shot('4-tabs.png')
+  await tabbed.locator('.tab', { hasText: 'Shell alpha' }).click()
+  await settle(page)
+  check('clicking a tab shows it', shape(saved()) === 'col(alpha _ row(gamma delta _))', shape(saved()))
+  await page.keyboard.press('Control+Tab')
+  await settle(page)
+  check('Ctrl+Tab shows the next tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
+  await page.keyboard.press('Control+Shift+Tab')
+  await settle(page)
+  check('Ctrl+Shift+Tab shows the previous tab', shape(saved()) === 'col(alpha _ row(gamma delta _))', shape(saved()))
 
   for (let i = 0; i < 2; i++) {
     await page.locator('.pane-head.empty button[aria-label="Close pane"]').first().click()
     await settle(page)
   }
-  check('closing the empty panes collapses their splits', shape(saved()) === 'col(row(beta alpha) row(gamma delta))', shape(saved()))
-  await shot('4-final.png')
+  check('closing the empty panes collapses their splits', shape(saved()) === 'col(alpha row(gamma delta))', shape(saved()))
+
+  // A tab dragged to the right edge of its own pane splits off into a new pane there.
+  const tBox = await tabbed.boundingBox()
+  await tabbed.locator('.tab', { hasText: 'Shell beta' }).dragTo(tabbed, { targetPosition: { x: tBox.width - 20, y: tBox.height / 2 } })
+  await settle(page)
+  check('a tab dragged to its own edge splits off', shape(saved()) === 'col(row(alpha beta) row(gamma delta))', shape(saved()))
+  check('a pane with one session goes back to a plain header', (await page.locator('.tab-row').count()) === 0)
+  await shot('5-final.png')
 
   check('every pane still has its terminal', (await page.locator('.pane .xterm').count()) === 4)
   check(
@@ -161,6 +185,16 @@ try {
   await settle(page)
   check('the layout comes back after a restart', shape(saved()) === layoutBefore && (await page.locator('.pane').count()) === 4, layoutBefore)
   check('the sidebar width comes back after a restart', (await sidebarWidth()) === sideSet, `${await sidebarWidth()} px`)
+
+  // Closing a tab keeps the session: drop delta into alpha's pane, then close its tab.
+  const alpha2 = page.locator('.pane', { has: page.locator('.p-title', { hasText: 'Shell alpha' }) })
+  await page.locator('.session', { hasText: 'Shell delta' }).dragTo(alpha2)
+  await settle(page)
+  check('a sidebar drop in the middle adds a tab', shape(saved()) === 'col(row(delta beta) gamma)', shape(saved()))
+  await page.getByRole('button', { name: 'Close tab Shell delta' }).click()
+  await settle(page)
+  check('closing a tab takes the session out of the pane', shape(saved()) === 'col(row(alpha beta) gamma)', shape(saved()))
+  check('the session is still in the sidebar', (await page.locator('.session', { hasText: 'Shell delta' }).count()) === 1)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
