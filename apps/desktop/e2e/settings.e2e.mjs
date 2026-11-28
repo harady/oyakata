@@ -73,6 +73,15 @@ try {
   // The ☰ menu in the top bar takes the place of a menu bar, as in the Claude desktop app.
   if (process.platform === 'win32') {
     check('there is no native menu bar', await app.evaluate(({ Menu }) => Menu.getApplicationMenu() === null))
+    // The window buttons are drawn over the top bar (Window Controls Overlay), and the top bar leaves room for them.
+    const wco = await page.evaluate(() => {
+      const o = navigator.windowControlsOverlay
+      if (!o) return null
+      const r = o.getTitlebarAreaRect()
+      return { visible: o.visible, right: window.innerWidth - (r.x + r.width), height: r.height }
+    })
+    check('the window buttons are drawn over the top bar', wco?.visible === true && wco.height === 36, JSON.stringify(wco))
+    check('the top bar leaves room for them', wco !== null && wco.right > 0 && wco.right <= 146, JSON.stringify(wco))
   }
   await page.getByRole('button', { name: 'Menu', exact: true }).click()
   const menuGroups = await page.locator('.app-menu-pop[aria-label="Menu"] > .app-menu-item > span:first-child').allInnerTexts()
