@@ -11,9 +11,13 @@ type Update = (fn: (s: AppState) => AppState) => void
 
 const DETAIL: Record<KeepAwakeMode, string> = {
   on: 'Always, while Oyakata is open',
-  agent: 'While an agent is working',
+  agent: 'While an agent is working, not while it waits for your answer',
   off: 'Let the computer sleep as usual',
 }
+
+/** What happens to the display (see `keepAwakeBlocker` in @oyakata/core). */
+const displayNote = (): string =>
+  window.oyakata.platform === 'win32' ? t('The display stays on too while the computer is kept awake.') : t('The display may still turn off.')
 
 function setMode(update: Update, mode: KeepAwakeMode): void {
   update((s) => updateSettings(s, { keepAwake: mode }))
@@ -44,7 +48,7 @@ export function KeepAwakeChip(props: { state: AppState; update: Update }) {
     <ChipMenu
       className={`keep-awake ${active ? 'active' : ''}`}
       label={`☕ ${label}`}
-      title={`${t('Keep computer awake')}: ${label} · ${state}. ${t('The display may still turn off.')}`}
+      title={t('{title}: {mode} · {state}. {note}', { title: t('Keep computer awake'), mode: label, state, note: displayNote() })}
     >
       {(close) => (
         <MenuList>
@@ -82,7 +86,9 @@ export function KeepAwakeSetting(props: { settings: AppState['settings']; update
             </button>
           ))}
         </div>
-        <p className="hint">{t('Agent keeps the computer from sleeping while an agent is working. The display may still turn off.')}</p>
+        <p className="hint">
+          {t('Agent keeps the computer from sleeping while an agent is working, but not while it waits for your answer.')} {displayNote()}
+        </p>
       </div>
     </div>
   )

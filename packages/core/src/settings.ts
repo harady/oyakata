@@ -41,7 +41,18 @@ export function shouldKeepAwake(mode: KeepAwakeMode, workingAgents: number): boo
   return mode === 'on' || (mode === 'agent' && workingAgents > 0)
 }
 
-const isKeepAwakeMode = (v: unknown): v is KeepAwakeMode => v === 'on' || v === 'agent' || v === 'off'
+/**
+ * How the app holds the computer awake (an Electron power save blocker type).
+ * On Windows, the request that keeps only the system running does not stop
+ * sleep on PCs with Modern Standby (S0 low power idle), where the system
+ * sleeps once the display is off; only keeping the display on holds them
+ * awake. Elsewhere system sleep is held off and the display may turn off.
+ */
+export function keepAwakeBlocker(platform: string): 'prevent-display-sleep' | 'prevent-app-suspension' {
+  return platform === 'win32' ? 'prevent-display-sleep' : 'prevent-app-suspension'
+}
+
+const isKeepAwakeMode =(v: unknown): v is KeepAwakeMode => v === 'on' || v === 'agent' || v === 'off'
 
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 

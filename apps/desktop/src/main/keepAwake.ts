@@ -1,12 +1,12 @@
 // Keeps the computer from sleeping while agents work (see `KeepAwakeMode` in
 // @oyakata/core), so a long run left overnight is not cut off by sleep.
 //
-// Only system sleep is held off (`prevent-app-suspension`); the display may
-// still turn off. The hold is a request of this running app and nothing is
-// written to the system's power settings: it ends when the app quits.
+// How it is held depends on the system (see `keepAwakeBlocker`). The hold is a
+// request of this running app and nothing is written to the system's power
+// settings: it ends when the app quits.
 
 import { powerSaveBlocker } from 'electron'
-import { shouldKeepAwake, type KeepAwakeMode } from '@oyakata/core'
+import { keepAwakeBlocker, shouldKeepAwake, type KeepAwakeMode } from '@oyakata/core'
 import type { KeepAwakeStatus } from '../shared/api'
 
 let mode: KeepAwakeMode = 'off'
@@ -33,7 +33,7 @@ function refresh(): void {
   const want = shouldKeepAwake(mode, workingAgents())
   if (want && !holding()) {
     try {
-      blockerId = powerSaveBlocker.start('prevent-app-suspension')
+      blockerId = powerSaveBlocker.start(keepAwakeBlocker(process.platform))
     } catch (err) {
       console.error('Could not keep the computer awake:', err)
       blockerId = null
@@ -61,7 +61,7 @@ export function setKeepAwakeMode(next: KeepAwakeMode): void {
   refresh()
 }
 
-/** The renderer's list of sessions in the middle of a turn. */
+/** The renderer's list of sessions whose agent is working (not waiting for an answer). */
 export function setWorkingForKeepAwake(ids: string[]): void {
   working = ids
   refresh()

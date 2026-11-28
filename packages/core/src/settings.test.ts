@@ -17,6 +17,7 @@ import {
   resolvedLanguage,
   keepAwakeMode,
   shouldKeepAwake,
+  keepAwakeBlocker,
 } from './index.ts'
 
 test('keep awake: agents-only by default, stored only when changed, and read back', () => {
@@ -37,6 +38,12 @@ test('keep awake holds the computer always, only while agents work, or never', (
   assert.equal(shouldKeepAwake('agent', 0), false)
   assert.equal(shouldKeepAwake('agent', 2), true)
   assert.equal(shouldKeepAwake('off', 3), false)
+})
+
+test('keep awake holds the display on Windows, where holding only the system does not stop Modern Standby', () => {
+  assert.equal(keepAwakeBlocker('win32'), 'prevent-display-sleep')
+  assert.equal(keepAwakeBlocker('darwin'), 'prevent-app-suspension')
+  assert.equal(keepAwakeBlocker('linux'), 'prevent-app-suspension')
 })
 
 test('a fresh install follows the system theme with the default text size', () => {

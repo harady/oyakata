@@ -40,6 +40,7 @@ const api: OyakataApi = {
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   setWorkingSessions: (ids) => ipcRenderer.send('working:set', ids),
+  setAgentsWorking: (ids) => ipcRenderer.send('awake:working', ids),
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file)

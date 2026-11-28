@@ -353,9 +353,11 @@ function registerIpc(): void {
     }
   })()
   ipcMain.handle('working:atStart', () => workingAtStart)
+  ipcMain.on('awake:working', (_e, list: unknown) => {
+    if (Array.isArray(list) && list.every((s) => typeof s === 'string')) setWorkingForKeepAwake(list)
+  })
   ipcMain.on('working:set', (_e, list: unknown) => {
     if (!Array.isArray(list) || !list.every((s) => typeof s === 'string')) return
-    setWorkingForKeepAwake(list)
     try {
       writeFileSync(workingFile, JSON.stringify(list))
     } catch {
@@ -573,6 +575,8 @@ function createWindow(): void {
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
+  // A crashed page cannot report that its agents stopped working; it sends a fresh list when it loads again.
+  mainWindow.webContents.on('render-process-gone', () => setWorkingForKeepAwake([]))
 
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
