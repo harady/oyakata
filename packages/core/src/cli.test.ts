@@ -5,6 +5,8 @@ import {
   addWorkbench,
   applyCliRequest,
   CLI_HELP,
+  cleanName,
+  NAME_MAX,
   cliLauncherFiles,
   createInitialState,
   parseCliArgs,
@@ -28,8 +30,18 @@ test('parseCliArgs answers help and mistakes without asking the app', () => {
   assert.equal((parseCliArgs(['session', 'rename']) as { ok: boolean }).ok, false)
   assert.equal((parseCliArgs(['session', 'rename', '--name']) as { ok: boolean }).ok, false)
   assert.equal((parseCliArgs(['session', 'delete', 'x']) as { ok: boolean }).ok, false)
-  assert.equal((parseCliArgs(['session', 'rename', 'x'.repeat(201)]) as { ok: boolean }).ok, false)
   assert.equal((parseCliArgs(['session', 'rename', 3]) as { ok: boolean }).ok, false)
+  // Both forms at once: refused rather than dropping a part.
+  assert.equal((parseCliArgs(['session', 'rename', 'foo', '--name', 'bar']) as { ok: boolean }).ok, false)
+  assert.equal((parseCliArgs(['session', 'rename', '--name', 'bar', 'foo']) as { ok: boolean }).ok, false)
+  assert.equal((parseCliArgs(['session', 'rename', '--name=a', '--name=b']) as { ok: boolean }).ok, false)
+})
+
+test('names from the command are cleaned like every other name', () => {
+  assert.deepEqual(parseCliArgs(['session', 'rename', 'a\u0007b\tc']), { kind: 'session-rename', name: 'a b c' })
+  assert.equal((parseCliArgs(['session', 'rename', 'x'.repeat(250)]) as { name: string }).name.length, NAME_MAX)
+  assert.equal(cleanName(' \u0000 '), '')
+  assert.equal(cleanName('親方・開発 サブ2'), '親方・開発 サブ2')
 })
 
 /** Two workbenches; the session is shown in the second one only. */
@@ -61,22 +73,23 @@ test('applyCliRequest renames the session and its workbench', () => {
   assert.equal(applyCliRequest(state, 'gone', { kind: 'session-rename', name: 'x' }, 5000).reply.ok, false)
 })
 
-test('cliLauncherFiles quotes paths for each shell', () => {
-  const win = cliLauncherFiles('C:\\Program Files\\App\\App.exe', 'C:\\Data\\cli\\oyakata-cli.js', 'win32')
+test('the launchers hold no paths and are plain ASCII, so cmd reads them in any code page', () => {
+  const win = cliLauncherFiles('win32')
   assert.deepEqual(win.map((f) => f.name), ['oyakata', 'oyakata.cmd'])
-  assert.match(win[0]!.content, /exec 'C:\/Program Files\/App\/App\.exe' 'C:\/Data\/cli\/oyakata-cli\.js' "\$@"/)
-  assert.match(win[1]!.content, /@"C:\\Program Files\\App\\App\.exe" "C:\\Data\\cli\\oyakata-cli\.js" %\*/)
-  const mac = cliLauncherFiles("/Apps/It's.app/x", '/data/cli.js', 'darwin')
-  assert.deepEqual(mac.map((f) => f.name), ['oyakata'])
-  assert.match(mac[0]!.content, /'\/Apps\/It'\\''s\.app\/x'/)
+  for (const f of win) assert.match(f.content, /^[\x00-\x7f]*$/)
+  assert.match(win[1]!.content, /"%OYAKATA_CLI_RUNTIME%" "%~dp0oyakata-cli\.js" %\*/)
+  assert.match(win[0]!.content, /MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='\*' exec "\$OYAKATA_CLI_RUNTIME" "\$script" "\$@"/)
+  assert.deepEqual(cliLauncherFiles('darwin').map((f) => f.name), ['oyakata'])
 })
 
 test('withCliEnv adds the variables and puts the folder first on the existing PATH key', () => {
-  const env = withCliEnv({ Path: 'C:\\bin;C:\\tools', HOME: 'h' }, { sessionId: 's1', url: 'http://x', binDir: 'C:\\cli', delimiter: ';' })
+  const input = { sessionId: 's1', url: 'http://x', runtime: 'C:\\アプリ\\Oyakata.exe', binDir: 'C:\\cli', delimiter: ';' }
+  const env = withCliEnv({ Path: 'C:\\bin;C:\\tools', HOME: 'h' }, input)
   assert.equal(env.Path, 'C:\\cli;C:\\bin;C:\\tools')
   assert.equal(env.PATH, undefined)
   assert.equal(env.OYAKATA_SESSION_ID, 's1')
   assert.equal(env.OYAKATA_CLI_URL, 'http://x')
+  assert.equal(env.OYAKATA_CLI_RUNTIME, 'C:\\アプリ\\Oyakata.exe')
   // Run from a session of another app: its folder is not added twice.
-  assert.equal(withCliEnv({ PATH: '/cli:/bin' }, { sessionId: 's', url: 'u', binDir: '/cli', delimiter: ':' }).PATH, '/cli:/bin')
+  assert.equal(withCliEnv({ PATH: '/cli:/bin' }, { ...input, binDir: '/cli', delimiter: ':' }).PATH, '/cli:/bin')
 })

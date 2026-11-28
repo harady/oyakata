@@ -59,15 +59,20 @@ export function watchChosenNames(onChange: (names: ChosenName[]) => void): void 
       watcher = watch(sessionsDir(), () => {
         if (!timer) timer = setTimeout(refresh, SETTLE_MS)
       })
-      watcher.on('error', () => stopWatchingChosenNames())
+      // The folder was removed or became unreadable: start over and watch it again once it is back.
+      watcher.on('error', () => {
+        watcher?.close()
+        watcher = null
+        retryLater()
+      })
       refresh()
       return true
     } catch {
       return false
     }
   }
-  // Claude Code may not have run yet, so the folder may not exist.
-  if (!start()) {
+  const retryLater = () => {
+    if (retry) return
     retry = setInterval(() => {
       if (start() && retry) {
         clearInterval(retry)
@@ -75,6 +80,8 @@ export function watchChosenNames(onChange: (names: ChosenName[]) => void): void 
       }
     }, RETRY_MS)
   }
+  // Claude Code may not have run yet, so the folder may not exist.
+  if (!start()) retryLater()
 }
 
 export function stopWatchingChosenNames(): void {

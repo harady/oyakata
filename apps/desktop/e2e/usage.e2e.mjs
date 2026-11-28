@@ -41,6 +41,9 @@ const codex = (state = 'ok') => ({
   windows: state === 'ok' ? [{ label: 'Week', usedPercent: 27, resetsAt: 5 * 1440 * MIN }, { label: '5h', usedPercent: 3, resetsAt: 200 * MIN }] : [],
 })
 writeFileSync(fixture, JSON.stringify([claude, codex()]))
+// Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
+const fakeClaude = join(userData, 'fake-claude.mjs')
+writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true }) + '\\n')\n`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -48,6 +51,7 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: repo, title: 'One', createdAt: Date.now() }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node "${fakeClaude}"` } },
   }),
 )
 
@@ -60,7 +64,7 @@ const check = (name, ok, detail = '') => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {

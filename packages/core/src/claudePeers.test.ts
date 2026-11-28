@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChosenNames, chosenNames, createInitialState, parseClaudePeer, peerNameFor, type AppState } from './index.ts'
+import { applyChosenNames, chosenNames, createInitialState, parseClaudePeer, parseState, peerNameFor, renameSession, type AppState } from './index.ts'
 
 test('a Claude Code session file gives the conversation and the name messages use', () => {
   const file = JSON.stringify({ pid: 4242, sessionId: 'c0ffee', cwd: '/work/app', name: 'app-f4', nameSource: 'derived', updatedAt: 1700 })
@@ -53,4 +53,28 @@ test('applyChosenNames shows the later of /rename and the oyakata command', () =
   assert.equal(next.sessions[0]!.titleSince, 40)
   assert.equal(applyChosenNames(next, [{ sessionId: 'a', name: 'Login fix', since: 40 }]), next)
   assert.equal(applyChosenNames(next, [{ sessionId: 'b', name: 'Newer rename', since: 60 }]).sessions[1]!.title, 'Newer rename')
+})
+
+test('a /rename name stamped again on resume does not undo a later rename in the app', () => {
+  const state: AppState = {
+    ...createInitialState(),
+    sessions: [{ id: 's1', vendor: 'claude', cwd: '/w', title: 'Claude Code - w', createdAt: 1, vendorSessionId: 'a' }],
+  }
+  // /rename A, then `oyakata session rename B`, then the conversation is resumed and A comes with a new time.
+  const a = applyChosenNames(state, [{ sessionId: 'a', name: 'A', since: 10 }])
+  const b = renameSession(a, 's1', 'B', 20)
+  const resumed = applyChosenNames(b, [{ sessionId: 'a', name: 'A', since: 30 }])
+  assert.equal(resumed.sessions[0]!.title, 'B')
+  // After a restart too: what was seen is kept with the state.
+  const reloaded = parseState(JSON.parse(JSON.stringify(b)))!
+  assert.equal(applyChosenNames(reloaded, [{ sessionId: 'a', name: 'A', since: 30 }]).sessions[0]!.title, 'B')
+  // A new /rename still wins.
+  assert.equal(applyChosenNames(b, [{ sessionId: 'a', name: 'C', since: 40 }]).sessions[0]!.title, 'C')
+})
+
+test('names from /rename are cleaned like every other name', () => {
+  const names = chosenNames([file({ name: 'a\nb\u0007' + 'x'.repeat(300), nameSource: 'user', nameSince: 3 })])
+  assert.equal(names[0]!.name.startsWith('a b x'), true)
+  assert.equal(names[0]!.name.length, 200)
+  assert.deepEqual(chosenNames([file({ name: '\u0000', nameSource: 'user', nameSince: 3 })]), [])
 })

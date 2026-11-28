@@ -6,11 +6,14 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import type { AppState, Workbench } from './index.ts'
+import { renameSession, renameWorkbench, type AppState, type Workbench } from './index.ts'
+import { cleanName, NAME_MAX } from './names.ts'
 import { sessionsInLayout } from './layout.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
+/** The app's executable, which the launchers run as Node. Passed this way so no path is written into them. */
+export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
 
 export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string }
 
@@ -19,9 +22,6 @@ export interface CliReply {
   ok: boolean
   message: string
 }
-
-/** Longest name the command accepts, so a runaway argument cannot fill the tab bar. */
-export const CLI_MAX_NAME = 200
 
 export const CLI_HELP = [
   'Usage: oyakata <command>',
@@ -32,7 +32,7 @@ export const CLI_HELP = [
   '                            (the one on screen, if it shows the session)',
   '  help                      Show this help',
   '',
-  'The name can also be given as --name <name>.',
+  `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
 ].join('\n')
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
@@ -44,23 +44,25 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
   }
-  const name = nameFrom(rest)
-  if (name === null) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
-  if (name.length > CLI_MAX_NAME) return { ok: false, message: `oyakata: the name is longer than ${CLI_MAX_NAME} characters` }
+  const raw = nameFrom(rest)
+  if (raw === null) {
+    return { ok: false, message: `oyakata: give the name once, either as words or after --name, as in: oyakata ${target} rename "New name"` }
+  }
+  const name = cleanName(raw)
+  if (!name) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
 }
 
-/** The name from `<name words…>` or `--name <name>` / `--name=<name>`. Null when it is empty. */
+/**
+ * The name from `<name words…>` or `--name <name>` / `--name=<name>`. Null
+ * when both forms are mixed, or --name is given twice, so no part is dropped silently.
+ */
 function nameFrom(rest: string[]): string | null {
-  let words = rest
-  const flag = rest.findIndex((w) => w === '--name' || w.startsWith('--name='))
-  if (flag >= 0) {
-    const word = rest[flag]!
-    words = word === '--name' ? rest.slice(flag + 1, flag + 2) : [word.slice('--name='.length)]
-  }
-  // Line breaks would not fit on a tab.
-  const name = words.join(' ').replace(/\s+/g, ' ').trim()
-  return name ? name : null
+  const flags = rest.filter((w) => w === '--name' || w.startsWith('--name='))
+  if (flags.length === 0) return rest.join(' ')
+  if (flags.length > 1) return null
+  if (rest[0] === '--name') return rest.length === 2 ? rest[1]! : null
+  return rest.length === 1 ? rest[0]!.slice('--name='.length) : null
 }
 
 /**
@@ -78,14 +80,12 @@ export function applyCliRequest(state: AppState, sessionId: string, request: Cli
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {
-    // Later than any earlier `/rename`, so this name stays until the next one.
-    const next = { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, title: request.name, titleSince: now } : s)) }
-    return { state: next, reply: { ok: true, message: `Renamed the session to "${request.name}"` } }
+    // Stamped now: later than any earlier `/rename`, so this name stays until the next one.
+    return { state: renameSession(state, sessionId, request.name, now), reply: { ok: true, message: `Renamed the session to "${request.name}"` } }
   }
   const wb = workbenchForSession(state, sessionId)
   if (!wb) return { state, reply: { ok: false, message: 'oyakata: no workbench shows this session' } }
-  const next = { ...state, workbenches: state.workbenches.map((w) => (w.id === wb.id ? { ...w, name: request.name } : w)) }
-  return { state: next, reply: { ok: true, message: `Renamed the workbench "${wb.name}" to "${request.name}"` } }
+  return { state: renameWorkbench(state, wb.id, request.name), reply: { ok: true, message: `Renamed the workbench "${wb.name}" to "${request.name}"` } }
 }
 
 /**
@@ -122,40 +122,65 @@ req.on('error', (err) => fail('oyakata: cannot reach the app (' + err.message + 
 req.end(body)
 `
 
+/** The file name of `CLI_SCRIPT`, next to the launchers. */
+export const CLI_SCRIPT_NAME = 'oyakata-cli.js'
+
 /**
- * The launcher files for the folder put on each session's PATH: \`oyakata\`
- * for POSIX shells (also Git Bash on Windows) and \`oyakata.cmd\` for Windows
- * shells. \`runtime\` is the app's executable, run as Node through
- * ELECTRON_RUN_AS_NODE; \`script\` is where \`CLI_SCRIPT\` is written.
+ * The launcher files for the folder put on each session's PATH: `oyakata`
+ * for POSIX shells (also Git Bash on Windows) and `oyakata.cmd` for Windows
+ * shells. They run `CLI_SCRIPT_NAME` from their own folder with the app's
+ * executable (`OYAKATA_CLI_RUNTIME`) as Node, through ELECTRON_RUN_AS_NODE.
+ *
+ * No path is written into them: cmd reads a .cmd file in the console's code
+ * page, so a path with, say, Japanese characters written as UTF-8 would not be found.
  */
-export function cliLauncherFiles(runtime: string, script: string, platform: string): { name: string; content: string }[] {
-  const posixPath = (p: string) => (platform === 'win32' ? p.replace(/\\/g, '/') : p)
-  const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+export function cliLauncherFiles(platform: string): { name: string; content: string }[] {
+  const outside = 'oyakata: run this inside a session started by Oyakata'
   const files = [
     {
       name: 'oyakata',
-      content: `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${sq(posixPath(runtime))} ${sq(posixPath(script))} "$@"\n`,
+      content: [
+        '#!/bin/sh',
+        `[ -n "$${CLI_RUNTIME_VAR}" ] || { echo '${outside}' >&2; exit 1; }`,
+        `script="$(dirname "$0")/${CLI_SCRIPT_NAME}"`,
+        // Git Bash: hand the Windows program a Windows path, and turn off path
+        // conversion so a name such as "/docs" reaches it as typed.
+        'if command -v cygpath >/dev/null 2>&1; then script=$(cygpath -w "$script"); fi',
+        `ELECTRON_RUN_AS_NODE=1 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' exec "$${CLI_RUNTIME_VAR}" "$script" "$@"`,
+        '',
+      ].join('\n'),
     },
   ]
   if (platform === 'win32') {
-    // cmd has no escape for a double quote inside quotes; Windows paths cannot contain one.
     files.push({
       name: 'oyakata.cmd',
-      content: `@setlocal\r\n@set ELECTRON_RUN_AS_NODE=1\r\n@"${runtime}" "${script}" %*\r\n`,
+      content: [
+        '@echo off',
+        'setlocal',
+        `if not defined ${CLI_RUNTIME_VAR} (echo ${outside} 1>&2& exit /b 1)`,
+        'set ELECTRON_RUN_AS_NODE=1',
+        `"%${CLI_RUNTIME_VAR}%" "%~dp0${CLI_SCRIPT_NAME}" %*`,
+        '',
+      ].join('\r\n'),
     })
   }
   return files
 }
 
 /**
- * The session's environment with the command added: its two variables, and
- * \`binDir\` first on PATH (Windows spells the key \`Path\`; the existing key is kept).
+ * The session's environment with the command added: its variables, and
+ * `binDir` first on PATH (Windows spells the key `Path`; the existing key is kept).
  */
 export function withCliEnv(
   env: Record<string, string>,
-  input: { sessionId: string; url: string; binDir: string; delimiter: string },
+  input: { sessionId: string; url: string; runtime: string; binDir: string; delimiter: string },
 ): Record<string, string> {
-  const out: Record<string, string> = { ...env, [CLI_SESSION_VAR]: input.sessionId, [CLI_URL_VAR]: input.url }
+  const out: Record<string, string> = {
+    ...env,
+    [CLI_SESSION_VAR]: input.sessionId,
+    [CLI_URL_VAR]: input.url,
+    [CLI_RUNTIME_VAR]: input.runtime,
+  }
   const key = Object.keys(out).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
   const rest = (out[key] ?? '').split(input.delimiter).filter((p) => p && p !== input.binDir)
   out[key] = [input.binDir, ...rest].join(input.delimiter)

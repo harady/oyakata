@@ -10,6 +10,7 @@
 // be understood is skipped.
 
 import type { AppState } from './index.ts'
+import { cleanName } from './names.ts'
 
 export interface ClaudePeer {
   /** Claude Code's conversation ID, the same as a session's vendorSessionId. */
@@ -71,7 +72,8 @@ export function chosenNames(texts: readonly string[]): ChosenName[] {
     if (seen && seen.updatedAt > peer.updatedAt) continue
     const o = JSON.parse(text) as Record<string, unknown>
     const since = typeof o.nameSince === 'number' && Number.isFinite(o.nameSince) ? o.nameSince : 0
-    const chosen = o.nameSource === 'user' && since > 0 ? { sessionId: peer.sessionId, name: peer.name, since } : null
+    const name = cleanName(peer.name)
+    const chosen = o.nameSource === 'user' && since > 0 && name ? { sessionId: peer.sessionId, name, since } : null
     latest.set(peer.sessionId, { updatedAt: peer.updatedAt, chosen })
   }
   return [...latest.values()].flatMap((v) => (v.chosen ? [v.chosen] : []))
@@ -88,9 +90,12 @@ export function applyChosenNames(state: AppState, names: readonly ChosenName[]):
   let changed = false
   const sessions = state.sessions.map((s) => {
     const n = s.vendor === 'claude' && s.vendorSessionId ? byId.get(s.vendorSessionId) : undefined
-    if (!n || n.since <= (s.titleSince ?? 0)) return s
+    // A name already seen is not a new choice: Claude Code may stamp it again when the
+    // conversation is resumed, which must not undo a later rename in the app.
+    if (!n || n.name === s.chosenName) return s
     changed = true
-    return { ...s, title: n.name, titleSince: n.since }
+    if (n.since <= (s.titleSince ?? 0)) return { ...s, chosenName: n.name }
+    return { ...s, title: n.name, titleSince: n.since, chosenName: n.name }
   })
   return changed ? { ...state, sessions } : state
 }

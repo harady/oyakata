@@ -32,6 +32,7 @@ import {
   withCliEnv,
   CLI_SESSION_VAR,
   CLI_URL_VAR,
+  CLI_RUNTIME_VAR,
   type ClaudePeer,
   type ApprovalAnswer,
   type VendorId,
@@ -292,8 +293,9 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
   // Started from a session of another copy of the app: its command must not reach that copy.
   delete env[CLI_SESSION_VAR]
   delete env[CLI_URL_VAR]
+  delete env[CLI_RUNTIME_VAR]
   if (!hookServer || !cliBinDir) return env
-  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(), binDir: cliBinDir, delimiter })
+  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(), runtime: process.execPath, binDir: cliBinDir, delimiter })
 }
 
 function registerIpc(): void {
@@ -645,7 +647,7 @@ app.whenReady().then(async () => {
         return true
       }),
     )
-    cliBinDir = installCli(app.getPath('userData'), process.execPath, process.platform)
+    cliBinDir = installCli(app.getPath('userData'), process.platform)
     onApprovals({
       request: (request) => send('approval:request', request),
       cleared: (id, sessionId) => send('approval:cleared', id, sessionId),

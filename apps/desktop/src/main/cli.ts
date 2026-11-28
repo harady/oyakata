@@ -1,22 +1,22 @@
 // The `oyakata` command inside sessions (see cli.ts in @oyakata/core).
 //
-// The launchers are written to the data folder on every start, so they point
-// at this copy of the app. A request is checked here, then handed to the
-// window, which owns the app state, and its answer goes back to the command.
+// The launchers are written to the data folder on every start. They hold no
+// paths: the app's executable reaches them through the session's environment
+// (see `withCliEnv`). A request is checked here, then handed to the window,
+// which owns the app state, and its answer goes back to the command.
 
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
-import { CLI_SCRIPT, cliLauncherFiles, parseCliArgs, type CliReply, type CliRequest } from '@oyakata/core'
+import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, parseCliArgs, type CliReply, type CliRequest } from '@oyakata/core'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
-export function installCli(userData: string, runtime: string, platform: string): string | null {
+export function installCli(userData: string, platform: string): string | null {
   const dir = join(userData, 'cli')
   try {
     mkdirSync(dir, { recursive: true })
-    const script = join(dir, 'oyakata-cli.js')
-    writeFileSync(script, CLI_SCRIPT, 'utf8')
-    for (const file of cliLauncherFiles(runtime, script, platform)) {
+    writeFileSync(join(dir, CLI_SCRIPT_NAME), CLI_SCRIPT, 'utf8')
+    for (const file of cliLauncherFiles(platform)) {
       const path = join(dir, file.name)
       writeFileSync(path, file.content, 'utf8')
       if (platform !== 'win32') chmodSync(path, 0o755)

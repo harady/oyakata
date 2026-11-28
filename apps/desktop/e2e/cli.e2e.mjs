@@ -16,7 +16,8 @@ import { fileURLToPath } from 'node:url'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+// Japanese in the data folder's name, as in a Windows user name: the launchers must still find their script.
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-日本語-'))
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
@@ -87,6 +88,10 @@ try {
   check('the command renames the workbench on screen', wbRenamed, wbRenamed ? '' : (await terminalText()).slice(-300))
   await page.waitForTimeout(800)
   check('the other workbench keeps its name', saved().workbenches.map((w) => w.name).join(',') === 'Main,Auth', saved().workbenches.map((w) => w.name).join(','))
+
+  // cmd reads oyakata.cmd in the console's code page, which a path written into it would not survive.
+  await run('cmd /c oyakata session rename "From cmd"')
+  check('cmd runs the command from a folder with Japanese in its name', await waitForText(/Renamed the session to "From cmd"/), (await terminalText()).slice(-300))
 
   await run('oyakata session rename')
   check('a missing name is explained', await waitForText(/give the new name/))
