@@ -422,7 +422,7 @@ try {
   check('selecting the user’s own message offers no quote', ownText !== null && (await addToChat.count()) === 0)
   const replyText = await selectLast('.chat-list .md[data-quotable] p')
   check('selecting text in a reply offers Add to chat', replyText !== null && (await addToChat.waitFor({ timeout: 3_000 }).then(() => true, () => false)))
-  await shot('chat-17-quote.png')
+  await shot('chat-20-quote.png')
   await addToChat.click()
   const quoted = await chat.getByRole('textbox').inputValue()
   check('Add to chat puts the text in the box as a quote, after the draft', quoted === `a half-written thought\n\n> ${replyText}\n\n`, JSON.stringify(quoted))
@@ -441,7 +441,7 @@ try {
   const commands = await chat.locator('.chat-user-text').allInnerTexts()
   check('after the command, shown once as sent', commands.filter((c) => c === '/rename docs review').length === 1, commands.join(' | '))
   check('and no card waits for it', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
-  await shot('chat-18-command-output.png')
+  await shot('chat-21-command-output.png')
 
   // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
   await box.fill('Why does this paste fail?')
@@ -454,7 +454,7 @@ try {
   check('it shows its first lines until opened', (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight > el.clientHeight)) === true)
   await pastedCard.click()
   check('and opens in full on a click', (await pastedCard.getAttribute('aria-expanded')) === 'true' && (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)))
-  await shot('chat-19-pasted.png')
+  await shot('chat-22-pasted.png')
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')
