@@ -1,0 +1,38 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { jumpItems, pane, type AppState, type Session, type SessionStatus } from './index.ts'
+
+const session = (id: string, title: string, lastActiveAt: number, extra: Partial<Session> = {}): Session => ({ id, vendor: 'claude', cwd: `/work/${id}-folder`, title, createdAt: 0, lastActiveAt, ...extra })
+
+const state: AppState = {
+  version: 2,
+  sessions: [
+    session('a', 'Fix the login', 10),
+    session('b', 'Write the docs', 30),
+    session('c', 'Refactor api', 20, { vendor: 'codex' }),
+    session('d', 'Idle one', 40),
+    session('e', 'Draft', 50, { draft: true }),
+  ],
+  workbenches: [
+    { id: 'w1', name: 'Main', layout: pane('a') },
+    { id: 'w2', name: 'Docs', layout: pane('b') },
+  ],
+  activeWorkbenchId: 'w1',
+}
+const statuses: Record<string, SessionStatus> = { a: 'running', b: 'waiting', c: 'needs-approval', d: 'running' }
+const statusOf = (id: string) => statuses[id] ?? 'not-started'
+
+test('with nothing typed, what needs the user comes first, then what is done; the idle session in view is left out', () => {
+  const items = jumpItems(state, statusOf, '', 'a')
+  assert.deepEqual(items.map((i) => i.session.id), ['c', 'b', 'd'])
+  assert.deepEqual([items[1]?.workbenchId, items[1]?.workbenchName], ['w2', 'Docs'])
+  assert.equal(items[0]?.workbenchId, null)
+})
+
+test('typing finds sessions by title, agent or folder; title matches first', () => {
+  assert.deepEqual(jumpItems(state, statusOf, 'docs', null).map((i) => i.session.id), ['b'])
+  assert.deepEqual(jumpItems(state, statusOf, 'codex', null).map((i) => i.session.id), ['c'])
+  assert.deepEqual(jumpItems(state, statusOf, 'a-folder', null).map((i) => i.session.id), ['a'])
+  // Drafts are never listed.
+  assert.deepEqual(jumpItems(state, statusOf, 'draft', null), [])
+})

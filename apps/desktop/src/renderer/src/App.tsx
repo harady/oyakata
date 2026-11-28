@@ -12,11 +12,15 @@ import {
   findPane,
   folderName,
   activateTab,
+  closeOtherTabs,
   closeTab,
+  closeTabsBeside,
   cycleTab,
   moveTab,
   paneHolding,
   tabsOf,
+  type JumpItem,
+  type ShortcutId,
   groupSessions,
   DEFAULT_LIST_VIEW,
   isDefaultListView,
@@ -70,10 +74,11 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { MenuItem, MenuList, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage } from './newSession'
 import { AgentMark } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
+import { JumpPalette, ShortcutSheet } from './palettes'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
@@ -133,7 +138,10 @@ export function App() {
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const [showSettings, setShowSettings] = useState(false)
-  useAppShortcuts(() => setShowSettings(true))
+  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
+  // What each keyboard shortcut does now; filled in below once the state is loaded.
+  const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
+  useAppShortcuts(shortcutActions)
 
   // Load once, then save every change (debounced).
   useEffect(() => {
@@ -170,18 +178,21 @@ export function App() {
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
 
-  // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab of the focused pane.
-  const cycleRef = useRef<(step: 1 | -1) => void>(() => {})
+  // Esc in a chat stops the agent while it works. It comes after the chat's own uses of Esc
+  // (closing a picker), which mark the key as taken, and never while a menu is open.
+  const stopRef = useRef<() => boolean>(() => false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || e.metaKey || e.key !== 'Tab') return
-      e.preventDefault()
-      e.stopPropagation()
-      cycleRef.current(e.shiftKey ? -1 : 1)
+      if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return
+      if (!(e.target instanceof Element) || !e.target.closest('.chat')) return
+      if (document.querySelector('.options-menu, .tab-menu, .picker, .plus-menu, .app-menu-pop, .palette-overlay')) return
+      if (stopRef.current()) e.preventDefault()
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
+  const recentTabs = useRef(new Map<string, string[]>()).current
 
   if (!state) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
@@ -191,12 +202,25 @@ export function App() {
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
-  cycleRef.current = (step) => {
+  const cycle = (step: 1 | -1) => {
     const next = cycleTab(wb.layout, focusedId, step)
     const shown = findPane(next, focusedId)?.sessionId
     if (next === wb.layout || !shown) return
     changeLayout((l) => cycleTab(l, focusedId, step))
     setTimeout(() => terminals.focusSession(shown), 0)
+  }
+  // The focused pane's tabs, most recently shown first.
+  const focusedPane = findPane(wb.layout, focusedId)
+  const shownHere = focusedPane?.sessionId ?? null
+  if (shownHere) {
+    const order = recentTabs.get(focusedId) ?? []
+    if (order[0] !== shownHere) recentTabs.set(focusedId, [shownHere, ...order.filter((id) => id !== shownHere)].slice(0, 20))
+  }
+  const shownSession = shownHere ? sessionsById.get(shownHere) : undefined
+  stopRef.current = () => {
+    if (!shownHere || (statuses[shownHere] ?? terminals.statusOf(shownHere)) !== 'working') return false
+    terminals.sendEscape(shownHere)
+    return true
   }
 
   /**
@@ -252,13 +276,12 @@ export function App() {
       setDrag(null)
     },
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
-      let created: string | null = null
-      changeLayout((l) => {
-        const r = splitPane(l, paneId, side)
-        created = r.paneId
-        return r.layout
-      })
-      if (created) setFocusedPaneId(created)
+      // Worked out from the layout on screen, so the new pane is known now and takes the focus
+      // (React may run an update later, which left the focus behind on a split by keys).
+      const r = splitPane(wb.layout, paneId, side)
+      if (r.layout === wb.layout) return
+      changeLayout((l) => (l === wb.layout ? r.layout : splitPane(l, paneId, side).layout))
+      setFocusedPaneId(r.paneId)
     },
     onClose: (paneId: string) => changeLayout((l) => closePane(l, paneId)),
     onActivate: (paneId: string, sessionId: string) => {
@@ -294,11 +317,69 @@ export function App() {
       // The stored conversation is kept, so the restart resumes it with the new options.
       if (restart) terminals.restart(setLaunchOptions(state, session.id, launch).sessions.find((s) => s.id === session.id)!)
     },
+    onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
+    onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
+    canClosePane: panesOf(wb.layout).length > 1,
   }
+
+  /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
+  const jumpTo = (item: JumpItem) => {
+    const id = item.session.id
+    const target = state.workbenches.find((w) => w.id === item.workbenchId) ?? wb
+    const holder = paneHolding(target.layout, id)
+    update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
+    setFocusedPaneId(holder ? holder.id : focusedId)
+    setTimeout(() => terminals.focusSession(id), 0)
+  }
+
+  // What the keyboard shortcuts do here and now (see core's SHORTCUTS and useAppShortcuts).
+  const openChip = (which: 'model' | 'effort' | 'permission') => () => {
+    if (shownSession && !shownSession.draft) window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: shownSession.id, which } }))
+  }
+  for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
+  Object.assign(shortcutActions, {
+    newSession: () => openNew(),
+    jump: () => setOverlay('jump'),
+    shortcuts: () => setOverlay('shortcuts'),
+    settings: () => setShowSettings(true),
+    closeTab: () => {
+      if (!shownSession) return
+      if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
+      else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
+    },
+    closePane: () => {
+      if (paneProps.canClosePane) changeLayout((l) => closePane(l, focusedId))
+    },
+    splitRight: () => paneProps.onSplit(focusedId, 'right'),
+    splitDown: () => paneProps.onSplit(focusedId, 'bottom'),
+    nextTab: () => cycle(1),
+    previousTab: () => cycle(-1),
+    recentTab: () => {
+      const tabs = focusedPane ? tabsOf(focusedPane) : []
+      const back = (recentTabs.get(focusedId) ?? []).find((id) => id !== shownHere && tabs.includes(id))
+      if (back) paneProps.onActivate(focusedId, back)
+    },
+    toggleView: () => {
+      if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor)) {
+        paneProps.onSetView(shownSession, shownSession.view === 'chat' ? 'terminal' : 'chat')
+      }
+    },
+    modelMenu: openChip('model'),
+    effortMenu: openChip('effort'),
+    permissionMenu: openChip('permission'),
+  } satisfies Partial<Record<ShortcutId, () => void>>)
 
   return (
     <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : ''}`}>
-      <TopBar state={state} update={update} showSettings={showSettings} setShowSettings={setShowSettings} onNewSession={() => openNew()} />
+      <TopBar
+        state={state}
+        update={update}
+        showSettings={showSettings}
+        setShowSettings={setShowSettings}
+        onNewSession={() => openNew()}
+        onJump={() => setOverlay('jump')}
+        onShortcuts={() => setOverlay('shortcuts')}
+      />
       <div className="body" style={{ gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <Sidebar
@@ -329,6 +410,10 @@ export function App() {
         </main>
       </div>
       <UsageBar state={state} />
+      {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
+      {overlay === 'jump' && (
+        <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
+      )}
     </div>
   )
 }
@@ -359,6 +444,10 @@ type PaneProps = {
   onSetView: (session: Session, view: SessionView) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
+  onCloseOtherTabs: (paneId: string, sessionId: string) => void
+  onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => void
+  /** Whether a pane can be closed (it is not the only one). */
+  canClosePane: boolean
   onTabDrop: (paneId: string, index: number) => void
 }
 
@@ -387,6 +476,9 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
+        onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
+        onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
+        canClosePane={props.canClosePane}
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onNewHere={() => props.onNewHere(node.id)}
@@ -571,6 +663,8 @@ function TopBar(props: {
   showSettings: boolean
   setShowSettings: (show: boolean) => void
   onNewSession: () => void
+  onJump: () => void
+  onShortcuts: () => void
 }) {
   const { state, update, showSettings, setShowSettings } = props
 
@@ -578,6 +672,8 @@ function TopBar(props: {
     <header className="topbar">
       <AppMenu
         onNewSession={props.onNewSession}
+        onJump={props.onJump}
+        onShortcuts={props.onShortcuts}
         onSettings={() => setShowSettings(true)}
         onCheckForUpdates={() => {
           window.oyakata.checkForUpdates()
@@ -872,12 +968,16 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!at) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setAt(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setAt(null)
+    }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
   }, [at])
@@ -944,17 +1044,30 @@ function TabMenu(props: {
   session: Session
   onView: (view: SessionView) => void
   onCloseTab: () => void
+  /** Closes the pane's other tabs; unset when the pane has no others. */
+  onCloseOthers?: () => void
+  /** Close the tabs to the left or right of this one; unset when there are none there. */
+  onCloseLeft?: () => void
+  onCloseRight?: () => void
+  /** Closes the pane; unset when it is the only one. */
+  onClosePane?: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
   }, [onClose])
@@ -998,7 +1111,11 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        <MenuItem label={t('Close tab')} detail={t('The session keeps running')} onPick={pick(props.onCloseTab)} />
+        <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
+        {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
+        {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
+        {props.onCloseRight && <MenuItem label={t('Close tabs to the right')} onPick={pick(props.onCloseRight)} />}
+        {props.onClosePane && <MenuItem label={t('Close pane')} detail="Ctrl+Shift+W" onPick={pick(props.onClosePane)} />}
       </MenuList>
     </div>
   )
@@ -1078,6 +1195,9 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
+  onCloseOtherTabs: (sessionId: string) => void
+  onCloseTabsBeside: (sessionId: string, side: 'left' | 'right') => void
+  canClosePane: boolean
   onSplit: (side: 'right' | 'bottom') => void
   onClose: () => void
   /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
@@ -1096,6 +1216,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
+  const menuIndex = menuSession ? props.tabs.indexOf(menuSession) : -1
   const { session } = props
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabs.length > 1
@@ -1262,6 +1383,10 @@ function Pane(props: {
                   props.onSetView(menuSession, view)
                 }}
                 onCloseTab={() => props.onCloseTab(menuSession.id)}
+                onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
+                onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
+                onCloseRight={menuIndex >= 0 && menuIndex < props.tabs.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
+                onClosePane={props.canClosePane ? props.onClose : undefined}
                 onClose={closeTabMenu}
               />
             )}

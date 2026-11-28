@@ -137,6 +137,26 @@ export function cycleTab(node: LayoutNode, paneId: string, step: 1 | -1): Layout
   return activateTab(node, paneId, tabs[(at + step + tabs.length) % tabs.length]!)
 }
 
+/** Closes every tab of a pane but one, which it then shows (the sessions keep running). */
+export function closeOtherTabs(node: LayoutNode, paneId: string, keepSessionId: string): LayoutNode {
+  return mapPanes(node, (p) => (p.id === paneId && tabsOf(p).includes(keepSessionId) ? withTabs(p, [keepSessionId], keepSessionId) : p))
+}
+
+/**
+ * Closes the tabs to one side of a tab (the sessions keep running). The pane goes on
+ * showing what it showed, or that tab when the one shown was closed.
+ */
+export function closeTabsBeside(node: LayoutNode, paneId: string, sessionId: string, side: 'left' | 'right'): LayoutNode {
+  return mapPanes(node, (p) => {
+    const tabs = tabsOf(p)
+    const at = tabs.indexOf(sessionId)
+    if (p.id !== paneId || at < 0) return p
+    const kept = side === 'left' ? tabs.slice(at) : tabs.slice(0, at + 1)
+    if (kept.length === tabs.length) return p
+    return withTabs(p, kept, p.sessionId && kept.includes(p.sessionId) ? p.sessionId : sessionId)
+  })
+}
+
 /** Closes a tab (the session keeps running). Closing a pane's last tab closes the pane. */
 export function closeTab(node: LayoutNode, paneId: string, sessionId: string): LayoutNode {
   const p = findPane(node, paneId)
