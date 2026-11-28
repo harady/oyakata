@@ -12,6 +12,7 @@ import {
   chatPastes,
   terminalDropPastes,
   type ChatAttachment,
+  type KeyStep,
   conversationIdFromHook,
   nextStatus,
   planLaunch,
@@ -408,6 +409,44 @@ export function sendEscape(sessionId: string): void {
   entries.get(sessionId)?.term.input('\x1b', true)
 }
 
+/** Time between the steps of an answer, so the agent's selector takes each before the next. */
+const KEY_STEP_MS = 250
+
+/**
+ * Answers an agent's selector (a question, a plan approval) by pressing the keys a person
+ * would, a moment apart. False when the session's terminal is not running.
+ */
+export function typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
+  steps.forEach((step, i) =>
+    setTimeout(() => {
+      if ('raw' in step) e.term.input(step.raw, true)
+      else e.term.paste(step.text)
+    }, i * KEY_STEP_MS),
+  )
+  return true
+}
+
+/** The last lines shown in a session's terminal, as text, to read the choices of a selector. */
+export function screenLines(sessionId: string, count = 40): string[] {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened) return []
+  const buffer = e.term.buffer.active
+  const end = buffer.baseY + e.term.rows
+  const lines: string[] = []
+  // A screen the output has not filled yet ends in blank lines; those are left out.
+  for (let y = Math.max(0, end - count - e.term.rows); y < end; y++) {
+    const line = buffer.getLine(y)
+    const text = line?.translateToString(true) ?? ''
+    // A line the terminal wrapped is joined back to the one it continues.
+    if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
+    else lines.push(text)
+  }
+  while (lines.length && !lines[lines.length - 1]?.trim()) lines.pop()
+  return lines.slice(-count)
+}
+
 /**
  * Stops and starts a session again. It resumes its conversation when one is
  * known; with `fresh`, it starts a new conversation instead (the caller
@@ -466,6 +505,9 @@ export function onStatus(listener: StatusListener): () => void {
 
 function safeFit(e: Entry): void {
   if (!e.opened || e.host.parentElement === pool) return
+  // A terminal behind the chat view is hidden: it keeps its last size, rather than being
+  // squeezed to a few columns, which would make the agent draw its screens that narrow.
+  if (e.host.offsetParent === null) return
   try {
     e.fit.fit()
   } catch {

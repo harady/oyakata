@@ -102,11 +102,46 @@ function endBusy(how) {
   busy = false
   void post('Stop', {})
 }
+// 'ask color' and 'make a plan' put up a selector in the terminal, as Claude Code does for
+// AskUserQuestion and ExitPlanMode, with the hook asked at the same time. The selector takes
+// an option's number; the plan's third choice then takes words and Enter.
+let selector = null
+let planWords = null
+const COLORS = ['Red', 'Blue']
+const PLAN_CHOICES = ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']
+function openSelector(kind, text) {
+  selector = kind
+  appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+  if (kind === 'ask') {
+    process.stdout.write('Which color?\\r\\n❯ 1. Red\\r\\n  2. Blue\\r\\n  3. Type something.\\r\\n')
+    void post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which color do you like?', header: 'Color', options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cool' }], multiSelect: false }] } })
+  } else {
+    process.stdout.write('Would you like to proceed?\\r\\n ❯ 1. ' + PLAN_CHOICES[0] + '\\r\\n   2. ' + PLAN_CHOICES[1] + '\\r\\n   3. ' + PLAN_CHOICES[2] + '\\r\\n')
+    void post('PermissionRequest', { tool_name: 'ExitPlanMode', tool_input: { plan: '# Plan\\n\\n1. Add a greeting\\n2. Check it' } })
+  }
+}
+function closeSelector(words) {
+  selector = null
+  planWords = null
+  say(words)
+  void post('PostToolUse', { tool_name: 'AskUserQuestion' }).then(() => post('Stop', {}))
+}
 process.stdin.on('data', (d) => {
   if (asking && d === '1') {
     asking = false
     say('Decision: answered in the terminal')
     void post('PostToolUse', { tool_name: 'Write' })
+    return
+  }
+  if (selector === 'ask' && /^[1-3]$/.test(d)) return closeSelector('Answered: ' + (COLORS[Number(d) - 1] ?? 'something'))
+  if (selector === 'plan' && planWords === null && /^[1-3]$/.test(d)) {
+    if (d === '3') planWords = ''
+    else closeSelector('Plan: ' + PLAN_CHOICES[Number(d) - 1])
+    return
+  }
+  if (selector === 'plan' && planWords !== null) {
+    if (d === '\\r') return closeSelector('Plan feedback: ' + planWords)
+    planWords += d.replace(/\\x1b\\[20[01]~/g, '')
     return
   }
   if (busy && d === '\\x1b') {
@@ -124,6 +159,10 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    if (text === 'ask color' || text === 'make a plan') {
+      openSelector(text === 'ask color' ? 'ask' : 'plan', text)
+      continue
+    }
     if (text.startsWith('write ')) {
       void ask(text.slice(6))
       continue
@@ -420,6 +459,40 @@ try {
   check('a prompt answered in the terminal leaves the chat', gone)
   await page.waitForTimeout(500)
   check('and the late reply from the app changes nothing', !(await chat.innerText()).includes('Decision for later.md'))
+
+  // The agent's question, answered in the chat: the card shows the options, and Submit
+  // presses the option's number in the terminal's selector.
+  await box.fill('ask color')
+  await box.press('Enter')
+  const question = chat.locator('.question-card')
+  await question.waitFor({ timeout: 15_000 })
+  check('a question shows as a card with its options', (await question.locator('.question-option-label').allInnerTexts()).join(',') === 'Red,Blue')
+  check('Submit waits for an answer', await question.getByRole('button', { name: 'Submit' }).isDisabled())
+  await question.locator('.question-option', { hasText: 'Blue' }).click()
+  await shot('chat-14-question.png')
+  await question.getByRole('button', { name: 'Submit' }).click()
+  check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  // The agent's plan, approved in the chat: the choices are read off the terminal.
+  await box.fill('make a plan')
+  await box.press('Enter')
+  const plan = chat.locator('.plan-card')
+  await plan.waitFor({ timeout: 15_000 })
+  check('the plan shows in the card', (await plan.locator('.plan-text').innerText()).includes('Add a greeting'))
+  await plan.getByRole('button', { name: 'Yes, and use auto mode' }).waitFor({ timeout: 8_000 })
+  const planButtons = await plan.locator('.approval-actions button').allInnerTexts()
+  check('its choices are the ones the terminal shows', planButtons.slice(0, 3).join('|') === 'Yes, and use auto mode|Yes, manually approve edits|Tell Claude what to change', planButtons.join('|'))
+  await shot('chat-15-plan.png')
+  await plan.getByRole('button', { name: 'Tell Claude what to change' }).click()
+  await plan.locator('textarea').fill('Keep it to one step')
+  await plan.getByRole('button', { name: 'Send', exact: true }).click()
+  check('feedback goes back to the agent through the third choice', await chat.getByText('Plan feedback: Keep it to one step').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  await box.fill('make a plan')
+  await box.press('Enter')
+  await plan.getByRole('button', { name: 'Yes, manually approve edits' }).waitFor({ timeout: 15_000 })
+  await plan.getByRole('button', { name: 'Yes, manually approve edits' }).click()
+  check('a choice is pressed by its number', await chat.getByText('Plan: Yes, manually approve edits').waitFor({ timeout: 10_000 }).then(() => true, () => false))
 
   // An image dropped on the chat is attached: a small picture in the box, removable, sent by
   // its path. A pasted screenshot has no file, so the app saves it first.

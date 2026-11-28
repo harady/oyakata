@@ -144,7 +144,12 @@ try {
   check('the pasted image is shown', (await chat.locator('.chat-images img').count()) === 1)
   const all = await chat.innerText()
   check('instructions, the environment and other conversations are left out', !/AGENTS\.md|environment_context|permissions instructions|another conversation/.test(all))
-  const tools = chat.locator('.chat-tool')
+  // The two calls between replies show as one row; it opens to list them.
+  const run = chat.locator('.chat-tool-run')
+  const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
+  check('the calls between two replies are one row saying what they did', runText === '✕ Edited 1 file · Ran 1 command · 1 failed', runText)
+  await run.locator('summary').first().click()
+  const tools = run.locator('.tool-run-calls .chat-tool')
   const shell = (await tools.nth(0).locator('summary').innerText()).replace(/\s+/g, ' ')
   check('a shell call shows its command and that it finished', shell.includes('Shell ls docs') && (await tools.nth(0).getAttribute('class')).includes('done'), shell)
   const edit = (await tools.nth(1).locator('summary').innerText()).replace(/\s+/g, ' ')

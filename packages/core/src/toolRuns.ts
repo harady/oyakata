@@ -52,6 +52,8 @@ const KINDS: Readonly<Record<string, ToolKind>> = {
   Bash: 'run',
   PowerShell: 'run',
   shell: 'run',
+  Shell: 'run',
+  Script: 'run',
   exec_command: 'run',
   apply_patch: 'edit',
   WebFetch: 'fetch',

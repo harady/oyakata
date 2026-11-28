@@ -7,7 +7,14 @@ import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, u
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
+  askAnswered,
+  askAnswerKeys,
   groupToolRuns,
+  isFeedbackChoice,
+  screenChoices,
+  type AskQuestion,
+  type AskSelection,
+  type KeyStep,
   isImageFile,
   summarizeToolRun,
   type ChatToolRun,
@@ -510,6 +517,10 @@ function Composer(props: {
     <div className="composer">
       {approval && !approval.answerInTerminal ? (
         <ApprovalCard request={approval} label={label} onShowTerminal={props.onShowTerminal} />
+      ) : approval?.questions?.length ? (
+        <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label} onShowTerminal={props.onShowTerminal} />
+      ) : approval?.plan !== undefined ? (
+        <PlanCard key={approval.id} sessionId={session.id} plan={approval.plan} label={label} onShowTerminal={props.onShowTerminal} />
       ) : (
         status === 'needs-approval' && (
           <div className="composer-note ask" role="status">
@@ -605,6 +616,141 @@ function Composer(props: {
           ↑
         </button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * The agent's questions, answered from the chat by pressing the keys a person would in
+ * the terminal's selector. The selector stays in the terminal; whichever is answered first
+ * counts, and the card goes once the agent moves on.
+ */
+function QuestionCard(props: { sessionId: string; questions: readonly AskQuestion[]; label: string; onShowTerminal: () => void }) {
+  const { questions } = props
+  const [selections, setSelections] = useState<AskSelection[]>(() => questions.map(() => ({ indices: [] })))
+  const [sent, setSent] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const choose = (qi: number, oi: number) =>
+    setSelections((now) =>
+      now.map((sel, i) => {
+        if (i !== qi) return sel
+        if (!questions[qi]?.multiSelect) return { ...sel, indices: [oi] }
+        return { ...sel, indices: sel.indices.includes(oi) ? sel.indices.filter((x) => x !== oi) : [...sel.indices, oi].sort((a, b) => a - b) }
+      }),
+    )
+  const setOther = (qi: number, other: string) => setSelections((now) => now.map((sel, i) => (i === qi ? { ...sel, other } : sel)))
+  const submit = () => {
+    if (terminals.typeKeys(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
+    else setFailed(true)
+  }
+  return (
+    <div className="approval question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
+      {questions.map((q, qi) => (
+        <fieldset key={qi} className="question">
+          <legend>
+            {q.header && <span className="question-header">{q.header}</span>}
+            <span className="question-text">{q.question}</span>
+            {q.multiSelect && <span className="question-hint">{t('Choose any')}</span>}
+          </legend>
+          <div className="question-options">
+            {q.options.map((o, oi) => {
+              const on = selections[qi]?.indices.includes(oi) ?? false
+              return (
+                <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => choose(qi, oi)}>
+                  <span className="question-option-label">{o.label}</span>
+                  {o.description && <span className="question-option-detail">{o.description}</span>}
+                </button>
+              )
+            })}
+          </div>
+          <input
+            className="question-other"
+            placeholder={t('Something else…')}
+            value={selections[qi]?.other ?? ''}
+            disabled={sent}
+            onChange={(e) => setOther(qi, e.target.value)}
+          />
+        </fieldset>
+      ))}
+      {failed && <div className="composer-note ask">{t('The answer could not be sent. Answer it in the terminal.')}</div>}
+      <div className="approval-actions">
+        <button className="primary" disabled={sent || !askAnswered(questions, selections)} onClick={submit}>
+          {sent ? t('Sent') : t('Submit')}
+        </button>
+        <button className="link approval-terminal" onClick={props.onShowTerminal}>
+          {t('Show terminal')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The agent's plan, approved from the chat. The choices are read off the terminal's
+ * selector, as their wording follows the user's settings; the one that sends the agent
+ * back to planning takes the user's words.
+ */
+function PlanCard(props: { sessionId: string; plan: string; label: string; onShowTerminal: () => void }) {
+  const [choices, setChoices] = useState<{ number: number; label: string }[]>([])
+  const [feedback, setFeedback] = useState<number | null>(null)
+  const [words, setWords] = useState('')
+  const [sent, setSent] = useState(false)
+  useEffect(() => {
+    // The selector appears a moment after the request; look for it for a few seconds.
+    let tries = 0
+    const timer = setInterval(() => {
+      const found = screenChoices(terminals.screenLines(props.sessionId))
+      if (found.length || ++tries > 30) {
+        setChoices(found)
+        clearInterval(timer)
+      }
+    }, 200)
+    return () => clearInterval(timer)
+  }, [props.sessionId])
+  const press = (steps: KeyStep[]) => {
+    if (terminals.typeKeys(props.sessionId, steps)) setSent(true)
+  }
+  return (
+    <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
+      <div className="approval-head">
+        <span className="approval-mark" aria-hidden>
+          ?
+        </span>
+        <span>{t('{agent} has a plan and asks to go ahead', { agent: props.label })}</span>
+      </div>
+      <div className="plan-text">
+        <MessageText text={props.plan} />
+      </div>
+      {feedback !== null ? (
+        <div className="plan-feedback">
+          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <div className="approval-actions">
+            <button className="primary" disabled={sent || !words.trim()} onClick={() => press([{ raw: String(feedback) }, { text: words.trim() }, { raw: '\r' }])}>
+              {t('Send')}
+            </button>
+            <button className="mini" disabled={sent} onClick={() => setFeedback(null)}>
+              {t('Back')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="approval-actions">
+          {choices.length === 0 && <span className="composer-note">{t('Answer it in the terminal.')}</span>}
+          {choices.map((c) => (
+            <button
+              key={c.number}
+              className={c.number === 1 ? 'primary' : 'mini'}
+              disabled={sent}
+              onClick={() => (isFeedbackChoice(c.label) ? setFeedback(c.number) : press([{ raw: String(c.number) }]))}
+            >
+              {c.label}
+            </button>
+          ))}
+          <button className="link approval-terminal" onClick={props.onShowTerminal}>
+            {t('Show terminal')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

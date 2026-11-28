@@ -8,6 +8,8 @@
 // answers in the terminal instead, the app later replies `{}` (no decision),
 // which Claude Code ignores because the prompt is already settled.
 
+import type { AskQuestion } from './agentPrompts.ts'
+import { parseAskQuestions } from './agentPrompts.ts'
 import { toolSummary } from './chat.ts'
 
 /** One of Claude Code's own suggestions, such as "allow this command from now on". */
@@ -28,6 +30,10 @@ export interface ApprovalRequest {
   suggestions: PermissionSuggestion[]
   /** Tools whose prompt is more than a yes or no (a question, a plan), answered in the terminal. */
   answerInTerminal: boolean
+  /** The questions of an AskUserQuestion, which the chat can answer by keys in the terminal. */
+  questions?: AskQuestion[]
+  /** The plan an ExitPlanMode asks to go ahead with, as Markdown. */
+  plan?: string
 }
 
 export type ApprovalAnswer =
@@ -101,6 +107,8 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     detail: detailOf(input),
     suggestions,
     answerInTerminal: TERMINAL_ONLY_TOOLS.has(body.tool_name),
+    ...(body.tool_name === 'AskUserQuestion' ? { questions: parseAskQuestions(input) } : {}),
+    ...(body.tool_name === 'ExitPlanMode' && typeof input.plan === 'string' ? { plan: input.plan } : {}),
   }
 }
 
