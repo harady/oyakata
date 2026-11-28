@@ -94,10 +94,6 @@ button { cursor: pointer; }
 .dev-mark { font-size: 11px; font-weight: 800; color: #fff; background: #b4532a; border-radius: 4px; padding: 1px 6px; margin-left: -8px; }
 .app-version { font-size: 11px; color: var(--muted); margin-left: -8px; font-variant-numeric: tabular-nums; }
 .update-ready { font-size: 12px; font-weight: 700; color: #fff; background: #2f7d4f; border: 0; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
-.layouts { display: flex; gap: 4px; }
-.layout { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 2px 8px; font-size: 12px; }
-.layout:hover { border-color: var(--accent); color: var(--accent); }
-.layouts-label { font-size: 11px; color: var(--muted); align-self: center; margin-right: 2px; }
 
 .body { position: relative; flex: 1; display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
 .sidebar-resizer { position: absolute; top: 0; bottom: 0; width: 6px; z-index: 5; cursor: col-resize; }

@@ -5,7 +5,6 @@ import {
   canHandOffFrom,
   handOffSession,
   newId,
-  arrangeGrid,
   attentionLabel,
   canResume,
   addWorkbench,
@@ -14,7 +13,6 @@ import {
   dropSession,
   findPane,
   folderName,
-  GRID_PRESETS,
   activateTab,
   closeTab,
   cycleTab,
@@ -239,12 +237,7 @@ export function App() {
 
   return (
     <div className={`app ${drag ? 'dragging' : ''}`}>
-      <TopBar
-        state={state}
-        statusOf={(id) => statuses[id] ?? terminals.statusOf(id)}
-        update={update}
-        onSwitch={() => setFocusedPaneId(null)}
-      />
+      <TopBar state={state} update={update} />
       <div className="body" style={{ gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <Sidebar
@@ -498,36 +491,14 @@ function Brand() {
   )
 }
 
-function TopBar(props: {
-  state: AppState
-  statusOf: (sessionId: string) => SessionStatus
-  update: (fn: (s: AppState) => AppState) => void
-  onSwitch: () => void
-}) {
+function TopBar(props: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const { state, update } = props
   const [showSettings, setShowSettings] = useState(false)
-  const wb = activeWorkbench(state)
 
   return (
     <header className="topbar">
       <Brand />
       <span className="topbar-spacer" />
-      <div className="layouts" aria-label="Arrange as a grid">
-        <span className="layouts-label">Arrange</span>
-        {GRID_PRESETS.map((p) => (
-          <button
-            key={`${p.cols}x${p.rows}`}
-            className="layout"
-            title={`Arrange the sessions shown here as ${p.cols}×${p.rows}`}
-            onClick={() => {
-              update((s) => arrangeGrid(s, wb.id, p.cols, p.rows))
-              props.onSwitch()
-            }}
-          >
-            {p.cols}×{p.rows}
-          </button>
-        ))}
-      </div>
       <button className="settings-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
         ⚙ Settings
       </button>

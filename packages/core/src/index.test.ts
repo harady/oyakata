@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   addWorkbench,
-  arrangeGrid,
   createInitialState,
   panesOf,
   parseState,
@@ -57,15 +56,6 @@ test('removing a session clears it from every workbench but keeps the panes', ()
 test('the last workbench cannot be removed', () => {
   const state = createInitialState()
   assert.equal(removeWorkbench(state, state.activeWorkbenchId), state)
-})
-
-test('arranging as a grid keeps the shown sessions in order', () => {
-  let state = createInitialState()
-  for (let i = 0; i < 3; i++) state = addSession(state, { vendor: 'shell', cwd: `/w/${i}` }).state
-  const shown = sessionsInLayout(state.workbenches[0]!.layout)
-  const grid = arrangeGrid(state, state.activeWorkbenchId, 2, 2)
-  assert.deepEqual(panes(grid), [...shown, null])
-  assert.deepEqual(panes(arrangeGrid(state, state.activeWorkbenchId, 2, 1)), shown.slice(0, 2))
 })
 
 test('parseState drops panes that point at unknown sessions', () => {

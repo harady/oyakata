@@ -91,15 +91,6 @@ export interface AppState {
   settings?: AppSettings
 }
 
-/** Quick arrangements offered in the top bar. */
-export const GRID_PRESETS: readonly { cols: number; rows: number }[] = [
-  { cols: 1, rows: 1 },
-  { cols: 2, rows: 1 },
-  { cols: 2, rows: 2 },
-  { cols: 3, rows: 2 },
-  { cols: 4, rows: 2 },
-]
-
 export function createInitialState(): AppState {
   const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1) }
   return { version: 2, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id }
@@ -141,15 +132,6 @@ export function removeWorkbench(state: AppState, id: string): AppState {
 export function setActiveWorkbench(state: AppState, id: string): AppState {
   if (!state.workbenches.some((w) => w.id === id)) return state
   return { ...state, activeWorkbenchId: id }
-}
-
-/**
- * Re-arranges a workbench as an even grid. The sessions it shows keep their
- * order; if the grid has fewer panes, the rest are no longer shown there (they
- * keep running).
- */
-export function arrangeGrid(state: AppState, workbenchId: string, cols: number, rows: number): AppState {
-  return updateLayout(state, workbenchId, (layout) => gridLayout(cols, rows, sessionsInLayout(layout)))
 }
 
 export function addSession(

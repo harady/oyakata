@@ -51,7 +51,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Each pane header has **Split right**, **Split down** and **Close pane**. Closing a pane never stops its session; the session stays in the sidebar. Closing gives the pane's share to the rest and removes splits left with one child.
 - Drag a session from the sidebar, or a pane by its header, onto a pane. The middle shows it there (two panes swap sessions); an edge (the outer quarter) opens a new pane on that side, and a pane dragged out of its place is closed. While dragging, the target half is highlighted.
 - A new session fills the first empty pane, or opens beside the largest pane.
-- The grid buttons in the top bar (**Arrange** 1×1 … 4×2) re-arrange the sessions shown in the workbench as an even grid.
+- Versions up to 0.0.16 had grid buttons in the top bar (**Arrange** 1×1 … 4×2) that re-arranged the sessions shown as an even grid. They were removed in 0.0.17: splitting and dragging cover the same need, and the apps Oyakata follows have no such buttons.
 - State saved by earlier versions (fixed grids) is converted on load. A layout that cannot be read is replaced by an empty two-pane layout; the sessions are kept.
 - `pnpm e2e` drives a build with Playwright, off screen (`OYAKATA_HIDDEN=1`), and checks: an old 2×2 grid was converted, a border drag moves it by the dragged distance, Split down, a sidebar drop on the right edge, a header drop in the middle (swap) and closing two empty panes give the expected trees, every pane keeps its terminal, the window never takes focus, and the layout comes back after a restart.
 
