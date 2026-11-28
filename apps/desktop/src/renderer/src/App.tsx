@@ -95,6 +95,7 @@ export function App() {
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragSource | null>(null)
+  const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
 
   // Load once, then save every change (debounced).
   useEffect(() => {
@@ -178,7 +179,8 @@ export function App() {
         update={update}
         onSwitch={() => setFocusedPaneId(null)}
       />
-      <div className="body">
+      <div className="body" style={{ gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
+        <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <Sidebar
           state={state}
           statuses={statuses}
@@ -269,6 +271,74 @@ function SplitChild(props: { size: number; children: ReactNode }) {
 }
 
 /** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
+// The sidebar's width, a view preference of this window, like the folded projects.
+const SIDEBAR_WIDTH_KEY = 'oyakata.sidebarWidth'
+const SIDEBAR_DEFAULT = 240
+const SIDEBAR_MIN = 180
+const SIDEBAR_MAX = 520
+
+/** Keeps the sidebar between its minimum and the smaller of its maximum and half the window. */
+function clampSidebar(width: number): number {
+  const max = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(window.innerWidth / 2)))
+  return Math.round(Math.min(Math.max(width, SIDEBAR_MIN), max))
+}
+
+function loadSidebarWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
+    return Number.isFinite(n) && n > 0 ? clampSidebar(n) : SIDEBAR_DEFAULT
+  } catch {
+    return SIDEBAR_DEFAULT
+  }
+}
+
+function saveSidebarWidth(width: number): void {
+  try {
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width))
+  } catch {
+    // Only a convenience.
+  }
+}
+
+/** The sidebar's right edge: drag to resize, double-click for the default width. */
+function SidebarResizer(props: { width: number; onChange: (width: number) => void }) {
+  const start = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = props.width
+    let last = startWidth
+    document.body.classList.add('resizing-col')
+    const move = (ev: MouseEvent) => {
+      last = clampSidebar(startWidth + ev.clientX - startX)
+      props.onChange(last)
+    }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      document.body.classList.remove('resizing-col')
+      saveSidebarWidth(last)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  return (
+    <div
+      className="sidebar-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Sidebar width"
+      aria-valuenow={props.width}
+      title="Drag to resize the sidebar. Double-click for the default width."
+      style={{ left: props.width - 3 }}
+      onMouseDown={start}
+      onDoubleClick={() => {
+        props.onChange(SIDEBAR_DEFAULT)
+        saveSidebarWidth(SIDEBAR_DEFAULT)
+      }}
+    />
+  )
+}
+
 function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number) => void }) {
   const horizontal = props.direction === 'row'
   const start = (e: ReactMouseEvent<HTMLDivElement>) => {

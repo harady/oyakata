@@ -133,6 +133,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
   - Escape or a click outside closes a list without changes; opening one closes the other.
 - The sidebar lists sessions grouped by project, the folder they run in (`packages/core/src/projects.ts`, unit tested): newest project first, newest session first inside it. A project folds with a click on its name; a folded project still shows how many of its sessions need approval or are waiting. Its **＋** opens the new session form with that folder chosen. Folders with the same name are shown with their parent folder. Which projects are folded is remembered per window (local storage), not in the saved state.
 - Each session is one line: a strip in its agent's color, the title, and the status in words and a symbol. The agent and the workbenches that show it moved to the tooltip; **×** appears on hover.
+- The sidebar can be resized by dragging its right edge, from 180 px up to half the window (at most 520 px). Double-clicking the edge restores 240 px. The width is remembered per window (local storage). `e2e/layout.e2e.mjs` checks the drag, the maximum, the double-click and that the width comes back after a restart.
 - `e2e/launch.e2e.mjs` checks both chips and their place, the menus opening above and to the left, picking an effort, a permission mode and a model by number key, the restarts' command lines, Escape, and the project group (fold, unfold, ＋).
 
 ## Next, in order
