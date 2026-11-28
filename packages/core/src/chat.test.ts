@@ -110,8 +110,8 @@ test('the chat view is kept per session, for vendors that have one', () => {
   assert.equal(parseState(JSON.parse(JSON.stringify(state)))!.sessions[0]!.view, 'chat')
   state = setSessionView(state, session.id, 'terminal')
   assert.equal('view' in state.sessions[0]!, false)
-  const codex = addSession(state, { vendor: 'codex', cwd: '/w' })
-  assert.equal(setSessionView(codex.state, codex.session.id, 'chat').sessions[1]!.view, undefined)
+  const grok = addSession(state, { vendor: 'grok', cwd: '/w' })
+  assert.equal(setSessionView(grok.state, grok.session.id, 'chat').sessions[1]!.view, undefined)
 })
 
 test('sessions do not inherit a parent Claude Code session', () => {

@@ -33,7 +33,7 @@ function useConversation(session: Session): { items: ChatItem[]; loaded: boolean
   useEffect(() => {
     dispatch({ kind: 'entries', entries: [], reset: true })
     setLoaded(false)
-    // A new Claude Code session has no conversation until its first message; its ID comes with that.
+    // A new session has no conversation until its first message; its ID comes with that.
     if (!vendorSessionId) {
       setLoaded(true)
       return
@@ -43,12 +43,12 @@ function useConversation(session: Session): { items: ChatItem[]; loaded: boolean
       dispatch({ kind: 'entries', entries, reset })
       setLoaded(true)
     })
-    void window.oyakata.watchChat(session.id, vendorSessionId)
+    void window.oyakata.watchChat(session.id, session.vendor, vendorSessionId)
     return () => {
       off()
       window.oyakata.unwatchChat(session.id)
     }
-  }, [session.id, vendorSessionId])
+  }, [session.id, session.vendor, vendorSessionId])
   return { items, loaded }
 }
 

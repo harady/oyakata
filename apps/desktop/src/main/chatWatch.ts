@@ -1,26 +1,34 @@
-// Follows a Claude Code conversation file for the chat view.
+// Follows a vendor's conversation file for the chat view.
 //
-// Claude Code writes `<config dir>/projects/<folder>/<session id>.jsonl`, one
-// JSON object per line, appending as the conversation goes on. The file is
-// only read: opened, read from where the last read stopped, closed. It is
-// found by its session ID in any project folder, so the folder-naming rule
-// does not matter. It may not exist yet when a session has just started.
+// Claude Code writes `<config dir>/projects/<folder>/<session id>.jsonl`;
+// Codex writes `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
+// Both are one JSON object per line, appended as the conversation goes on.
+// The file is only read: opened, read from where the last read stopped,
+// closed. It is found by its session ID, so the folder-naming rules do not
+// matter. It may not exist yet when a session has just started.
 
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { isValidVendorSessionId, parseClaudeTranscriptLine, type ChatEntry } from '@oyakata/core'
+import { isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type ChatEntry } from '@oyakata/core'
 
 const POLL_MS = 600
 /** Read at most this much per poll, so a huge file is shown in steps instead of freezing the app. */
 const CHUNK = 4 * 1024 * 1024
+/** How often a file that does not exist yet is looked for. */
+const LOOK_MS = 2000
+
+export type ChatVendor = 'claude' | 'codex'
 
 interface Watch {
+  vendor: ChatVendor
   vendorSessionId: string
   path: string | null
+  /** When the file was last looked for, so a missing file is not searched for on every poll. */
+  lookedAt: number
   offset: number
-  /** The end of the last read when it stopped in the middle of a line. */
-  partial: string
+  /** The end of the last read when it stopped in the middle of a line, as bytes (a character may be cut). */
+  partial: Buffer
   timer: ReturnType<typeof setInterval>
 }
 
@@ -30,7 +38,7 @@ function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 }
 
-function findTranscript(vendorSessionId: string): string | null {
+function findClaudeTranscript(vendorSessionId: string): string | null {
   const projects = join(claudeConfigDir(), 'projects')
   let folders: string[]
   try {
@@ -45,15 +53,47 @@ function findTranscript(vendorSessionId: string): string | null {
   return null
 }
 
+function list(dir: string): string[] {
+  try {
+    return readdirSync(dir).sort().reverse()
+  } catch {
+    return []
+  }
+}
+
+function findCodexRollout(vendorSessionId: string): string | null {
+  const root = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+  const suffix = `-${vendorSessionId}.jsonl`
+  // Newest day first: a session being watched is usually recent.
+  for (const year of list(root))
+    for (const month of list(join(root, year)))
+      for (const day of list(join(root, year, month))) {
+        const dir = join(root, year, month, day)
+        const name = list(dir).find((n) => n.startsWith('rollout-') && n.endsWith(suffix))
+        if (name) return join(dir, name)
+      }
+  return null
+}
+
+function parseLine(w: Watch, line: string, at: number): ChatEntry[] {
+  if (!line.trim()) return []
+  // A Codex item without an ID of its own is named by where its line starts in the file.
+  return w.vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
+}
+
 /** Reads what was added since the last read. `reset` is true when the file was replaced or shortened. */
 function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
-  if (!w.path) w.path = findTranscript(w.vendorSessionId)
+  if (!w.path && Date.now() - w.lookedAt >= LOOK_MS) {
+    w.lookedAt = Date.now()
+    w.path = w.vendor === 'codex' ? findCodexRollout(w.vendorSessionId) : findClaudeTranscript(w.vendorSessionId)
+  }
   if (!w.path) return { entries: [], reset: false }
   let fd: number
   try {
     fd = openSync(w.path, 'r')
   } catch {
     w.path = null
+    w.lookedAt = 0
     return { entries: [], reset: false }
   }
   try {
@@ -61,18 +101,25 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
     let reset = false
     if (size < w.offset) {
       w.offset = 0
-      w.partial = ''
+      w.partial = Buffer.alloc(0)
       reset = true
     }
     if (size === w.offset) return { entries: [], reset }
     const length = Math.min(size - w.offset, CHUNK)
     const buf = Buffer.alloc(length)
     const read = readSync(fd, buf, 0, length, w.offset)
+    let lineStart = w.offset - w.partial.length
     w.offset += read
-    const text = w.partial + buf.subarray(0, read).toString('utf8')
-    const lines = text.split('\n')
-    w.partial = lines.pop() ?? ''
-    return { entries: lines.flatMap((l) => (l.trim() ? parseClaudeTranscriptLine(l) : [])), reset }
+    const data = Buffer.concat([w.partial, buf.subarray(0, read)])
+    const entries: ChatEntry[] = []
+    let from = 0
+    for (let nl = data.indexOf(0x0a); nl !== -1; nl = data.indexOf(0x0a, from)) {
+      entries.push(...parseLine(w, data.subarray(from, nl).toString('utf8'), lineStart))
+      lineStart += nl + 1 - from
+      from = nl + 1
+    }
+    w.partial = Buffer.from(data.subarray(from))
+    return { entries, reset }
   } finally {
     closeSync(fd)
   }
@@ -84,16 +131,19 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
  */
 export function watchChat(
   sessionId: string,
+  vendor: ChatVendor,
   vendorSessionId: string,
   send: (entries: ChatEntry[], reset: boolean) => void,
 ): boolean {
   unwatchChat(sessionId)
   if (!isValidVendorSessionId(vendorSessionId)) return false
   const w: Watch = {
+    vendor,
     vendorSessionId,
     path: null,
+    lookedAt: 0,
     offset: 0,
-    partial: '',
+    partial: Buffer.alloc(0),
     timer: setInterval(() => tick(), POLL_MS),
   }
   const tick = () => {

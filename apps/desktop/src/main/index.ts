@@ -280,9 +280,9 @@ function registerIpc(): void {
   })
 
   // The chat view follows the vendor's own conversation file, read only.
-  ipcMain.handle('chat:watch', (_e, sessionId: string, vendorSessionId: unknown) =>
-    typeof sessionId === 'string' && typeof vendorSessionId === 'string'
-      ? watchChat(sessionId, vendorSessionId, (entries, reset) => send('chat:entries', sessionId, entries, reset))
+  ipcMain.handle('chat:watch', (_e, sessionId: string, vendor: unknown, vendorSessionId: unknown) =>
+    typeof sessionId === 'string' && (vendor === 'claude' || vendor === 'codex') && typeof vendorSessionId === 'string'
+      ? watchChat(sessionId, vendor, vendorSessionId, (entries, reset) => send('chat:entries', sessionId, entries, reset))
       : false,
   )
   ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))

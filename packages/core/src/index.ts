@@ -47,6 +47,7 @@ export type SessionView = 'terminal' | 'chat'
 
 export * from './status.ts'
 export * from './chat.ts'
+export * from './codexChat.ts'
 export * from './approval.ts'
 export * from './claudeHooks.ts'
 export * from './codexHooks.ts'
@@ -172,9 +173,9 @@ export function renameSession(state: AppState, id: string, title: string): AppSt
   return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title: trimmed } : s)) }
 }
 
-/** Vendors whose conversation can be shown as a chat. Claude Code first; the others follow. */
+/** Vendors whose conversation can be shown as a chat. Claude Code and Codex; the others follow. */
 export function hasChatView(vendor: VendorId): boolean {
-  return vendor === 'claude'
+  return vendor === 'claude' || vendor === 'codex'
 }
 
 /** Shows a session as a chat or as its terminal. Both are views of the same running agent. */

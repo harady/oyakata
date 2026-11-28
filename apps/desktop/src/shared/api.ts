@@ -86,7 +86,8 @@ export interface OyakataApi {
   /** Lets the window frame and native controls follow the Theme setting. */
   setTheme(theme: 'system' | 'light' | 'dark'): void
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
-  watchChat(sessionId: string, vendorSessionId: string): Promise<boolean>
+  /** Follows a Claude Code or Codex conversation file. */
+  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string): Promise<boolean>
   unwatchChat(sessionId: string): void
   /** New chat entries; `reset` means start over with these (the first read, or the file was replaced). */
   onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean) => void): () => void

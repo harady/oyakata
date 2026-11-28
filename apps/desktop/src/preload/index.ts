@@ -26,7 +26,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('usage:changed', handler)
   },
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
-  watchChat: (sessionId, vendorSessionId) => ipcRenderer.invoke('chat:watch', sessionId, vendorSessionId),
+  watchChat: (sessionId, vendor, vendorSessionId) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
   onChatEntries: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean) => listener(id, entries, reset)

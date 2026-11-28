@@ -1,0 +1,90 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { codexToolSummary, hasChatView, isCodexInjected, parseCodexRolloutLine, reduceChat } from './index.ts'
+
+const item = (payload: object) => JSON.stringify({ timestamp: '2026-01-01T00:00:00Z', type: 'response_item', payload })
+const read = (...lines: string[]) => reduceChat([], lines.flatMap((l, i) => parseCodexRolloutLine(l, `@${i}`)))
+
+test('Codex has a chat view', () => {
+  assert.equal(hasChatView('codex'), true)
+  assert.equal(hasChatView('grok'), false)
+})
+
+test('user and assistant messages, without the text Codex adds', () => {
+  const items = read(
+    JSON.stringify({ type: 'session_meta', payload: { id: 'x', cwd: '/w' } }),
+    item({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '<permissions instructions>…' }] }),
+    item({
+      type: 'message',
+      role: 'user',
+      content: [
+        { type: 'input_text', text: '# AGENTS.md instructions for /w\n\n<INSTRUCTIONS>…</INSTRUCTIONS>' },
+        { type: 'input_text', text: '<environment_context>\n  <cwd>/w</cwd>\n</environment_context>' },
+      ],
+    }),
+    item({
+      type: 'message',
+      id: 'u1',
+      role: 'user',
+      content: [
+        { type: 'input_text', text: '<image name=[Image #1] path="a.png">' },
+        { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0K' },
+        { type: 'input_text', text: '</image>' },
+        { type: 'input_text', text: 'What is in this picture?' },
+      ],
+    }),
+    item({ type: 'reasoning', id: 'r1', summary: [], encrypted_content: 'zzz' }),
+    item({ type: 'message', id: 'a1', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'A **cat**.' }] }),
+  )
+  assert.deepEqual(items, [
+    { kind: 'user', id: 'u1', text: 'What is in this picture?', images: ['data:image/png;base64,iVBORw0K'] },
+    { kind: 'text', id: 'a1', text: 'A **cat**.' },
+  ])
+})
+
+test('a message the user wrote in tags is kept unless it is wholly one tag', () => {
+  assert.equal(isCodexInjected('<turn_aborted>\nThe user interrupted.\n</turn_aborted>'), true)
+  assert.equal(isCodexInjected('<b>bold</b> is HTML'), false)
+  assert.equal(isCodexInjected('Fix the <div> layout'), false)
+})
+
+test('tool calls get their output, matched by call ID', () => {
+  const items = read(
+    item({ type: 'function_call', name: 'shell_command', arguments: '{"command":"git status","workdir":"/w"}', call_id: 'c1' }),
+    item({ type: 'function_call_output', call_id: 'c1', output: 'Exit code: 0\nWall time: 0.1 seconds\nOutput:\nclean' }),
+    item({ type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch\n*** Update File: src/a.ts\n@@\n-x\n+y\n*** End Patch', call_id: 'c2' }),
+    item({ type: 'custom_tool_call_output', call_id: 'c2', output: [{ type: 'input_text', text: 'Exit code: 1\nOutput:\n\u001b[31mfailed\u001b[0m' }] }),
+  )
+  assert.deepEqual(items, [
+    { kind: 'tool', id: 'c1', name: 'Shell', summary: 'git status', result: 'Exit code: 0\nWall time: 0.1 seconds\nOutput:\nclean', isError: false },
+    { kind: 'tool', id: 'c2', name: 'Edit', summary: 'src/a.ts', result: 'Exit code: 1\nOutput:\nfailed', isError: true },
+  ])
+})
+
+test('code mode scripts are named by the tool they call', () => {
+  assert.deepEqual(codexToolSummary('exec', 'const r = await tools.shell_command({"command":"ls -la\\nwc"})'), { name: 'Shell', summary: 'ls -la' })
+  assert.deepEqual(codexToolSummary('exec', 'text(await tools.image_gen__imagegen({prompt: "x"}))'), { name: 'Image generation', summary: 'x' })
+  assert.deepEqual(codexToolSummary('shell', '{"command":["bash","-lc","npm test"]}'), { name: 'Shell', summary: 'npm test' })
+  assert.deepEqual(codexToolSummary('exec', "await tools.mcp__node_repl__js({code: 'x', title: 'Check files'})"), { name: 'node_repl js', summary: 'Check files' })
+  assert.deepEqual(codexToolSummary('view_image', '{"path":"/w/a.png"}'), { name: 'View image', summary: '/w/a.png' })
+})
+
+test('web searches and interruptions', () => {
+  const items = read(
+    item({ type: 'web_search_call', id: 'ws1', status: 'completed', action: { type: 'search', query: 'node streams' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 't1', reason: 'interrupted' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'agent_message', message: 'shown once, from the response item' } }),
+  )
+  assert.deepEqual(items, [
+    { kind: 'tool', id: 'ws1', name: 'Web search', summary: 'node streams', result: 'node streams', isError: false },
+    { kind: 'notice', id: 't1', text: 'Interrupted' },
+  ])
+})
+
+test('a line read twice is shown once, and broken lines are skipped', () => {
+  const line = item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] })
+  const once = parseCodexRolloutLine(line, '@10')
+  assert.equal(reduceChat(reduceChat([], once), parseCodexRolloutLine(line, '@10')).length, 1)
+  assert.deepEqual(parseCodexRolloutLine('{not json'), [])
+  assert.deepEqual(parseCodexRolloutLine(item({ type: 'message', role: 'user', content: 'odd' })), [])
+})

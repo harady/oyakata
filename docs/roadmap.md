@@ -165,11 +165,19 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Grok Build and Antigravity offer no way to read usage yet, so they are not in the bar.
 - Reading and formatting are in `packages/core/src/usage.ts` (unit tested); the main process side is `apps/desktop/src/main/usage.ts`. `e2e/usage.e2e.mjs` checks the bar, the list, Used and Left, a signed-out vendor and a narrow bar, from a fixture (`OYAKATA_USAGE_FIXTURE`), so no real account is read.
 
+## Done (chat view for Codex)
+
+- A Codex pane has the same **Terminal | Chat** switch as a Claude Code pane. As there, both are views of the same running `codex`, and a message from the chat is pasted into its terminal.
+- The chat reads the conversation file Codex itself writes (`<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`), read only, found by the conversation ID the app already learns for resuming. A new session's file appears with its first message, and the chat fills in from then on.
+- Shown: the user's messages and pasted images, Codex's answers as Markdown, tool calls as one line each that open to their output (shell commands, patches by file, web searches, image generation, MCP tools as "server tool"; in Codex's code mode, the tool the script calls), and interruptions. Left out: the developer and permission instructions, the project's AGENTS.md, the environment block and the image wrappers Codex adds to a turn, and its encrypted reasoning.
+- Reading is in `packages/core/src/codexChat.ts` (unit tested). The file reader (`chatWatch.ts`) now keeps a cut line as bytes, so a character split across two reads is no longer garbled, and looks for a file that does not exist yet every two seconds instead of on every poll.
+- `e2e/codex-chat.e2e.mjs` runs a stand-in that writes a Codex conversation file and answers in its terminal. Also checked once by hand against the real Codex: a fresh session, written to from the chat, answered and was shown about five seconds later.
+- Codex's approval prompts are answered in the terminal for now; the chat says so and offers **Show terminal**.
+
 ## Next, in order
 
-1. **Chat view for Codex**, through its own session files or `codex app-server`.
-2. **Handoff between vendors** (req 7).
-3. **Code signing** for the installer, before inviting other users.
+1. **Handoff between vendors** (req 7).
+2. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 
