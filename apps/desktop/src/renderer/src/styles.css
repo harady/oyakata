@@ -268,9 +268,19 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .chat-user-text { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
+/* Text pasted beside typed words: a card with its first lines, opened in full on a click. */
+.chat-pasted { display: flex; flex-direction: column; gap: 4px; width: min(85%, 420px); padding: 7px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.chat-pasted.open { width: 85%; cursor: default; }
+.chat-pasted-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.chat-pasted-tag { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; text-transform: uppercase; letter-spacing: .04em; }
+.chat-pasted-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; color: var(--muted); }
+.chat-pasted.open .chat-pasted-text { display: block; color: var(--ink); font-size: inherit; }
 .chat-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .chat-images img { max-width: 220px; max-height: 160px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
 .chat-notice { color: var(--muted); font-size: 12px; text-align: center; margin: 0; }
+/* What a command such as /rename printed: a small fixed-width line, not a reply. */
+.chat-command-output { margin-top: 0; margin-bottom: 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-command-output.error { color: var(--ask); }
 .md { line-height: var(--chat-leading, 1.6); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

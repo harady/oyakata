@@ -352,6 +352,21 @@ function ToolRunRow(props: { run: ChatToolRun }) {
   )
 }
 
+/** Text pasted into a message beside typed words: a card marked Pasted, its first lines until opened. */
+function PastedText(props: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const lines = props.text.split('\n').length
+  return (
+    <button type="button" className={`chat-pasted${open ? ' open' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <span className="chat-pasted-head">
+        <span className="chat-pasted-tag">{t('Pasted')}</span>
+        {lines > 1 && <span className="chat-pasted-lines">{t('{n} lines', { n: lines })}</span>}
+      </span>
+      <span className="chat-pasted-text">{props.text}</span>
+    </button>
+  )
+}
+
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   switch (item.kind) {
@@ -365,7 +380,9 @@ function ChatMessage(props: { item: ChatItem }) {
               ))}
             </div>
           )}
-          {item.text && <div className="chat-user-text">{item.text}</div>}
+          {item.parts
+            ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text">{part.text}</div>))
+            : item.text && <div className="chat-user-text">{item.text}</div>}
         </div>
       )
     case 'text':
@@ -374,6 +391,9 @@ function ChatMessage(props: { item: ChatItem }) {
       return <ToolRow tool={item} />
     case 'notice':
       return <p className="chat-notice">— {t(item.text)} —</p>
+    case 'command-output':
+      // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
+      return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.text}</pre>
   }
 }
 

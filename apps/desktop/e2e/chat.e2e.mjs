@@ -179,6 +179,25 @@ process.stdin.on('data', (d) => {
       setTimeout(() => void post('Stop', {}), 300)
       continue
     }
+    // '/rename <name>' runs in the agent itself; newer Claude Code records the command and
+    // what it printed as two system lines, and no turn starts.
+    if (text.startsWith('/rename ')) {
+      const name = text.slice(8)
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/rename</command-name>\\n            <command-message>rename</command-message>\\n            <command-args>' + name + '</command-args>' })
+      line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, content: '<local-command-stdout>Session renamed to: ' + name + '</local-command-stdout>' })
+      continue
+    }
+    // A message with text pasted into it, recorded with Claude Code's paste tags, and then a
+    // background task's notification, which Claude Code records as a turn of its own.
+    if (text === 'Why does this paste fail?') {
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      const pasted = '<pasted_content id="4a50">\\nError: x\\n  at one\\n  at two\\n  at three\\n</pasted_content id="4a50">\\n'
+      line({ type: 'user', uuid: 'u' + ++n, origin: { kind: 'human' }, message: { role: 'user', content: text + '\\n\\n' + pasted } })
+      line({ type: 'user', uuid: 'n' + ++n, origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\\n<task-id>b1</task-id>\\n<status>completed</status>\\n</task-notification>' } })
+      say('It fails at one.')
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -413,6 +432,29 @@ try {
   check('without sending, and with the cursor at the end of the box', cursorAtEnd)
   check('and the offer goes', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').fill('')
+
+  // A command the agent runs itself shows in the conversation, with what it printed.
+  await box.fill('/rename docs review')
+  await box.press('Enter')
+  const renamed = chat.locator('.chat-command-output', { hasText: 'Session renamed to: docs review' })
+  check('a command’s printed result is shown in the conversation', await renamed.waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  const commands = await chat.locator('.chat-user-text').allInnerTexts()
+  check('after the command, shown once as sent', commands.filter((c) => c === '/rename docs review').length === 1, commands.join(' | '))
+  check('and no card waits for it', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  await shot('chat-18-command-output.png')
+
+  // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
+  await box.fill('Why does this paste fail?')
+  await box.press('Enter')
+  await chat.getByText('It fails at one.').waitFor({ timeout: 10_000 })
+  const conversation = await chat.locator('.chat-list').innerText()
+  check('no tag meant for the agent shows in the conversation', !/pasted_content|task-notification/.test(conversation), conversation.slice(-300))
+  const pastedCard = chat.locator('.chat-pasted')
+  check('pasted text is a card marked Pasted, apart from the typed words', (await pastedCard.locator('.chat-pasted-tag').innerText()).toLowerCase() === 'pasted' && (await chat.locator('.chat-user-text', { hasText: /^Why does this paste fail\?$/ }).count()) === 1)
+  check('it shows its first lines until opened', (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight > el.clientHeight)) === true)
+  await pastedCard.click()
+  check('and opens in full on a click', (await pastedCard.getAttribute('aria-expanded')) === 'true' && (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)))
+  await shot('chat-19-pasted.png')
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')

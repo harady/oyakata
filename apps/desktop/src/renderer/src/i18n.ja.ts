@@ -198,6 +198,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Copy code': 'コードをコピー',
   Copied: 'コピーしました',
   'Add to chat': 'チャットに追加',
+  Pasted: '貼り付け',
+  '{n} lines': '{n} 行',
   Queued: '順番待ち',
   'Sending…': '送信中…',
   'Drop to attach': 'ここに落とすと添付します',

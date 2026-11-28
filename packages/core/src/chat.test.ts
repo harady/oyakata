@@ -52,7 +52,9 @@ test('subagents, bookkeeping and injected text are left out', () => {
     { type: 'user', uuid: 'm', isMeta: true, message: { content: 'meta' } },
     { type: 'attachment', uuid: 'x' },
     { type: 'user', uuid: 'r', message: { content: [{ type: 'text', text: '<system-reminder>be nice</system-reminder>' }] } },
-    { type: 'user', uuid: 'o', message: { content: '<local-command-stdout>ok</local-command-stdout>' } },
+    { type: 'user', uuid: 'o', message: { content: '<local-command-stdout></local-command-stdout>' } },
+    { type: 'system', uuid: 'e', subtype: 'local_command', content: '<local-command-stdout>  </local-command-stdout>' },
+    { type: 'system', uuid: 'h', subtype: 'stop_hook_summary', content: 'hooks ran' },
   )
   assert.deepEqual(items, [])
   assert.deepEqual(parseClaudeTranscriptLine('not json'), [])
@@ -68,6 +70,66 @@ test('slash commands and interruptions read as what happened', () => {
     { kind: 'user', id: 'c', text: '/model opus', images: [] },
     { kind: 'notice', id: 'i', text: 'Interrupted' },
   ])
+})
+
+test('a command the agent runs itself shows with what it printed, as recorded by newer and older versions', () => {
+  // Newer: the command and its result are system lines.
+  const newer = read(
+    { type: 'system', uuid: 'c', subtype: 'local_command', content: '<command-name>/rename</command-name>\n            <command-message>rename</command-message>\n            <command-args>docs review</command-args>' },
+    { type: 'system', uuid: 'o', subtype: 'local_command', content: '<local-command-stdout>Session renamed to: docs review</local-command-stdout>' },
+  )
+  assert.deepEqual(newer, [
+    { kind: 'user', id: 'c', text: '/rename docs review', images: [] },
+    { kind: 'command-output', id: 'o', text: 'Session renamed to: docs review', isError: false },
+  ])
+  // Older: user turns, after a caveat line that is left out.
+  const older = read(
+    { type: 'user', uuid: 'k', isMeta: true, message: { content: '<local-command-caveat>Caveat: …</local-command-caveat>' } },
+    { type: 'user', uuid: 'c', message: { content: '<command-name>/model</command-name>\n<command-args>opus</command-args>' } },
+    { type: 'user', uuid: 'o', message: { content: '<local-command-stdout>Set model to \x1b[1mopus\x1b[22m</local-command-stdout>' } },
+    { type: 'user', uuid: 'e', message: { content: '<local-command-stderr>Unknown model: x</local-command-stderr>' } },
+  )
+  assert.deepEqual(older, [
+    { kind: 'user', id: 'c', text: '/model opus', images: [] },
+    { kind: 'command-output', id: 'o', text: 'Set model to opus', isError: false },
+    { kind: 'command-output', id: 'e', text: 'Unknown model: x', isError: true },
+  ])
+})
+
+test('text pasted into the prompt is shown without its tags, apart from what was typed around it', () => {
+  const paste = (id: string, text: string) => `<pasted_content id="${id}">\n${text}\n</pasted_content id="${id}">\n`
+  const items = read(
+    // All one paste, as a message sent from the chat's box: plain text.
+    { type: 'user', uuid: 'a', origin: { kind: 'human' }, message: { role: 'user', content: `\n\n${paste('d92b', 'line one\nline two')}` } },
+    // Typed words around a paste: parts.
+    { type: 'user', uuid: 'b', message: { role: 'user', content: [{ type: 'text', text: `Why does this fail?\n\n${paste('4a50', 'Error: x\n  at y')}Any idea?` }] } },
+    // A queued message, recorded as an attachment.
+    { type: 'attachment', uuid: 'c', attachment: { type: 'queued_command', prompt: paste('fec7', 'later'), commandMode: 'prompt', origin: { kind: 'human' } } },
+  )
+  assert.deepEqual(items, [
+    { kind: 'user', id: 'a', text: 'line one\nline two', images: [] },
+    {
+      kind: 'user',
+      id: 'b',
+      text: 'Why does this fail?\n\nError: x\n  at y\n\nAny idea?',
+      images: [],
+      parts: [
+        { text: 'Why does this fail?', pasted: false },
+        { text: 'Error: x\n  at y', pasted: true },
+        { text: 'Any idea?', pasted: false },
+      ],
+    },
+    { kind: 'user', id: 'c', text: 'later', images: [] },
+  ])
+})
+
+test('turns Claude Code starts itself, such as task notifications, are not shown as the user’s', () => {
+  const items = read(
+    { type: 'user', uuid: 'n', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>' } },
+    { type: 'user', uuid: 's', origin: { kind: 'task-notification', subkind: 'scheduled-trigger' }, message: { role: 'user', content: '<scheduled-task name="patrol">\nThis is an automated run.\n</scheduled-task>' } },
+    { type: 'user', uuid: 'h', origin: { kind: 'human' }, message: { role: 'user', content: 'Mine' } },
+  )
+  assert.deepEqual(items, [{ kind: 'user', id: 'h', text: 'Mine', images: [] }])
 })
 
 test('pasted images are shown; anything that is not a plain image is dropped', () => {

@@ -18,6 +18,16 @@ export interface ChatUser {
   text: string
   /** Pasted images as data URLs. */
   images: string[]
+  /**
+   * The message in parts, when text was pasted into it beside what was typed. Unset when it
+   * is all typed, or all one paste (as a message sent from the chat's box is).
+   */
+  parts?: ChatUserPart[]
+}
+/** Typed or pasted text in a user's message. */
+export interface ChatUserPart {
+  text: string
+  pasted: boolean
 }
 export interface ChatText {
   kind: 'text'
@@ -49,7 +59,17 @@ export interface ChatNotice {
   id: string
   text: string
 }
-export type ChatItem = ChatUser | ChatText | ChatTool | ChatNotice
+/**
+ * What a command the agent runs itself printed, such as "/rename": not the agent's
+ * reply, but the only sign the command was taken.
+ */
+export interface ChatCommandOutput {
+  kind: 'command-output'
+  id: string
+  text: string
+  isError: boolean
+}
+export type ChatItem = ChatUser | ChatText | ChatTool | ChatNotice | ChatCommandOutput
 
 /** A tool result, which updates the tool call it belongs to. */
 export interface ChatToolResult {
@@ -96,12 +116,58 @@ function slashCommand(text: string): string | null {
   return args ? `${name} ${args}` : name
 }
 
+const COMMAND_OUTPUT = /^\s*<local-command-(stdout|stderr)>([\s\S]*?)<\/local-command-\1>\s*$/
+const ANSI_STYLE = /\x1b\[[0-9;?]*[A-Za-z]/g
+
+/**
+ * A command's printed result, which Claude Code records wrapped in local-command tags.
+ * Undefined when the text is not one; null when the command printed nothing.
+ */
+function commandOutput(id: string, text: string): ChatCommandOutput | null | undefined {
+  const match = COMMAND_OUTPUT.exec(text)
+  if (!match) return undefined
+  const output = (match[2] ?? '').replace(ANSI_STYLE, '').trim()
+  return output ? { kind: 'command-output', id, text: truncate(output, TOOL_RESULT_LIMIT), isError: match[1] === 'stderr' } : null
+}
+
+/**
+ * Text pasted into Claude Code's prompt, which it wraps for the model in a tag with a
+ * four-character ID; the tag is not meant to be seen.
+ */
+const PASTED = /<pasted_content id="([0-9a-f]{4})">\n?([\s\S]*?)\n?<\/pasted_content id="\1">\n?/g
+
+/** A message's typed and pasted parts, without the tags around what was pasted. */
+export function pastedParts(text: string): ChatUserPart[] {
+  const parts: ChatUserPart[] = []
+  const typed = (t: string) => {
+    if (t.trim()) parts.push({ text: t.trim(), pasted: false })
+  }
+  let at = 0
+  for (const m of text.matchAll(PASTED)) {
+    typed(text.slice(at, m.index))
+    if (m[2]?.trim()) parts.push({ text: m[2], pasted: true })
+    at = m.index + m[0].length
+  }
+  typed(text.slice(at))
+  return parts
+}
+
+/** A user's message: its text without paste tags, and its parts when typed and pasted text mix. */
+function userMessage(id: string, text: string, images: string[]): ChatUser {
+  if (!text.includes('<pasted_content id="')) return { kind: 'user', id, text, images }
+  const parts = pastedParts(text)
+  const plain = parts.map((p) => p.text).join('\n\n')
+  return parts.length > 1 ? { kind: 'user', id, text: plain, images, parts } : { kind: 'user', id, text: plain, images }
+}
+
 function userText(id: string, text: string): ChatEntry | null {
+  const output = commandOutput(id, text)
+  if (output !== undefined) return output
   if (!text.trim() || isInjected(text)) return null
   const command = slashCommand(text)
   if (command) return { kind: 'user', id, text: command, images: [] }
   if (/^\[Request interrupted by user[^\]]*\]$/.test(text.trim())) return { kind: 'notice', id, text: 'Interrupted' }
-  return { kind: 'user', id, text, images: [] }
+  return userMessage(id, text, [])
 }
 
 function imageUrl(block: Block): string | null {
@@ -183,7 +249,7 @@ function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
   if (texts.length || images.length) {
     const first = userText(uuid, texts.join('\n\n'))
     if (first?.kind === 'notice') out.unshift(first)
-    else out.unshift({ kind: 'user', id: uuid, text: first?.kind === 'user' ? first.text : '', images })
+    else out.unshift(first?.kind === 'user' ? { ...first, images } : { kind: 'user', id: uuid, text: '', images })
   }
   return out
 }
@@ -225,13 +291,25 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   if (entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return []
   const type = entry.type
   if (type === 'attachment') return queuedPrompt(entry)
+  const uuid = str(entry.uuid) || 'line'
+  // Newer Claude Code records a command it runs itself (/rename, /model, …) and what the
+  // command printed as two system lines; older versions recorded them as user turns.
+  if (type === 'system' && entry.subtype === 'local_command') {
+    const e = userText(uuid, str(entry.content))
+    return e ? [e] : []
+  }
   if (type !== 'user' && type !== 'assistant') return []
   const message = entry.message as { content?: unknown } | undefined
-  const uuid = str(entry.uuid) || 'line'
   const content = message?.content
   const out: ChatEntry[] = []
 
   if (type === 'user') {
+    // A turn Claude Code started itself (a background task's or a scheduled task's
+    // notification) is not the user's words; only the tool results it may carry are read.
+    const origin = (entry.origin as { kind?: unknown } | undefined)?.kind
+    if (origin !== undefined && origin !== 'human') {
+      return Array.isArray(content) ? userBlocks(uuid, content as Block[]).filter((e) => e.kind === 'tool-result') : []
+    }
     if (typeof content === 'string') {
       const e = userText(uuid, content)
       return e ? [e] : []
