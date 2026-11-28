@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { ApprovalRequest, ChatEntry, VendorUsage } from '@oyakata/core'
-import type { AgentEvent, OyakataApi, UpdateStatus } from '../shared/api'
+import type { AgentEvent, KeepAwakeStatus, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -17,6 +17,13 @@ const api: OyakataApi = {
   checkForUpdates: () => ipcRenderer.send('update:check'),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),
+  setKeepAwake: (mode) => ipcRenderer.send('awake:mode', mode),
+  keepAwakeStatus: () => ipcRenderer.invoke('awake:status'),
+  onKeepAwakeStatus: (listener) => {
+    const handler = (_e: IpcRendererEvent, status: KeepAwakeStatus) => listener(status)
+    ipcRenderer.on('awake:status', handler)
+    return () => ipcRenderer.removeListener('awake:status', handler)
+  },
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),

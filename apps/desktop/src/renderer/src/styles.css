@@ -415,6 +415,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .usage-win.stale, .usage-row.stale { opacity: .55; }
 .usage-win-label { color: var(--muted); }
 .usage-note { color: var(--muted); font-style: italic; }
+.usage-bar > .chip-wrap { margin-left: auto; }
+.options-chip.keep-awake { font-size: 11px; padding: 1px 6px; }
+.options-chip.keep-awake.active { color: var(--ink); }
 .usage-meter { position: relative; display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .usage-meter.small { width: 34px; height: 5px; }
 .usage-meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--agent, var(--accent)); }

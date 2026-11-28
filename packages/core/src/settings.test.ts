@@ -15,7 +15,29 @@ import {
   languageSetting,
   parseSettings,
   resolvedLanguage,
+  keepAwakeMode,
+  shouldKeepAwake,
 } from './index.ts'
+
+test('keep awake: agents-only by default, stored only when changed, and read back', () => {
+  const fresh = createInitialState()
+  assert.equal(keepAwakeMode(fresh.settings), 'agent')
+  const on = updateSettings(fresh, { keepAwake: 'on' })
+  assert.equal(keepAwakeMode(on.settings), 'on')
+  assert.equal(keepAwakeMode(parseSettings(on.settings)), 'on')
+  const off = updateSettings(on, { keepAwake: 'off' })
+  assert.equal(keepAwakeMode(parseSettings(JSON.parse(JSON.stringify(off.settings)))), 'off')
+  const back = updateSettings(off, { keepAwake: 'agent' })
+  assert.equal('keepAwake' in back.settings!, false, 'the default is not stored')
+  assert.equal(keepAwakeMode(parseSettings({ keepAwake: 'always' })), 'agent')
+})
+
+test('keep awake holds the computer always, only while agents work, or never', () => {
+  assert.equal(shouldKeepAwake('on', 0), true)
+  assert.equal(shouldKeepAwake('agent', 0), false)
+  assert.equal(shouldKeepAwake('agent', 2), true)
+  assert.equal(shouldKeepAwake('off', 3), false)
+})
 
 test('a fresh install follows the system theme with the default text size', () => {
   const { settings } = createInitialState()

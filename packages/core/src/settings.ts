@@ -17,6 +17,32 @@ export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
+/**
+ * Whether the app keeps the computer from sleeping: always, only while an
+ * agent is in the middle of a turn, or never. The display may still turn off.
+ */
+export type KeepAwakeMode = 'on' | 'agent' | 'off'
+
+export const KEEP_AWAKE_CHOICES: readonly { id: KeepAwakeMode; label: string }[] = [
+  { id: 'on', label: 'On' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'off', label: 'Off' },
+]
+
+/** Runs are often left going unattended, so the computer stays awake while agents work unless turned off. */
+export const DEFAULT_KEEP_AWAKE: KeepAwakeMode = 'agent'
+
+export function keepAwakeMode(settings: AppSettings | undefined): KeepAwakeMode {
+  return settings?.keepAwake ?? DEFAULT_KEEP_AWAKE
+}
+
+/** Whether to hold the computer awake now, with this many agents in the middle of a turn. */
+export function shouldKeepAwake(mode: KeepAwakeMode, workingAgents: number): boolean {
+  return mode === 'on' || (mode === 'agent' && workingAgents > 0)
+}
+
+const isKeepAwakeMode = (v: unknown): v is KeepAwakeMode => v === 'on' || v === 'agent' || v === 'off'
+
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 
 /**
@@ -67,6 +93,8 @@ export interface AppSettings {
   updateFolder?: string
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
+  /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
+  keepAwake?: KeepAwakeMode
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -135,7 +163,7 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     installUpdatesOnQuit?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
@@ -171,6 +199,10 @@ export function updateSettings(
   if ('installUpdatesOnQuit' in patch) {
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
+  }
+  if ('keepAwake' in patch) {
+    if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
+    else delete next.keepAwake
   }
   return { ...state, settings: next }
 }
@@ -231,6 +263,7 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}

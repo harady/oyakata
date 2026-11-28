@@ -250,7 +250,7 @@ export function SessionOptionsChips(props: {
 }
 
 /** A chip that opens a menu above itself, aligned to its right edge. Escape or a click outside closes it. */
-function ChipMenu(props: { className: string; label: string; title: string; onOpen?: () => void; children: (close: () => void) => ReactNode }) {
+export function ChipMenu(props: { className: string; label: string; title: string; onOpen?: () => void; children: (close: () => void) => ReactNode }) {
   const [at, setAt] = useState<{ right: number; bottom: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setAt(null), [])

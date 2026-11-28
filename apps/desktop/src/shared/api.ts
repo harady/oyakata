@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, CommandItem, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -44,6 +44,12 @@ export interface AgentEvent extends AgentHookEvent {
   vendorSessionId?: string
 }
 
+/** The keep-awake setting, and whether the app is holding the computer awake right now. */
+export interface KeepAwakeStatus {
+  mode: KeepAwakeMode
+  active: boolean
+}
+
 export interface AppInfo {
   version: string
   /** Running from source (`pnpm dev`), not an installed copy. */
@@ -77,6 +83,10 @@ export interface OyakataApi {
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Keep the computer awake: always, while agents work, or never. */
+  setKeepAwake(mode: KeepAwakeMode): void
+  keepAwakeStatus(): Promise<KeepAwakeStatus>
+  onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>

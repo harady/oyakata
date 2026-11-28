@@ -328,7 +328,7 @@ export function App() {
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
       </div>
-      <UsageBar state={state} />
+      <UsageBar state={state} update={update} />
     </div>
   )
 }

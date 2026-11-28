@@ -323,6 +323,17 @@ export const ja: Readonly<Record<string, string>> = {
   'Use GitHub Releases': 'GitHub Releases に戻す',
   'When you quit': '終了するとき',
   'Install a downloaded update': 'ダウンロード済みの更新を入れる',
+  'Keep computer awake': 'パソコンをスリープさせない',
+  On: 'オン',
+  Off: 'オフ',
+  'Always, while Oyakata is open': '親方を開いている間ずっと',
+  'While an agent is working': 'エージェントが作業している間だけ',
+  'Let the computer sleep as usual': 'いつも通りスリープさせる',
+  'Keeping the computer awake': 'いまスリープを止めています',
+  'Not keeping the computer awake': 'いまはスリープを止めていません',
+  'The display may still turn off.': '画面は消えることがあります。',
+  'Agent keeps the computer from sleeping while an agent is working. The display may still turn off.':
+    '「エージェント」は、エージェントが作業している間だけパソコンをスリープさせません。画面は消えることがあります。',
   'Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.':
     'オフにすると、更新は「再起動して更新」を押すまで待ちます。フォルダには自分で作ったインストーラーと latest.yml を置き、公開前の版を試せます。',
   'What the New session page starts with. You can still change it there for each session.': '新しいセッションの画面で、最初に選ばれているもの。セッションごとに、その画面で変えられます。',
