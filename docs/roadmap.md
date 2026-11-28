@@ -155,12 +155,21 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Layouts store a pane's tabs as `tabs` next to `sessionId` (the shown tab), only when there are two or more, so layouts saved before load unchanged. Tab logic is in `packages/core/src/layout.ts` (unit tested).
 - `e2e/layout.e2e.mjs` checks a header drop becoming a tab, the tab row and its saved order, clicking tabs, Ctrl+Tab both ways, splitting a tab off to its own edge, the plain header coming back, and closing a tab.
 
+## Done (usage bar)
+
+- A bar along the bottom of the window, as Orca has (req 9). For Claude Code and Codex it shows each limit window (5h, Week) with a small meter and the share used. A window at 80% or more is marked with `!` and an amber color, at 95% red. Not signed in, no limits reported, not read yet and unavailable are said in words, never as 0%.
+- Click it for the list: each vendor with its plan, when it was read, and every window with a meter, the share and the time until it resets. The fullest vendor comes first. **Used / Left** switches between the share used and the share left (remembered per window); **Refresh** reads again now.
+- In a narrow window the small meters go first, then every window but the fullest, as in Orca.
+- **Claude Code** gives `rate_limits` only to a status line command. Each Oyakata Claude session gets a status line, in its own `--settings` file, that runs the user's own status line (read from the same settings files Claude Code reads, so the terminal looks as before) and then posts the payload to the app's local hook server when it carries usage. Nothing is written to Claude Code's settings. On Windows this needs Git Bash, which Claude Code itself uses for status lines; without it the bar says usage shows after a reply. The last reading is saved, so the bar has numbers after a restart.
+- **Codex**: `codex app-server` is started for a moment and asked `account/read` and `account/rateLimits/read`, every 5 minutes, after a Codex session finishes a turn (at most once a minute), and on Refresh. It exits as soon as its input closes.
+- Grok Build and Antigravity offer no way to read usage yet, so they are not in the bar.
+- Reading and formatting are in `packages/core/src/usage.ts` (unit tested); the main process side is `apps/desktop/src/main/usage.ts`. `e2e/usage.e2e.mjs` checks the bar, the list, Used and Left, a signed-out vendor and a narrow bar, from a fixture (`OYAKATA_USAGE_FIXTURE`), so no real account is read.
+
 ## Next, in order
 
 1. **Chat view for Codex**, through its own session files or `codex app-server`.
-2. **Usage bar** (req 9): one bar along the bottom of the window, as Orca has, with each agent's share of its limit used, the time until it resets, and a mark when its sign-in has expired. Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
-3. **Handoff between vendors** (req 7).
-4. **Code signing** for the installer, before inviting other users.
+2. **Handoff between vendors** (req 7).
+3. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 

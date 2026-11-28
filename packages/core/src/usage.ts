@@ -1,0 +1,286 @@
+// Subscription usage: how much of each vendor's limit has been used, and when
+// it resets. Pure functions only; the desktop app does the reading.
+//
+// - Claude Code gives `rate_limits` to the status line command (Pro, Max and
+//   other subscriptions, from Claude Code 2.1.80). Oyakata adds a status line
+//   for its own sessions that forwards the payload and then runs the user's
+//   own status line, so the terminal looks the same as before.
+// - Codex answers `account/rateLimits/read` through `codex app-server`.
+
+import type { VendorId } from './index.ts'
+
+export interface UsageWindow {
+  /** A short name: "5h", "Week", "Day". */
+  label: string
+  /** 0 to 100. */
+  usedPercent: number
+  /** When the window resets, in milliseconds since the epoch. */
+  resetsAt: number | null
+}
+
+export type UsageState =
+  /** Read; see `windows`. */
+  | 'ok'
+  /** The CLI says nobody is signed in. */
+  | 'signed-out'
+  /** Signed in, but the vendor reports no limits (an API key, for example). */
+  | 'no-limits'
+  /** Nothing read yet (Claude: no session has replied since Oyakata started reading). */
+  | 'waiting'
+  /** The reading failed. */
+  | 'unavailable'
+
+export interface VendorUsage {
+  vendor: VendorId
+  state: UsageState
+  windows: UsageWindow[]
+  /** The plan name the vendor reports, such as "Pro". */
+  plan?: string
+  /** When this was read, in milliseconds since the epoch. */
+  readAt: number
+  detail?: string
+}
+
+/** Usage at or above this share gets a warning mark, as in Orca. */
+export const USAGE_WARN_PERCENT = 80
+export const USAGE_HIGH_PERCENT = 95
+
+const finite = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const clampPercent = (v: number) => Math.min(100, Math.max(0, v))
+
+/** Seconds, milliseconds or an ISO date, to milliseconds. */
+function toMillis(v: unknown): number | null {
+  const n = finite(v)
+  if (n !== null) return n > 1e12 ? n : n * 1000
+  if (typeof v === 'string' && v.trim()) {
+    const t = Date.parse(v)
+    return Number.isNaN(t) ? null : t
+  }
+  return null
+}
+
+/** A window's name from its length in minutes. */
+export function windowLabel(minutes: number | null): string {
+  if (minutes === null || minutes <= 0) return 'Limit'
+  if (minutes === 10080) return 'Week'
+  if (minutes === 1440) return 'Day'
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`
+  if (minutes % 60 === 0) return `${minutes / 60}h`
+  return `${minutes}m`
+}
+
+const CLAUDE_WINDOWS: [key: string, label: string][] = [
+  ['five_hour', '5h'],
+  ['seven_day', 'Week'],
+]
+
+/**
+ * Reads the usage in a Claude Code status line payload. Returns null when the
+ * payload has no `rate_limits` (not a subscription, or an older Claude Code).
+ */
+export function parseClaudeStatusLineUsage(payload: unknown, readAt: number): VendorUsage | null {
+  if (!payload || typeof payload !== 'object') return null
+  const limits = (payload as { rate_limits?: unknown }).rate_limits
+  if (!limits || typeof limits !== 'object') return null
+  const windows: UsageWindow[] = []
+  for (const [key, label] of CLAUDE_WINDOWS) {
+    const w = (limits as Record<string, unknown>)[key]
+    if (!w || typeof w !== 'object') continue
+    const raw = w as { used_percentage?: unknown; utilization?: unknown; resets_at?: unknown }
+    const used = finite(raw.used_percentage) ?? finite(raw.utilization)
+    if (used === null) continue
+    windows.push({ label, usedPercent: clampPercent(used), resetsAt: toMillis(raw.resets_at) })
+  }
+  if (windows.length === 0) return null
+  return { vendor: 'claude', state: 'ok', windows, readAt }
+}
+
+/** Plan names Codex reports, as people know them. */
+function codexPlanName(plan: unknown): string | undefined {
+  if (typeof plan !== 'string' || !plan) return undefined
+  const known: Record<string, string> = { free: 'Free', plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu' }
+  return known[plan.toLowerCase()] ?? plan
+}
+
+/**
+ * Reads the answer to Codex's `account/rateLimits/read`. `account` is the
+ * answer to `account/read`, used to tell a signed-out CLI (null when unknown).
+ */
+export function parseCodexRateLimits(result: unknown, account: unknown, readAt: number): VendorUsage {
+  const acc = account && typeof account === 'object' ? (account as { account?: unknown }).account : undefined
+  if (account !== null && acc === null) return { vendor: 'codex', state: 'signed-out', windows: [], readAt }
+  const r = result && typeof result === 'object' ? (result as { rateLimits?: unknown }).rateLimits : undefined
+  if (!r || typeof r !== 'object') return { vendor: 'codex', state: 'no-limits', windows: [], readAt }
+  const limits = r as { primary?: unknown; secondary?: unknown; planType?: unknown }
+  const windows: UsageWindow[] = []
+  for (const w of [limits.primary, limits.secondary]) {
+    if (!w || typeof w !== 'object') continue
+    const raw = w as { usedPercent?: unknown; windowDurationMins?: unknown; resetsAt?: unknown }
+    const used = finite(raw.usedPercent)
+    if (used === null) continue
+    windows.push({ label: windowLabel(finite(raw.windowDurationMins)), usedPercent: clampPercent(used), resetsAt: toMillis(raw.resetsAt) })
+  }
+  const accPlan = acc && typeof acc === 'object' ? (acc as { planType?: unknown }).planType : undefined
+  const plan = codexPlanName(limits.planType ?? accPlan)
+  return { vendor: 'codex', state: windows.length ? 'ok' : 'no-limits', windows, readAt, ...(plan ? { plan } : {}) }
+}
+
+/**
+ * The windows as they stand now: a window whose reset time has passed is
+ * dropped, since its old share no longer holds.
+ */
+export function currentWindows(usage: VendorUsage, now: number): UsageWindow[] {
+  return usage.windows.filter((w) => w.resetsAt === null || w.resetsAt > now)
+}
+
+/** The fullest window right now, or null. */
+export function fullestWindow(usage: VendorUsage, now: number): UsageWindow | null {
+  let best: UsageWindow | null = null
+  for (const w of currentWindows(usage, now)) if (!best || w.usedPercent > best.usedPercent) best = w
+  return best
+}
+
+export type UsageLevel = 'normal' | 'warn' | 'high'
+
+export function usageLevel(percent: number): UsageLevel {
+  if (percent >= USAGE_HIGH_PERCENT) return 'high'
+  if (percent >= USAGE_WARN_PERCENT) return 'warn'
+  return 'normal'
+}
+
+/** "2d 4h", "3h 10m", "12m", "now". */
+export function formatResetIn(resetsAt: number | null, now: number): string {
+  if (resetsAt === null) return ''
+  const mins = Math.ceil((resetsAt - now) / 60_000)
+  if (mins <= 0) return 'now'
+  const d = Math.floor(mins / 1440)
+  const h = Math.floor((mins % 1440) / 60)
+  const m = mins % 60
+  if (d > 0) return h > 0 ? `${d}d ${h}h` : `${d}d`
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`
+  return `${m}m`
+}
+
+/** "just now", "5 min ago", "2 h ago", "3 d ago". */
+export function formatAgo(at: number, now: number): string {
+  const mins = Math.floor((now - at) / 60_000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  const h = Math.floor(mins / 60)
+  if (h < 24) return `${h} h ago`
+  return `${Math.floor(h / 24)} d ago`
+}
+
+/** Vendors in the order the usage list shows them: the fullest first, unread ones last. */
+export function sortUsage(list: VendorUsage[], now: number): VendorUsage[] {
+  const score = (u: VendorUsage) => fullestWindow(u, now)?.usedPercent ?? -1
+  return [...list].sort((a, b) => score(b) - score(a))
+}
+
+/** Checks a reading loaded from disk; anything malformed is dropped. */
+export function parseVendorUsage(raw: unknown): VendorUsage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const u = raw as Partial<VendorUsage>
+  if (typeof u.vendor !== 'string' || typeof u.state !== 'string' || !Array.isArray(u.windows)) return null
+  const readAt = finite(u.readAt)
+  if (readAt === null) return null
+  const windows: UsageWindow[] = []
+  for (const w of u.windows as unknown[]) {
+    if (!w || typeof w !== 'object') continue
+    const x = w as Partial<UsageWindow>
+    const used = finite(x.usedPercent)
+    if (typeof x.label !== 'string' || used === null) continue
+    windows.push({ label: x.label, usedPercent: clampPercent(used), resetsAt: finite(x.resetsAt) })
+  }
+  const states: UsageState[] = ['ok', 'signed-out', 'no-limits', 'waiting', 'unavailable']
+  if (!states.includes(u.state as UsageState)) return null
+  return {
+    vendor: u.vendor as VendorId,
+    state: u.state as UsageState,
+    windows,
+    readAt,
+    ...(typeof u.plan === 'string' ? { plan: u.plan } : {}),
+  }
+}
+
+// --- Claude Code status line -------------------------------------------------
+
+/** The status line settings a user has, from the most important file to the least. */
+export interface ClaudeStatusLine {
+  type: 'command'
+  command: string
+  padding?: number
+  [key: string]: unknown
+}
+
+/**
+ * Picks the status line Claude Code would use from settings files, given from
+ * the least important to the most (user, project, local). Unreadable files
+ * and other kinds of status line are skipped.
+ */
+export function pickClaudeStatusLine(settingsTexts: (string | null)[]): ClaudeStatusLine | null {
+  let picked: ClaudeStatusLine | null = null
+  for (const text of settingsTexts) {
+    if (!text) continue
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      continue
+    }
+    const s = parsed && typeof parsed === 'object' ? (parsed as { statusLine?: unknown }).statusLine : undefined
+    if (s === undefined) continue
+    if (s && typeof s === 'object' && (s as { type?: unknown }).type === 'command' && typeof (s as { command?: unknown }).command === 'string') {
+      picked = s as ClaudeStatusLine
+    } else {
+      picked = null
+    }
+  }
+  return picked
+}
+
+/** A path as a POSIX shell word. Claude Code runs status lines in a POSIX shell (Git Bash on Windows). */
+function shWord(path: string): string {
+  return `'${path.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`
+}
+
+export interface StatusLineRelay {
+  /** The relay script, run by `sh`. */
+  script: string
+  /** The user's own status line command, kept in a file of its own, or null. */
+  userScript: string | null
+  /** The `statusLine` entry for the session's settings file. */
+  statusLine: ClaudeStatusLine
+}
+
+/**
+ * A status line for Oyakata's Claude Code sessions: it runs the user's own
+ * status line on the payload, then forwards the payload to the app when it
+ * carries usage. With no status line of the user's, it prints nothing, as
+ * Claude Code shows none.
+ */
+export function claudeStatusLineRelay(
+  endpoint: string,
+  user: ClaudeStatusLine | null,
+  files: { script: string; userScript: string },
+): StatusLineRelay | null {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/[\w/?=&.%-]*$/.test(endpoint)) return null
+  const lines = ['#!/bin/sh', '# Written by Oyakata for one session; removed when the session ends.', 'payload=$(cat)']
+  if (user) {
+    lines.push(`if command -v bash >/dev/null 2>&1; then printf '%s' "$payload" | bash ${shWord(files.userScript)}; else printf '%s' "$payload" | sh ${shWord(files.userScript)}; fi`)
+  }
+  // After the user's line is printed. The app answers at once, and the timeouts keep a stuck app from holding the line up.
+  lines.push(
+    'case "$payload" in',
+    `  *'"rate_limits"'*) printf '%s' "$payload" | curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' >/dev/null 2>&1 ;;`,
+    'esac',
+    'exit 0',
+    '',
+  )
+  const { command: _cmd, type: _type, ...rest } = user ?? { type: 'command', command: '' }
+  return {
+    script: lines.join('\n'),
+    userScript: user ? `${user.command}\n` : null,
+    statusLine: { ...rest, type: 'command', command: `sh ${shWord(files.script)}` },
+  }
+}

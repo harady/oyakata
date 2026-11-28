@@ -5,6 +5,7 @@
 // sessions post here through HTTP hooks (see `claudeHookSettings` in
 // @oyakata/core); Codex sessions through a relay script (see `codexHookRelay`).
 // Both send the hook JSON with `hook_event_name` and `session_id`.
+// Claude Code's status line relay posts its payload to `/usage/<secret>`.
 
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
@@ -19,6 +20,8 @@ export interface HookServer {
   endpointFor(sessionId: string): string
   /** The URL without a session, for hooks shared by several sessions. */
   baseEndpoint(): string
+  /** The URL a Claude Code status line relay posts its payload to. */
+  usageEndpoint(): string
   close(): void
 }
 
@@ -29,13 +32,18 @@ export interface HookServer {
  */
 export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: string) => void, gone: (cb: () => void) => void) => boolean
 
-export async function startHookServer(onEvent: (event: AgentEvent) => void, holdPermission?: PermissionHolder): Promise<HookServer> {
+export async function startHookServer(
+  onEvent: (event: AgentEvent) => void,
+  holdPermission?: PermissionHolder,
+  onStatusLine?: (payload: unknown) => void,
+): Promise<HookServer> {
   const secret = randomBytes(16).toString('hex')
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     // Without a session, the renderer matches the event by the vendor's session ID (Grok Build).
     const sessionId = url.searchParams.get('session') ?? ''
-    if (req.method !== 'POST' || url.pathname !== `/hook/${secret}`) {
+    const usage = url.pathname === `/usage/${secret}`
+    if (req.method !== 'POST' || (!usage && url.pathname !== `/hook/${secret}`)) {
       res.writeHead(404).end()
       return
     }
@@ -53,6 +61,11 @@ export async function startHookServer(onEvent: (event: AgentEvent) => void, hold
         if (!tooBig) payload = JSON.parse(body)
       } catch {
         // Fall back to the event name in the URL.
+      }
+      if (usage) {
+        res.writeHead(204).end()
+        if (payload) onStatusLine?.(payload)
+        return
       }
       const held =
         !tooBig &&
@@ -84,6 +97,7 @@ export async function startHookServer(onEvent: (event: AgentEvent) => void, hold
   const { port } = server.address() as AddressInfo
   return {
     baseEndpoint: () => `http://127.0.0.1:${port}/hook/${secret}`,
+    usageEndpoint: () => `http://127.0.0.1:${port}/usage/${secret}`,
     endpointFor: (sessionId) => `http://127.0.0.1:${port}/hook/${secret}?session=${encodeURIComponent(sessionId)}`,
     close: () => server.close(),
   }

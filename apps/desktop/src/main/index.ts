@@ -7,6 +7,8 @@ import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
 import {
   claudeHookSettings,
+  claudeStatusLineRelay,
+  pickClaudeStatusLine,
   codexHookArgs,
   codexHookRelay,
   GROK_HOOK_FILE,
@@ -33,6 +35,7 @@ import { unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
+import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
 
 const ptys = new Map<string, IPty>()
@@ -101,6 +104,51 @@ const sha256Hex = (text: string): string => createHash('sha256').update(text).di
 
 /** Claude Code sessions, whose permission prompts the chat view can answer. */
 const claudeSessions = new Set<string>()
+/** Codex sessions, whose finished turns move the usage bar. */
+const codexSessions = new Set<string>()
+
+const readText = (file: string): string | null => {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether Claude Code can run a POSIX status line script here. On Windows it
+ * runs status lines in Git Bash, found the way Claude Code finds it.
+ */
+function hasPosixShellForClaude(): boolean {
+  if (process.platform !== 'win32') return true
+  const candidates = [process.env.CLAUDE_CODE_GIT_BASH_PATH ?? '']
+  for (const dir of (process.env.PATH ?? '').split(';')) {
+    if (existsSync(join(dir, 'git.exe'))) candidates.push(join(dir, '..', 'bin', 'bash.exe'), join(dir, '..', '..', 'bin', 'bash.exe'))
+  }
+  candidates.push(join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))
+  return candidates.some((c) => c && existsSync(c))
+}
+
+/**
+ * Adds the usage relay as the session's status line (see
+ * `claudeStatusLineRelay`). It runs the user's own status line, read from the
+ * same settings files Claude Code reads, so the terminal shows what it did.
+ */
+function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string): void {
+  if (!hookServer || !hasPosixShellForClaude()) return
+  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  const user = pickClaudeStatusLine([
+    readText(join(configDir, 'settings.json')),
+    readText(join(cwd, '.claude', 'settings.json')),
+    readText(join(cwd, '.claude', 'settings.local.json')),
+  ])
+  const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
+  const relay = claudeStatusLineRelay(hookServer.usageEndpoint(), user, files)
+  if (!relay) return
+  writeFileSync(files.script, relay.script, 'utf8')
+  if (relay.userScript) writeFileSync(files.userScript, relay.userScript, 'utf8')
+  settings.statusLine = relay.statusLine
+}
 
 /** Vendors whose status is estimated from terminal activity when there are no hooks. */
 const AGENT_VENDORS = new Set(['claude', 'codex', 'grok', 'antigravity'])
@@ -124,7 +172,9 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
   if (req.vendor === 'claude') {
     const file = join(dir, 'claude-settings.json')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(file, JSON.stringify(claudeHookSettings(endpoint), null, 2), 'utf8')
+    const settings: Record<string, unknown> = claudeHookSettings(endpoint)
+    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir())
+    writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
     return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks' }
   }
@@ -136,6 +186,7 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, relay.content, 'utf8')
     if (process.platform !== 'win32') chmodSync(file, 0o755)
+    codexSessions.add(req.sessionId)
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
     return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
   }
@@ -241,6 +292,17 @@ function registerIpc(): void {
     nativeTheme.themeSource = theme === 'light' || theme === 'dark' ? theme : 'system'
   })
 
+  ipcMain.handle('usage:read', (_e, commands: unknown, force: unknown) => {
+    const clean: Partial<Record<VendorId, string>> = {}
+    if (commands && typeof commands === 'object') {
+      for (const [vendor, command] of Object.entries(commands)) {
+        const c = cleanCommand(command)
+        if (c) clean[vendor as VendorId] = c
+      }
+    }
+    return readUsage(clean, force === true)
+  })
+
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [] }
     return checkAgent(vendor, cleanCommand(command) ?? '', force)
@@ -275,6 +337,7 @@ function registerIpc(): void {
         ptys.delete(req.sessionId)
         statusSources.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
+        codexSessions.delete(req.sessionId)
         releaseSession(req.sessionId)
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
@@ -304,6 +367,7 @@ function registerIpc(): void {
     ptys.delete(sessionId)
     statusSources.delete(sessionId)
     claudeSessions.delete(sessionId)
+    codexSessions.delete(sessionId)
     releaseSession(sessionId)
     removeHookSettings(sessionId)
     stopWatchingCodexSession(sessionId)
@@ -386,8 +450,9 @@ app.whenReady().then(async () => {
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
+      if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
-    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone))
+    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), recordClaudeStatusLine)
     onApprovals({
       request: (request) => send('approval:request', request),
       cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
@@ -396,6 +461,7 @@ app.whenReady().then(async () => {
     // Sessions still run; they just report no status beyond running and exited.
     console.error('Could not start the status hook server:', err)
   }
+  startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   registerIpc()
   createWindow()
   const saved = savedSettings()

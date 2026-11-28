@@ -17,6 +17,7 @@
   --work-soft: #eee8fa;
   --ask: #b3261e;
   --ask-soft: #fde4e1;
+  --warn: #9a5b00;
   --field: #ffffff;
   --head: #f8f9fb;
   --on-accent: #ffffff;
@@ -42,6 +43,7 @@
 
 /* The same neutral palette at night. Set by the Theme setting, or by the system when it is "Match the system". */
 :root[data-theme='dark'] {
+  --warn: #e5a54a;
   --bg: #15171b;
   --panel: #1c1f24;
   --side: #1f2227;
@@ -390,3 +392,45 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tab-x { border: 0; background: transparent; color: var(--muted); padding: 0 3px; border-radius: 4px; line-height: 16px; visibility: hidden; }
 .tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }
 .tab-x:hover { background: var(--off-soft); color: var(--ink); }
+
+/* Usage bar along the bottom of the window, as in Orca. */
+.usage-bar { position: relative; display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--side); font-size: 11px; container-type: inline-size; }
+.usage-spacer { flex: 1; }
+.usage-summary { display: flex; align-items: center; gap: 14px; min-width: 0; border: 0; background: transparent; padding: 2px 6px; border-radius: 5px; color: var(--muted); font-size: 11px; }
+.usage-summary:hover, .usage-summary.on { background: var(--panel); color: var(--ink); }
+.usage-vendor { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.usage-vendor[data-vendor='claude'] { --agent: var(--v-claude); }
+.usage-vendor[data-vendor='codex'], .usage-card[data-vendor='codex'] { --agent: var(--v-codex); }
+.usage-card[data-vendor='claude'] { --agent: var(--v-claude); }
+.usage-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--agent, var(--muted)); flex: 0 0 auto; }
+.usage-name { font-weight: 600; color: var(--ink); }
+.usage-win { display: flex; align-items: center; gap: 4px; }
+.usage-win.stale, .usage-row.stale { opacity: .55; }
+.usage-win-label { color: var(--muted); }
+.usage-note { color: var(--muted); font-style: italic; }
+.usage-meter { position: relative; display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.usage-meter.small { width: 34px; height: 5px; }
+.usage-meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--agent, var(--accent)); }
+.usage-meter.lv-warn > span { background: var(--warn); }
+.usage-meter.lv-high > span { background: var(--ask); }
+.usage-pct { font-variant-numeric: tabular-nums; color: var(--ink); }
+.usage-pct.lv-warn { color: var(--warn); font-weight: 700; }
+.usage-pct.lv-high { color: var(--ask); font-weight: 700; }
+/* Narrow windows: the small meters go first, then every window but the fullest, as in Orca. */
+@container (max-width: 620px) { .usage-meter.small { display: none; } }
+@container (max-width: 460px) { .usage-win:not(.top) { display: none; } .usage-win-label { display: none; } }
+.usage-panel { position: absolute; right: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
+.usage-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.usage-panel-head strong { flex: 1; }
+.usage-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.usage-switch button { border: 0; background: var(--field); padding: 1px 8px; font-size: 12px; color: var(--muted); }
+.usage-switch button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.usage-card { border-top: 1px solid var(--line); padding: 8px 0 2px; }
+.usage-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.usage-plan { border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; font-size: 11px; color: var(--muted); }
+.usage-read { margin-left: auto; color: var(--muted); font-size: 11px; }
+.usage-row { display: grid; grid-template-columns: 42px 1fr 74px 104px; align-items: center; gap: 8px; padding: 3px 0; }
+.usage-row .usage-meter { width: 100%; }
+.usage-row-label { color: var(--muted); }
+.usage-reset { color: var(--muted); font-size: 11px; text-align: right; }
+.usage-state { margin: 2px 0 4px; color: var(--muted); }

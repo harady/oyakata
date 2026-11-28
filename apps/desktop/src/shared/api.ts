@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ModelChoice, SignInState, VendorId } from '@oyakata/core'
+import type { AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, and the models it offers. */
 export interface AgentCheck {
@@ -76,6 +76,13 @@ export interface OyakataApi {
   pickFolder(): Promise<string | null>
   /** Installed and signed in? Cached until `force`. */
   checkAgent(vendor: VendorId, command: string, force?: boolean): Promise<AgentCheck>
+  /**
+   * Subscription usage for the usage bar. Vendors are asked with the given
+   * commands; `force` asks again now instead of using a recent reading.
+   */
+  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean): Promise<VendorUsage[]>
+  /** New usage readings (a Claude Code session replied, or Codex was read). */
+  onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */
   setTheme(theme: 'system' | 'light' | 'dark'): void
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */

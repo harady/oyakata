@@ -67,6 +67,7 @@ import * as terminals from './terminalPool'
 import { LaunchOptionFields, MenuItem, MenuList, SessionOptionsChips, SignInNote, useAgentCheck } from './agents'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
+import { UsageBar } from './usage'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -262,6 +263,7 @@ export function App() {
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
       </div>
+      <UsageBar state={state} />
     </div>
   )
 }
