@@ -2,6 +2,7 @@
 // VS Code's compact menu. Each group opens to the side when pointed at.
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { matchShortcut, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
 
@@ -10,7 +11,7 @@ type Item = { label: string; keys?: string; run: () => void } | 'separator'
 /** The window's own commands, sent to the main process. */
 const win = (action: MenuAction) => () => window.oyakata.menuAction(action)
 
-export function AppMenu(props: { onNewSession: () => void; onSettings: () => void; onCheckForUpdates: () => void }) {
+export function AppMenu(props: { onNewSession: () => void; onJump: () => void; onShortcuts: () => void; onSettings: () => void; onCheckForUpdates: () => void }) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -19,7 +20,8 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
     {
       name: t('File'),
       items: [
-        { label: t('New session'), run: props.onNewSession },
+        { label: t('New session'), keys: 'Ctrl+N', run: props.onNewSession },
+        { label: t('Jump to a session…'), keys: 'Ctrl+Shift+J', run: props.onJump },
         'separator',
         { label: t('Settings…'), keys: 'Ctrl+,', run: props.onSettings },
         'separator',
@@ -48,7 +50,7 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
         { label: t('Full screen'), keys: 'F11', run: win('fullScreen') },
         'separator',
         { label: t('Reload'), run: win('reload') },
-        { label: t('Developer tools'), keys: 'Ctrl+Shift+I', run: win('devTools') },
+        { label: t('Developer tools'), keys: 'F12', run: win('devTools') },
       ],
     },
     {
@@ -63,6 +65,8 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
     {
       name: t('Help'),
       items: [
+        { label: t('Keyboard shortcuts'), keys: 'Ctrl+/', run: props.onShortcuts },
+        'separator',
         { label: t('Check for updates…'), run: props.onCheckForUpdates },
         { label: t('About Oyakata'), run: win('about') },
       ],
@@ -75,12 +79,17 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
   }
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.stopPropagation()
+      close()
+    }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close()
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
   }, [open])
@@ -150,29 +159,38 @@ export function AppMenu(props: { onNewSession: () => void; onSettings: () => voi
   )
 }
 
+/** The window's own shortcuts, which go to the main process. */
+const WINDOW_ACTIONS: Partial<Record<ShortcutId, MenuAction>> = {
+  zoomIn: 'zoomIn',
+  zoomOut: 'zoomOut',
+  resetZoom: 'resetZoom',
+  fullScreen: 'fullScreen',
+  devTools: 'devTools',
+}
+
 /**
- * Shortcuts the menu shows, handled here because the window has no menu bar
- * to carry them. Ctrl+R, Ctrl+W and Ctrl+N are left to the terminals, where
- * shells and agents use them.
+ * The app's keyboard shortcuts (core's SHORTCUTS), handled here for the whole window, as it
+ * has no menu bar to carry them. They come before the terminals and boxes: a shortcut is the
+ * app's even while a terminal has the keyboard. `actions` says what each does now; one with
+ * no action here is left to whatever has the keyboard.
  */
-export function useAppShortcuts(onSettings: () => void): void {
-  const settingsRef = useRef(onSettings)
-  settingsRef.current = onSettings
+export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>): void {
+  const ref = useRef(actions)
+  ref.current = actions
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const ctrl = e.ctrlKey && !e.altKey && !e.metaKey
-      let action: MenuAction | 'settings' | null = null
-      if (ctrl && !e.shiftKey && e.key === ',') action = 'settings'
-      else if (ctrl && (e.key === '=' || e.key === '+')) action = 'zoomIn'
-      else if (ctrl && !e.shiftKey && e.key === '-') action = 'zoomOut'
-      else if (ctrl && !e.shiftKey && e.key === '0') action = 'resetZoom'
-      else if (ctrl && e.shiftKey && (e.key === 'I' || e.key === 'i')) action = 'devTools'
-      else if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'F11') action = 'fullScreen'
-      if (!action) return
+      const id = matchShortcut(e)
+      if (!id) return
+      const windowAction = WINDOW_ACTIONS[id]
+      // While a dialog or palette is open, keys act on it, not on the sessions behind it.
+      if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
+      const run = windowAction ? () => window.oyakata.menuAction(windowAction) : ref.current[id]
+      if (!run) return
       e.preventDefault()
       e.stopPropagation()
-      if (action === 'settings') settingsRef.current()
-      else window.oyakata.menuAction(action)
+      // Held down, closing and splitting happen once; the repeats go nowhere (not to a terminal either).
+      if (e.repeat && !repeatsWhileHeld(id)) return
+      run()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
