@@ -10,6 +10,8 @@ import {
   newSessionDefaults,
   setNewSessionDefaults,
   setVendorCommand,
+  CHAT_TEXT_CHOICES,
+  chatTextSize,
   terminalFontSize,
   TERMINAL_FONT_SIZE,
   THEME_CHOICES,
@@ -86,7 +88,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const size = terminalFontSize(props.settings)
-  const setSize = (terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
+  const chatText = chatTextSize(props.settings)
+  const setSize =(terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
   return (
     <>
       <h2>{t('General')}</h2>
@@ -143,6 +146,24 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
               {t('Reset')}
             </button>
           )}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name" id="chat-text-label">
+          {t('Chat text size')}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="chat-text-label">
+          {CHAT_TEXT_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === chatText}
+              className={choice.id === chatText ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { chatTextSize: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
         </div>
       </div>
       <UpdateSettings settings={props.settings} update={props.update} />

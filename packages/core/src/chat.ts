@@ -269,15 +269,21 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
  */
 export interface SentMessage {
   id: number
+  /** What was typed, which the conversation will show. */
   text: string
+  /** How many files went with it. */
+  files?: number
   /** The user messages already in the conversation when it was sent. */
   before: readonly string[]
 }
 
 function sameMessage(sent: string, shown: string): boolean {
+  // Claude Code writes an attached image into the text as "[Image #1]"; the box had none.
   const a = sent.replace(/\s+/g, ' ').trim()
-  const b = shown.replace(/\s+/g, ' ').trim()
+  const b = shown.replace(/\[Image #\d+\]/g, ' ').replace(/\s+/g, ' ').trim()
   if (a === b) return true
+  // Attached files' paths come first in the message, before what was typed.
+  if (a.length >= 8 && b.endsWith(a)) return true
   // The agent may record a long message differently; the start is enough to tell it apart.
   const head = Math.min(a.length, b.length, 60)
   return head >= 20 && a.slice(0, head) === b.slice(0, head)
@@ -294,6 +300,38 @@ export function unshownMessages(sent: readonly SentMessage[], items: readonly Ch
     used.add(shown.id)
     return false
   })
+}
+
+/** A file added to the message box, by dropping or pasting it. */
+export interface ChatAttachment {
+  /** Where the file is on this computer. */
+  path: string
+  /** An image the agent can see, rather than a file it can read. */
+  image: boolean
+}
+
+/** Images agents can see: the types Claude Code and Codex take. */
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i
+
+export function isImageFile(name: string): boolean {
+  return IMAGE_FILE.test(name)
+}
+
+/**
+ * What to paste into the agent's terminal, in order, for a message with
+ * attachments; Enter follows the last paste. Claude Code turns an image path
+ * pasted on its own into an attached image, so each image goes in its own
+ * paste first. Codex keeps a pasted path as text and opens an image from its
+ * path itself, so for Codex, as for any other file, the paths go at the top
+ * of the message for the agent to read. Empty when there is nothing to send.
+ */
+export function chatPastes(vendor: string, text: string, attachments: readonly ChatAttachment[]): string[] {
+  const separate = vendor === 'claude' ? attachments.filter((a) => a.image) : []
+  const listed = attachments.filter((a) => !separate.includes(a)).map((a) => a.path)
+  const body = chatInput([...listed, text].filter((s) => s.trim()).join('\n'))
+  const pastes = separate.map((a) => a.path)
+  if (body) pastes.push(body)
+  return pastes
 }
 
 /**

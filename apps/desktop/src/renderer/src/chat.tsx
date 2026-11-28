@@ -3,14 +3,16 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
+  isImageFile,
   reduceChat,
   unshownMessages,
   vendorById,
   type ApprovalRequest,
+  type ChatAttachment,
   type ChatEntry,
   type ChatItem,
   type ChatTool,
@@ -205,10 +207,10 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // Messages sent from the box that the conversation does not show yet.
   const [sent, setSent] = useState<SentMessage[]>([])
   const nextSent = useRef(1)
-  const onSent = (text: string) => {
+  const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     stick.current = true
-    setSent((list) => [...list, { id: nextSent.current++, text, before }])
+    setSent((list) => [...list, { id: nextSent.current++, text, files, before }])
   }
   const waiting = unshownMessages(sent, items)
   useEffect(() => {
@@ -224,14 +226,44 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   }, [busy, sent.length])
   useEffect(() => setSent([]), [session.id])
 
+  // Files and images waiting in the message box, added by dropping them anywhere on the chat
+  // or pasting them into the box.
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([])
+  const [dropping, setDropping] = useState(false)
+  const addFiles = (files: readonly File[]) => {
+    void Promise.all(files.map(pendingAttachment)).then((list) => {
+      const added = list.filter((a): a is PendingAttachment => a !== null)
+      if (added.length) setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))])
+    })
+  }
+  useEffect(() => setAttachments([]), [session.id])
+
   // Keep the newest message in view, unless the user has scrolled up to read.
   useLayoutEffect(() => {
     const el = listRef.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [items])
 
+  const hasFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes('Files')
   return (
-    <div className="chat">
+    <div
+      className={`chat${dropping ? ' dropping' : ''}`}
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setDropping(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      }}
+      onDrop={(e) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        setDropping(false)
+        addFiles(Array.from(e.dataTransfer.files))
+      }}
+    >
       <div
         className="chat-list"
         ref={listRef}
@@ -248,9 +280,63 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           items.map((item) => <ChatMessage key={`${item.kind}:${item.id}`} item={item} />)
         )}
       </div>
-      <Composer session={session} status={status} sent={waiting} onSent={onSent} onShowTerminal={props.onShowTerminal} />
+      {dropping && (
+        <div className="chat-drop" aria-hidden="true">
+          {t('Drop to attach')}
+        </div>
+      )}
+      <Composer
+        session={session}
+        status={status}
+        sent={waiting}
+        onSent={onSent}
+        attachments={attachments}
+        onAddFiles={addFiles}
+        onRemoveAttachment={(id) => setAttachments((now) => now.filter((a) => a.id !== id))}
+        onClearAttachments={() => setAttachments([])}
+        onShowTerminal={props.onShowTerminal}
+      />
     </div>
   )
+}
+
+/** A file in the message box: where it is, and a small picture of it when it is an image. */
+interface PendingAttachment extends ChatAttachment {
+  id: number
+  name: string
+  preview?: string
+}
+
+let nextAttachmentId = 1
+/** Images larger than this are attached without a picture in the box. */
+const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
+const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+function readDataUrl(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)
+    reader.onerror = () => resolve(undefined)
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * A dropped or pasted file, ready to send. A file on disk is sent by its path;
+ * a pasted image with no file (a screenshot on the clipboard) is saved first.
+ * Null for something that is neither (a pasted folder that could not be read).
+ */
+async function pendingAttachment(file: File): Promise<PendingAttachment | null> {
+  const image = PASTED_IMAGE_TYPES.has(file.type) || isImageFile(file.name)
+  let path = window.oyakata.pathForFile(file)
+  if (!path) {
+    if (!PASTED_IMAGE_TYPES.has(file.type)) return null
+    path = (await window.oyakata.saveAttachment(new Uint8Array(await file.arrayBuffer()), file.type)) ?? ''
+    if (!path) return null
+  }
+  const preview = image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
+  const name = file.name || path.split(/[\\/]/).pop() || path
+  return { id: nextAttachmentId++, path, image, name, preview }
 }
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
@@ -258,7 +344,11 @@ function Composer(props: {
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
-  onSent: (text: string) => void
+  onSent: (text: string, files: number) => void
+  attachments: readonly PendingAttachment[]
+  onAddFiles: (files: readonly File[]) => void
+  onRemoveAttachment: (id: number) => void
+  onClearAttachments: () => void
   onShowTerminal: () => void
 }) {
   const { session, status } = props
@@ -269,20 +359,23 @@ function Composer(props: {
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
 
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
-  }, [text])
-
+  const attachments = props.attachments
+  const canSend = Boolean(text.trim()) || attachments.length > 0
   const send = () => {
-    if (!text.trim()) return
-    if (terminals.sendMessage(session.id, text)) {
-      props.onSent(text)
+    if (!canSend) return
+    if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
+      props.onSent(text.trim(), attachments.length)
       setText('')
+      props.onClearAttachments()
       setFailed(false)
     } else setFailed(true)
+  }
+  // A screenshot or a copied file pasted into the box is attached, not pasted as text.
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files)
+    if (!files.length) return
+    e.preventDefault()
+    props.onAddFiles(files)
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not send.
@@ -325,12 +418,29 @@ function Composer(props: {
           {props.sent.map((m) => (
             <li key={m.id} className="chat-sent-card">
               <span className="chat-sent-state">{status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
-              <span className="chat-sent-text">{m.text}</span>
+              <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
             </li>
           ))}
         </ul>
       )}
       <div className="composer-box">
+        {attachments.length > 0 && (
+          <ul className="composer-attachments" aria-label={t('Attached files')}>
+            {attachments.map((a) => (
+              <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.path}>
+                {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
+                <button
+                  type="button"
+                  className="attachment-remove"
+                  aria-label={t('Remove {name}', { name: a.name })}
+                  onClick={() => props.onRemoveAttachment(a.id)}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <textarea
           ref={ref}
           rows={1}
@@ -340,8 +450,9 @@ function Composer(props: {
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
-        <button className="primary send" disabled={!running || !text.trim()} onClick={send} aria-label={t('Send')}>
+        <button className="primary send" disabled={!running || !canSend} onClick={send} aria-label={t('Send')}>
           ↑
         </button>
       </div>

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   chatInput,
+  chatPastes,
+  isImageFile,
   createInitialState,
   parseClaudeTranscriptLine,
   parseState,
@@ -153,4 +155,26 @@ test('the chat view is kept per session, for vendors that have one', () => {
 test('sessions do not inherit a parent Claude Code session', () => {
   const env = sessionEnv({ PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_CODE_USE_BEDROCK: '1', EMPTY: undefined })
   assert.deepEqual(env, { PATH: '/bin', CLAUDE_CODE_USE_BEDROCK: '1' })
+})
+
+test('attachments: Claude Code gets each image in its own paste, other files and Codex get paths in the text', () => {
+  const shot = { path: 'C:\tmp\shot.png', image: true }
+  const notes = { path: 'C:\work\notes.md', image: false }
+  assert.deepEqual(chatPastes('claude', 'What is wrong here?', [shot, notes]), ['C:\tmp\shot.png', 'C:\work\notes.md\nWhat is wrong here?'])
+  assert.deepEqual(chatPastes('claude', '', [shot]), ['C:\tmp\shot.png'])
+  assert.deepEqual(chatPastes('codex', 'Look', [shot, notes]), ['C:\tmp\shot.png\nC:\work\notes.md\nLook'])
+  assert.deepEqual(chatPastes('claude', '  ', []), [])
+  assert.equal(isImageFile('Screenshot 2026-11-29.PNG'), true)
+  assert.equal(isImageFile('photo.jpeg'), true)
+  assert.equal(isImageFile('diagram.svg'), false)
+})
+
+test('a sent message with an image matches the conversation, which marks the image in the text', () => {
+  const items = read({ type: 'user', uuid: 'u9', message: { content: [{ type: 'text', text: '[Image #1] What is wrong here?' }] } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', before: [] }], items), [])
+})
+
+test('a sent message with files matches the conversation, which puts the paths first', () => {
+  const items = read({ type: 'user', uuid: 'u10', message: { content: 'C:\tmp\shot.png\nWhat is wrong here?' } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', files: 1, before: [] }], items), [])
 })

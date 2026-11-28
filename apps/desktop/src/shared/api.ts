@@ -100,6 +100,10 @@ export interface OyakataApi {
   setLanguage(language: 'en' | 'ja'): void
   /** Puts text on the clipboard through the main process, which works even when the window is not focused. */
   copyText(text: string): void
+  /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
+  pathForFile(file: File): string
+  /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
+  saveAttachment(data: Uint8Array, mime: string): Promise<string | null>
   /** The name other Claude Code sessions send messages to for a conversation, or null when it is not running. */
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */

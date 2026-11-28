@@ -9,7 +9,8 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import {
-  chatInput,
+  chatPastes,
+  type ChatAttachment,
   conversationIdFromHook,
   nextStatus,
   planLaunch,
@@ -271,20 +272,30 @@ const MULTILINE_EXTRA_MS = 800
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running.
  */
-export function sendMessage(sessionId: string, text: string): boolean {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = []): boolean {
   const e = entries.get(sessionId)
-  const clean = chatInput(text)
-  if (!e || !e.opened || !clean || e.status === 'not-started' || e.status === 'exited') return false
-  e.term.paste(clean)
+  const pastes = chatPastes(vendor, text, attachments)
+  if (!e || !e.opened || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
+  // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
+  // taken in as an image before the next paste begins.
+  let at = 0
+  for (const paste of pastes) {
+    setTimeout(() => e.term.paste(paste), at)
+    at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
+  }
+  const last = pastes[pastes.length - 1] ?? ''
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
   // treats an Enter that comes right after many lines as one more line of the paste.
-  const wait = SUBMIT_AFTER_MS + (clean.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(clean.length / 40))
+  const wait = at + SUBMIT_AFTER_MS + (last.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(last.length / 40))
   setTimeout(() => {
     e.term.input('\r', true)
     confirmSubmitted(sessionId, 2)
   }, wait)
   return true
 }
+
+/** Time for the agent to read an image pasted as its path before the next paste. */
+const IMAGE_PASTE_MS = 500
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
 const READY_AFTER_QUIET_MS = 1500

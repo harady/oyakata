@@ -35,6 +35,7 @@ import {
   WINDOW_MIN_SIZE,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
+import { cleanAttachments, saveAttachment } from './attachments'
 import { checkAgent } from './agentCheck'
 import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
@@ -339,6 +340,7 @@ function registerIpc(): void {
     if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
     else clipboard.writeText(text)
   })
+  ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
@@ -519,6 +521,10 @@ function createWindow(): void {
   // Keep the window title, so a development build is told apart in the taskbar.
   mainWindow.on('page-title-updated', (e) => e.preventDefault())
 
+  // The window never leaves the app's page: a file dropped outside the chat's message box
+  // would otherwise open in the window in place of the app.
+  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
+
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
@@ -581,6 +587,7 @@ app.whenReady().then(async () => {
     console.error('Could not start the status hook server:', err)
   }
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
+  cleanAttachments(app.getPath('userData'))
   registerIpc()
   createWindow()
   const saved = savedSettings()

@@ -304,6 +304,51 @@ try {
   await page.waitForTimeout(500)
   check('and the late reply from the app changes nothing', !(await chat.innerText()).includes('Decision for later.md'))
 
+  // An image dropped on the chat is attached: a small picture in the box, removable, sent by
+  // its path. A pasted screenshot has no file, so the app saves it first.
+  await showAs('Chat')
+  const dropImage = (name) =>
+    page.evaluate(
+      ({ b64, name }) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const dt = new DataTransfer()
+        dt.items.add(new File([bytes], name, { type: 'image/png' }))
+        const target = document.querySelector('.chat-list')
+        target.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
+        target.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+      },
+      { b64: PNG, name },
+    )
+  await dropImage('first.png')
+  const thumbs = chat.locator('.composer-attachments .attachment')
+  await thumbs.first().waitFor({ timeout: 5_000 })
+  check('a dropped image shows as a small picture in the message box', (await thumbs.locator('img').count()) === 1)
+  await dropImage('second.png')
+  await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment').length === 2)
+  await shot('chat-8-attachments.png')
+  await thumbs.nth(1).getByRole('button').click()
+  check('× removes an attachment', (await thumbs.count()) === 1)
+  await box.fill('What is in this picture?')
+  await box.press('Enter')
+  const got = chat.getByText(/^Echo: .*attachments[\\/]pasted-.*\.png.*What is in this picture\?$/)
+  const reachedImage = await got.waitFor({ timeout: 15_000 }).then(() => true, () => false)
+  check('the image goes to the agent by its saved path, before the text', reachedImage, (await chat.locator('.md p').allInnerTexts()).slice(-2).join(' | '))
+  check('the box is empty again', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
+  check('and the queued card goes once the conversation shows the message', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  // The chat text size setting: standard, or large.
+  const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
+  check('chat text is 13px by default', (await proseSize()) === '13px', await proseSize())
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('radio', { name: 'Large' }).click()
+  await page.keyboard.press('Escape')
+  check('Large makes the chat text larger', (await proseSize()) === '15px', await proseSize())
+  check('the message box grows with the larger text instead of scrolling', await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  await shot('chat-9-large.png')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('radio', { name: 'Standard' }).click()
+  await page.keyboard.press('Escape')
+
   // Dark theme, for the report.
   await showAs('Chat')
   await page.getByRole('button', { name: 'Settings' }).click()

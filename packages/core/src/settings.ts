@@ -19,6 +19,20 @@ export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
 
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 
+/**
+ * The chat view's text size: two steps rather than a slider, so the settings
+ * stay short. Each step sizes the prose and the code (code a step smaller).
+ */
+export type ChatTextSize = 'standard' | 'large'
+export const CHAT_TEXT_SIZES: Readonly<Record<ChatTextSize, { text: number; code: number }>> = {
+  standard: { text: 13, code: 12 },
+  large: { text: 15, code: 13 },
+}
+export const CHAT_TEXT_CHOICES: readonly { id: ChatTextSize; label: string }[] = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'large', label: 'Large' },
+]
+
 /** The language of the app's own words. Agents and terminals are not translated. */
 export type Language = 'en' | 'ja'
 export type LanguageSetting = 'system' | Language
@@ -34,6 +48,8 @@ export interface AppSettings {
   theme?: ThemeSetting
   /** Text size in the terminals, in pixels. */
   terminalFontSize?: number
+  /** Text size in the chat view. Missing means standard; only `large` is stored. */
+  chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
   language?: Language
   /** The agent the new session form starts with. */
@@ -89,6 +105,10 @@ export function resolvedLanguage(settings: AppSettings | undefined, systemLangua
   return systemLanguage.toLowerCase().startsWith('ja') ? 'ja' : 'en'
 }
 
+export function chatTextSize(settings: AppSettings | undefined): ChatTextSize {
+  return settings?.chatTextSize === 'large' ? 'large' : 'standard'
+}
+
 export function terminalFontSize(settings: AppSettings | undefined): number {
   return cleanFontSize(settings?.terminalFontSize) ?? TERMINAL_FONT_SIZE.default
 }
@@ -117,9 +137,14 @@ export function updateSettings(
   patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>> & {
     installUpdatesOnQuit?: boolean
     language?: LanguageSetting
+    chatTextSize?: ChatTextSize
   },
 ): AppState {
   const next: AppSettings = { ...state.settings }
+  if ('chatTextSize' in patch) {
+    if (patch.chatTextSize === 'large') next.chatTextSize = 'large'
+    else delete next.chatTextSize
+  }
   if ('theme' in patch) {
     if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
     else delete next.theme
@@ -200,6 +225,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.language === 'en' || r.language === 'ja') settings.language = r.language
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
+  if (r.chatTextSize === 'large') settings.chatTextSize = 'large'
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder

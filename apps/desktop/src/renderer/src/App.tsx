@@ -34,6 +34,8 @@ import {
   setLaunchOptions,
   setSessionView,
   type SessionView,
+  CHAT_TEXT_SIZES,
+  chatTextSize,
   terminalFontSize,
   themeSetting,
   vendorCommand,
@@ -103,6 +105,13 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
     document.documentElement.dataset.theme = theme
     terminals.setAppearance({ theme, fontSize })
   }, [theme, fontSize])
+  // The chat view's text and code sizes, as CSS variables the chat's styles use.
+  const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
+  useEffect(() => {
+    const root = document.documentElement.style
+    root.setProperty('--chat-text', `${chat.text}px`)
+    root.setProperty('--chat-code', `${chat.code}px`)
+  }, [chat.text, chat.code])
 }
 
 /** A session being dragged from the sidebar (no pane) or from a pane header. */

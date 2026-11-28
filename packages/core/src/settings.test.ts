@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  chatTextSize,
   createInitialState,
   defaultVendor,
   newSessionDefaults,
@@ -98,4 +99,15 @@ test('the language follows the system until one is chosen, and only a choice is 
   assert.equal('language' in (state.settings ?? {}), false)
   assert.equal(parseSettings({ language: 'fr' }).language, undefined)
   assert.equal(parseSettings({ language: 'en' }).language, 'en')
+})
+
+test('the chat text size is standard unless large is chosen, and only large is stored', () => {
+  let state = createInitialState()
+  assert.equal(chatTextSize(state.settings), 'standard')
+  state = updateSettings(state, { chatTextSize: 'large' })
+  assert.equal(chatTextSize(state.settings), 'large')
+  assert.equal(chatTextSize(parseState(JSON.parse(JSON.stringify(state)))!.settings), 'large')
+  state = updateSettings(state, { chatTextSize: 'standard' })
+  assert.equal('chatTextSize' in state.settings!, false)
+  assert.equal(chatTextSize(parseState(JSON.parse(JSON.stringify({ ...state, settings: { chatTextSize: "huge" } })))!.settings), 'standard')
 })
