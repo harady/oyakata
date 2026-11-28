@@ -124,6 +124,17 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Automated test runs (`OYAKATA_HIDDEN=1`) check and download but never install. The installer always writes to the real install folder, so a test copy that quit with an update downloaded would otherwise replace the installed app.
 - Checked with the packaged build in temporary folders (data, updater cache, update folder): it found a newer version in the folder, downloaded it and offered the restart; an empty folder and GitHub Releases (no release yet) say so.
 
+## Done (closer to the Claude desktop app: two chips, and sessions by project)
+
+- The bottom right of an agent pane now has two chips, as in the Claude desktop app's Code tab: the model and effort (`opus · high`, or `Default model`), and the permission mode (`Accept edits`, or `Default permissions`). They replace the single chip and its form.
+- Each chip opens a list above itself. Picking an item applies it at once: the change is stored with the session and the agent restarts, resuming its conversation. A session that is not running just keeps the change for its next start. If the agent is in the middle of a turn, the app asks first.
+  - Model list: Default, then the vendor's models with the current one checked. Number keys 1 to 9 pick a model. **Effort** and **Other model** (any model ID) open as submenus to the left. Switching to a model that does not take the current effort level drops it back to Default.
+  - Permission list: Default, then each mode with a line on what it does.
+  - Escape or a click outside closes a list without changes; opening one closes the other.
+- The sidebar lists sessions grouped by project, the folder they run in (`packages/core/src/projects.ts`, unit tested): newest project first, newest session first inside it. A project folds with a click on its name; a folded project still shows how many of its sessions need approval or are waiting. Its **＋** opens the new session form with that folder chosen. Folders with the same name are shown with their parent folder. Which projects are folded is remembered per window (local storage), not in the saved state.
+- Each session is one line: a strip in its agent's color, the title, and the status in words and a symbol. The agent and the workbenches that show it moved to the tooltip; **×** appears on hover.
+- `e2e/launch.e2e.mjs` checks both chips and their place, the menus opening above and to the left, picking an effort, a permission mode and a model by number key, the restarts' command lines, Escape, and the project group (fold, unfold, ＋).
+
 ## Next, in order
 
 1. **Chat view for Codex**, through its own session files or `codex app-server`.
@@ -140,7 +151,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 - With the Dark theme, the window shows the light background for a moment while it opens, before the saved settings are read.
 
-- Session options: a model or permission mode changed inside the agent (its own `/model`, or Shift+Tab in Claude Code) is not seen by the chip, and lasts until the next restart, when the stored choice is passed again.
+- Session options: a model or permission mode changed inside the agent (its own `/model`, or Shift+Tab in Claude Code) is not seen by the chips, and lasts until the next restart, when the stored choice is passed again.
 - Launch options: a configured command that is a path with spaces needs PowerShell's call operator on Windows, for example `& 'C:\Tools\my agent\claude.exe'`.
 - The sign-in check starts the user's shell with its profile, like the sessions do, so a slow profile makes it slow (it gives up after 20 seconds).
 

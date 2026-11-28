@@ -12,6 +12,7 @@ import {
   findPane,
   folderName,
   GRID_PRESETS,
+  groupSessionsByProject,
   defaultVendor,
   hasChatView,
   hasLaunchOptions,
@@ -50,7 +51,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { LaunchOptionFields, SessionOptionsChip, SignInNote, useAgentCheck } from './agents'
+import { LaunchOptionFields, SessionOptionsChips, SignInNote, useAgentCheck } from './agents'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 
@@ -433,6 +434,35 @@ function TopBar(props: {
   )
 }
 
+// Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
+const COLLAPSED_KEY = 'oyakata.collapsedProjects'
+
+function loadCollapsedProjects(): string[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function saveCollapsedProjects(keys: string[]): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(keys))
+  } catch {
+    // Folding is a convenience; it is fine to forget it.
+  }
+}
+
+/** On a folded project: a mark when one of its sessions needs the user, so folding never hides that. */
+function AttentionDot(props: { sessions: Session[]; statuses: Record<string, SessionStatus> }) {
+  const statusOf = (s: Session) => props.statuses[s.id] ?? terminals.statusOf(s.id)
+  const approval = props.sessions.filter((s) => statusOf(s) === 'needs-approval').length
+  const waiting = props.sessions.filter((s) => ['waiting', 'quiet'].includes(statusOf(s))).length
+  const summary = { needsApproval: approval, waiting }
+  return <AttentionBadge summary={summary} />
+}
+
 function Sidebar(props: {
   state: AppState
   statuses: Record<string, SessionStatus>
@@ -455,6 +485,18 @@ function Sidebar(props: {
     setLaunchByVendor({})
     setCreating(true)
   }
+  /** The ＋ on a project: the new session form, with that folder chosen. */
+  const openIn = (folder: string) => {
+    open()
+    setCwd(folder)
+  }
+  const [collapsed, setCollapsed] = useState<string[]>(loadCollapsedProjects)
+  const toggleCollapsed = (key: string) =>
+    setCollapsed((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+      saveCollapsedProjects(next)
+      return next
+    })
   const command = vendorCommand(props.state.settings, vendor)
   const { check } = useAgentCheck(creating ? vendor : 'shell', command)
 
@@ -513,46 +555,75 @@ function Sidebar(props: {
         </button>
       )}
 
-      <h2>Sessions</h2>
       {props.state.sessions.length === 0 && <p className="hint">No sessions yet.</p>}
-      <ul className="sessions">
-        {props.state.sessions.map((s) => {
-          const status = props.statuses[s.id] ?? terminals.statusOf(s.id)
-          const shownIn = workbenchesShowing(props.state, s.id)
-          return (
-            <li key={s.id}>
+      {groupSessionsByProject(props.state.sessions, window.oyakata.platform).map((g) => {
+        const isCollapsed = collapsed.includes(g.key)
+        return (
+          <section key={g.key} className="project" aria-label={`Project ${g.label}`}>
+            <div className="project-head">
               <button
-                className="session"
-                onClick={() => props.onShow(s.id)}
-                title="Click to show in the focused pane, or drag onto a pane (edges open a new pane)"
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.setData(DRAG_TYPE, s.id)
-                  e.dataTransfer.effectAllowed = 'move'
-                  props.onDragStart(s.id)
-                }}
-                onDragEnd={props.onDragEnd}
+                className="project-toggle"
+                aria-expanded={!isCollapsed}
+                title={g.path}
+                onClick={() => toggleCollapsed(g.key)}
               >
-                <span className="s-title">{s.title}</span>
-                <span className="s-meta">
-                  <StatusBadge status={status} />
-                  <span className="vendor" data-vendor={s.vendor}>{vendorById(s.vendor).label}</span>
+                <span className="project-name">{g.label}</span>
+                <span className="chevron" aria-hidden="true">
+                  {isCollapsed ? '›' : '⌄'}
                 </span>
-                <span className="s-shown">{shownIn.length ? `In: ${shownIn.join(', ')}` : 'Not in any workbench'}</span>
+                {isCollapsed && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
               </button>
               <button
-                className="s-remove"
-                aria-label={`Remove ${s.title}`}
-                onClick={() => {
-                  if (confirm(`Stop and remove "${s.title}"?`)) props.onRemove(s.id)
-                }}
+                className="row-action"
+                title={`New session in ${g.label}`}
+                aria-label={`New session in ${g.label}`}
+                onClick={() => openIn(g.path)}
               >
-                ×
+                ＋
               </button>
-            </li>
-          )
-        })}
-      </ul>
+            </div>
+            {!isCollapsed && (
+              <ul className="sessions">
+                {g.sessions.map((s) => {
+                  const status = props.statuses[s.id] ?? terminals.statusOf(s.id)
+                  const shownIn = workbenchesShowing(props.state, s.id)
+                  return (
+                    <li key={s.id}>
+                      <button
+                        className="session"
+                        data-vendor={s.vendor}
+                        onClick={() => props.onShow(s.id)}
+                        title={`${s.title}\n${vendorById(s.vendor).label} · ${shownIn.length ? `In: ${shownIn.join(', ')}` : 'Not in any workbench'}\nClick to show in the focused pane, or drag onto a pane (edges open a new pane)`}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(DRAG_TYPE, s.id)
+                          e.dataTransfer.effectAllowed = 'move'
+                          props.onDragStart(s.id)
+                        }}
+                        onDragEnd={props.onDragEnd}
+                      >
+                        <span className="s-mark" aria-hidden="true" />
+                        <span className="s-title">{s.title}</span>
+                        <StatusBadge status={status} short />
+                      </button>
+                      <button
+                        className="row-action s-remove"
+                        aria-label={`Remove ${s.title}`}
+                        title="Stop and remove this session"
+                        onClick={() => {
+                          if (confirm(`Stop and remove "${s.title}"?`)) props.onRemove(s.id)
+                        }}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        )
+      })}
     </aside>
   )
 }
@@ -753,7 +824,7 @@ function Pane(props: {
           {chat && <ChatView session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
           {hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
-              <SessionOptionsChip
+              <SessionOptionsChips
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}

@@ -99,17 +99,22 @@ try {
   await page.getByLabel('Permissions').selectOption('acceptEdits')
   await page.locator('.new-session .pick').click()
   await page.getByRole('button', { name: 'Start' }).click()
-  await page.waitForSelector('.pane-foot .options-chip')
-  const chip = page.locator('.pane-foot .options-chip')
-  check('the chip shows the options', (await chip.innerText()).startsWith('opus · high · Accept edits'), await chip.innerText())
-  const chipBox = await chip.boundingBox()
+  await page.waitForSelector('.pane-foot .model-chip')
+  const modelChip = page.locator('.pane-foot .model-chip')
+  const permChip = page.locator('.pane-foot .permission-chip')
+  check('the model chip shows the model and effort', (await modelChip.innerText()) === 'opus · high', await modelChip.innerText())
+  check('the permission chip shows the mode', (await permChip.innerText()) === 'Accept edits', await permChip.innerText())
+  const chipBox = await permChip.boundingBox()
+  const modelBox = await modelChip.boundingBox()
   const paneBox = await page.locator('.pane').boundingBox()
   check(
-    'the chip sits at the bottom right of the pane',
-    paneBox.x + paneBox.width - (chipBox.x + chipBox.width) < 16 && paneBox.y + paneBox.height - (chipBox.y + chipBox.height) < 16,
+    'the chips sit at the bottom right of the pane, model then permissions',
+    paneBox.x + paneBox.width - (chipBox.x + chipBox.width) < 16 && paneBox.y + paneBox.height - (chipBox.y + chipBox.height) < 16 && modelBox.x < chipBox.x,
   )
   const termLines = async () => (await page.locator('.pane .xterm-rows').innerText()).split('\n').map((l) => l.trim())
-  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('acceptEdits'), null, { timeout: 30_000 })
+  const waitForLine = (text) =>
+    page.waitForFunction((t) => [...document.querySelectorAll('.pane .xterm-rows > div')].some((r) => r.textContent.trim() === t), text, { timeout: 30_000 })
+  await waitForLine('acceptEdits')
   let lines = await termLines()
   const at = lines.indexOf('--model')
   check('the command line has --model opus --effort high', at >= 0 && lines[at + 1] === 'opus' && lines[at + 2] === '--effort' && lines[at + 3] === 'high', lines.slice(at, at + 4).join(' '))
@@ -119,39 +124,67 @@ try {
   check('the session keeps its options', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'opus', effort: 'high', permission: 'acceptEdits' }))
   await shot('launch-2-session.png')
 
-  // Change the options from the chip: the agent restarts with the new ones.
-  await chip.click()
-  const menu = page.locator('.options-menu')
+  // The model chip: a list of models, with Effort as a submenu. Picking applies at once.
+  await modelChip.click()
+  const menu = page.locator('.options-menu').first()
   await menu.waitFor()
   const menuBox = await menu.boundingBox()
-  check('the menu opens above the chip', menuBox.y + menuBox.height <= chipBox.y + 1)
-  check('Apply is off until something changes', await menu.getByRole('button', { name: 'Apply and restart' }).isDisabled())
-  await menu.getByLabel('Effort').selectOption('max')
-  await menu.getByLabel('Permissions').selectOption('plan')
-  await shot('launch-3-chip-menu.png')
-  await menu.getByRole('button', { name: 'Apply and restart' }).click()
-  check('the menu closes after applying', (await page.locator('.options-menu').count()) === 0)
-  check('the chip shows the new options', (await chip.innerText()).startsWith('opus · max · Plan mode'), await chip.innerText())
-  await page.waitForFunction(
-    () => [...document.querySelectorAll('.pane .xterm-rows > div')].some((r) => r.textContent.trim() === 'plan'),
-    null,
-    { timeout: 30_000 },
-  )
+  check('the menu opens above the chip', menuBox.y + menuBox.height <= modelBox.y + 1)
+  const items = await menu.locator(':scope > .menu-list > .menu-item .mi-label').allInnerTexts()
+  check('the menu lists Default and the four aliases', items.join(',') === 'Default,Fable (latest),Opus (latest),Sonnet (latest),Haiku (latest)', items.join(','))
+  check('the current model is checked', (await menu.locator('.menu-item[aria-checked="true"] .mi-label').first().innerText()) === 'Opus (latest)')
+  await menu.getByRole('menuitem', { name: /Effort/ }).hover()
+  const sub = page.locator('.options-menu.submenu')
+  await sub.waitFor()
+  const subBox = await sub.boundingBox()
+  check('the Effort submenu opens to the left', subBox.x + subBox.width <= menuBox.x + 1)
+  await shot('launch-3-model-menu.png')
+  await sub.getByRole('menuitemradio', { name: 'max' }).click()
+  check('the menu closes after picking', (await page.locator('.options-menu').count()) === 0)
+  check('the model chip shows the new effort', (await modelChip.innerText()) === 'opus · max', await modelChip.innerText())
+  await waitForLine('max')
   lines = await termLines()
-  const e2 = lines.indexOf('--effort')
-  const pm2 = lines.indexOf('--permission-mode')
-  check('the restart passes --effort max --permission-mode plan', lines[e2 + 1] === 'max' && lines[pm2 + 1] === 'plan', `${lines[e2 + 1]} ${lines[pm2 + 1]}`)
-  await page.waitForTimeout(500)
-  check('the new options are saved', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'opus', effort: 'max', permission: 'plan' }))
+  check('the restart passes --effort max', lines[lines.indexOf('--effort') + 1] === 'max')
 
-  // Escape closes the menu without changing anything.
-  await chip.click()
-  await menu.waitFor()
-  await menu.getByLabel('Effort').selectOption('low')
+  // The permission chip: a list of modes with what each does.
+  await permChip.click()
+  await page.locator('.options-menu').waitFor()
+  await shot('launch-4-permission-menu.png')
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Plan mode/ }).click()
+  check('the permission chip shows the new mode', (await permChip.innerText()) === 'Plan mode', await permChip.innerText())
+  await waitForLine('plan')
+  lines = await termLines()
+  check('the restart passes --permission-mode plan', lines[lines.indexOf('--permission-mode') + 1] === 'plan')
+
+  // Number keys pick a model, as in the Claude desktop app.
+  await modelChip.click()
+  await page.locator('.options-menu .menu-item', { hasText: 'Sonnet' }).waitFor()
+  await page.keyboard.press('3')
+  check('pressing 3 picks the third model', (await modelChip.innerText()) === 'sonnet · max', await modelChip.innerText())
+  await page.waitForTimeout(500)
+  check('the new options are saved', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'sonnet', effort: 'max', permission: 'plan' }))
+
+  // Escape closes a menu without changing anything.
+  await permChip.click()
+  await page.locator('.options-menu').waitFor()
+  await modelChip.click()
+  check('opening one menu closes the other', (await page.locator('.options-menu').count()) === 1)
   await page.keyboard.press('Escape')
   check('Escape closes the menu', (await page.locator('.options-menu').count()) === 0)
-  check('a cancelled change is not kept', (await chip.innerText()).startsWith('opus · max · Plan mode'))
-  await shot('launch-4-after-change.png')
+  check('nothing changed', (await permChip.innerText()) === 'Plan mode')
+  await shot('launch-5-after-change.png')
+
+  // The sidebar groups sessions by project (folder); a project can be folded, and its ＋ starts a session there.
+  const project = page.locator('.project').first()
+  check('the session is listed under its folder', (await project.locator('.project-name').innerText()) === 'oyakata', await project.locator('.project-name').innerText())
+  await project.locator('.project-toggle').click()
+  check('folding hides its sessions', (await project.locator('.session').count()) === 0)
+  await shot('launch-6-folded.png')
+  await project.locator('.project-toggle').click()
+  check('unfolding shows them again', (await project.locator('.session').count()) === 1)
+  await project.locator('.project-head').hover()
+  await project.getByRole('button', { name: 'New session in oyakata' }).click()
+  check('＋ opens the form with that folder', (await page.locator('.new-session .pick').innerText()) === 'oyakata')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
