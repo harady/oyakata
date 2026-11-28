@@ -223,6 +223,11 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Not translated: agent and product names, model IDs, commands, paths, keyboard shortcuts, and everything from the agents themselves (terminals, conversations). The About box, drawn by the main process, follows the language too.
 - Tests run in English on any system: `OYAKATA_LANGUAGE=en` stands in for the system language. `e2e/settings.e2e.mjs` checks that 日本語 turns the settings and the sidebar Japanese at once, sets `lang="ja"` on the page, and that Match the system goes back without storing anything.
 
+## Done (agent icons)
+
+- Tabs and the New session page's agent list show each agent's own icon, as Orca's tabs do: Claude Code, Codex (the OpenAI mark), Grok Build and Antigravity use the icon from each vendor's official website; a plain shell gets a terminal glyph drawn here. They replace the letter marks (CC, CX, …) of 0.0.19.
+- The icons are SVG files in `apps/desktop/src/renderer/src/assets/agents/`, shown as images so nothing in them can run, and listed with their sources and changes in `THIRD-PARTY-NOTICES.md`. They are their owners' trademarks and are not under the MIT license.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

@@ -1,20 +1,27 @@
-// A small mark that says which agent a tab or a list item runs, as Orca's tab
-// icons do. Letters in the agent's own color, not the vendors' logos.
+// A small icon that says which agent a tab or a list item runs, as Orca's tabs
+// do. The icons are each vendor's own, from its official website (see
+// THIRD-PARTY-NOTICES.md), shown as images so nothing in them can run. A plain
+// shell gets a terminal glyph of our own.
 
 import type { VendorId } from '@oyakata/core'
+import antigravity from './assets/agents/antigravity.svg'
+import claude from './assets/agents/claude.svg'
+import codex from './assets/agents/codex.svg'
+import grok from './assets/agents/grok.svg'
 
-const MARKS: Record<VendorId, string> = {
-  claude: 'CC',
-  codex: 'CX',
-  grok: 'GB',
-  antigravity: 'AG',
-  shell: '>_',
-}
+const ICONS: Partial<Record<VendorId, string>> = { claude, codex, grok, antigravity }
 
-export function AgentMark(props: { vendor: VendorId }) {
+export function AgentMark(props: { vendor: VendorId; size?: number }) {
+  const size = props.size ?? 14
+  const src = ICONS[props.vendor]
+  if (src) {
+    return <img className={`agent-icon ${props.vendor}`} src={src} width={size} height={size} alt="" aria-hidden="true" draggable={false} />
+  }
   return (
-    <span className="agent-badge" data-vendor={props.vendor} aria-hidden="true">
-      {MARKS[props.vendor]}
-    </span>
+    <svg className="agent-icon shell" width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="1" y="2" width="14" height="12" rx="2.5" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M4.5 6l2 2-2 2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8.5 10.5h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   )
 }

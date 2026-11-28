@@ -466,7 +466,10 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane-empty { flex-direction: column; }
 
 /* Tabs even for one session, as in Orca: the agent's mark, the title, then ＋ for a new session in this pane */
-.agent-badge { flex: 0 0 auto; min-width: 20px; padding: 0 3px; border-radius: 4px; font-size: 9px; font-weight: 800; line-height: 15px; letter-spacing: .02em; text-align: center; background: var(--agent-soft, var(--off-soft)); color: var(--agent, var(--muted)); font-family: Consolas, 'Segoe UI', monospace; }
+.agent-icon { flex: 0 0 auto; display: block; }
+.agent-icon.shell { color: var(--muted); }
+/* The OpenAI mark is black; on a dark theme it is shown white. */
+:root[data-theme='dark'] .agent-icon.codex { filter: invert(1); }
 .tab-end { display: flex; align-items: center; gap: 8px; padding-left: 4px; min-width: 0; }
 .tab-new { flex-shrink: 0; border: 0; background: transparent; color: var(--muted); border-radius: 4px; padding: 0 6px; line-height: 20px; font-size: 13px; }
 .tab-new:hover { background: var(--off-soft); color: var(--ink); }

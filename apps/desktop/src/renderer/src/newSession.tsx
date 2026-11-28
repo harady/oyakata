@@ -180,7 +180,7 @@ function AgentOption(props: { vendor: VendorId; command: string; checked: boolea
       title={props.vendor === 'shell' ? undefined : t('Runs {command}', { command: props.command })}
       onClick={props.onPick}
     >
-      <AgentMark vendor={props.vendor} />
+      <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
       </span>
