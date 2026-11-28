@@ -13,6 +13,7 @@
 // project's AGENTS.md, the environment, image wrappers) is left out.
 
 import { parseTodos, todoSummary, TOOL_RESULT_LIMIT, type ChatEntry } from './chat.ts'
+import { patchEdits } from './fileChanges.ts'
 
 /** A call's JSON arguments, or null when they are not JSON. */
 function parseArgs(raw: string): unknown {
@@ -205,7 +206,10 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
       const raw = type === 'function_call' ? str(payload.arguments) : str(payload.input)
       const { name, summary } = codexToolSummary(str(payload.name) || 'Tool', raw)
       const todos = payload.name === 'update_plan' ? parseTodos(parseArgs(raw)) : undefined
-      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}) }]
+      // A patch comes as plain text, or as the `input` of JSON arguments.
+      const patch = payload.name === 'apply_patch' ? (raw.trimStart().startsWith('{') ? str(obj(parseArgs(raw)).input) : raw) : ''
+      const edits = patch ? patchEdits(patch) : []
+      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}), ...(edits.length ? { edits } : {}) }]
     }
     case 'local_shell_call': {
       const action = obj(payload.action)

@@ -343,6 +343,14 @@ function registerIpc(): void {
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
+  // Opens a file the chat names, for now in the app the system has for it. A path relative to
+  // the session's folder is taken from there. Returns why it could not, or '' when it did.
+  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
+    if (typeof path !== 'string' || !path) return 'No file'
+    const full = isAbsolute(path) || typeof cwd !== 'string' ? path : join(cwd, path)
+    if (!existsSync(full)) return 'The file is not there'
+    return shell.openPath(full)
+  })
   ipcMain.handle('dialog:pickFiles', async () => {
     if (!mainWindow) return []
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile', 'multiSelections'] })

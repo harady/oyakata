@@ -1,0 +1,136 @@
+// The files an agent changed, read from its own edit calls: which file, how
+// many lines went in and out, and the lines themselves, to show as a diff in
+// the chat. Nothing is read from disk; the edit's input says it all.
+
+export interface DiffLine {
+  kind: 'add' | 'del' | 'ctx'
+  text: string
+}
+
+/** One edit of one file. */
+export interface FileEdit {
+  path: string
+  added: number
+  removed: number
+  /** The changed lines, with a little context; cut short for a very large change. */
+  lines: DiffLine[]
+  /** The edit wrote the whole file (a new file, or one written over). */
+  whole?: boolean
+}
+
+/** Lines past this many are not compared line by line; they count as taken out and put in. */
+const COMPARE_LIMIT = 400
+/** At most this many lines of a diff are kept for the chat to show. */
+const SHOW_LIMIT = 300
+
+function splitLines(text: string): string[] {
+  if (!text) return []
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  if (lines[lines.length - 1] === '') lines.pop()
+  return lines
+}
+
+/** A line diff of two texts (longest common subsequence), as added, removed and kept lines. */
+export function lineDiff(before: string, after: string): DiffLine[] {
+  const a = splitLines(before)
+  const b = splitLines(after)
+  if (a.length > COMPARE_LIMIT || b.length > COMPARE_LIMIT) {
+    return [...a.map((text) => ({ kind: 'del' as const, text })), ...b.map((text) => ({ kind: 'add' as const, text }))]
+  }
+  // lcs[i][j]: the common length of a[i..] and b[j..].
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!)
+    }
+  }
+  const out: DiffLine[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      out.push({ kind: 'ctx', text: a[i]! })
+      i++
+      j++
+    } else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) out.push({ kind: 'del', text: a[i++]! })
+    else out.push({ kind: 'add', text: b[j++]! })
+  }
+  while (i < a.length) out.push({ kind: 'del', text: a[i++]! })
+  while (j < b.length) out.push({ kind: 'add', text: b[j++]! })
+  return out
+}
+
+function edit(path: string, lines: DiffLine[], whole?: boolean): FileEdit {
+  return {
+    path,
+    added: lines.filter((l) => l.kind === 'add').length,
+    removed: lines.filter((l) => l.kind === 'del').length,
+    lines: lines.slice(0, SHOW_LIMIT),
+    ...(whole ? { whole: true } : {}),
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const str = (v: unknown) => (typeof v === 'string' ? v : '')
+
+/** The edits a Claude Code call makes (Edit, MultiEdit, Write); empty for any other call. */
+export function claudeEdits(name: string, input: unknown): FileEdit[] {
+  if (!isRecord(input)) return []
+  const path = str(input.file_path)
+  if (!path) return []
+  if (name === 'Edit') return [edit(path, lineDiff(str(input.old_string), str(input.new_string)))]
+  if (name === 'MultiEdit' && Array.isArray(input.edits)) {
+    const lines = input.edits.filter(isRecord).flatMap((e) => lineDiff(str(e.old_string), str(e.new_string)))
+    return [edit(path, lines)]
+  }
+  if (name === 'Write') return [edit(path, splitLines(str(input.content)).map((text) => ({ kind: 'add' as const, text })), true)]
+  return []
+}
+
+/**
+ * The edits in a Codex patch (`*** Update File:`, `*** Add File:`,
+ * `*** Delete File:` sections with `+` and `-` lines), one per file.
+ */
+export function patchEdits(patch: string): FileEdit[] {
+  const out: FileEdit[] = []
+  let current: { path: string; lines: DiffLine[]; whole?: boolean } | null = null
+  const close = () => {
+    if (current) out.push(edit(current.path, current.lines, current.whole))
+    current = null
+  }
+  for (const line of patch.replace(/\r\n?/g, '\n').split('\n')) {
+    const head = /^\*\*\* (Update|Add|Delete) File: (.+)$/.exec(line)
+    if (head) {
+      close()
+      current = { path: head[2]!.trim(), lines: [], ...(head[1] === 'Add' ? { whole: true } : {}) }
+      continue
+    }
+    if (!current || line.startsWith('***') || line.startsWith('@@')) continue
+    if (line.startsWith('+')) current.lines.push({ kind: 'add', text: line.slice(1) })
+    else if (line.startsWith('-')) current.lines.push({ kind: 'del', text: line.slice(1) })
+    else if (line.startsWith(' ')) current.lines.push({ kind: 'ctx', text: line.slice(1) })
+  }
+  close()
+  return out
+}
+
+/** The files a turn changed, each with its lines added and removed and its edits in order. */
+export interface ChangedFile {
+  path: string
+  added: number
+  removed: number
+  edits: FileEdit[]
+}
+
+/** Edits gathered by file, in the order the files were first changed. */
+export function changedFiles(edits: readonly FileEdit[]): ChangedFile[] {
+  const byPath = new Map<string, ChangedFile>()
+  for (const e of edits) {
+    const file = byPath.get(e.path) ?? { path: e.path, added: 0, removed: 0, edits: [] }
+    file.added += e.added
+    file.removed += e.removed
+    file.edits.push(e)
+    byPath.set(e.path, file)
+  }
+  return [...byPath.values()]
+}

@@ -3,13 +3,15 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   askAnswered,
   askAnswerKeys,
   foldFinishedTurns,
+  type ChangedFile,
+  type DiffLine,
   groupToolRuns,
   toolsIn,
   type ChatShown,
@@ -40,7 +42,7 @@ import {
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
-import { droppedFile } from './files'
+import { droppedFile, openFile } from './files'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
@@ -181,8 +183,84 @@ function ToolRow(props: { tool: ChatTool }) {
         </span>
         <span className="tool-name">{tool.name}</span>
         <span className="tool-summary">{tool.summary}</span>
+        {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
       </summary>
-      {tool.result !== undefined && <pre className="tool-result">{tool.result || t('(no output)')}</pre>}
+      {/* An edit shows what it changed; a failed one also says why. */}
+      {tool.edits && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+      {tool.result !== undefined && (!tool.edits || tool.isError) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>}
+    </details>
+  )
+}
+
+/** The session's folder, so the chat can show and open the files it names. */
+const ChatFolder = createContext('')
+
+/** A path as short as it can be: from the session's folder when it is inside it. */
+function shortPath(path: string, folder: string): string {
+  const norm = (p: string) => p.replace(/\\/g, '/')
+  const p = norm(path)
+  const f = norm(folder).replace(/\/$/, '')
+  return f && p.toLowerCase().startsWith(`${f.toLowerCase()}/`) ? p.slice(f.length + 1) : p
+}
+
+/** Lines added and removed, in their colors: "+3 −1". */
+function LineCounts(props: { added: number; removed: number }) {
+  return (
+    <span className="line-counts">
+      <span className="added">+{props.added}</span> <span className="removed">−{props.removed}</span>
+    </span>
+  )
+}
+
+/** Changed lines, marked as added (+), removed (−) or kept. */
+function DiffView(props: { lines: readonly DiffLine[] }) {
+  if (!props.lines.length) return null
+  return (
+    <pre className="diff">
+      {props.lines.map((l, i) => (
+        <span key={i} className={`diff-line ${l.kind}`}>
+          {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
+          {'\n'}
+        </span>
+      ))}
+    </pre>
+  )
+}
+
+/**
+ * The files a finished turn changed, after its answer: how many and how many lines. It opens
+ * to list them; a file opens to its changes, and Open opens the file itself.
+ */
+function TurnChangesCard(props: { files: readonly ChangedFile[] }) {
+  const folder = useContext(ChatFolder)
+  const [shown, setShown] = useState<string | null>(null)
+  const [problem, setProblem] = useState('')
+  const added = props.files.reduce((n, f) => n + f.added, 0)
+  const removed = props.files.reduce((n, f) => n + f.removed, 0)
+  const open = (path: string) => void openFile(path, folder).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  return (
+    <details className="turn-changes">
+      <summary>
+        <span>{t(props.files.length === 1 ? 'Changed 1 file' : 'Changed {n} files', { n: props.files.length })}</span>
+        <LineCounts added={added} removed={removed} />
+      </summary>
+      <ul className="changed-files">
+        {props.files.map((f) => (
+          <li key={f.path} className={shown === f.path ? 'open' : ''}>
+            <div className="changed-file">
+              <button type="button" className="changed-file-name" aria-expanded={shown === f.path} onClick={() => setShown(shown === f.path ? null : f.path)}>
+                {shortPath(f.path, folder)}
+              </button>
+              <LineCounts added={f.added} removed={f.removed} />
+              <button type="button" className="mini" onClick={() => open(f.path)}>
+                {t('Open')}
+              </button>
+            </div>
+            {shown === f.path && f.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+          </li>
+        ))}
+      </ul>
+      {problem && <div className="composer-note ask">{problem}</div>}
     </details>
   )
 }
@@ -209,6 +287,7 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
 function ShownBlock(props: { block: ChatShown }) {
   const { block } = props
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
+  if (block.kind === 'turn-changes') return <TurnChangesCard files={block.files} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />
   return <ChatMessage item={block} />
 }
@@ -361,6 +440,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   const hasFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes('Files')
   return (
+    <ChatFolder.Provider value={session.cwd}>
     <div
       className={`chat${dropping ? ' dropping' : ''}`}
       onDragOver={(e) => {
@@ -414,6 +494,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onShowTerminal={props.onShowTerminal}
       />
     </div>
+    </ChatFolder.Provider>
   )
 }
 

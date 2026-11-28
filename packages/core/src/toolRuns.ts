@@ -3,6 +3,7 @@
 // a row each. The row says what the run did, by kind of call.
 
 import type { ChatItem, ChatTool } from './chat.ts'
+import { changedFiles, type ChangedFile } from './fileChanges.ts'
 
 /** Several tool calls in a row, shown as one row. */
 export interface ChatToolRun {
@@ -43,7 +44,13 @@ export interface ChatTurnSteps {
   id: string
   blocks: ChatBlock[]
 }
-export type ChatShown = ChatBlock | ChatTurnSteps
+/** The files a finished turn changed, shown after its answer. */
+export interface ChatTurnChanges {
+  kind: 'turn-changes'
+  id: string
+  files: ChangedFile[]
+}
+export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
 
 /**
  * The conversation as shown, with each finished turn folded to its answer:
@@ -64,11 +71,11 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     const head = turn[0]?.kind === 'user' ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
-    if (active || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) {
-      out.push(...turn)
-      return
-    }
-    out.push(...turn.slice(0, head), { kind: 'turn-steps', id: work[0]!.id, blocks: work }, last)
+    if (active || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
+    else out.push(...turn.slice(0, head), { kind: 'turn-steps', id: work[0]!.id, blocks: work }, last)
+    // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
+    const edits = active ? [] : toolsIn(turn).flatMap((t) => (t.edits && t.result !== undefined && !t.isError ? t.edits : []))
+    if (edits.length) out.push({ kind: 'turn-changes', id: `changes:${turn[0]!.id}`, files: changedFiles(edits) })
   })
   return out
 }

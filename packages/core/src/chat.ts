@@ -10,6 +10,8 @@
 // The file's format is Claude Code's own and is not documented, so everything
 // here is defensive: a line that cannot be understood is skipped, never fatal.
 
+import { claudeEdits, type FileEdit } from './fileChanges.ts'
+
 export interface ChatUser {
   kind: 'user'
   id: string
@@ -33,6 +35,8 @@ export interface ChatTool {
   isError?: boolean
   /** The agent's task list, when the call sets it (Claude Code's TodoWrite, Codex's update_plan). */
   todos?: ChatTodo[]
+  /** The files the call changes, when it is an edit. */
+  edits?: FileEdit[]
 }
 /** One item of an agent's task list. */
 export interface ChatTodo {
@@ -244,7 +248,15 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
       const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined
-      out.push({ kind: 'tool', id: str(block.id) || `${uuid}:${index}`, name, summary: todos ? todoSummary(todos) : toolSummary(name, block.input), ...(todos ? { todos } : {}) })
+      const edits = claudeEdits(name, block.input)
+      out.push({
+        kind: 'tool',
+        id: str(block.id) || `${uuid}:${index}`,
+        name,
+        summary: todos ? todoSummary(todos) : toolSummary(name, block.input),
+        ...(todos ? { todos } : {}),
+        ...(edits.length ? { edits } : {}),
+      })
     }
   })
   return out

@@ -40,6 +40,7 @@ const api: OyakataApi = {
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
+  openFile: (path, cwd) => ipcRenderer.invoke('file:open', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),

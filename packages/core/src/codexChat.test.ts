@@ -57,7 +57,15 @@ test('tool calls get their output, matched by call ID', () => {
   )
   assert.deepEqual(items, [
     { kind: 'tool', id: 'c1', name: 'Shell', summary: 'git status', result: 'Exit code: 0\nWall time: 0.1 seconds\nOutput:\nclean', isError: false },
-    { kind: 'tool', id: 'c2', name: 'Edit', summary: 'src/a.ts', result: 'Exit code: 1\nOutput:\nfailed', isError: true },
+    {
+      kind: 'tool',
+      id: 'c2',
+      name: 'Edit',
+      summary: 'src/a.ts',
+      result: 'Exit code: 1\nOutput:\nfailed',
+      isError: true,
+      edits: [{ path: 'src/a.ts', added: 1, removed: 1, lines: [{ kind: 'del', text: 'x' }, { kind: 'add', text: 'y' }] }],
+    },
   ])
 })
 

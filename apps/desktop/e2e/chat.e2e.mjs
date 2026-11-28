@@ -168,6 +168,9 @@ process.stdin.on('data', (d) => {
       line({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } })
       line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-read-' + n, name: 'Read', input: { file_path: 'README.md' } }] } })
       line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-read-' + (n - 1), content: '# Readme' }] } })
+      // An edit of a file that is not there, so Open is checked without opening anything.
+      line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-edit-' + n, name: 'Edit', input: { file_path: join(process.cwd(), 'docs', 'e2e-missing.md'), old_string: 'old line', new_string: 'new line\\nsecond line' } }] } })
+      line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-edit-' + (n - 1), content: 'The file has been updated.' }] } })
       say('Looked at the readme; now the tests.')
       line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-run-' + n, name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } })
       line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-run-' + (n - 1), content: 'all passed' }] } })
@@ -492,12 +495,27 @@ try {
   const steps = chat.locator('.turn-steps').last()
   await steps.waitFor({ timeout: 10_000 })
   const stepsText = (await steps.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
-  check('a finished turn folds its work to one row before the answer', stepsText === '3 steps · Read 1 file · Ran 1 command', stepsText)
+  check('a finished turn folds its work to one row before the answer', stepsText === '4 steps · Read 1 file · Edited 1 file · Ran 1 command', stepsText)
   check('the answer stays in view, the note is folded away', (await chat.getByText('Work done.').isVisible()) && !(await chat.getByText('Looked at the readme; now the tests.').isVisible()))
   await steps.locator('summary').first().click()
   check('the row opens to show the work', await chat.getByText('Looked at the readme; now the tests.').isVisible())
+  // The read and the edit came one after the other, so they are one run; it opens to list them.
+  await steps.locator('.chat-tool-run summary').first().click()
+  const editRow = steps.locator('.chat-tool:not(.chat-tool-run)', { hasText: 'e2e-missing.md' })
+  check('an edit says how many lines went in and out', (await editRow.locator('.line-counts').innerText()).replace(/\s+/g, ' ') === '+2 −1')
   await shot('chat-17-folded-turn.png')
   await steps.locator('summary').first().click()
+  // The files the turn changed, after its answer: each opens to its changes; Open opens the file.
+  const changes = chat.locator('.turn-changes').last()
+  const changesHead = (await changes.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
+  check('a finished turn says which files it changed', changesHead === 'Changed 1 file +2 −1', changesHead)
+  await changes.locator('summary').click()
+  await changes.getByRole('button', { name: 'docs/e2e-missing.md' }).click()
+  const diffText = (await changes.locator('.diff').innerText()).split('\n').map((s) => s.trim()).filter(Boolean)
+  check('a file opens to its changes', diffText.join(' | ') === '− old line | + new line | + second line', diffText.join(' | '))
+  await shot('chat-18-changes.png')
+  await changes.getByRole('button', { name: 'Open', exact: true }).click()
+  check('Open says when the file is not there', await changes.getByText('docs/e2e-missing.md: The file is not there').waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
   // The agent's question, answered in the chat: the card shows the options, and Submit
   // presses the option's number in the terminal's selector.

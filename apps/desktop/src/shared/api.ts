@@ -84,6 +84,8 @@ export interface OyakataApi {
   pickFiles(): Promise<string[]>
   /** A small picture of an image file, as a data URL; null when it is not one. */
   imagePreview(path: string): Promise<string | null>
+  /** Opens a file (relative paths from the folder given). Resolves to why it could not, or '' when it did. */
+  openFile(path: string, cwd?: string): Promise<string>
   /** An agent's commands and skills on disk, for the user and for a folder. */
   composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */

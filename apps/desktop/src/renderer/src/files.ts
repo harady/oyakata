@@ -23,6 +23,15 @@ export async function droppedFile(file: File): Promise<DroppedFile | null> {
   return { path, image, name }
 }
 
+/**
+ * Opens a file the chat names: an edited file, and later a path in a message. This is the one
+ * way the app opens a file, so a later in-app view replaces it in one place. A relative path
+ * is taken from the session's folder. Resolves to why it could not, or '' when it did.
+ */
+export function openFile(path: string, cwd?: string): Promise<string> {
+  return window.oyakata.openFile(path, cwd)
+}
+
 /** All of them, in order, leaving out any that have no path. */
 export async function droppedFiles(files: readonly File[]): Promise<DroppedFile[]> {
   const list = await Promise.all(files.map(droppedFile))

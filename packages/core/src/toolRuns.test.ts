@@ -71,3 +71,20 @@ test('a finished turn folds to its answer; the turn still going stays open', () 
   // A turn that ends on a tool call (no answer yet) is not folded.
   assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
 })
+
+test('a finished turn that changed files says which after its answer; failed edits changed nothing', () => {
+  const edited = (id: string, path: string, failed = false): ChatTool => tool(id, 'Edit', { edits: [{ path, added: 2, removed: 1, lines: [] }], ...(failed ? { isError: true } : {}) })
+  const blocks = groupToolRuns([
+    { kind: 'user', id: 'u1', text: 'Fix', images: [] },
+    edited('e1', '/a.ts'),
+    edited('e2', '/b.ts', true),
+    edited('e3', '/a.ts'),
+    { kind: 'text', id: 'ans', text: 'Fixed.' },
+  ])
+  const shown = foldFinishedTurns(blocks, false)
+  const changes = shown[shown.length - 1]
+  assert.ok(changes && changes.kind === 'turn-changes')
+  assert.deepEqual(changes.files.map((f) => [f.path, f.added, f.removed]), [['/a.ts', 4, 2]])
+  // The turn still going shows none yet.
+  assert.equal(foldFinishedTurns(blocks, true).some((b) => b.kind === 'turn-changes'), false)
+})
