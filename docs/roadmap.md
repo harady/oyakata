@@ -138,7 +138,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 ## Next, in order
 
 1. **Chat view for Codex**, through its own session files or `codex app-server`.
-2. **Usage panel** (req 9). Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
+2. **Usage bar** (req 9): one bar along the bottom of the window, as Orca has, with each agent's share of its limit used, the time until it resets, and a mark when its sign-in has expired. Claude through the status line `rate_limits`, Codex through `account/rateLimits/read`.
 3. **Handoff between vendors** (req 7).
 4. **Code signing** for the installer, before inviting other users.
 
