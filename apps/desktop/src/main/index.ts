@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'e
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
 import {
@@ -322,9 +322,10 @@ function registerIpc(): void {
     return readUsage(clean, force === true)
   })
 
-  ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean) => {
-    if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [] }
-    return checkAgent(vendor, cleanCommand(command) ?? '', force)
+  ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown) => {
+    if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
+    const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
+    return checkAgent(vendor, cleanCommand(command) ?? '', force, folder)
   })
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest) => {

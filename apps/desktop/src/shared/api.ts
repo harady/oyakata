@@ -1,9 +1,9 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
-/** Whether a vendor CLI is installed and signed in, and the models it offers. */
+/** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
   vendor: VendorId
   command: string
@@ -11,6 +11,8 @@ export interface AgentCheck {
   installed: boolean | null
   signIn: SignInState
   models: ModelChoice[]
+  /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
+  defaults: AgentDefaults
   detail?: string
 }
 
@@ -78,8 +80,11 @@ export interface OyakataApi {
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>
-  /** Installed and signed in? Cached until `force`. */
-  checkAgent(vendor: VendorId, command: string, force?: boolean): Promise<AgentCheck>
+  /**
+   * Installed and signed in? Cached until `force`; the model lists and default
+   * settings are read again each time. `cwd` adds that folder's own settings.
+   */
+  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string): Promise<AgentCheck>
   /**
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.

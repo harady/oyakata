@@ -58,7 +58,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 ## Done (vendor launch options, req 11)
 
 - The new session form has **Model** and **Effort** for each agent vendor (`packages/core/src/launch.ts`, unit tested). Both start on **Default**, which passes nothing, so the vendor's own configuration decides, as when the CLI is started by hand. The choice is stored with the session, shown on its pane header (for example `opus · high`) and passed again on every start, resumes included. Change the model inside a running agent with its own `/model`.
-  - Claude Code: `--model`, `--effort` (low, medium, high, xhigh, max). Models offered: the aliases `fable`, `opus`, `sonnet`, `haiku`, which always mean the latest of each.
+  - Claude Code: `--model`, `--effort` (low, medium, high, xhigh, max). Models offered: the aliases `fable`, `opus`, `sonnet`, `haiku`, which always mean the latest of each. (Later named by the model each points to; see "defaults and aliases by name".)
   - Codex: `-m`, `-c model_reasoning_effort=<level>`. Models and each model's effort levels come from the list Codex keeps for its own picker (`$CODEX_HOME/models_cache.json`).
   - Grok Build: `-m`, `--reasoning-effort`. Models and levels from `$GROK_HOME/models_cache.json`.
   - Antigravity: `--model`, `--effort`, taken from its documentation; not yet run against a real `agy`.
@@ -227,6 +227,15 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 - Tabs and the New session page's agent list show each agent's own icon, as Orca's tabs do: Claude Code, Codex (the OpenAI mark), Grok Build and Antigravity use the icon from each vendor's official website; a plain shell gets a terminal glyph drawn here. They replace the letter marks (CC, CX, …) of 0.0.19.
 - The icons are SVG files in `apps/desktop/src/renderer/src/assets/agents/`, shown as images so nothing in them can run, and listed with their sources and changes in `THIRD-PARTY-NOTICES.md`. They are their owners' trademarks and are not under the MIT license.
+
+## Done (defaults and aliases by name)
+
+- "Default" now says what it is, and an alias says which model it is now, as Claude Code's own `/model` picker does. The model menu reads **Default (Opus 5.5)**, then **Opus 5.5** (*Latest Opus*), **Fable 5.2** (*Latest Fable*) and so on; Effort reads **Default (medium)** with where that comes from (*Default for Opus 5.5*, or *As configured for Claude Code* when its settings set it); the permission menu reads **Default (Bypass permissions)** when the agent's settings name a mode. The chips name what the agent will actually start with (`Opus 5.5 · medium`), defaults included.
+- Claude Code: the models, their order, what each alias points to, each model's effort levels and default, and the account's default model come from the catalog Claude Code keeps for its own picker (`<config dir>/cache/model-catalog/<organization>-…-cc.json`, the one for the signed-in organization from `claude auth status`). On top of that, as Claude Code applies them: `ANTHROPIC_MODEL`, the `model` of the settings files (managed, the folder's `.claude/settings.local.json` and `.claude/settings.json`, then the user's), `ANTHROPIC_DEFAULT_MODEL`; `CLAUDE_CODE_EFFORT_LEVEL`, `modelSettings.<model>.effortLevel`, `effortLevel`; `permissions.defaultMode`. A level a model does not take runs as the highest one below it. Checked against Claude Code 2.1.332 started with nothing ("Opus 5.5 with medium effort") and with `--model sonnet`. Without a catalog (Claude Code has not run yet) the aliases are offered as before.
+- Older models in the catalog (Opus 4.6, Sonnet 5, …) are listed under **Other model**, above the box for typing an ID.
+- Codex: the default model and effort from `config.toml` (`model`, `model_reasoning_effort`, or the active profile's). Grok Build: the "Default model" line `grok models` prints, which the sign-in check already runs.
+- The files are read again each time a chip's menu opens, so a change to the agent's settings shows without restarting Oyakata; only the sign-in command is cached.
+- `e2e/launch.e2e.mjs` points `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `GROK_HOME` at test folders with a sample catalog and settings, and checks the names in the chips and menus; `e2e/settings.e2e.mjs` uses empty ones, so no test depends on the files of the computer it runs on.
 
 ## Next, in order
 

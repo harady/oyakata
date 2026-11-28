@@ -1,47 +1,69 @@
 // Checks whether a vendor CLI is installed and signed in, and reads the model
-// lists the vendors keep on disk. Only read-only commands are run
-// (`claude auth status`, `codex login status`, `grok models`, `agy --version`),
-// in the same shell the sessions use, so PATH resolves the same way.
+// lists and default settings the vendors keep on disk. Only read-only
+// commands are run (`claude auth status`, `codex login status`, `grok models`,
+// `agy --version`), in the same shell the sessions use, so PATH resolves the
+// same way.
 
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   builtInModels,
+  claudeDefaults,
+  codexDefaults,
+  grokDefaults,
+  parseClaudeAuth,
+  parseClaudeModelCatalog,
   parseCodexModelsCache,
   parseGrokModelsCache,
   parseSignIn,
+  sessionEnv,
   signInCheckArgs,
+  type AgentDefaults,
   type ModelChoice,
+  type SignInState,
   type VendorId,
 } from '@oyakata/core'
 import type { AgentCheck } from '../shared/api'
 
 const CHECK_TIMEOUT_MS = 20_000
 
-/** Results by vendor and command, until the user asks to check again. */
-const cache = new Map<string, Promise<AgentCheck>>()
+/** What running the vendor's command told. The files are read again on every check, so changes show up. */
+interface Probe {
+  installed: boolean | null
+  signIn: SignInState
+  detail?: string
+  /** The command's output, for what it says besides the sign-in. */
+  output: string
+}
 
-export function checkAgent(vendor: VendorId, command: string, force = false): Promise<AgentCheck> {
+/** Results by vendor and command, until the user asks to check again. */
+const cache = new Map<string, Promise<Probe>>()
+
+/** `cwd` is the session's folder, whose own settings can set a default (Claude Code's project settings). */
+export async function checkAgent(vendor: VendorId, command: string, force = false, cwd?: string): Promise<AgentCheck> {
   const key = `${vendor}\n${command}`
   if (force) cache.delete(key)
   let result = cache.get(key)
   if (!result) {
-    result = runCheck(vendor, command)
+    result = runProbe(vendor, command)
     cache.set(key, result)
   }
-  return result
+  const probe = await result
+  const { models, defaults } = readVendorFiles(vendor, probe.output, cwd)
+  const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, models, defaults }
+  if (probe.detail) check.detail = probe.detail
+  return check
 }
 
-async function runCheck(vendor: VendorId, command: string): Promise<AgentCheck> {
-  const models = readModels(vendor)
-  if (!command) return { vendor, command, installed: null, signIn: 'unknown', models }
+async function runProbe(vendor: VendorId, command: string): Promise<Probe> {
+  if (!command) return { installed: null, signIn: 'unknown', output: '' }
   const args = signInCheckArgs(vendor) ?? ['--version']
   const { output, code, timedOut } = await runInShell([command, ...args].join(' '))
-  if (timedOut) return { vendor, command, installed: null, signIn: 'unknown', models, detail: 'The check timed out.' }
-  if (looksNotFound(output, code)) return { vendor, command, installed: false, signIn: 'unknown', models }
-  return { vendor, command, installed: true, signIn: parseSignIn(vendor, output), models }
+  if (timedOut) return { installed: null, signIn: 'unknown', detail: 'The check timed out.', output: '' }
+  if (looksNotFound(output, code)) return { installed: false, signIn: 'unknown', output: '' }
+  return { installed: true, signIn: parseSignIn(vendor, output), output }
 }
 
 /** PowerShell and POSIX shells word this differently. */
@@ -87,13 +109,83 @@ function readText(file: string): string {
   }
 }
 
-/** Models to offer: Claude Code's aliases, and the lists Codex and Grok cache for their own pickers. */
-function readModels(vendor: VendorId): ModelChoice[] {
+function readJson(file: string): unknown {
+  const text = readText(file)
+  if (!text) return undefined
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/** The models to offer and what the agent starts with by default. */
+function readVendorFiles(vendor: VendorId, output: string, cwd: string | undefined): { models: ModelChoice[]; defaults: AgentDefaults } {
   if (vendor === 'codex') {
-    return parseCodexModelsCache(readText(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'models_cache.json')))
+    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+    return { models: parseCodexModelsCache(readText(join(home, 'models_cache.json'))), defaults: codexDefaults(readText(join(home, 'config.toml'))) }
   }
   if (vendor === 'grok') {
-    return parseGrokModelsCache(readText(join(process.env.GROK_HOME || join(homedir(), '.grok'), 'models_cache.json')))
+    const home = process.env.GROK_HOME || join(homedir(), '.grok')
+    return { models: parseGrokModelsCache(readText(join(home, 'models_cache.json'))), defaults: grokDefaults(output) }
   }
-  return builtInModels(vendor)
+  if (vendor === 'claude') return readClaude(output, cwd)
+  return { models: builtInModels(vendor), defaults: {} }
+}
+
+function claudeConfigDir(): string {
+  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+}
+
+/** Claude Code's model catalog for the signed-in organization, its settings files and the session's environment. */
+function readClaude(authOutput: string, cwd: string | undefined): { models: ModelChoice[]; defaults: AgentDefaults } {
+  const auth = parseClaudeAuth(authOutput)
+  const catalogFile = claudeCatalogFile(join(claudeConfigDir(), 'cache', 'model-catalog'), auth.orgId)
+  // Without a catalog (Claude Code has not run yet), the aliases are offered as they are.
+  const catalog = catalogFile ? parseClaudeModelCatalog(readText(catalogFile), auth.apiProvider) : null
+  const models = catalog?.models.length ? catalog.models : builtInModels('claude')
+  const defaults = claudeDefaults({
+    env: sessionEnv(process.env),
+    settings: claudeSettingsFiles(cwd).map(readJson),
+    accountModel: catalog?.accountModel,
+    models,
+  })
+  return { models, defaults }
+}
+
+/**
+ * The catalog Claude Code keeps for its own model picker (`<org>-<hash>-cc.json`;
+ * `-ccd` ones belong to the desktop app). The signed-in organization's, else the newest.
+ */
+function claudeCatalogFile(dir: string, orgId: string | undefined): string | null {
+  let names: string[]
+  try {
+    names = readdirSync(dir).filter((n) => n.endsWith('-cc.json'))
+  } catch {
+    return null
+  }
+  const mine = orgId ? names.filter((n) => n.startsWith(`${orgId}-`)) : []
+  const pick = (mine.length ? mine : names)
+    .map((n) => {
+      try {
+        return { file: join(dir, n), time: statSync(join(dir, n)).mtimeMs }
+      } catch {
+        return null
+      }
+    })
+    .filter((x): x is { file: string; time: number } => x !== null)
+    .sort((a, b) => b.time - a.time)[0]
+  return pick?.file ?? null
+}
+
+/** Claude Code's settings files, from the one that wins to the one that loses: managed, local, project, user. */
+function claudeSettingsFiles(cwd: string | undefined): string[] {
+  const managed =
+    process.platform === 'win32'
+      ? ['C:\\Program Files\\ClaudeCode\\managed-settings.json', 'C:\\ProgramData\\ClaudeCode\\managed-settings.json']
+      : process.platform === 'darwin'
+        ? ['/Library/Application Support/ClaudeCode/managed-settings.json']
+        : ['/etc/claude-code/managed-settings.json']
+  const project = cwd ? [join(cwd, '.claude', 'settings.local.json'), join(cwd, '.claude', 'settings.json')] : []
+  return [...managed, ...project, join(claudeConfigDir(), 'settings.json')]
 }

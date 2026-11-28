@@ -38,12 +38,19 @@ export interface PermissionChoice {
 }
 
 export interface ModelChoice {
+  /** What is passed to the vendor: a model ID, or an alias such as `opus`. */
   id: string
   label: string
+  /** For an alias: the model it points to now. */
+  model?: string
+  /** For an alias that follows the newest model of a family: the family's name ("Opus"). */
+  latest?: string
   /** Effort levels this model accepts, when the vendor says. */
   efforts?: string[]
   /** The vendor's default effort for this model. */
   defaultEffort?: string
+  /** Older or less used models, offered under "Other model" as the vendor's own picker does. */
+  more?: boolean
 }
 
 interface LaunchSpec {

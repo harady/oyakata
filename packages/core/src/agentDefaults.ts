@@ -1,0 +1,245 @@
+// What an agent starts with when Oyakata passes no model, effort or
+// permission mode, read from the vendor's own files so the menus can say
+// "Default (Opus 5.5)" instead of a bare "Default", and name the model an
+// alias such as `opus` points to now.
+//
+//   Claude Code  <config dir>/cache/model-catalog/<org>-…-cc.json: the models
+//                its own /model picker offers, the model each alias points
+//                to, and the account's default model. Then, in the order
+//                Claude Code applies them: ANTHROPIC_MODEL, the `model` of the
+//                settings files, ANTHROPIC_DEFAULT_MODEL; CLAUDE_CODE_EFFORT_LEVEL,
+//                `modelSettings.<model>.effortLevel`, `effortLevel`;
+//                `permissions.defaultMode`. (Checked with 2.1.332: started
+//                with nothing, it said "Opus 5.5 with medium effort", as
+//                worked out here.)
+//   Codex        config.toml: `model` and `model_reasoning_effort`, or the
+//                active profile's.
+//   Grok Build   `grok models`, already run as the sign-in check, prints
+//                "Default model: <id>".
+
+import { isValidOptionValue, type ModelChoice } from './launch.ts'
+
+export interface AgentDefaults {
+  /** The model the agent starts with: an ID or alias, as the agent's settings name it. */
+  model?: string
+  /** The effort it starts with, by model ID (for an alias, the model it points to); `*` for every model. */
+  efforts?: Record<string, string>
+  /** The permission mode it starts with, as one of the vendor's permission choice IDs. */
+  permission?: string
+}
+
+/** The model a chosen ID or alias names: matched by ID, then by the model an alias points to. */
+export function findModel(models: readonly ModelChoice[], idOrAlias: string | undefined): ModelChoice | undefined {
+  if (!idOrAlias) return undefined
+  return models.find((m) => m.id === idOrAlias) ?? models.find((m) => m.model === idOrAlias)
+}
+
+/** The effort a model starts with when none is chosen, and whether the agent's settings or the model sets it. */
+export function defaultEffort(
+  model: ModelChoice | undefined,
+  defaults: AgentDefaults | undefined,
+): { effort: string; from: 'settings' | 'model' } | undefined {
+  const set = (model && defaults?.efforts?.[model.model ?? model.id]) ?? defaults?.efforts?.['*']
+  if (set) return { effort: set, from: 'settings' }
+  if (model?.defaultEffort) return { effort: model.defaultEffort, from: 'model' }
+  return undefined
+}
+
+// --- Claude Code ----------------------------------------------------------------
+
+export interface ClaudeCatalog {
+  /** Aliases and the models of the main list first, then the rest (`more`), in the catalog's order. */
+  models: ModelChoice[]
+  /** The model the account starts with when nothing on this computer picks one. */
+  accountModel?: string
+}
+
+type Json = Record<string, unknown>
+const obj = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined)
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+
+/**
+ * Claude Code's cached model catalog. `provider` is the `apiProvider` of
+ * `claude auth status` (`firstParty` for a claude.ai or Console login); some
+ * providers point an alias at another model. Null when the text is not a catalog.
+ */
+export function parseClaudeModelCatalog(text: string, provider?: string): ClaudeCatalog | null {
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const catalog = obj(obj(json)?.catalog)
+  const config = obj(catalog?.config)
+  const list = config?.models
+  if (!Array.isArray(list)) return null
+
+  // Which alias points at which model, for this provider.
+  const aliasOf = new Map<string, string>()
+  for (const [alias, target] of Object.entries(obj(config?.provider_alias_targets) ?? {})) {
+    const t = obj(target)
+    const id = str(obj(t?.per_provider)?.[provider ?? '']) ?? str(t?.default)
+    if (isValidOptionValue(alias) && isValidOptionValue(id) && !aliasOf.has(id)) aliasOf.set(id, alias)
+  }
+
+  const main: ModelChoice[] = []
+  const more: ModelChoice[] = []
+  const seen = new Set<string>()
+  for (const raw of list) {
+    const m = obj(raw)
+    const id = m?.id
+    if (!m || !isValidOptionValue(id) || seen.has(id)) continue
+    seen.add(id)
+    const label = str(m.name) ?? id
+    const runtime = obj(m.runtime)
+    const efforts = Array.isArray(runtime?.effort_levels) ? runtime.effort_levels.filter(isValidOptionValue) : []
+    const alias = aliasOf.get(id)
+    const choice: ModelChoice = alias ? { id: alias, label, model: id, latest: str(m.short_name) ?? label } : { id, label }
+    if (efforts.length) choice.efforts = efforts
+    if (isValidOptionValue(runtime?.default_effort)) choice.defaultEffort = runtime.default_effort
+    if (alias || m.section === 'main') main.push(choice)
+    else more.push({ ...choice, more: true })
+  }
+  // An alias whose model the catalog does not list still works; name it by its model ID.
+  for (const [id, alias] of aliasOf) {
+    if (!seen.has(id)) main.push({ id: alias, label: id, model: id, latest: alias.charAt(0).toUpperCase() + alias.slice(1) })
+  }
+
+  const out: ClaudeCatalog = { models: [...main, ...more] }
+  const accountModel = obj(catalog?.state)?.model
+  if (isValidOptionValue(accountModel)) out.accountModel = accountModel
+  return out
+}
+
+/** The organization and provider `claude auth status` reports, to find the catalog that belongs to this login. */
+export function parseClaudeAuth(output: string): { orgId?: string; apiProvider?: string } {
+  const start = output.indexOf('{')
+  if (start === -1) return {}
+  try {
+    const json = obj(JSON.parse(output.slice(start, output.lastIndexOf('}') + 1)))
+    const out: { orgId?: string; apiProvider?: string } = {}
+    const orgId = str(json?.orgId)
+    const apiProvider = str(json?.apiProvider)
+    // Used to pick a file name, so only a plain ID is taken.
+    if (orgId && /^[A-Za-z0-9-]{1,64}$/.test(orgId)) out.orgId = orgId
+    if (apiProvider && /^[A-Za-z0-9_-]{1,32}$/.test(apiProvider)) out.apiProvider = apiProvider
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** Values of ANTHROPIC_DEFAULT_MODEL that Claude Code ignores. */
+const IGNORED_DEFAULT_MODELS = new Set(['default', 'inherit', 'opusplan', 'haiku'])
+/** Models for which a top-level `effortLevel` in the settings does not count (Claude Code's model configuration docs). */
+const TOP_LEVEL_EFFORT_IGNORED = new Set(['claude-opus-5-5'])
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * The level a model actually runs at: a level it does not take falls back to
+ * the highest one it takes below it ("xhigh runs as high on Opus 4.6").
+ */
+function runsAs(effort: string, accepted: string[] | undefined): string | undefined {
+  if (!accepted || accepted.includes(effort)) return effort
+  const at = EFFORT_ORDER.indexOf(effort)
+  for (let i = at - 1; i >= 0; i--) if (accepted.includes(EFFORT_ORDER[i]!)) return EFFORT_ORDER[i]
+  return undefined
+}
+
+/** Claude Code 2.1 calls its asking mode "manual"; earlier versions, and older settings files, say "default". */
+const PERMISSION_ALIASES: Record<string, string> = { default: 'manual' }
+
+/**
+ * What Claude Code starts with when no model, effort or permission mode is
+ * passed. `settings` are the settings files' contents from the one that wins
+ * (managed) to the one that loses (user); `env` is what the session's shell gets.
+ */
+export function claudeDefaults(input: {
+  env: Record<string, string | undefined>
+  settings: unknown[]
+  accountModel?: string
+  models: readonly ModelChoice[]
+}): AgentDefaults {
+  const settings = input.settings.map(obj).filter((s): s is Json => Boolean(s))
+  const first = <T>(pick: (s: Json) => T | undefined): T | undefined => {
+    for (const s of settings) {
+      const v = pick(s)
+      if (v !== undefined) return v
+    }
+    return undefined
+  }
+  const usable = (v: unknown): string | undefined => (isValidOptionValue(v) && v !== 'default' ? v : undefined)
+
+  const out: AgentDefaults = {}
+  const defaultModel = usable(input.env.ANTHROPIC_DEFAULT_MODEL)
+  const model =
+    usable(input.env.ANTHROPIC_MODEL) ??
+    first((s) => usable(s.model)) ??
+    (defaultModel && !IGNORED_DEFAULT_MODELS.has(defaultModel) ? defaultModel : undefined) ??
+    input.accountModel
+  if (model) out.model = model
+
+  // Effort, per model: the environment, then that model's own setting, then the top-level one.
+  const envEffort = isValidOptionValue(input.env.CLAUDE_CODE_EFFORT_LEVEL) ? input.env.CLAUDE_CODE_EFFORT_LEVEL : undefined
+  // "auto" and "unset" make Claude Code send no level at all, so the settings below do not apply.
+  const noLevel = envEffort === 'auto' || envEffort === 'unset'
+  const level = (v: unknown): string | undefined => (isValidOptionValue(v) && v !== 'max' ? v : undefined)
+  const topLevel = first((s) => level(s.effortLevel))
+  const efforts: Record<string, string> = {}
+  for (const m of noLevel ? [] : input.models) {
+    const id = m.model ?? m.id
+    const effort =
+      envEffort ??
+      first((s) => level(obj(obj(s.modelSettings)?.[id])?.effortLevel)) ??
+      (TOP_LEVEL_EFFORT_IGNORED.has(id) ? undefined : topLevel)
+    const runs = effort && runsAs(effort, m.efforts)
+    if (runs) efforts[id] = runs
+  }
+  if (Object.keys(efforts).length) out.efforts = efforts
+
+  const mode = first((s) => str(obj(s.permissions)?.defaultMode))
+  if (mode && isValidOptionValue(mode)) out.permission = PERMISSION_ALIASES[mode] ?? mode
+  return out
+}
+
+// --- Codex ----------------------------------------------------------------------
+
+/**
+ * Codex's config.toml: the model and effort at the top, or in the profile
+ * `profile` names. Only plain `key = "value"` lines are read.
+ */
+export function codexDefaults(configText: string): AgentDefaults {
+  const tables = new Map<string, Record<string, string>>()
+  let table = ''
+  for (const raw of configText.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const header = /^\[\s*([^\]]+?)\s*\]$/.exec(line)
+    if (header) {
+      table = header[1]!.replace(/["']/g, '')
+      continue
+    }
+    const kv = /^([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')\s*(?:#.*)?$/.exec(line)
+    if (!kv) continue
+    const values = tables.get(table) ?? {}
+    values[kv[1]!] = kv[2] ?? kv[3] ?? ''
+    tables.set(table, values)
+  }
+  const top = tables.get('') ?? {}
+  const profile = top.profile ? tables.get(`profiles.${top.profile}`) : undefined
+  const out: AgentDefaults = {}
+  const model = profile?.model ?? top.model
+  const effort = profile?.model_reasoning_effort ?? top.model_reasoning_effort
+  if (isValidOptionValue(model)) out.model = model
+  if (isValidOptionValue(effort)) out.efforts = { '*': effort }
+  return out
+}
+
+// --- Grok Build -----------------------------------------------------------------
+
+/** The "Default model: <id>" line of `grok models`. */
+export function grokDefaults(modelsOutput: string): AgentDefaults {
+  const id = /^\s*Default model:\s*(\S+)/m.exec(modelsOutput)?.[1]
+  return isValidOptionValue(id) ? { model: id } : {}
+}

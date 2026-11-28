@@ -5,14 +5,18 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   canResume,
+  defaultEffort,
   effortChoices,
+  findModel,
   hasLaunchOptions,
   isValidOptionValue,
   permissionChoice,
   permissionChoices,
   sameLaunchOptions,
   vendorById,
+  type AgentDefaults,
   type LaunchOptions,
+  type ModelChoice,
   type Session,
   type SessionStatus,
   type VendorId,
@@ -20,10 +24,19 @@ import {
 import type { AgentCheck } from '../../shared/api'
 import { t } from './i18n'
 
-/** Checks a vendor CLI once per command; `recheck` asks again. */
-export function useAgentCheck(vendor: VendorId, command: string): { check: AgentCheck | null; recheck: () => void } {
+/**
+ * Checks a vendor CLI once per command; `recheck` asks again. `reread` only
+ * reads the model lists and default settings again (cheap; no command runs),
+ * keeping the current result on screen meanwhile. `cwd` adds that folder's own settings.
+ */
+export function useAgentCheck(
+  vendor: VendorId,
+  command: string,
+  cwd?: string,
+): { check: AgentCheck | null; recheck: () => void; reread: () => void } {
   const [check, setCheck] = useState<AgentCheck | null>(null)
   const [round, setRound] = useState(0)
+  const [reads, setReads] = useState(0)
   useEffect(() => {
     if (!hasLaunchOptions(vendor)) {
       setCheck(null)
@@ -31,12 +44,34 @@ export function useAgentCheck(vendor: VendorId, command: string): { check: Agent
     }
     let live = true
     setCheck(null)
-    void window.oyakata.checkAgent(vendor, command, round > 0).then((c) => live && setCheck(c))
+    void window.oyakata.checkAgent(vendor, command, round > 0, cwd).then((c) => live && setCheck(c))
     return () => {
       live = false
     }
-  }, [vendor, command, round])
-  return { check, recheck: useCallback(() => setRound((r) => r + 1), []) }
+  }, [vendor, command, cwd, round])
+  useEffect(() => {
+    if (!reads || !hasLaunchOptions(vendor)) return
+    let live = true
+    void window.oyakata.checkAgent(vendor, command, false, cwd).then((c) => live && setCheck(c))
+    return () => {
+      live = false
+    }
+    // Only a new request reads again; the effect above covers the rest.
+  }, [reads])
+  return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread: useCallback(() => setReads((r) => r + 1), []) }
+}
+
+/** A model ID or alias by the vendor's own name for it ("opus" → "Opus 5.5"), or as it is when unknown. */
+function modelName(models: readonly ModelChoice[], id: string): string {
+  return t(findModel(models, id)?.label ?? id)
+}
+
+/** The name of a permission mode the agent's own settings start it in, when they name one. */
+function defaultPermissionName(vendor: VendorId, defaults: AgentDefaults | undefined): string | undefined {
+  const id = defaults?.permission
+  if (!id) return undefined
+  const choice = permissionChoices(vendor).find((p) => p.id === id)
+  return choice ? t(choice.label) : id
 }
 
 /** One line on whether the agent can start: found, signed in. Words and a symbol, not color alone. */
@@ -74,9 +109,12 @@ export function LaunchOptionFields(props: {
   const { vendor, check, value } = props
   if (!hasLaunchOptions(vendor)) return null
   const models = check?.models ?? []
-  const model = models.find((m) => m.id === value.model)
+  const defaults = check?.defaults
+  const model = findModel(models, value.model || defaults?.model)
   const efforts = effortChoices(vendor, model)
+  const effortDefault = defaultEffort(model, defaults)
   const permissions = permissionChoices(vendor)
+  const permissionDefault = defaultPermissionName(vendor, defaults)
   return (
     <div className="launch-options">
       <label>
@@ -84,7 +122,7 @@ export function LaunchOptionFields(props: {
         <input
           list={listId}
           value={value.model ?? ''}
-          placeholder={t('Default')}
+          placeholder={defaults?.model ? t('Default ({model})', { model: modelName(models, defaults.model) }) : t('Default')}
           spellCheck={false}
           onChange={(e) => props.onChange({ ...value, model: e.target.value })}
         />
@@ -99,7 +137,7 @@ export function LaunchOptionFields(props: {
       <label>
         {t('Effort')}
         <select value={value.effort ?? ''} onChange={(e) => props.onChange({ ...value, effort: e.target.value })}>
-          <option value="">{model?.defaultEffort ? t('Default ({effort})', { effort: model.defaultEffort }) : t('Default')}</option>
+          <option value="">{effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default')}</option>
           {efforts.map((e) => (
             <option key={e} value={e}>
               {e}
@@ -115,7 +153,9 @@ export function LaunchOptionFields(props: {
             value={value.permission ?? ''}
             onChange={(e) => props.onChange({ ...value, permission: e.target.value })}
           >
-            <option value="">{t('Default (as configured for {agent})', { agent: vendorById(vendor).label })}</option>
+            <option value="">
+              {permissionDefault ? t('Default ({mode})', { mode: permissionDefault }) : t('Default (as configured for {agent})', { agent: vendorById(vendor).label })}
+            </option>
             {permissions.map((p) => (
               <option key={p.id} value={p.id} title={t(p.detail)}>
                 {t(p.label)} — {t(p.detail)}
@@ -160,26 +200,35 @@ export function SessionOptionsChips(props: {
   }
   const permissions = permissionChoices(session.vendor)
   const permission = permissionChoice(session.vendor, launch)
+  // The chips name what the agent actually starts with, its own defaults included, as Claude Code's chips do.
+  const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd)
+  const models = check?.models ?? []
+  const defaults = check?.defaults
+  const modelId = launch.model ?? defaults?.model
+  const effort = launch.effort ?? defaultEffort(findModel(models, modelId), defaults)?.effort
+  const permissionDefault = defaultPermissionName(session.vendor, defaults)
   return (
     <>
       <ChipMenu
         className="model-chip"
-        label={[launch.model ?? t('Default model'), launch.effort].filter(Boolean).join(' · ')}
+        label={[modelId ? modelName(models, modelId) : t('Default model'), effort].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
+        onOpen={reread}
       >
-        {(close) => <ModelMenu session={session} command={props.command} running={running} apply={apply} close={close} />}
+        {(close) => <ModelMenu session={session} check={check} running={running} apply={apply} close={close} />}
       </ChipMenu>
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
-          label={permission ? t(permission.label) : t('Default permissions')}
+          label={permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
           title={t('Permission mode')}
+          onOpen={reread}
         >
           {(close) => (
             <MenuList>
               <MenuItem
                 checked={!permission}
-                label={t('Default')}
+                label={permissionDefault ? t('Default ({mode})', { mode: permissionDefault }) : t('Default')}
                 detail={t('As configured for {agent}', { agent: vendorById(session.vendor).label })}
                 onPick={() => apply({ ...launch, permission: undefined }) && close()}
               />
@@ -202,7 +251,7 @@ export function SessionOptionsChips(props: {
 }
 
 /** A chip that opens a menu above itself, aligned to its right edge. Escape or a click outside closes it. */
-function ChipMenu(props: { className: string; label: string; title: string; children: (close: () => void) => ReactNode }) {
+function ChipMenu(props: { className: string; label: string; title: string; onOpen?: () => void; children: (close: () => void) => ReactNode }) {
   const [at, setAt] = useState<{ right: number; bottom: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setAt(null), [])
@@ -229,6 +278,8 @@ function ChipMenu(props: { className: string; label: string; title: string; chil
           if (at) return close()
           const r = e.currentTarget.getBoundingClientRect()
           setAt({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4 })
+          // The agent's settings may have changed since; read them again.
+          props.onOpen?.()
         }}
       >
         {props.label}
@@ -297,25 +348,36 @@ function RestartNote(props: { session: Session; running: boolean }) {
   )
 }
 
-/** Models as a list (number keys pick them), then Effort and Other model as submenus that open to the left. */
+/**
+ * Models as a list (number keys pick them), then Effort and Other model as
+ * submenus that open to the left. "Default" and each alias say which model
+ * they are now ("Default (Opus 5.5)", "Opus 5.5 · Latest Opus").
+ */
 function ModelMenu(props: {
   session: Session
-  command: string
+  check: AgentCheck | null
   running: boolean
   apply: (next: LaunchOptions) => boolean
   close: () => void
 }) {
-  const { session, apply, close } = props
+  const { session, check, apply, close } = props
   const launch = session.launch ?? {}
-  const { check } = useAgentCheck(session.vendor, props.command)
+  const agent = vendorById(session.vendor).label
   const [sub, setSub] = useState<'effort' | 'other' | null>(null)
   const [custom, setCustom] = useState('')
-  const models = check?.models ?? []
-  const current = models.find((m) => m.id === launch.model)
+  const all = check?.models ?? []
+  const models = all.filter((m) => !m.more)
+  const others = all.filter((m) => m.more)
+  const defaults = check?.defaults
+  // The model that runs: the chosen one, or the agent's default.
+  const current = findModel(all, launch.model ?? defaults?.model)
   const efforts = effortChoices(session.vendor, current)
+  const effortDefault = defaultEffort(current, defaults)
+  // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
+  const chosenElsewhere = launch.model && check && !models.some((m) => m.id === launch.model) ? (all.find((m) => m.id === launch.model)?.label ?? launch.model) : null
   const pickModel = (model: string | undefined) => {
     // Another model may not take the same effort levels; keep the effort only when it does.
-    const next = models.find((m) => m.id === model)
+    const next = findModel(all, model ?? defaults?.model)
     const keepEffort = launch.effort && effortChoices(session.vendor, next).includes(launch.effort)
     if (apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined })) close()
   }
@@ -331,8 +393,8 @@ function ModelMenu(props: {
   return (
     <MenuList>
       <MenuItem
-        label={t('Default')}
-        detail={t('As configured for {agent}', { agent: vendorById(session.vendor).label })}
+        label={defaults?.model ? t('Default ({model})', { model: modelName(all, defaults.model) }) : t('Default')}
+        detail={t('As configured for {agent}', { agent })}
         checked={!launch.model}
         onPick={() => pickModel(undefined)}
         onHover={() => setSub(null)}
@@ -342,20 +404,19 @@ function ModelMenu(props: {
         <MenuItem
           key={m.id}
           label={t(m.label)}
+          detail={m.latest ? t('Latest {model}', { model: m.latest }) : undefined}
           checked={launch.model === m.id}
           hint={i < 9 ? String(i + 1) : undefined}
           onPick={() => pickModel(m.id)}
           onHover={() => setSub(null)}
         />
       ))}
-      {launch.model && !current && check && (
-        <MenuItem label={launch.model} checked onPick={close} onHover={() => setSub(null)} />
-      )}
+      {chosenElsewhere && <MenuItem label={t(chosenElsewhere)} checked onPick={close} onHover={() => setSub(null)} />}
       <hr />
       <div className="submenu-anchor">
         <MenuItem
           label={t('Effort')}
-          hint={launch.effort ?? (current?.defaultEffort ? t('Default ({effort})', { effort: current.defaultEffort }) : t('Default'))}
+          hint={launch.effort ?? (effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default'))}
           arrow
           onPick={() => setSub(sub === 'effort' ? null : 'effort')}
           onHover={() => setSub('effort')}
@@ -364,8 +425,14 @@ function ModelMenu(props: {
           <div className="options-menu submenu" role="menu" aria-label={t('Effort')}>
             <MenuList>
               <MenuItem
-                label={t('Default')}
-                detail={current?.defaultEffort ? t('{effort} for this model', { effort: current.defaultEffort }) : undefined}
+                label={effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default')}
+                detail={
+                  effortDefault?.from === 'settings'
+                    ? t('As configured for {agent}', { agent })
+                    : effortDefault && current
+                      ? t('Default for {model}', { model: t(current.label) })
+                      : undefined
+                }
                 checked={!launch.effort}
                 onPick={() => apply({ ...launch, effort: undefined }) && close()}
               />
@@ -380,6 +447,14 @@ function ModelMenu(props: {
         <MenuItem label={t('Other model')} arrow onPick={() => setSub(sub === 'other' ? null : 'other')} onHover={() => setSub('other')} />
         {sub === 'other' && (
           <div className="options-menu submenu" role="dialog" aria-label={t('Other model')}>
+            {others.length > 0 && (
+              <MenuList>
+                {others.map((m) => (
+                  <MenuItem key={m.id} label={t(m.label)} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+                ))}
+                <hr />
+              </MenuList>
+            )}
             <form
               className="menu-form"
               onSubmit={(e) => {

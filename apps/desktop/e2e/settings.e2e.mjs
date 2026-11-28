@@ -37,10 +37,23 @@ const check = (name, ok, detail = '') => {
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 
+// The vendors' own settings come from empty test folders, so no default of this computer's shows.
+for (const dir of ['claude-home', 'codex-home', 'grok-home']) mkdirSync(join(userData, dir))
+const env = { ...process.env }
+for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL']) delete env[key]
+
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  env: {
+    ...env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+    CODEX_HOME: join(userData, 'codex-home'),
+    GROK_HOME: join(userData, 'grok-home'),
+  },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {

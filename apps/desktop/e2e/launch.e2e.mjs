@@ -35,6 +35,47 @@ writeFileSync(
   }),
 )
 
+// The vendors' own files come from test folders, not this computer's: a
+// Claude Code model catalog (the shape of its cache/model-catalog/*-cc.json)
+// and settings that start Opus 5.5 at xhigh in Bypass permissions.
+const claudeHome = join(userData, 'claude-home')
+const levels = ['low', 'medium', 'high', 'xhigh', 'max']
+const mainModel = (id, name, short) => ({ id, name, short_name: short, section: 'main', runtime: { effort_levels: levels, default_effort: 'medium' } })
+mkdirSync(join(claudeHome, 'cache', 'model-catalog'), { recursive: true })
+writeFileSync(
+  join(claudeHome, 'cache', 'model-catalog', 'test-org-0000-cc.json'),
+  JSON.stringify({
+    version: 2,
+    catalog: {
+      surface: 'cc',
+      config: {
+        id: 'cc',
+        models: [
+          mainModel('claude-opus-5-5', 'Opus 5.5', 'Opus'),
+          mainModel('claude-fable-5-2', 'Fable 5.2', 'Fable'),
+          mainModel('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet'),
+          mainModel('claude-haiku-5-5', 'Haiku 5.5', 'Haiku'),
+          { id: 'claude-opus-4-6', name: 'Opus 4.6', short_name: 'Opus', section: 'overflow', runtime: { effort_levels: ['low', 'medium', 'high', 'max'], default_effort: 'high' } },
+        ],
+        provider_alias_targets: {
+          fable: { default: 'claude-fable-5-2' },
+          haiku: { default: 'claude-haiku-5-5' },
+          opus: { default: 'claude-opus-5-5' },
+          sonnet: { default: 'claude-sonnet-5-5' },
+        },
+      },
+      state: { id: 'cc', model: 'claude-opus-5-5' },
+    },
+  }),
+)
+writeFileSync(
+  join(claudeHome, 'settings.json'),
+  JSON.stringify({ modelSettings: { 'claude-opus-5-5': { effortLevel: 'xhigh' } }, permissions: { defaultMode: 'bypassPermissions' } }),
+)
+for (const dir of ['codex-home', 'grok-home']) mkdirSync(join(userData, dir))
+const env = { ...process.env }
+for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL']) delete env[key]
+
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -45,7 +86,15 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  env: {
+    ...env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: claudeHome,
+    CODEX_HOME: join(userData, 'codex-home'),
+    GROK_HOME: join(userData, 'grok-home'),
+  },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -103,18 +152,28 @@ try {
   console.log(`     Codex models offered from its cache: ${codexModels - 1}`)
   await page.keyboard.press('Escape')
   await draft.getByRole('radio', { name: /Claude Code/ }).click()
+  // With nothing chosen, the chips name what Claude Code starts with: its account's model, and its own settings.
+  await page.waitForFunction(() => document.querySelector('.new-page .model-chip')?.textContent === 'Opus 5.5 · xhigh', null, { timeout: 30_000 }).catch(() => {})
+  check('the model chip names the default model and its effort', (await draft.locator('.model-chip').innerText()) === 'Opus 5.5 · xhigh', await draft.locator('.model-chip').innerText())
+  check('the permission chip names the default mode', (await draft.locator('.permission-chip').innerText()) === 'Bypass permissions', await draft.locator('.permission-chip').innerText())
   // Model, effort and permissions come from the same chips as a running session's.
   await draft.locator('.model-chip').click()
   const draftMenu = page.locator('.options-menu').first()
   await draftMenu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
   check('Claude Code offers its model aliases', (await draftMenu.locator(':scope > .menu-list > .menu-item').count()) === 5)
-  await draftMenu.locator('.menu-item', { hasText: 'Opus' }).click()
+  const byLabel = (menu, label) => menu.locator('.menu-item').filter({ has: page.locator('.mi-label', { hasText: new RegExp(`^${label.replace(/[.()]/g, '\\$&')}$`) }) })
+  await byLabel(draftMenu, 'Opus 5.5').click()
   await draft.locator('.model-chip').click()
   await page.locator('.options-menu').first().getByRole('menuitem', { name: /Effort/ }).hover()
   await page.locator('.options-menu.submenu').getByRole('menuitemradio', { name: 'high', exact: true }).click()
   await draft.locator('.permission-chip').click()
+  check('the permission menu’s Default names the mode', (await page.locator('.options-menu .menu-item .mi-label').first().innerText()) === 'Default (Bypass permissions)')
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
-  check('the page shows the picked options', (await draft.locator('.model-chip').innerText()) === 'opus · high' && (await draft.locator('.permission-chip').innerText()) === 'Accept edits')
+  check(
+    'the page shows the picked options',
+    (await draft.locator('.model-chip').innerText()) === 'Opus 5.5 · high' && (await draft.locator('.permission-chip').innerText()) === 'Accept edits',
+    `${await draft.locator('.model-chip').innerText()} / ${await draft.locator('.permission-chip').innerText()}`,
+  )
   await draft.getByRole('button', { name: 'Choose a folder…' }).click()
   await draft.locator('[aria-label="Folder"] [aria-checked="true"]').waitFor()
   check('the chosen folder is checked', (await draft.locator('[aria-label="Folder"] [aria-checked="true"] .pi-label').innerText()) === 'oyakata')
@@ -124,7 +183,8 @@ try {
   check('the page is gone once started', (await page.locator('.new-page').count()) === 0)
   const modelChip = page.locator('.pane-foot .model-chip')
   const permChip = page.locator('.pane-foot .permission-chip')
-  check('the model chip shows the model and effort', (await modelChip.innerText()) === 'opus · high', await modelChip.innerText())
+  await page.waitForFunction(() => document.querySelector('.pane-foot .model-chip')?.textContent === 'Opus 5.5 · high', null, { timeout: 30_000 }).catch(() => {})
+  check('the model chip shows the model and effort', (await modelChip.innerText()) === 'Opus 5.5 · high', await modelChip.innerText())
   check('the permission chip shows the mode', (await permChip.innerText()) === 'Accept edits', await permChip.innerText())
   const chipBox = await permChip.boundingBox()
   const modelBox = await modelChip.boundingBox()
@@ -155,17 +215,27 @@ try {
   // The model list comes from the sign-in check, which may still be running.
   await menu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
   const items = await menu.locator(':scope > .menu-list > .menu-item .mi-label').allInnerTexts()
-  check('the menu lists Default and the four aliases', items.join(',') === 'Default,Fable (latest),Opus (latest),Sonnet (latest),Haiku (latest)', items.join(','))
-  check('the current model is checked', (await menu.locator('.menu-item[aria-checked="true"] .mi-label').first().innerText()) === 'Opus (latest)')
+  check(
+    'the menu names the default and what each alias is now, in Claude Code’s order',
+    items.join(',') === 'Default (Opus 5.5),Opus 5.5,Fable 5.2,Sonnet 5.5,Haiku 5.5',
+    items.join(','),
+  )
+  check('an alias says it follows the latest model', (await byLabel(menu, 'Fable 5.2').locator('.mi-detail').innerText()) === 'Latest Fable')
+  check('the current model is checked', (await menu.locator('.menu-item[aria-checked="true"] .mi-label').first().innerText()) === 'Opus 5.5')
   await menu.getByRole('menuitem', { name: /Effort/ }).hover()
   const sub = page.locator('.options-menu.submenu')
   await sub.waitFor()
   const subBox = await sub.boundingBox()
   check('the Effort submenu opens to the left', subBox.x + subBox.width <= menuBox.x + 1)
+  check(
+    'its Default names the level Claude Code’s settings give this model',
+    (await sub.locator('.menu-item .mi-label').first().innerText()) === 'Default (xhigh)' &&
+      (await sub.locator('.menu-item .mi-detail').first().innerText()) === 'As configured for Claude Code',
+  )
   await shot('launch-3-model-menu.png')
   await sub.getByRole('menuitemradio', { name: 'max' }).click()
   check('the menu closes after picking', (await page.locator('.options-menu').count()) === 0)
-  check('the model chip shows the new effort', (await modelChip.innerText()) === 'opus · max', await modelChip.innerText())
+  check('the model chip shows the new effort', (await modelChip.innerText()) === 'Opus 5.5 · max', await modelChip.innerText())
   await waitForLine('max')
   lines = await termLines()
   check('the restart passes --effort max', lines[lines.indexOf('--effort') + 1] === 'max')
@@ -184,9 +254,23 @@ try {
   await modelChip.click()
   await page.locator('.options-menu .menu-item', { hasText: 'Sonnet' }).waitFor()
   await page.keyboard.press('3')
-  check('pressing 3 picks the third model', (await modelChip.innerText()) === 'sonnet · max', await modelChip.innerText())
+  check('pressing 3 picks the third model', (await modelChip.innerText()) === 'Sonnet 5.5 · max', await modelChip.innerText())
   await page.waitForTimeout(500)
   check('the new options are saved', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'sonnet', effort: 'max', permission: 'plan' }))
+
+  // Older models are under Other model, as in Claude Code's own picker.
+  await modelChip.click()
+  await page.locator('.options-menu').first().getByRole('menuitem', { name: /Other model/ }).hover()
+  const other = page.locator('.options-menu.submenu')
+  await other.waitFor()
+  check('Other model lists the older models', (await other.locator('.menu-item .mi-label').allInnerTexts()).join(',') === 'Opus 4.6')
+  await other.getByRole('menuitemradio', { name: 'Opus 4.6' }).click()
+  check('picking one names it on the chip', (await modelChip.innerText()) === 'Opus 4.6 · max', await modelChip.innerText())
+  await waitForLine('claude-opus-4-6')
+  await modelChip.click()
+  check('and it shows as chosen in the main list', (await page.locator('.options-menu .menu-item[aria-checked="true"] .mi-label').first().innerText()) === 'Opus 4.6')
+  await page.keyboard.press('3')
+  await waitForLine('sonnet')
 
   // Escape closes a menu without changing anything.
   await permChip.click()
