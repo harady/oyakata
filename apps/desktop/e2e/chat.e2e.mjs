@@ -374,6 +374,17 @@ try {
   const steered = await chat.getByText('Steered in: Change of plan').waitFor({ timeout: 3_000 }).then(() => true, () => false)
   check('Send now stops the step, and the agent takes the message at once', steered)
 
+  // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
+  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await box.press('Escape')
+  const stopped = await page
+    .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
+    .then(() => true, () => false)
+  check('Esc in the chat stops the agent while it works', stopped)
+
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')
   await showAs('Terminal')

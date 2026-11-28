@@ -1,0 +1,224 @@
+// End-to-end check of the keyboard shortcuts, the shortcut sheet and the jump
+// palette, driving a build of the app with Playwright.
+//
+//   pnpm build && node e2e/keys.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs. The shells are real; the Claude Code
+// session runs a small stand-in that only waits, so its chips and its chat
+// view can be opened by keys.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+const waiter = join(userData, 'waiting-agent.mjs')
+writeFileSync(waiter, "process.stdout.write('stand-in agent ready\\r\\n'); process.stdin.resume()\n")
+const shell = (name, i) => ({ id: `s_${name}`, vendor: 'shell', cwd: repo, title: `Shell ${name}`, createdAt: i, lastActiveAt: 100 + i })
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      shell('alpha', 1),
+      shell('beta', 2),
+      { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 3, lastActiveAt: 103 },
+      shell('gamma', 4),
+    ],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_alpha', tabs: ['s_alpha', 's_beta', 's_claude'] } },
+      { id: 'wb_docs', name: 'Docs', layout: { kind: 'pane', id: 'p_docs', sessionId: 's_gamma' } },
+    ],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${waiter}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const mainPane = () => saved().workbenches[0].layout
+const panes = (n) => (n.kind === 'pane' ? [n] : n.children.flatMap(panes))
+const settle = (page) => page.waitForTimeout(700)
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+})
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  await page.waitForSelector('.pane .xterm')
+  // Shortcuts are the app's even while a terminal has the keyboard.
+  await page.locator('.pane .xterm').first().click()
+  await settle(page)
+
+  // Tabs (alpha, beta, Agent work): next, previous, and back to the one shown before.
+  const shown = async (key) => {
+    await page.keyboard.press(key)
+    await settle(page)
+    return mainPane().sessionId
+  }
+  let at = await shown('Control+Tab')
+  check('with no tab shown before yet, Ctrl+Tab shows the next one', at === 's_beta', at)
+  at = await shown('Control+Shift+Tab')
+  check('Ctrl+Shift+Tab shows the previous tab', at === 's_alpha', at)
+  at = await shown('Control+Shift+BracketLeft')
+  check('Ctrl+Shift+[ shows the previous tab, round to the last', at === 's_claude', at)
+  at = await shown('Control+Shift+BracketRight')
+  check('Ctrl+Shift+] shows the next tab, round to the first', at === 's_alpha', at)
+  await shown('Control+Shift+BracketRight')
+  at = await shown('Control+Tab')
+  check('Ctrl+Tab goes back to the tab shown before, not the next one', at === 's_alpha', at)
+  at = await shown('Control+Tab')
+  check('and again to the one before that', at === 's_beta', at)
+
+  // Panes: split right and down, close the focused one.
+  await page.keyboard.press('Control+Backslash')
+  await settle(page)
+  check('Ctrl+\\ splits the pane right', panes(mainPane()).length === 2 && mainPane().direction === 'row')
+  await page.keyboard.press('Control+Shift+Backslash')
+  await settle(page)
+  // The new pane took the focus, so it is the one split.
+  check('Ctrl+Shift+\\ splits the focused pane down', panes(mainPane()).length === 3 && mainPane().children[1]?.direction === 'column')
+  // The newest pane has the focus, so it is the one closed.
+  await page.keyboard.press('Control+Shift+KeyW')
+  await settle(page)
+  check('Ctrl+Shift+W closes the focused pane', panes(mainPane()).length === 2 && panes(mainPane())[0].sessionId === 's_beta')
+  await page.locator('.pane').nth(1).click({ position: { x: 40, y: 80 } })
+  await page.keyboard.press('Control+Shift+KeyW')
+  await settle(page)
+  check('until one is left', panes(mainPane()).length === 1 && mainPane().sessionId === 's_beta')
+  await page.keyboard.press('Control+Shift+KeyW')
+  await settle(page)
+  check('the last pane stays', panes(mainPane()).length === 1)
+
+  // New session, and closing a tab.
+  await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
+  await page.keyboard.press('Control+KeyN')
+  await page.locator('.new-page').waitFor({ timeout: 5_000 })
+  check('Ctrl+N opens the New session page', true)
+  await page.keyboard.press('Control+KeyW')
+  await settle(page)
+  check('Ctrl+W closes it', (await page.locator('.new-page').count()) === 0)
+  await page.locator('.pane .tab', { hasText: 'Shell beta' }).click()
+  await settle(page)
+  // Held down: the key repeats, but only one tab closes.
+  await page.keyboard.down('Control')
+  for (let i = 0; i < 4; i++) await page.keyboard.down('KeyW')
+  await page.keyboard.up('KeyW')
+  await page.keyboard.up('Control')
+  await settle(page)
+  const left = mainPane().tabs ?? [mainPane().sessionId]
+  check('Ctrl+W closes the tab; the session stays', !left.includes('s_beta') && saved().sessions.some((s) => s.id === 's_beta'), left.join(','))
+  check('held down, it closes that one only', left.join(',') === 's_alpha,s_claude', left.join(','))
+
+  // The agent's tab: chat or terminal, and its chips' menus.
+  await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
+  await settle(page)
+  await page.keyboard.press('Control+Shift+F11')
+  await page.locator('.chat').waitFor({ timeout: 5_000 })
+  check('Ctrl+Shift+F11 shows the agent as a chat', true)
+  await settle(page)
+  check('with the keyboard in its message box', await page.evaluate(() => document.activeElement?.matches('.composer-box textarea') === true))
+  await page.keyboard.press('Control+Shift+F11')
+  await page.locator('.chat').waitFor({ state: 'detached', timeout: 5_000 })
+  check('and again as its terminal', true)
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.press('Control+Shift+KeyI')
+  const modelMenu = page.locator('.options-menu[aria-label="Model and effort"]')
+  check('Ctrl+Shift+I opens the model menu', await modelMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('and no longer the developer tools', !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())))
+  check('with the keyboard on the current choice', await page.evaluate(() => document.activeElement?.closest('.options-menu') !== null))
+  await page.keyboard.press('ArrowDown')
+  check('the arrows move between the choices', await page.evaluate(() => document.activeElement?.classList.contains('menu-item') === true))
+  await page.keyboard.press('Escape')
+  await settle(page)
+  check('Esc closes the menu', (await modelMenu.count()) === 0)
+  check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
+  await page.keyboard.press('Control+Shift+KeyE')
+  check('Ctrl+Shift+E opens the effort list', await page.locator('.options-menu.submenu[aria-label="Effort"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+Shift+KeyM')
+  check('Ctrl+Shift+M opens the permission menu', await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  await page.keyboard.press('Escape')
+
+  // The shortcut sheet.
+  await page.keyboard.press('Control+Slash')
+  const sheet = page.locator('.shortcut-sheet')
+  await sheet.waitFor({ timeout: 5_000 })
+  const sheetText = await sheet.innerText()
+  check('Ctrl+/ shows every shortcut', sheetText.includes('Split right') && sheetText.includes('Ctrl+\\') && sheetText.includes('Jump to a session'))
+  await shot('keys-1-sheet.png')
+  await page.keyboard.press('Escape')
+  check('Esc closes it', (await sheet.count()) === 0)
+
+  // While the settings are open, keys act on them, not on the sessions behind.
+  await page.keyboard.press('Control+Comma')
+  const settings = page.locator('.modal.settings')
+  await settings.waitFor({ timeout: 5_000 })
+  const behind = JSON.stringify(mainPane())
+  await page.keyboard.press('Control+KeyW')
+  await settle(page)
+  check('Ctrl+W does nothing behind the open settings', JSON.stringify(mainPane()) === behind)
+  await page.keyboard.press('Escape')
+  check('Esc closes the settings', (await settings.count()) === 0)
+
+  // The jump palette: find a session in another workbench and go there.
+  await page.keyboard.press('Control+Shift+KeyJ')
+  const palette = page.locator('.jump-palette')
+  await palette.waitFor({ timeout: 5_000 })
+  check('with nothing typed, it lists recent sessions', (await palette.locator('.palette-list li[role="option"]').count()) > 0)
+  await palette.locator('input').fill('gamma')
+  const rows = await palette.locator('.palette-list li[role="option"]').allInnerTexts()
+  check('typing finds a session, saying where it is', rows.length === 1 && rows[0].includes('Shell gamma') && rows[0].includes('Docs'), rows.join(' | '))
+  await shot('keys-2-jump.png')
+  await page.keyboard.press('Enter')
+  await settle(page)
+  check('Enter shows it, switching workbench', saved().activeWorkbenchId === 'wb_docs' && (await palette.count()) === 0, saved().activeWorkbenchId)
+  await page.keyboard.press('Control+Shift+KeyJ')
+  await palette.locator('input').fill('Agent work')
+  await page.keyboard.press('Enter')
+  await settle(page)
+  check('and back to a session in the first workbench', saved().activeWorkbenchId === 'wb_main' && mainPane().sessionId === 's_claude')
+
+  // The tab menu: close the pane's other tabs.
+  await page.locator('.pane .tab.on').click({ button: 'right' })
+  const items = await page.locator('.tab-menu .menu-item .mi-label').allInnerTexts()
+  check(
+    'the tab menu offers closing the other tabs, and those to the left',
+    items.includes('Close other tabs') && items.includes('Close tabs to the left') && !items.includes('Close tabs to the right'),
+    items.join(','),
+  )
+  await page.locator('.tab-menu .menu-item', { hasText: 'Close tabs to the left' }).click()
+  await settle(page)
+  check('which leaves this one', (mainPane().tabs ?? [mainPane().sessionId]).join(',') === 's_claude')
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
