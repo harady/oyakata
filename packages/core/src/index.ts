@@ -58,6 +58,7 @@ export * from './launch.ts'
 export * from './projects.ts'
 export * from './settings.ts'
 export * from './usage.ts'
+export * from './handoff.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -68,6 +69,7 @@ import {
   keepKnownSessions,
   panesOf,
   parseLayout,
+  placeBeside,
   placeSession,
   sessionsInLayout,
   clearSession,
@@ -165,6 +167,34 @@ export function addSession(
   if (launch) session.launch = launch
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeSession(l, session.id)), session }
+}
+
+/** Vendors a conversation can be handed from: those whose conversation file the chat view reads. */
+export function canHandOffFrom(vendor: VendorId): boolean {
+  return hasChatView(vendor)
+}
+
+/**
+ * A fresh session of another vendor in the same folder, shown beside the one
+ * it takes over from. Its first message (see handoff.ts) is sent once it starts.
+ */
+export function handOffSession(
+  state: AppState,
+  fromSessionId: string,
+  toVendor: VendorId,
+  id: string = newId('s'),
+): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from || toVendor === 'shell' || !canHandOffFrom(from.vendor)) return null
+  const session: Session = {
+    id,
+    vendor: toVendor,
+    cwd: from.cwd,
+    title: `${from.title} → ${vendorById(toVendor).label}`,
+    createdAt: Date.now(),
+  }
+  const withSession = { ...state, sessions: [...state.sessions, session] }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
 }
 
 export function renameSession(state: AppState, id: string, title: string): AppState {

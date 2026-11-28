@@ -365,3 +365,12 @@ export function parseLayout(raw: unknown, depth = 0): LayoutNode | null {
   const total = sizes.reduce((a, b) => a + b, 0)
   return { kind: 'split', id: n.id, direction: n.direction, children: children as LayoutNode[], sizes: sizes.map((s) => s / total) }
 }
+
+/** Shows a session in a new pane beside the pane showing another one, or as `placeSession` does when that one is not shown. */
+export function placeBeside(node: LayoutNode, besideSessionId: string, sessionId: string): LayoutNode {
+  if (paneHolding(node, sessionId)) return node
+  const next = paneHolding(node, besideSessionId)
+  if (!next) return placeSession(node, sessionId)
+  const shape = paneShape(node, next.id) ?? { w: 16, h: 9 }
+  return splitPane(node, next.id, splitSideFor(shape.w, shape.h), sessionId).layout
+}

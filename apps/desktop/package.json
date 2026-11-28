@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "dist": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish always",
-    "e2e": "node e2e/layout.e2e.mjs && node e2e/launch.e2e.mjs && node e2e/settings.e2e.mjs && node e2e/chat.e2e.mjs && node e2e/codex-chat.e2e.mjs && node e2e/sidebar.e2e.mjs && node e2e/usage.e2e.mjs"
+    "e2e": "node e2e/layout.e2e.mjs && node e2e/launch.e2e.mjs && node e2e/settings.e2e.mjs && node e2e/chat.e2e.mjs && node e2e/codex-chat.e2e.mjs && node e2e/handoff.e2e.mjs && node e2e/sidebar.e2e.mjs && node e2e/usage.e2e.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.12",

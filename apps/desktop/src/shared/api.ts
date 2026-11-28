@@ -89,6 +89,8 @@ export interface OyakataApi {
   /** Follows a Claude Code or Codex conversation file. */
   watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string): Promise<boolean>
   unwatchChat(sessionId: string): void
+  /** A whole conversation, read once, and where its file is (for a handoff). */
+  readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
   /** New chat entries; `reset` means start over with these (the first read, or the file was replaced). */
   onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */

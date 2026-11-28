@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEv
 import {
   activeWorkbench,
   addSession,
+  canHandOffFrom,
+  handOffSession,
+  newId,
   arrangeGrid,
   attentionLabel,
   canResume,
@@ -68,6 +71,7 @@ import { LaunchOptionFields, MenuItem, MenuList, SessionOptionsChips, SignInNote
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
+import { buildHandoff, HandOffButton } from './handoff'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -210,6 +214,13 @@ export function App() {
       setDrag(null)
     },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
+    onHandOff: async (session: Session, vendor: VendorId) => {
+      // The brief is read first, so the new session is opened with everything it needs.
+      const text = await buildHandoff(session)
+      const id = newId('s')
+      update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
+      terminals.sendWhenReady(id, text)
+    },
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
@@ -281,6 +292,7 @@ type PaneProps = {
   onClose: (paneId: string) => void
   onResize: (splitId: string, index: number, delta: number) => void
   onStartFresh: (session: Session) => void
+  onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
@@ -314,6 +326,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onStartFresh={props.onStartFresh}
+        onHandOff={props.onHandOff}
         commandFor={props.commandFor}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
@@ -1010,6 +1023,7 @@ function Pane(props: {
   onSplit: (side: 'right' | 'bottom') => void
   onClose: () => void
   onStartFresh: (session: Session) => void
+  onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
@@ -1192,6 +1206,9 @@ function Pane(props: {
               >
                 New conversation
               </button>
+            )}
+            {canHandOffFrom(session.vendor) && session.vendorSessionId && (
+              <HandOffButton session={session} onPick={(vendor) => props.onHandOff(session, vendor)} />
             )}
             {paneButtons}
           </header>

@@ -75,17 +75,21 @@ function findCodexRollout(vendorSessionId: string): string | null {
   return null
 }
 
-function parseLine(w: Watch, line: string, at: number): ChatEntry[] {
+function findConversation(vendor: ChatVendor, vendorSessionId: string): string | null {
+  return vendor === 'codex' ? findCodexRollout(vendorSessionId) : findClaudeTranscript(vendorSessionId)
+}
+
+function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
   if (!line.trim()) return []
   // A Codex item without an ID of its own is named by where its line starts in the file.
-  return w.vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
+  return vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
 }
 
 /** Reads what was added since the last read. `reset` is true when the file was replaced or shortened. */
 function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
   if (!w.path && Date.now() - w.lookedAt >= LOOK_MS) {
     w.lookedAt = Date.now()
-    w.path = w.vendor === 'codex' ? findCodexRollout(w.vendorSessionId) : findClaudeTranscript(w.vendorSessionId)
+    w.path = findConversation(w.vendor, w.vendorSessionId)
   }
   if (!w.path) return { entries: [], reset: false }
   let fd: number
@@ -114,7 +118,7 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
     const entries: ChatEntry[] = []
     let from = 0
     for (let nl = data.indexOf(0x0a); nl !== -1; nl = data.indexOf(0x0a, from)) {
-      entries.push(...parseLine(w, data.subarray(from, nl).toString('utf8'), lineStart))
+      entries.push(...parseLine(w.vendor, data.subarray(from, nl).toString('utf8'), lineStart))
       lineStart += nl + 1 - from
       from = nl + 1
     }
@@ -170,4 +174,32 @@ export function unwatchChat(sessionId: string): void {
 
 export function unwatchAllChats(): void {
   for (const id of [...watches.keys()]) unwatchChat(id)
+}
+
+/** Read at most this much of a conversation for a handoff: its latest part, which is what the brief keeps. */
+const HANDOFF_READ = 16 * 1024 * 1024
+
+/** A whole conversation, read once (for a handoff), and where its file is. */
+export function readConversation(vendor: ChatVendor, vendorSessionId: string): { entries: ChatEntry[]; path: string | null } {
+  if (!isValidVendorSessionId(vendorSessionId)) return { entries: [], path: null }
+  const path = findConversation(vendor, vendorSessionId)
+  if (!path) return { entries: [], path: null }
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const start = Math.max(0, size - HANDOFF_READ)
+    const buf = Buffer.alloc(size - start)
+    const read = readSync(fd, buf, 0, buf.length, start)
+    const data = buf.subarray(0, read)
+    // Starting in the middle of the file, the first line is cut: skip it.
+    let from = start > 0 ? data.indexOf(0x0a) + 1 : 0
+    const entries: ChatEntry[] = []
+    for (let nl = data.indexOf(0x0a, from); nl !== -1; nl = data.indexOf(0x0a, from)) {
+      entries.push(...parseLine(vendor, data.subarray(from, nl).toString('utf8'), start + from))
+      from = nl + 1
+    }
+    return { entries, path }
+  } finally {
+    closeSync(fd)
+  }
 }

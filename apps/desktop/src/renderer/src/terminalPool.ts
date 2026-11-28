@@ -29,6 +29,8 @@ interface Entry {
   opened: boolean
   statusSource: StatusSource
   quietTimer: ReturnType<typeof setTimeout> | null
+  /** Counts every status change, so a sender can tell whether anything happened since. */
+  changes: number
 }
 
 /**
@@ -95,6 +97,8 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (!e) return
     e.term.write(data)
+    const first = firstMessages.get(id)
+    if (first) first.lastOutputAt = Date.now()
     if (e.statusSource === 'activity' && e.status === 'working') armQuietTimer(id, e)
   })
   window.oyakata.onExit((id, code) => {
@@ -154,6 +158,7 @@ function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
   e.status = status
+  e.changes++
   for (const l of statusListeners) l(id, status)
 }
 
@@ -187,7 +192,7 @@ function ensure(session: Session): Entry {
     }
   })
   term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
-  e = { term, fit, host, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null }
+  e = { term, fit, host, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0 }
   entries.set(session.id, e)
   return e
 }
@@ -257,6 +262,8 @@ export function focusSession(sessionId: string): void {
 
 /** Delay between the pasted message and Enter, so the agent has taken in the paste first. */
 const SUBMIT_AFTER_MS = 120
+/** More time before Enter after a paste of several lines. */
+const MULTILINE_EXTRA_MS = 800
 
 /**
  * Sends a message from the chat view's message box to the agent, exactly as
@@ -268,8 +275,83 @@ export function sendMessage(sessionId: string, text: string): boolean {
   const clean = chatInput(text)
   if (!e || !e.opened || !clean || e.status === 'not-started' || e.status === 'exited') return false
   e.term.paste(clean)
-  setTimeout(() => e.term.input('\r', true), SUBMIT_AFTER_MS)
+  // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
+  // treats an Enter that comes right after many lines as one more line of the paste.
+  const wait = SUBMIT_AFTER_MS + (clean.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(clean.length / 40))
+  setTimeout(() => {
+    e.term.input('\r', true)
+    confirmSubmitted(sessionId, 2)
+  }, wait)
   return true
+}
+
+/** The agent counts as ready for its first message once its screen has been still this long. */
+const READY_AFTER_QUIET_MS = 1500
+/** Give up on a first message if the agent is not ready by then. */
+const FIRST_MESSAGE_TIMEOUT_MS = 90_000
+
+interface FirstMessage {
+  text: string
+  lastOutputAt: number
+  since: number
+  timer: ReturnType<typeof setInterval>
+}
+const firstMessages = new Map<string, FirstMessage>()
+
+/** How long after sending a first message the agent should have started on it. */
+const SUBMIT_CHECK_MS = 3000
+
+/**
+ * A freshly started agent can take the paste but miss the Enter after it
+ * (Codex does, while it is still starting up), leaving the message in its
+ * input box. With hooks, the prompt being taken changes the status; when
+ * nothing at all has changed by then, Enter is pressed again.
+ */
+function confirmSubmitted(sessionId: string, tries: number): void {
+  const e = entries.get(sessionId)
+  // Only where hooks report the prompt: a missed Enter is then the one case where nothing
+  // changes at all. Anything else (working, an approval prompt, a quick answer) ends the check,
+  // so Enter never lands on a question the agent is asking.
+  if (!e || e.statusSource !== 'hooks') return
+  const before = e.changes
+  setTimeout(() => {
+    const now = entries.get(sessionId)
+    if (!now || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    now.term.input('\r', true)
+    confirmSubmitted(sessionId, tries - 1)
+  }, SUBMIT_CHECK_MS)
+}
+
+/**
+ * Sends a session's first message (a handoff brief) once its agent has
+ * started and drawn its prompt: the terminal has printed something and then
+ * stayed still for a moment.
+ */
+export function sendWhenReady(sessionId: string, text: string, onDone?: (sent: boolean) => void): void {
+  const old = firstMessages.get(sessionId)
+  if (old) clearInterval(old.timer)
+  const m: FirstMessage = {
+    text,
+    lastOutputAt: 0,
+    since: Date.now(),
+    timer: setInterval(() => {
+      const e = entries.get(sessionId)
+      const now = Date.now()
+      const finish = (sent: boolean) => {
+        clearInterval(m.timer)
+        firstMessages.delete(sessionId)
+        onDone?.(sent)
+      }
+      if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
+        e?.term.write('\r\n\x1b[33m[Oyakata could not send the handoff: the agent did not get ready]\x1b[0m\r\n')
+        finish(false)
+        return
+      }
+      if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt || now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
+      finish(sendMessage(sessionId, m.text))
+    }, 300),
+  }
+  firstMessages.set(sessionId, m)
 }
 
 /** Esc in the agent's terminal: interrupts its turn or declines a prompt. */

@@ -31,7 +31,7 @@ import {
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { checkAgent } from './agentCheck'
-import { unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
+import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
@@ -286,6 +286,15 @@ function registerIpc(): void {
       : false,
   )
   ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))
+  // A whole conversation, once, for handing it to another vendor.
+  ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
+    try {
+      return readConversation(vendor, vendorSessionId)
+    } catch {
+      return { entries: [], path: null }
+    }
+  })
 
   // The window frame, scroll bars and native menus follow the Theme setting.
   ipcMain.on('theme:set', (_e, theme: unknown) => {

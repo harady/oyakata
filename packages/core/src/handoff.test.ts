@@ -1,0 +1,57 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { addSession, createInitialState, handOffSession, handoffPrompt, panesOf, activeWorkbench, type ChatItem } from './index.ts'
+
+const items: ChatItem[] = [
+  { kind: 'user', id: 'u1', text: 'Add dark mode to the settings page', images: [] },
+  { kind: 'tool', id: 't1', name: 'Read', summary: 'src/settings.tsx', result: 'x', isError: false },
+  { kind: 'text', id: 'a1', text: 'I added a toggle.\nTests next.' },
+  { kind: 'tool', id: 't2', name: 'Bash', summary: 'npm test', result: 'fail', isError: true },
+  { kind: 'notice', id: 'n1', text: 'Interrupted' },
+  { kind: 'user', id: 'u2', text: 'Fix the failing test', images: ['data:image/png;base64,AA=='] },
+]
+
+test('the brief names the source, the folder and the file, then the conversation in order', () => {
+  const p = handoffPrompt({ from: 'Claude Code', items, cwd: '/w/app', transcriptPath: '/home/u/.claude/projects/x/1.jsonl' })
+  assert.match(p, /started with Claude Code in this folder \(\/w\/app\)/)
+  assert.match(p, /The full conversation is in \/home\/u\/\.claude\/projects\/x\/1\.jsonl/)
+  const body = p.split('--- Conversation ---\n')[1]!.split('\n--- End of conversation ---')[0]
+  assert.equal(
+    body,
+    [
+      'User: Add dark mode to the settings page',
+      '  (Read: src/settings.tsx — done)',
+      'Claude Code: I added a toggle.\n  Tests next.',
+      '  (Bash: npm test — failed)',
+      '  (Interrupted)',
+      'User: [1 image attached] Fix the failing test',
+    ].join('\n'),
+  )
+})
+
+test('a long conversation keeps the first request and the latest turns', () => {
+  const many: ChatItem[] = [{ kind: 'user', id: 'first', text: 'The task: port the parser', images: [] }]
+  for (let i = 0; i < 400; i++) many.push({ kind: 'text', id: `a${i}`, text: `step ${i} ${'x'.repeat(80)}` })
+  const p = handoffPrompt({ from: 'Codex', items: many, cwd: '/w' }, 6000)
+  assert.ok(p.length <= 6000, String(p.length))
+  assert.match(p, /User: The task: port the parser\n {2}\(… \d+ earlier lines left out …\)\nCodex: step \d+/)
+  assert.match(p, /Codex: step 399 x+\n--- End of conversation ---$/)
+  assert.doesNotMatch(p, /The full conversation is in/)
+})
+
+test('an empty conversation still makes a usable brief', () => {
+  assert.match(handoffPrompt({ from: 'Codex', items: [], cwd: '/w' }), /\(No messages were found\.\)/)
+})
+
+test('handing off opens the other vendor in the same folder, beside the source', () => {
+  const one = addSession(createInitialState(), { vendor: 'claude', cwd: '/w/app', title: 'Dark mode' })
+  const done = handOffSession(one.state, one.session.id, 'codex')!
+  assert.equal(done.session.vendor, 'codex')
+  assert.equal(done.session.cwd, '/w/app')
+  assert.equal(done.session.title, 'Dark mode → Codex')
+  const shown = panesOf(activeWorkbench(done.state).layout).map((p) => p.sessionId)
+  assert.ok(shown.includes(one.session.id) && shown.includes(done.session.id))
+  assert.equal(handOffSession(one.state, one.session.id, 'shell'), null)
+  const grok = addSession(one.state, { vendor: 'grok', cwd: '/w' })
+  assert.equal(handOffSession(grok.state, grok.session.id, 'claude'), null, 'Grok has no readable conversation yet')
+})

@@ -174,10 +174,18 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - `e2e/codex-chat.e2e.mjs` runs a stand-in that writes a Codex conversation file and answers in its terminal. Also checked once by hand against the real Codex: a fresh session, written to from the chat, answered and was shown about five seconds later.
 - Codex's approval prompts are answered in the terminal for now; the chat says so and offers **Show terminal**.
 
+## Done (handoff between vendors, req 7)
+
+- A Claude Code or Codex pane with a conversation has **Hand off** in its header. It lists the other agents (Codex, Grok Build, Antigravity, Claude Code); picking one opens that agent in a new pane beside this one, in the same folder, titled `<title> → <agent>`. The first session keeps running.
+- The new agent's first message is a brief (`packages/core/src/handoff.ts`, unit tested): who started the task and where, to check the files before carrying on and not to redo finished work, where the full conversation file is (read only), then the conversation as plain text, oldest first, with each tool call on one line and whether it finished or failed. It is kept under 20,000 characters: the first request always stays, then as many of the latest lines as fit, with a note of how many were left out.
+- The brief is read from the source vendor's own conversation file through the chat view's parsers. Nothing is written to either vendor's files or to the project, so requirement 12 holds: both conversations can still be continued in their own apps.
+- The brief is sent once the new agent has started and drawn its prompt (its terminal printed something and then stayed still for 1.5 seconds), or the terminal says it could not be sent after 90 seconds.
+- Sending from the chat, and the brief, now waits longer before Enter after a paste of several lines. A freshly started Codex can still take a paste but miss the Enter after it, leaving the message in its input box. Where hooks report the agent's status, a send whose Enter did nothing at all (no status change within three seconds) presses Enter again, at most twice. Any change, such as working, an approval prompt or an answer, ends the check, so this never answers a question the agent is asking.
+- `e2e/handoff.e2e.mjs` checks the menu, the pane beside, the title, the brief's content and order, that it is sent once, and that the source file is untouched. Also checked by hand with the real agents, both ways (Claude Code to Codex and Codex to Claude Code): a code word told to the first agent was answered correctly by the second.
+
 ## Next, in order
 
-1. **Handoff between vendors** (req 7).
-2. **Code signing** for the installer, before inviting other users.
+1. **Code signing** for the installer, before inviting other users.
 
 ## Known issues
 
