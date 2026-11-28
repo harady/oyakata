@@ -7,7 +7,11 @@ import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, u
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
+  groupToolRuns,
   isImageFile,
+  summarizeToolRun,
+  type ChatToolRun,
+  type ToolKind,
   reduceChat,
   unshownMessages,
   vendorById,
@@ -170,6 +174,54 @@ function ToolRow(props: { tool: ChatTool }) {
   )
 }
 
+/** What a run of tool calls did, in words: "Read 2 files · Ran 1 command". */
+function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): string {
+  const words: Record<ToolKind, [string, string]> = {
+    read: ['Read 1 file', 'Read {n} files'],
+    search: ['Searched once', 'Searched {n} times'],
+    edit: ['Edited 1 file', 'Edited {n} files'],
+    run: ['Ran 1 command', 'Ran {n} commands'],
+    fetch: ['Fetched 1 page', 'Fetched {n} pages'],
+    agent: ['Ran 1 agent', 'Ran {n} agents'],
+    other: ['1 other tool call', '{n} other tool calls'],
+  }
+  return kinds.map(({ kind, count }) => t(words[kind][count === 1 ? 0 : 1], { n: count })).join(' · ')
+}
+
+/**
+ * Tool calls an agent made between two replies, as one row: what they did, or the call
+ * still going while it works. It opens to list the calls.
+ */
+function ToolRunRow(props: { run: ChatToolRun }) {
+  const { tools } = props.run
+  const { kinds, failed, running } = summarizeToolRun(tools)
+  const state = running ? 'running' : failed ? 'error' : 'done'
+  const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  return (
+    <details className={`chat-tool chat-tool-run ${state}`}>
+      <summary>
+        <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
+          {icon}
+        </span>
+        {running ? (
+          <>
+            <span className="tool-name">{running.name}</span>
+            <span className="tool-summary">{running.summary}</span>
+          </>
+        ) : (
+          <span className="tool-run-sentence">{runSentence(kinds)}</span>
+        )}
+        {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+      </summary>
+      <div className="tool-run-calls">
+        {tools.map((tool) => (
+          <ToolRow key={tool.id} tool={tool} />
+        ))}
+      </div>
+    </details>
+  )
+}
+
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   switch (item.kind) {
@@ -294,7 +346,9 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         {items.length === 0 ? (
           <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
-          items.map((item) => <ChatMessage key={`${item.kind}:${item.id}`} item={item} />)
+          groupToolRuns(items).map((block) =>
+            block.kind === 'tool-run' ? <ToolRunRow key={`run:${block.id}`} run={block} /> : <ChatMessage key={`${block.kind}:${block.id}`} item={block} />,
+          )
         )}
       </div>
       {dropping && (

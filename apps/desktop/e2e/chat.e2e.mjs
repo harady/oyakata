@@ -32,6 +32,9 @@ const history = [
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_e2e', content: 'docs/requirements.md\ndocs/roadmap.md' }] } },
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The requirements |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
+  // Several calls between two replies, one of them failed.
+  { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
+  { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: '# Roadmap' }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```' }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
@@ -225,6 +228,15 @@ try {
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
+  // Calls between two replies show as one row that says what they did, and opens to list them.
+  const run = chat.locator('.chat-tool-run')
+  const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
+  check('a run of calls is one row saying what they did', runText === '✕ Read 1 file · Searched once · Ran 1 command · 1 failed', runText)
+  check('it starts folded', !(await run.evaluate((el) => el.open)))
+  await run.locator('summary').first().click()
+  check('and opens to list each call', (await run.locator('.tool-run-calls .chat-tool').count()) === 3)
+  await shot('chat-13-tool-run.png')
+  await run.locator('summary').first().click()
   // Code blocks have a copy button that copies only the code.
   const blocks = chat.locator('.code-block')
   check('a code block shows its language', (await blocks.first().locator('.code-lang').innerText()) === 'ts')

@@ -536,3 +536,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .plus-menu li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 .plus-menu li:hover { background: var(--off-soft); }
 .plus-menu kbd { font-family: 'Cascadia Mono', Consolas, monospace; color: var(--muted); }
+
+/* Several tool calls between two replies, as one row that opens to list them. */
+.chat-tool-run .tool-run-sentence { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-tool-run .tool-run-failed { color: var(--ask); flex-shrink: 0; }
+.tool-run-calls { margin: 2px 0 2px 18px; display: flex; flex-direction: column; gap: 2px; }
