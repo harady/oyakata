@@ -70,6 +70,8 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { MenuItem, MenuList, SessionOptionsChips } from './agents'
 import { NewSessionPage } from './newSession'
+import { AgentMark } from './agentMark'
+import { AppMenu, useAppShortcuts } from './appMenu'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
@@ -119,6 +121,8 @@ export function App() {
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
+  const [showSettings, setShowSettings] = useState(false)
+  useAppShortcuts(() => setShowSettings(true))
 
   // Load once, then save every change (debounced).
   useEffect(() => {
@@ -280,8 +284,8 @@ export function App() {
   }
 
   return (
-    <div className={`app ${drag ? 'dragging' : ''}`}>
-      <TopBar state={state} update={update} />
+    <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : ''}`}>
+      <TopBar state={state} update={update} showSettings={showSettings} setShowSettings={setShowSettings} onNewSession={() => openNew()} />
       <div className="body" style={{ gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <Sidebar
@@ -547,12 +551,26 @@ function Brand() {
   )
 }
 
-function TopBar(props: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
-  const { state, update } = props
-  const [showSettings, setShowSettings] = useState(false)
+/** The top bar is also the window's title bar on Windows: it drags the window, and the window buttons sit over its right end. */
+function TopBar(props: {
+  state: AppState
+  update: (fn: (s: AppState) => AppState) => void
+  showSettings: boolean
+  setShowSettings: (show: boolean) => void
+  onNewSession: () => void
+}) {
+  const { state, update, showSettings, setShowSettings } = props
 
   return (
     <header className="topbar">
+      <AppMenu
+        onNewSession={props.onNewSession}
+        onSettings={() => setShowSettings(true)}
+        onCheckForUpdates={() => {
+          window.oyakata.checkForUpdates()
+          setShowSettings(true)
+        }}
+      />
       <Brand />
       <span className="topbar-spacer" />
       <button className="settings-btn" aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
@@ -1003,6 +1021,7 @@ function Pane(props: {
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const { session } = props
+  // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabs.length > 1
   // The New session page: nothing runs until it is started.
   const isDraft = session?.draft === true
@@ -1060,11 +1079,14 @@ function Pane(props: {
       setTabDropAt(null)
     },
   }
+  // The ＋ sits right after the tabs, as in Orca's tab bar (or among the buttons of an empty pane).
+  const newButton = (
+    <button className="tab-new" title="New session in this pane" aria-label="New session in this pane" onClick={props.onNewHere}>
+      ＋
+    </button>
+  )
   const paneButtons = (
     <>
-      <button className="mini icon" title="New session in this pane" aria-label="New session in this pane" onClick={props.onNewHere}>
-        ＋
-      </button>
       <button className="mini icon" title="Split right" aria-label="Split right" onClick={() => props.onSplit('right')}>
         ◫
       </button>
@@ -1093,17 +1115,9 @@ function Pane(props: {
     >
       {session ? (
         <>
-          <header
-            ref={headRef}
-            className={`pane-head ${tabbed ? 'tabbed' : ''} ${tabDropAt !== null ? 'tab-drop' : ''}`}
-            draggable={!tabbed}
-            title={tabbed ? undefined : 'Drag to move this session to another pane, or onto its tab row'}
-            onDragStart={tabbed ? undefined : (e) => startDrag(e, session.id)}
-            onDragEnd={props.onDragEnd}
-            {...rowDrop}
-          >
-            {tabbed ? (
-              <div className="tab-row" role="tablist" aria-label="Sessions in this pane">
+          {/* Tabs even for one session, as in Orca: each says by its mark which agent it runs. */}
+          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
+            <div className="tab-row" role="tablist" aria-label="Sessions in this pane">
                 {props.tabs.map((t, i) => {
                   const st = props.statusOf(t.id)
                   const on = t.id === session.id
@@ -1128,7 +1142,7 @@ function Pane(props: {
                         }
                       }}
                     >
-                      <span className="tab-dot" aria-hidden="true" />
+                      <AgentMark vendor={t.vendor} />
                       <span className="tab-title">{t.title}</span>
                       <TabStatus status={st} />
                       <button
@@ -1145,19 +1159,15 @@ function Pane(props: {
                     </div>
                   )
                 })}
-                <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`} />
-              </div>
-            ) : (
-              <>
-                <span className="vendor-tag">{vendorById(session.vendor).label}</span>
-                <span className="p-title">{session.title}</span>
-                {session.cwd && (
-                  <span className="p-folder" title={session.cwd}>
-                    {folderName(session.cwd)}
-                  </span>
-                )}
-              </>
-            )}
+                <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
+                  {newButton}
+                  {session.cwd && (
+                    <span className="p-folder" title={session.cwd}>
+                      {folderName(session.cwd)}
+                    </span>
+                  )}
+                </div>
+            </div>
             {isDraft && (
               <button className="mini" title="Close the New session page" onClick={() => props.draft.onDraftCancel(session)}>
                 Cancel
@@ -1226,6 +1236,7 @@ function Pane(props: {
         <>
           <header ref={headRef} className="pane-head empty">
             <span className="p-folder">Empty pane</span>
+            {newButton}
             {paneButtons}
           </header>
           <div className="pane-empty">

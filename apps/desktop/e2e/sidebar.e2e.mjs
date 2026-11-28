@@ -99,7 +99,7 @@ try {
   await workbenchSection.getByRole('button', { name: /Review/ }).click()
   await settle(page)
   check('clicking a workbench switches to it', saved().activeWorkbenchId === 'wb_review')
-  check('the pane shows its session', (await page.locator('.pane .p-title').innerText()) === 'Beta')
+  check('the pane shows its session', (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Beta')
   await workbenchSection.locator('.workbench', { hasText: 'Review' }).dblclick()
   await workbenchSection.locator('.wb-edit').fill('Code review')
   await workbenchSection.locator('.wb-edit').press('Enter')

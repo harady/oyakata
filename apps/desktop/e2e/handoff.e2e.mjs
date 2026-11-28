@@ -107,8 +107,8 @@ try {
   await menu.getByRole('menuitem', { name: 'Codex' }).click()
 
   await page.waitForFunction(() => document.querySelectorAll('.pane').length === 2, null, { timeout: 10_000 })
-  check('Codex opens beside Claude Code, which keeps its pane', (await page.locator('.pane .vendor-tag').allInnerTexts()).join(',') === 'Claude Code,Codex')
-  const title = await page.locator('.pane .p-title').nth(1).innerText()
+  check('Codex opens beside Claude Code, which keeps its pane', (await page.locator('.pane .tab.on').evaluateAll((els) => els.map((e) => e.dataset.vendor))).join(',') === 'claude,codex')
+  const title = await page.locator('.pane .tab.on .tab-title').nth(1).innerText()
   check('its title says where it came from', title === 'Dark mode → Codex', title)
 
   const out = join(userData, 'codex.txt')

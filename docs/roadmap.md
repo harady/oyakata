@@ -198,6 +198,15 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The sidebar's **＋ New session** is a quiet button, as the Claude desktop app's New session row is, not a coloured one.
 - The grid buttons were removed from the top bar in 0.0.17.
 
+## Done (tabs always, a ☰ menu in place of the title and menu bars)
+
+- A pane shows its sessions as tabs even when it holds one, as Orca does (until 0.0.18 a pane with one session had a plain header). Each tab starts with a small mark in its agent's color that says which agent it runs: `CC` Claude Code, `CX` Codex, `GB` Grok Build, `AG` Antigravity, `>_` Shell (letters, not the vendors' logos). The same marks are in the New session page's agent list. A session is moved by dragging its tab; the header itself is no longer dragged.
+- The ＋ for a new session in the pane sits right after the tabs, as in Orca's tab bar, followed by the shown session's folder.
+- On Windows the window has no title bar and no menu bar, as in Orca and the Claude desktop app. The top bar is the title bar: it drags the window (double-click maximizes), and the window buttons are drawn over its right end, in the theme's colors. The menu is a ☰ at its left, as in the Claude desktop app and VS Code's compact menu: File (New session, Settings…, Quit), Edit, View (zoom, full screen, reload, developer tools), Window and Help (Check for updates…, About), each opening to the side.
+- Shortcuts the menu shows are handled by the page: Ctrl+, opens Settings, Ctrl+= / Ctrl+- / Ctrl+0 zoom, F11 is full screen, Ctrl+Shift+I the developer tools. Ctrl+R, Ctrl+W and Ctrl+N are left to the terminals, where shells and agents use them (the default menu that went away listed Ctrl+R for reload and Ctrl+W for close).
+- The usage bar sits at the bottom left, as in Orca, and its details open above it on the left.
+- `e2e/settings.e2e.mjs` checks that there is no native menu bar, the menu's groups and a group opening to the side, File → Settings…, Ctrl+, and zooming; `e2e/layout.e2e.mjs` that a pane with one session keeps one tab.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

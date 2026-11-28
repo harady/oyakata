@@ -85,6 +85,8 @@ export interface OyakataApi {
   onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */
   setTheme(theme: 'system' | 'light' | 'dark'): void
+  /** Something the app's ☰ menu or a shortcut asks of the window: edit, zoom, full screen, quit, about. */
+  menuAction(action: MenuAction): void
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
   /** Follows a Claude Code or Codex conversation file. */
   watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string): Promise<boolean>
@@ -111,3 +113,8 @@ export interface OyakataApi {
   /** The vendor conversation ID of a session was found (Codex). */
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
 }
+
+export type MenuAction =
+  | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
+  | 'zoomIn' | 'zoomOut' | 'resetZoom' | 'fullScreen' | 'reload' | 'devTools'
+  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about'

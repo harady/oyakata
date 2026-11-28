@@ -97,7 +97,7 @@ button { cursor: pointer; }
 .loading { padding: 24px; color: var(--muted); }
 .app { display: flex; flex-direction: column; height: 100%; }
 
-.topbar { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--side); }
+.topbar { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px 0 6px; border-bottom: 1px solid var(--line); background: var(--side); -webkit-app-region: drag; user-select: none; }
 .brand { font-weight: 800; letter-spacing: .02em; margin-right: 4px; }
 .dev-mark { font-size: 11px; font-weight: 800; color: #fff; background: #b4532a; border-radius: 4px; padding: 1px 6px; margin-left: -8px; }
 .app-version { font-size: 11px; color: var(--muted); margin-left: -8px; font-variant-numeric: tabular-nums; }
@@ -171,7 +171,6 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .pane.focused { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 .pane-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--head); min-width: 0; }
-.vendor-tag { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 4px; background: var(--agent-soft, var(--accent-soft)); color: var(--agent, var(--accent)); white-space: nowrap; }
 /* A pane takes its agent's color: a strip along the top, and the frame when it has focus. */
 [data-vendor='claude'] { --agent: var(--v-claude); --agent-soft: var(--v-claude-soft); }
 [data-vendor='codex'] { --agent: var(--v-codex); --agent-soft: var(--v-codex-soft); }
@@ -182,12 +181,10 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane[data-vendor].focused { border-color: var(--agent); box-shadow: 0 0 0 1px var(--agent); }
 .pane[data-vendor] .options-chip { color: var(--agent); }
 .vendor[data-vendor] { color: var(--agent); font-weight: 700; }
-.p-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-folder { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
 .mini { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 0 7px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
 .mini.icon { padding: 0 5px; min-width: 22px; color: var(--muted); }
 .mini.icon:hover { color: var(--ink); border-color: var(--focus); }
-.pane-head[draggable='true'] { cursor: grab; }
 .pane-head.empty { justify-content: flex-end; }
 .pane.drag-source { opacity: .55; }
 .drop-target { position: absolute; inset: 0; z-index: 10; }
@@ -375,7 +372,6 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Tabs in a pane: shown only when a pane holds two or more sessions (Orca's tab groups) */
 .pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
 .pane-head.tabbed > :not(.tab-row) { align-self: center; }
-.pane-head.tab-drop:not(.tabbed) { box-shadow: inset 0 -2px 0 var(--accent); }
 .tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
 .tab-row::-webkit-scrollbar { display: none; }
 .tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 200px; min-width: 64px; cursor: pointer; user-select: none; }
@@ -384,7 +380,6 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tab.dragging { opacity: .5; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
 .tab-end { position: relative; flex: 1; min-width: 12px; }
-.tab-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--agent, var(--muted)); }
 .tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-status { font-size: 11px; font-weight: 800; }
 .ts-needs-approval { color: var(--ask); }
@@ -395,9 +390,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }
 .tab-x:hover { background: var(--off-soft); color: var(--ink); }
 
-/* Usage bar along the bottom of the window, as in Orca. */
-.usage-bar { position: relative; display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--side); font-size: 11px; container-type: inline-size; }
-.usage-spacer { flex: 1; }
+/* Usage bar along the bottom left of the window, as in Orca. */
+.usage-bar { position: relative; display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--side); font-size: 11px; container-type: inline-size; }
 .usage-summary { display: flex; align-items: center; gap: 14px; min-width: 0; border: 0; background: transparent; padding: 2px 6px; border-radius: 5px; color: var(--muted); font-size: 11px; }
 .usage-summary:hover, .usage-summary.on { background: var(--panel); color: var(--ink); }
 .usage-vendor { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -421,7 +415,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Narrow windows: the small meters go first, then every window but the fullest, as in Orca. */
 @container (max-width: 620px) { .usage-meter.small { display: none; } }
 @container (max-width: 460px) { .usage-win:not(.top) { display: none; } .usage-win-label { display: none; } }
-.usage-panel { position: absolute; right: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
+.usage-panel { position: absolute; left: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
 .usage-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .usage-panel-head strong { flex: 1; }
 .usage-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -462,7 +456,6 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pi-detail { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .pi-hint { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .pi-check { color: var(--accent); font-weight: 800; }
-.agent-mark { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--agent, var(--muted)); }
 .new-composer { padding-bottom: 6px; }
 .new-composer .composer-box { align-items: flex-end; }
 .composer-box .start { border-radius: 8px; padding: 4px 10px; white-space: nowrap; }
@@ -475,3 +468,25 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .link-button:disabled { opacity: .5; cursor: default; }
 .pane-empty .empty-new { margin-top: 10px; }
 .pane-empty { flex-direction: column; }
+
+/* Tabs even for one session, as in Orca: the agent's mark, the title, then ＋ for a new session in this pane */
+.agent-badge { flex: 0 0 auto; min-width: 20px; padding: 0 3px; border-radius: 4px; font-size: 9px; font-weight: 800; line-height: 15px; letter-spacing: .02em; text-align: center; background: var(--agent-soft, var(--off-soft)); color: var(--agent, var(--muted)); font-family: Consolas, 'Segoe UI', monospace; }
+.tab-end { display: flex; align-items: center; gap: 8px; padding-left: 4px; min-width: 0; }
+.tab-new { flex-shrink: 0; border: 0; background: transparent; color: var(--muted); border-radius: 4px; padding: 0 6px; line-height: 20px; font-size: 13px; }
+.tab-new:hover { background: var(--off-soft); color: var(--ink); }
+.pane-head.empty .tab-new { margin-right: auto; }
+
+/* The top bar is the window's title bar on Windows: it drags the window, and its controls do not. */
+.topbar button, .topbar input, .app-menu-pop, .modal-backdrop { -webkit-app-region: no-drag; }
+/* The window buttons are drawn over the right end of the top bar (three of about 46 px). */
+.own-title-bar .topbar { padding-right: 146px; }
+
+/* The ☰ menu, as in the Claude desktop app: groups, each opening to the side */
+.app-menu { position: relative; display: flex; }
+.app-menu-button { border: 0; background: transparent; color: var(--ink); border-radius: 6px; width: 28px; height: 26px; font-size: 15px; line-height: 1; }
+.app-menu-button:hover, .app-menu-button[aria-expanded='true'] { background: var(--off-soft); }
+.app-menu-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 150px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px var(--shadow); }
+.app-menu-pop.app-menu-sub { top: 0; left: calc(100% + 4px); min-width: 230px; }
+.app-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 30px; border: 0; background: transparent; border-radius: 6px; padding: 0 10px; text-align: left; white-space: nowrap; color: var(--ink); font-weight: 400; }
+.app-menu-item:hover, .app-menu-item.on { background: var(--off-soft); }
+.app-menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }

@@ -215,7 +215,7 @@ try {
   await page.locator('.pane').first().getByRole('button', { name: 'Cancel' }).click()
   check('Cancel closes the page', (await page.locator('.new-page').count()) === 0)
   await page.waitForTimeout(500)
-  check('and leaves nothing behind', saved().sessions.length === 1 && (await page.locator('.pane .tab').count()) === 0)
+  check('and leaves nothing behind', saved().sessions.length === 1 && (await page.locator('.pane .tab').count()) === 1)
 
   // A pane's ＋ opens the page as a new tab there, in that pane's folder. A first message starts it.
   await page.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()

@@ -124,7 +124,7 @@ try {
   check('Split down opens an empty pane below', shape(saved()) === 'col(row(col(alpha _) beta) row(gamma _))', shape(saved()))
   await shot('2-split.png')
 
-  const gamma = page.locator('.pane', { has: page.locator('.p-title', { hasText: 'Shell gamma' }) })
+  const gamma = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell gamma' }) })
   const gBox = await gamma.boundingBox()
   await page.locator('.session', { hasText: 'Shell delta' }).dragTo(gamma, {
     targetPosition: { x: gBox.width - 20, y: gBox.height / 2 },
@@ -133,12 +133,12 @@ try {
   check('a sidebar drop on a right edge opens a pane there', shape(saved()) === 'col(row(col(alpha _) beta) row(gamma delta _))', shape(saved()))
   await shot('3-dropped-on-edge.png')
 
-  // A header dropped in the middle of another pane becomes a tab there; its old pane closes.
-  const alpha = page.locator('.pane', { has: page.locator('.p-title', { hasText: 'Shell alpha' }) })
-  await page.locator('.pane-head', { hasText: 'Shell beta' }).dragTo(alpha)
+  // A tab dropped in the middle of another pane becomes a tab there; its old pane closes.
+  const alpha = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) })
+  await page.locator('.tab', { hasText: 'Shell beta' }).dragTo(alpha)
   await settle(page)
-  check('a header drop in the middle adds a tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
-  const tabbed = page.locator('.pane', { has: page.locator('.tab-row') })
+  check('a tab drop in the middle adds a tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
+  const tabbed = page.locator('.pane', { has: page.locator('.tab', { hasText: 'Shell alpha' }) })
   const tabTitles = async () => tabbed.locator('.tab .tab-title').allInnerTexts()
   check('the pane shows a tab row with both', (await tabTitles()).join(',') === 'Shell alpha,Shell beta', (await tabTitles()).join(','))
   const savedTabs = () => JSON.stringify(panesOfSaved().find((p) => p.tabs)?.tabs)
@@ -165,7 +165,7 @@ try {
   await tabbed.locator('.tab', { hasText: 'Shell beta' }).dragTo(tabbed, { targetPosition: { x: tBox.width - 20, y: tBox.height / 2 } })
   await settle(page)
   check('a tab dragged to its own edge splits off', shape(saved()) === 'col(row(alpha beta) row(gamma delta))', shape(saved()))
-  check('a pane with one session goes back to a plain header', (await page.locator('.tab-row').count()) === 0)
+  check('a pane with one session keeps one tab, as in Orca', (await page.locator('.tab-row').count()) === 4 && (await tabbed.locator('.tab').count()) === 1)
   await shot('5-final.png')
 
   check('every pane still has its terminal', (await page.locator('.pane .xterm').count()) === 4)
@@ -187,7 +187,7 @@ try {
   check('the sidebar width comes back after a restart', (await sidebarWidth()) === sideSet, `${await sidebarWidth()} px`)
 
   // Closing a tab keeps the session: drop delta into alpha's pane, then close its tab.
-  const alpha2 = page.locator('.pane', { has: page.locator('.p-title', { hasText: 'Shell alpha' }) })
+  const alpha2 = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) })
   await page.locator('.session', { hasText: 'Shell delta' }).dragTo(alpha2)
   await settle(page)
   check('a sidebar drop in the middle adds a tab', shape(saved()) === 'col(row(delta beta) gamma)', shape(saved()))

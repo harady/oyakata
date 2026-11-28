@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -301,6 +301,9 @@ function registerIpc(): void {
     nativeTheme.themeSource = theme === 'light' || theme === 'dark' ? theme : 'system'
   })
 
+  // The app's own menu (the ☰ in the top bar) and its shortcuts.
+  ipcMain.on('menu:action', (_e, action: unknown) => runMenuAction(action))
+
   ipcMain.handle('usage:read', (_e, commands: unknown, force: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {
@@ -383,14 +386,64 @@ function registerIpc(): void {
   })
 }
 
+/**
+ * Windows: no title bar and no menu bar, as in Orca and the Claude desktop
+ * app. The top bar of the page is the title bar (it can be dragged), the
+ * window buttons are drawn over its right end, and the menu is the ☰ at its
+ * left. Other systems keep their own frame and menu for now.
+ */
+const customTitleBar = process.platform === 'win32'
+/** Height of the top bar, which the window buttons drawn over it must match. */
+const TITLE_BAR_HEIGHT = 36
+
+function titleBarColors(): { color: string; symbolColor: string; height: number } {
+  const dark = nativeTheme.shouldUseDarkColors
+  return { color: dark ? '#171717' : '#f7f7f7', symbolColor: dark ? '#ededed' : '#171717', height: TITLE_BAR_HEIGHT }
+}
+
+/** What the ☰ menu and its shortcuts ask of the window. Unknown actions are ignored. */
+function runMenuAction(action: unknown): void {
+  const w = mainWindow
+  if (!w) return
+  const wc = w.webContents
+  switch (action) {
+    case 'undo': return wc.undo()
+    case 'redo': return wc.redo()
+    case 'cut': return wc.cut()
+    case 'copy': return wc.copy()
+    case 'paste': return wc.paste()
+    case 'selectAll': return wc.selectAll()
+    case 'zoomIn': return wc.setZoomLevel(Math.min(wc.getZoomLevel() + 0.5, 5))
+    case 'zoomOut': return wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3))
+    case 'resetZoom': return wc.setZoomLevel(0)
+    case 'fullScreen': return w.setFullScreen(!w.isFullScreen())
+    case 'reload': return wc.reload()
+    case 'devTools': return wc.toggleDevTools()
+    case 'minimize': return w.minimize()
+    case 'maximize': return w.isMaximized() ? w.unmaximize() : w.maximize()
+    case 'close': return w.close()
+    case 'quit': return app.quit()
+    case 'about':
+      void dialog.showMessageBox(w, {
+        type: 'info',
+        title: `About ${productName}`,
+        message: `${productName} ${app.getVersion()}`,
+        detail: 'A desktop workbench for running coding agents from any vendor, side by side.',
+      })
+      return
+  }
+}
+
 function createWindow(): void {
+  if (customTitleBar) Menu.setApplicationMenu(null)
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 800,
     minHeight: 500,
     title: isDevBuild ? `${productName} (development build)` : productName,
-    backgroundColor: '#f5f6f8',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
+    ...(customTitleBar ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.
@@ -405,6 +458,12 @@ function createWindow(): void {
   })
 
   if (hiddenWindow) mainWindow.once('ready-to-show', () => mainWindow?.showInactive())
+  // The window buttons follow the theme, like the top bar they are drawn over.
+  if (customTitleBar) {
+    const recolor = () => mainWindow?.setTitleBarOverlay(titleBarColors())
+    nativeTheme.on('updated', recolor)
+    mainWindow.on('closed', () => nativeTheme.off('updated', recolor))
+  }
 
   // Keep the window title, so a development build is told apart in the taskbar.
   mainWindow.on('page-title-updated', (e) => e.preventDefault())

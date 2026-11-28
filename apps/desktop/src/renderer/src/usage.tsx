@@ -117,8 +117,8 @@ export function UsageBar(props: { state: AppState }) {
   const sorted = sortUsage(shown, now)
 
   return (
+    // Along the bottom left, as in Orca.
     <footer className="usage-bar" ref={ref}>
-      <span className="usage-spacer" />
       <button
         className={`usage-summary ${open ? 'on' : ''}`}
         aria-haspopup="dialog"

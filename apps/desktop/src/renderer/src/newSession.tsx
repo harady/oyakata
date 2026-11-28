@@ -19,6 +19,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import { SessionOptionsChips, useAgentCheck } from './agents'
+import { AgentMark } from './agentMark'
 
 export function NewSessionPage(props: {
   session: Session
@@ -178,7 +179,7 @@ function AgentOption(props: { vendor: VendorId; command: string; checked: boolea
       title={props.vendor === 'shell' ? undefined : `Runs ${props.command}`}
       onClick={props.onPick}
     >
-      <span className="agent-mark" aria-hidden="true" />
+      <AgentMark vendor={props.vendor} />
       <span className="pi-text">
         <span className="pi-label">{v.label}</span>
       </span>

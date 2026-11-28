@@ -69,6 +69,34 @@ const termFontSize = () => page.evaluate(() => getComputedStyle(document.querySe
 
 try {
   await page.waitForSelector('.pane .xterm-rows')
+
+  // The ☰ menu in the top bar takes the place of a menu bar, as in the Claude desktop app.
+  if (process.platform === 'win32') {
+    check('there is no native menu bar', await app.evaluate(({ Menu }) => Menu.getApplicationMenu() === null))
+  }
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  const menuGroups = await page.locator('.app-menu-pop[aria-label="Menu"] > .app-menu-item > span:first-child').allInnerTexts()
+  check('the menu has File, Edit, View, Window and Help', menuGroups.join(',') === 'File,Edit,View,Window,Help', menuGroups.join(','))
+  await page.locator('.app-menu-item', { hasText: 'File' }).hover()
+  await page.locator('.app-menu-sub').waitFor()
+  check('pointing at a group opens it to the side', (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',') === 'New session,Settings…,Quit')
+  await shot('settings-0-menu.png')
+  await page.locator('.app-menu-sub').getByRole('menuitem', { name: /Settings/ }).click()
+  await page.locator('.modal.settings').waitFor()
+  check('File → Settings… opens the settings, and the menu closes', (await page.locator('.app-menu-pop').count()) === 0)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+,')
+  await page.locator('.modal.settings').waitFor()
+  check('Ctrl+, opens the settings', true)
+  await page.keyboard.press('Escape')
+  const zoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())
+  await page.keyboard.press('Control+=')
+  await page.waitForTimeout(200)
+  check('Ctrl+= zooms in', (await zoom()) > 0, String(await zoom()))
+  await page.keyboard.press('Control+0')
+  await page.waitForTimeout(200)
+  check('Ctrl+0 goes back to the actual size', (await zoom()) === 0, String(await zoom()))
+
   await page.getByRole('button', { name: 'Settings' }).click()
   const modal = page.locator('.modal.settings')
   await modal.waitFor()
@@ -76,7 +104,8 @@ try {
   check('settings have three groups', groups.join(',') === 'General,New sessions,Agents', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   check('the theme follows the system at first', (await modal.getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
-  // Updates: a development build shows its version and never checks.
+  // Updates: a development build shows its version and never checks. The version is read once the group opens.
+  await page.waitForFunction(() => /\d/.test(document.querySelector('.modal .update-version')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
   check('the version is shown', /^\d+\.\d+\.\d+$/.test(await modal.locator('.update-version').innerText()))
   check('a development build says it does not update', /Development builds do not update/.test(await modal.locator('.update-status').innerText()))
   check('updates come from GitHub Releases at first', (await modal.locator('.update-source').innerText()) === 'GitHub Releases')
