@@ -1,36 +1,114 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupSessionsByProject, projectKey, type Session } from './index.ts'
+import {
+  addSession,
+  createInitialState,
+  DEFAULT_LIST_VIEW,
+  groupSessions,
+  isDefaultListView,
+  parseListView,
+  parseState,
+  projectKey,
+  touchSession,
+  type ListContext,
+  type Session,
+  type SessionStatus,
+} from './index.ts'
 
-function s(id: string, cwd: string, createdAt: number): Session {
-  return { id, vendor: 'claude', cwd, title: id, createdAt }
+const NOW = Date.UTC(2026, 10, 28, 12)
+const TODAY = Date.UTC(2026, 10, 28)
+const HOUR = 3600_000
+
+function s(id: string, cwd: string, createdAt: number, extra: Partial<Session> = {}): Session {
+  return { id, vendor: 'claude', cwd, title: id, createdAt, ...extra }
 }
 
-test('sessions are grouped by folder, newest group and newest session first', () => {
-  const groups = groupSessionsByProject(
-    [s('a1', '/work/api', 1), s('b1', '/work/web', 2), s('a2', '/work/api/', 3)],
-    'linux',
-  )
-  assert.deepEqual(
-    groups.map((g) => [g.label, g.sessions.map((x) => x.id)]),
-    [
-      ['api', ['a2', 'a1']],
-      ['web', ['b1']],
-    ],
-  )
+function ctx(statuses: Record<string, SessionStatus> = {}): ListContext {
+  return { platform: 'linux', statusOf: (id) => statuses[id] ?? 'not-started', startOfToday: TODAY }
+}
+
+const labels = (groups: { label: string; sessions: Session[] }[]) => groups.map((g) => [g.label, g.sessions.map((x) => x.id)])
+
+test('the default is by folder, last updated first, as in the Claude desktop app', () => {
+  assert.deepEqual(DEFAULT_LIST_VIEW, { groupBy: 'folder', sortBy: 'updated', ascending: false })
+  assert.equal(isDefaultListView(parseListView(undefined)), true)
+  assert.deepEqual(parseListView({ groupBy: 'status', sortBy: 'bogus', ascending: true }), { groupBy: 'status', sortBy: 'updated', ascending: true })
+})
+
+test('by folder, the most recently active project and session come first', () => {
+  const sessions = [
+    s('a1', '/work/api', NOW - 5 * HOUR, { lastActiveAt: NOW - HOUR }),
+    s('b1', '/work/web', NOW - 2 * HOUR),
+    s('a2', '/work/api/', NOW - 3 * HOUR),
+  ]
+  assert.deepEqual(labels(groupSessions(sessions, DEFAULT_LIST_VIEW, ctx())), [
+    ['api', ['a1', 'a2']],
+    ['web', ['b1']],
+  ])
+  // Sorted by creation instead, web's session is the newest.
+  assert.deepEqual(labels(groupSessions(sessions, { ...DEFAULT_LIST_VIEW, sortBy: 'created' }, ctx())), [
+    ['web', ['b1']],
+    ['api', ['a2', 'a1']],
+  ])
+})
+
+test('by name, projects and sessions go A to Z when ascending', () => {
+  const sessions = [s('zeta', '/w/web', 1), s('alpha', '/w/web', 2), s('beta', '/w/api', 3)]
+  const groups = groupSessions(sessions, { groupBy: 'folder', sortBy: 'name', ascending: true }, ctx())
+  assert.deepEqual(labels(groups), [
+    ['api', ['beta']],
+    ['web', ['alpha', 'zeta']],
+  ])
 })
 
 test('Windows folders match regardless of case and separators', () => {
   assert.equal(projectKey('C:\\Work\\API\\', 'win32'), projectKey('c:/work/api', 'win32'))
   assert.notEqual(projectKey('/Work/API', 'linux'), projectKey('/work/api', 'linux'))
-  const groups = groupSessionsByProject([s('a', 'C:\\Work\\Api', 1), s('b', 'c:\\work\\api', 2)], 'win32')
+  const groups = groupSessions([s('a', 'C:\\Work\\Api', 1), s('b', 'c:\\work\\api', 2)], DEFAULT_LIST_VIEW, { ...ctx(), platform: 'win32' })
   assert.equal(groups.length, 1)
 })
 
 test('two folders with the same name are told apart by their parent', () => {
-  const groups = groupSessionsByProject([s('a', '/one/app', 1), s('b', '/two/app', 2), s('c', '/x/docs', 3)], 'linux')
-  assert.deepEqual(
-    groups.map((g) => g.label),
-    ['docs', 'two/app', 'one/app'],
-  )
+  const groups = groupSessions([s('a', '/one/app', 1), s('b', '/two/app', 2), s('c', '/x/docs', 3)], DEFAULT_LIST_VIEW, ctx())
+  assert.deepEqual(groups.map((g) => g.label), ['docs', 'two/app', 'one/app'])
+})
+
+test('by status, what needs the user comes first and empty groups are left out', () => {
+  const sessions = [s('w', '/a', 1), s('q', '/a', 2), s('ask', '/a', 3), s('off', '/a', 4)]
+  const groups = groupSessions(sessions, { ...DEFAULT_LIST_VIEW, groupBy: 'status' }, ctx({ w: 'working', q: 'quiet', ask: 'needs-approval', off: 'exited' }))
+  assert.deepEqual(labels(groups), [
+    ['Needs approval', ['ask']],
+    ['Waiting for you', ['q']],
+    ['Working', ['w']],
+    ['Not running', ['off']],
+  ])
+})
+
+test('by date, sessions fall into today, yesterday, the last week, the last month and older', () => {
+  const sessions = [
+    s('today', '/a', TODAY + HOUR),
+    s('yday', '/a', TODAY - 2 * HOUR),
+    s('week', '/a', TODAY - 3 * 24 * HOUR),
+    s('month', '/a', TODAY - 20 * 24 * HOUR),
+    s('old', '/a', TODAY - 90 * 24 * HOUR),
+  ]
+  const view = { ...DEFAULT_LIST_VIEW, groupBy: 'date' as const }
+  assert.deepEqual(groupSessions(sessions, view, ctx()).map((g) => g.label), ['Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'])
+  assert.deepEqual(groupSessions(sessions, { ...view, ascending: true }, ctx()).map((g) => g.label)[0], 'Older')
+})
+
+test('no grouping gives one list; no sessions give no groups', () => {
+  assert.deepEqual(labels(groupSessions([s('a', '/x', 1), s('b', '/y', 2)], { ...DEFAULT_LIST_VIEW, groupBy: 'none' }, ctx())), [['', ['b', 'a']]])
+  assert.deepEqual(groupSessions([], { ...DEFAULT_LIST_VIEW, groupBy: 'none' }, ctx()), [])
+})
+
+test('activity is recorded on the session and kept through a save and load', () => {
+  const { state, session } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
+  const touched = touchSession(state, session.id, NOW)
+  assert.equal(touched.sessions[0]!.lastActiveAt, NOW)
+  assert.equal(touchSession(touched, session.id, NOW), touched)
+  assert.equal(parseState(JSON.parse(JSON.stringify(touched)))!.sessions[0]!.lastActiveAt, NOW)
+  const broken = JSON.parse(JSON.stringify(touched))
+  broken.sessions[0].lastActiveAt = 'yesterday'
+  assert.equal('lastActiveAt' in parseState(broken)!.sessions[0]!, false)
 })

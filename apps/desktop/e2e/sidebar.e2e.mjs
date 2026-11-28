@@ -1,0 +1,153 @@
+// End-to-end check of the sidebar: the Workbenches section, the sessions
+// grouped by project, and the group and sort menu. Drives a build of the app
+// with Playwright.
+//
+//   pnpm build && pnpm e2e
+//
+// Runs hidden like layout.e2e.mjs. Every session is a plain shell, so no
+// agent is started.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+// Two projects: the repository (two sessions) and the desktop app folder (one).
+// "Zulu" was active most recently, so it leads its project, and its project leads.
+const HOUR = 3600_000
+const now = Date.now()
+const shell = (id, title, cwd, createdAt, extra = {}) => ({ id, vendor: 'shell', cwd, title, createdAt, ...extra })
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      shell('s_alpha', 'Alpha', repo, now - 5 * HOUR),
+      shell('s_zulu', 'Zulu', appDir, now - 4 * HOUR, { lastActiveAt: now - HOUR }),
+      shell('s_beta', 'Beta', repo, now - 3 * HOUR),
+    ],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_alpha' } },
+      { id: 'wb_review', name: 'Review', layout: { kind: 'pane', id: 'p_2', sessionId: 's_beta' } },
+    ],
+    activeWorkbenchId: 'wb_main',
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const settle = (page) => page.waitForTimeout(500)
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1' },
+})
+const page = await app.firstWindow()
+page.on('dialog', (d) => void d.accept())
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+const sessionsSection = page.locator('section.side-section[aria-label="Sessions"]')
+const workbenchSection = page.locator('section.side-section[aria-label="Workbenches"]')
+const groupView = () =>
+  sessionsSection.locator('section.project').evaluateAll((groups) =>
+    groups.map((g) => `${g.querySelector('.project-name')?.textContent ?? ''}:${[...g.querySelectorAll('.s-title')].map((t) => t.textContent).join(',')}`).join(' | '),
+  )
+const openMenu = async () => {
+  await sessionsSection.getByRole('button', { name: 'Group and sort' }).click()
+  const menu = page.getByRole('menu', { name: 'Group and sort' })
+  await menu.waitFor()
+  return menu
+}
+
+try {
+  await page.waitForSelector('.pane .xterm-rows')
+  await settle(page)
+
+  // Workbenches moved from the top bar to the sidebar.
+  check('the top bar has no workbench chips', (await page.locator('.topbar .wb').count()) === 0)
+  const wbNames = await workbenchSection.locator('.wb-name').allInnerTexts()
+  check('the Workbenches section lists both', wbNames.join(',') === 'Main,Review', wbNames.join(','))
+  check('the active one is marked', (await workbenchSection.locator('[aria-current="true"] .wb-name').innerText()) === 'Main')
+
+  // Sessions grouped by project, the most recently active first.
+  const defaultView = await groupView()
+  check('sessions are grouped by project, last updated first', defaultView === 'desktop:Zulu | oyakata:Beta,Alpha', defaultView)
+  await shot('sidebar-1-default.png')
+
+  // Switch, rename, add and remove workbenches.
+  await workbenchSection.getByRole('button', { name: /Review/ }).click()
+  await settle(page)
+  check('clicking a workbench switches to it', saved().activeWorkbenchId === 'wb_review')
+  check('the pane shows its session', (await page.locator('.pane .p-title').innerText()) === 'Beta')
+  await workbenchSection.locator('.workbench', { hasText: 'Review' }).dblclick()
+  await workbenchSection.locator('.wb-edit').fill('Code review')
+  await workbenchSection.locator('.wb-edit').press('Enter')
+  await settle(page)
+  check('double-click renames a workbench', saved().workbenches[1].name === 'Code review')
+  await workbenchSection.getByRole('button', { name: 'New workbench' }).click()
+  await settle(page)
+  check('＋ adds a workbench and switches to it', saved().workbenches.length === 3 && saved().activeWorkbenchId === saved().workbenches[2].id)
+  await workbenchSection.locator('li', { hasText: 'Workbench 3' }).hover()
+  await workbenchSection.getByRole('button', { name: 'Remove workbench Workbench 3' }).click()
+  await settle(page)
+  check('× removes a workbench', saved().workbenches.length === 2)
+
+  // Folding the Workbenches section keeps the current one in sight.
+  await workbenchSection.locator('.section-toggle').click()
+  check('a folded Workbenches section names the current one', (await workbenchSection.locator('.section-current').count()) === 1)
+  await shot('sidebar-2-folded-workbenches.png')
+  await workbenchSection.locator('.section-toggle').click()
+
+  // The group and sort menu.
+  let menu = await openMenu()
+  check('Reset to default is off while the default is in use', await menu.getByRole('menuitem', { name: 'Reset to default' }).isDisabled())
+  await shot('sidebar-3-menu.png')
+  await menu.getByRole('menuitemradio', { name: 'None' }).click()
+  check('no grouping lists every session, last updated first', (await groupView()) === ':Zulu,Beta,Alpha', await groupView())
+  await menu.getByRole('menuitemradio', { name: 'Name' }).click()
+  await menu.getByRole('menuitemradio', { name: 'A to Z' }).click()
+  check('by name, A to Z', (await groupView()) === ':Alpha,Beta,Zulu', await groupView())
+  await menu.getByRole('menuitemradio', { name: 'Status' }).click()
+  const byStatus = await groupView()
+  check('by status, each status is a heading', /^Running:/.test(byStatus), byStatus)
+  check('the heading says Sessions when not grouped by folder', (await sessionsSection.locator('.section-name').textContent()) === 'Sessions')
+  await menu.getByRole('menuitem', { name: 'Reset to default' }).click()
+  check('Reset to default goes back to folders, last updated first', (await groupView()) === defaultView, await groupView())
+
+  // The choice is remembered after a restart.
+  menu = await openMenu()
+  await menu.getByRole('menuitemradio', { name: 'Created' }).click()
+  await page.keyboard.press('Escape')
+  check('Escape closes the menu', (await page.getByRole('menu', { name: 'Group and sort' }).count()) === 0)
+  check('by creation, the newest session leads', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
+  await page.reload()
+  await page.waitForSelector('.pane .xterm-rows')
+  check('the group and sort choice comes back', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

@@ -12,7 +12,14 @@ import {
   findPane,
   folderName,
   GRID_PRESETS,
-  groupSessionsByProject,
+  groupSessions,
+  DEFAULT_LIST_VIEW,
+  isDefaultListView,
+  parseListView,
+  touchSession,
+  type GroupBy,
+  type ListView,
+  type SortBy,
   defaultVendor,
   hasChatView,
   hasLaunchOptions,
@@ -51,7 +58,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { LaunchOptionFields, SessionOptionsChips, SignInNote, useAgentCheck } from './agents'
+import { LaunchOptionFields, MenuItem, MenuList, SessionOptionsChips, SignInNote, useAgentCheck } from './agents'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 
@@ -90,6 +97,9 @@ interface DragSource {
 
 const DRAG_TYPE = 'application/x-oyakata-session'
 
+/** Statuses that mean the session just did something. */
+const ACTIVE_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
@@ -106,9 +116,16 @@ export function App() {
     const t = setTimeout(() => void window.oyakata.saveState(state), 300)
     return () => clearTimeout(t)
   }, [state])
-  useEffect(() => terminals.onStatus((id, s) => setStatuses((prev) => ({ ...prev, [id]: s }))), [])
-
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? fn(s) : s)), [])
+  useEffect(
+    () =>
+      terminals.onStatus((id, status) => {
+        setStatuses((prev) => ({ ...prev, [id]: status }))
+        // A prompt, a reply or a request for approval counts as activity, for "Last updated".
+        if (ACTIVE_STATUSES.includes(status)) update((s) => touchSession(s, id, Date.now()))
+      }),
+    [update],
+  )
   useAppearance(state?.settings, state !== null)
 
   // Remember each session's vendor conversation so the next launch resumes it.
@@ -192,6 +209,8 @@ export function App() {
           }}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
+          update={update}
+          onSwitch={() => setFocusedPaneId(null)}
         />
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
@@ -414,72 +433,13 @@ function TopBar(props: {
   onSwitch: () => void
 }) {
   const { state, update } = props
-  const [editing, setEditing] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const wb = activeWorkbench(state)
 
   return (
     <header className="topbar">
       <Brand />
-      <nav className="workbenches" aria-label="Workbenches">
-        {state.workbenches.map((w) =>
-          editing === w.id ? (
-            <input
-              key={w.id}
-              className="wb-edit"
-              autoFocus
-              defaultValue={w.name}
-              onBlur={(e) => {
-                update((s) => renameWorkbench(s, w.id, e.currentTarget.value))
-                setEditing(null)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur()
-                if (e.key === 'Escape') setEditing(null)
-              }}
-            />
-          ) : (
-            <button
-              key={w.id}
-              className={`wb ${w.id === state.activeWorkbenchId ? 'on' : ''}`}
-              title="Double-click to rename"
-              onClick={() => {
-                update((s) => setActiveWorkbench(s, w.id))
-                props.onSwitch()
-              }}
-              onDoubleClick={() => setEditing(w.id)}
-            >
-              {w.name}
-              <AttentionBadge summary={workbenchAttention(w, props.statusOf)} />
-              {state.workbenches.length > 1 && w.id === state.activeWorkbenchId && (
-                <span
-                  className="wb-x"
-                  role="button"
-                  aria-label={`Remove workbench ${w.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    if (confirm(`Remove the workbench "${w.name}"? Its sessions keep running.`)) {
-                      update((s) => removeWorkbench(s, w.id))
-                    }
-                  }}
-                >
-                  ×
-                </span>
-              )}
-            </button>
-          ),
-        )}
-        <button
-          className="wb add"
-          aria-label="New workbench"
-          onClick={() => {
-            update((s) => addWorkbench(s, `Workbench ${s.workbenches.length + 1}`))
-            props.onSwitch()
-          }}
-        >
-          ＋
-        </button>
-      </nav>
+      <span className="topbar-spacer" />
       <div className="layouts" aria-label="Arrange as a grid">
         <span className="layouts-label">Arrange</span>
         {GRID_PRESETS.map((p) => (
@@ -524,7 +484,26 @@ function saveCollapsedProjects(keys: string[]): void {
   }
 }
 
-/** On a folded project: a mark when one of its sessions needs the user, so folding never hides that. */
+// How the sidebar groups and sorts sessions, also a view preference of this window.
+const LIST_VIEW_KEY = 'oyakata.listView'
+
+function loadListView(): ListView {
+  try {
+    return parseListView(JSON.parse(localStorage.getItem(LIST_VIEW_KEY) ?? 'null'))
+  } catch {
+    return DEFAULT_LIST_VIEW
+  }
+}
+
+function saveListView(view: ListView): void {
+  try {
+    localStorage.setItem(LIST_VIEW_KEY, JSON.stringify(view))
+  } catch {
+    // A convenience only.
+  }
+}
+
+/** On a folded group: a mark when one of its sessions needs the user, so folding never hides that. */
 function AttentionDot(props: { sessions: Session[]; statuses: Record<string, SessionStatus> }) {
   const statusOf = (s: Session) => props.statuses[s.id] ?? terminals.statusOf(s.id)
   const approval = props.sessions.filter((s) => statusOf(s) === 'needs-approval').length
@@ -541,6 +520,9 @@ function Sidebar(props: {
   onRemove: (id: string) => void
   onDragStart: (id: string) => void
   onDragEnd: () => void
+  update: (fn: (s: AppState) => AppState) => void
+  /** A workbench was switched or added; the focused pane is forgotten. */
+  onSwitch: () => void
 }) {
   const [creating, setCreating] = useState(false)
   const [vendor, setVendor] = useState<VendorId>('claude')
@@ -560,13 +542,27 @@ function Sidebar(props: {
     open()
     setCwd(folder)
   }
-  const [collapsed, setCollapsed] = useState<string[]>(loadCollapsedProjects)
-  const toggleCollapsed = (key: string) =>
-    setCollapsed((prev) => {
+  // Folded sections and groups, by key ('section:…', a folder key, 'status:…', 'date:…').
+  const [folded, setFolded] = useState<string[]>(loadCollapsedProjects)
+  const isFolded = (key: string) => folded.includes(key)
+  const toggleFolded = (key: string) =>
+    setFolded((prev) => {
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
       saveCollapsedProjects(next)
       return next
     })
+  const [editingWb, setEditingWb] = useState<string | null>(null)
+  const [listView, setListView] = useState<ListView>(loadListView)
+  const changeListView = (view: ListView) => {
+    setListView(view)
+    saveListView(view)
+  }
+  const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
+  const groups = groupSessions(props.state.sessions, listView, {
+    platform: window.oyakata.platform,
+    statusOf,
+    startOfToday: new Date().setHours(0, 0, 0, 0),
+  })
   const command = vendorCommand(props.state.settings, vendor)
   const { check } = useAgentCheck(creating ? vendor : 'shell', command)
 
@@ -625,76 +621,243 @@ function Sidebar(props: {
         </button>
       )}
 
-      {props.state.sessions.length === 0 && <p className="hint">No sessions yet.</p>}
-      {groupSessionsByProject(props.state.sessions, window.oyakata.platform).map((g) => {
-        const isCollapsed = collapsed.includes(g.key)
-        return (
-          <section key={g.key} className="project" aria-label={`Project ${g.label}`}>
-            <div className="project-head">
-              <button
-                className="project-toggle"
-                aria-expanded={!isCollapsed}
-                title={g.path}
-                onClick={() => toggleCollapsed(g.key)}
-              >
-                <span className="project-name">{g.label}</span>
-                <span className="chevron" aria-hidden="true">
-                  {isCollapsed ? '›' : '⌄'}
-                </span>
-                {isCollapsed && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
-              </button>
-              <button
-                className="row-action"
-                title={`New session in ${g.label}`}
-                aria-label={`New session in ${g.label}`}
-                onClick={() => openIn(g.path)}
-              >
-                ＋
-              </button>
-            </div>
-            {!isCollapsed && (
-              <ul className="sessions">
-                {g.sessions.map((s) => {
-                  const status = props.statuses[s.id] ?? terminals.statusOf(s.id)
-                  const shownIn = workbenchesShowing(props.state, s.id)
-                  return (
-                    <li key={s.id}>
-                      <button
-                        className="session"
-                        data-vendor={s.vendor}
-                        onClick={() => props.onShow(s.id)}
-                        title={`${s.title}\n${vendorById(s.vendor).label} · ${shownIn.length ? `In: ${shownIn.join(', ')}` : 'Not in any workbench'}\nClick to show in the focused pane, or drag onto a pane (edges open a new pane)`}
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(DRAG_TYPE, s.id)
-                          e.dataTransfer.effectAllowed = 'move'
-                          props.onDragStart(s.id)
-                        }}
-                        onDragEnd={props.onDragEnd}
-                      >
-                        <span className="s-mark" aria-hidden="true" />
-                        <span className="s-title">{s.title}</span>
-                        <StatusBadge status={status} short />
+      {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
+      <section className="side-section" aria-label="Workbenches">
+        <div className="section-head">
+          <button className="section-toggle" aria-expanded={!isFolded('section:workbenches')} onClick={() => toggleFolded('section:workbenches')}>
+            <span className="chevron" aria-hidden="true">
+              {isFolded('section:workbenches') ? '›' : '⌄'}
+            </span>
+            <span className="section-name">Workbenches</span>
+            {isFolded('section:workbenches') && <span className="section-current">{activeWorkbench(props.state).name}</span>}
+          </button>
+          <button
+            className="head-action"
+            title="New workbench"
+            aria-label="New workbench"
+            onClick={() => {
+              props.update((s) => addWorkbench(s, `Workbench ${s.workbenches.length + 1}`))
+              props.onSwitch()
+            }}
+          >
+            ＋
+          </button>
+        </div>
+        {!isFolded('section:workbenches') && (
+          <ul className="workbench-list">
+            {props.state.workbenches.map((w) => (
+              <li key={w.id} className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+                {editingWb === w.id ? (
+                  <input
+                    className="wb-edit"
+                    autoFocus
+                    defaultValue={w.name}
+                    aria-label="Workbench name"
+                    onBlur={(e) => {
+                      props.update((s) => renameWorkbench(s, w.id, e.currentTarget.value))
+                      setEditingWb(null)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur()
+                      if (e.key === 'Escape') setEditingWb(null)
+                    }}
+                  />
+                ) : (
+                  <button
+                    className="workbench"
+                    aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
+                    title="Click to switch. Double-click to rename."
+                    onClick={() => {
+                      props.update((s) => setActiveWorkbench(s, w.id))
+                      props.onSwitch()
+                    }}
+                    onDoubleClick={() => setEditingWb(w.id)}
+                  >
+                    <span className="wb-name">{w.name}</span>
+                    <AttentionBadge summary={workbenchAttention(w, statusOf)} />
+                  </button>
+                )}
+                {props.state.workbenches.length > 1 && editingWb !== w.id && (
+                  <button
+                    className="row-action"
+                    aria-label={`Remove workbench ${w.name}`}
+                    title="Remove this workbench (its sessions keep running)"
+                    onClick={() => {
+                      if (confirm(`Remove the workbench "${w.name}"? Its sessions keep running.`)) {
+                        props.update((s) => removeWorkbench(s, w.id))
+                      }
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Sessions, grouped by project by default, as in Orca and the Claude desktop app. */}
+      <section className="side-section" aria-label="Sessions">
+        <div className="section-head">
+          <button className="section-toggle" aria-expanded={!isFolded('section:sessions')} onClick={() => toggleFolded('section:sessions')}>
+            <span className="chevron" aria-hidden="true">
+              {isFolded('section:sessions') ? '›' : '⌄'}
+            </span>
+            <span className="section-name">{listView.groupBy === 'folder' ? 'Projects' : 'Sessions'}</span>
+          </button>
+          <ListViewMenu view={listView} onChange={changeListView} />
+          <button className="head-action" title="New session" aria-label="New session in a folder" onClick={open}>
+            ＋
+          </button>
+        </div>
+        {!isFolded('section:sessions') && (
+          <>
+            {props.state.sessions.length === 0 && <p className="hint">No sessions yet.</p>}
+            {groups.map((g) => {
+              const folded = g.label !== '' && isFolded(g.key)
+              return (
+                <section key={g.key} className="project" aria-label={g.label ? `${g.label}` : 'All sessions'}>
+                  {g.label !== '' && (
+                    <div className="project-head">
+                      <button className="project-toggle" aria-expanded={!folded} title={g.detail ?? g.label} onClick={() => toggleFolded(g.key)}>
+                        <span className="project-name">{g.label}</span>
+                        <span className="chevron" aria-hidden="true">
+                          {folded ? '›' : '⌄'}
+                        </span>
+                        {folded && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
                       </button>
-                      <button
-                        className="row-action s-remove"
-                        aria-label={`Remove ${s.title}`}
-                        title="Stop and remove this session"
-                        onClick={() => {
-                          if (confirm(`Stop and remove "${s.title}"?`)) props.onRemove(s.id)
-                        }}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </section>
-        )
-      })}
+                      {listView.groupBy === 'folder' && g.detail && (
+                        <button
+                          className="row-action"
+                          title={`New session in ${g.label}`}
+                          aria-label={`New session in ${g.label}`}
+                          onClick={() => openIn(g.detail!)}
+                        >
+                          ＋
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!folded && (
+                    <ul className="sessions">
+                      {g.sessions.map((s) => {
+                        const status = statusOf(s.id)
+                        const shownIn = workbenchesShowing(props.state, s.id)
+                        return (
+                          <li key={s.id}>
+                            <button
+                              className="session"
+                              data-vendor={s.vendor}
+                              onClick={() => props.onShow(s.id)}
+                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? `In: ${shownIn.join(', ')}` : 'Not in any workbench'}\nClick to show in the focused pane, or drag onto a pane (edges open a new pane)`}
+                              draggable
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData(DRAG_TYPE, s.id)
+                                e.dataTransfer.effectAllowed = 'move'
+                                props.onDragStart(s.id)
+                              }}
+                              onDragEnd={props.onDragEnd}
+                            >
+                              <span className="s-mark" aria-hidden="true" />
+                              <span className="s-title">{s.title}</span>
+                              <StatusBadge status={status} short />
+                            </button>
+                            <button
+                              className="row-action s-remove"
+                              aria-label={`Remove ${s.title}`}
+                              title="Stop and remove this session"
+                              onClick={() => {
+                                if (confirm(`Stop and remove "${s.title}"?`)) props.onRemove(s.id)
+                              }}
+                            >
+                              ×
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </section>
+              )
+            })}
+          </>
+        )}
+      </section>
     </aside>
+  )
+}
+
+const GROUP_BY_LABEL: Record<GroupBy, string> = { folder: 'Folder', status: 'Status', date: 'Date', none: 'None' }
+const SORT_BY_LABEL: Record<SortBy, string> = { updated: 'Last updated', created: 'Created', name: 'Name' }
+
+/** The ⚙ on the sessions heading: how they are grouped and sorted, as in the Claude desktop app's sidebar menu. */
+function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void }) {
+  const { view } = props
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!at) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setAt(null)
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [at])
+  const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
+  const byName = view.sortBy === 'name'
+  return (
+    <div className="chip-wrap" ref={ref}>
+      <button
+        className="head-action"
+        title="Group and sort"
+        aria-label="Group and sort"
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        onClick={(e) => {
+          if (at) return setAt(null)
+          const r = e.currentTarget.getBoundingClientRect()
+          setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 248)), top: r.bottom + 4 })
+        }}
+      >
+        ⚙
+      </button>
+      {at && (
+        <div className="options-menu" role="menu" aria-label="Group and sort" style={{ left: at.left, top: at.top }}>
+          <MenuList>
+            <p className="menu-heading">Group by</p>
+            {(Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((g) => (
+              <MenuItem key={g} label={GROUP_BY_LABEL[g]} checked={view.groupBy === g} onPick={() => set({ groupBy: g })} />
+            ))}
+            <hr />
+            <p className="menu-heading">Sort by</p>
+            {(Object.keys(SORT_BY_LABEL) as SortBy[]).map((s) => (
+              <MenuItem key={s} label={SORT_BY_LABEL[s]} checked={view.sortBy === s} onPick={() => set({ sortBy: s })} />
+            ))}
+            <hr />
+            <MenuItem label={byName ? 'Z to A' : 'Newest first'} checked={!view.ascending} onPick={() => set({ ascending: false })} />
+            <MenuItem label={byName ? 'A to Z' : 'Oldest first'} checked={view.ascending} onPick={() => set({ ascending: true })} />
+            <hr />
+            <button
+              className="menu-item"
+              role="menuitem"
+              disabled={isDefaultListView(view)}
+              onClick={() => {
+                props.onChange(DEFAULT_LIST_VIEW)
+                setAt(null)
+              }}
+            >
+              <span className="mi-text">
+                <span className="mi-label">Reset to default</span>
+              </span>
+            </button>
+          </MenuList>
+        </div>
+      )}
+    </div>
   )
 }
 

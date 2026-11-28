@@ -136,6 +136,16 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The sidebar can be resized by dragging its right edge, from 180 px up to half the window (at most 520 px). Double-clicking the edge restores 240 px. The width is remembered per window (local storage). `e2e/layout.e2e.mjs` checks the drag, the maximum, the double-click and that the width comes back after a restart.
 - `e2e/launch.e2e.mjs` checks both chips and their place, the menus opening above and to the left, picking an effort, a permission mode and a model by number key, the restarts' command lines, Escape, and the project group (fold, unfold, ＋).
 
+## Done (sidebar sections: workbenches and projects)
+
+- The sidebar has two sections that fold, as Orca's sidebar does: **Workbenches** and **Projects**. A folded Workbenches section still names the current workbench.
+- Workbenches moved there from the top bar. Click one to switch to it; double-click to rename; ＋ on the heading adds one; × on hover removes one (its sessions keep running). Each shows how many of its sessions need approval or are waiting.
+- **Group and sort** (⚙ on the Projects heading), with the choices of the Claude desktop app's sidebar menu: group by Folder, Status, Date or None; sort by Last updated, Created or Name; newest or oldest first (A to Z or Z to A by name); Reset to default. The default is Folder, Last updated, newest first. The heading reads Sessions when not grouped by folder. The choice is remembered per window (local storage). Grouping and sorting live in `packages/core/src/projects.ts` (unit tested).
+  - Status groups come in the order that needs the user first: Needs approval, Waiting for you, Working, Running, Not running.
+  - Date groups: Today, Yesterday, Previous 7 days, Previous 30 days, Older.
+- **Last updated** is a new `lastActiveAt` on each session, set when it starts working, asks for approval or finishes a reply, and saved with it. Sessions that have done nothing yet count from when they were created.
+- `e2e/sidebar.e2e.mjs` checks the sections, switching, renaming, adding and removing workbenches, each grouping and sort, Reset to default, and that the choice comes back after a reload.
+
 ## Next, in order
 
 1. **Chat view for Codex**, through its own session files or `codex app-server`.

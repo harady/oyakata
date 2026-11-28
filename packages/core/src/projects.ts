@@ -1,20 +1,65 @@
-// Sessions grouped by project, as the Claude desktop app's Code tab lists them
-// in its sidebar. A project is the folder a session runs in.
+// How the sidebar lists sessions: grouped by folder (a project), status or
+// date, or not at all, and sorted by last activity, creation or name. The
+// choices and their defaults follow the Claude desktop app's Code tab.
 
-import type { Session } from './index.ts'
+import type { AppState, Session } from './index.ts'
+import type { SessionStatus } from './status.ts'
 
-export interface ProjectGroup {
-  /** Stable key for the folder (case-insensitive on Windows). */
+export type GroupBy = 'folder' | 'status' | 'date' | 'none'
+export type SortBy = 'updated' | 'created' | 'name'
+
+export interface ListView {
+  groupBy: GroupBy
+  sortBy: SortBy
+  /** Oldest (or A) first when true. */
+  ascending: boolean
+}
+
+export const DEFAULT_LIST_VIEW: ListView = { groupBy: 'folder', sortBy: 'updated', ascending: false }
+
+const GROUP_BYS: readonly GroupBy[] = ['folder', 'status', 'date', 'none']
+const SORT_BYS: readonly SortBy[] = ['updated', 'created', 'name']
+
+/** Reads a saved list view, falling back to the default for anything unknown. */
+export function parseListView(raw: unknown): ListView {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof ListView, unknown>>
+  return {
+    groupBy: GROUP_BYS.includes(r.groupBy as GroupBy) ? (r.groupBy as GroupBy) : DEFAULT_LIST_VIEW.groupBy,
+    sortBy: SORT_BYS.includes(r.sortBy as SortBy) ? (r.sortBy as SortBy) : DEFAULT_LIST_VIEW.sortBy,
+    ascending: typeof r.ascending === 'boolean' ? r.ascending : DEFAULT_LIST_VIEW.ascending,
+  }
+}
+
+export function isDefaultListView(view: ListView): boolean {
+  return (
+    view.groupBy === DEFAULT_LIST_VIEW.groupBy &&
+    view.sortBy === DEFAULT_LIST_VIEW.sortBy &&
+    view.ascending === DEFAULT_LIST_VIEW.ascending
+  )
+}
+
+/** When a session last did something, or when it was created if it has done nothing yet. */
+export function lastUpdated(session: Session): number {
+  return session.lastActiveAt ?? session.createdAt
+}
+
+/** Records that a session did something now. */
+export function touchSession(state: AppState, sessionId: string, at: number): AppState {
+  if (!state.sessions.some((s) => s.id === sessionId && s.lastActiveAt !== at)) return state
+  return { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, lastActiveAt: at } : s)) }
+}
+
+export interface SessionGroup {
+  /** Stable key, for remembering which groups are folded. */
   key: string
-  /** Folder path as the first session of the group spells it. */
-  path: string
-  /** Name shown in the sidebar: the folder name, with its parent when two folders share a name. */
+  /** Heading shown in the sidebar. Empty when not grouped. */
   label: string
-  /** Newest first. */
+  /** Longer text for a tooltip, such as the folder's full path. */
+  detail?: string
   sessions: Session[]
 }
 
-/** A folder path reduced to a key: separators unified, trailing ones dropped, case folded on Windows. */
+/** A folder path reduced to a key: separators unified, trailing ones dropped, case folded on Windows and macOS. */
 export function projectKey(path: string, platform: string): string {
   const unified = path.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
   return platform === 'win32' || platform === 'darwin' ? unified.toLowerCase() : unified
@@ -25,26 +70,86 @@ function lastParts(path: string, count: number): string {
   return parts.slice(-count).join('/') || path
 }
 
-/**
- * Groups sessions by folder. Groups are ordered by their newest session,
- * newest first, and so are the sessions inside each group.
- */
-export function groupSessionsByProject(sessions: readonly Session[], platform: string): ProjectGroup[] {
-  const byKey = new Map<string, ProjectGroup>()
-  const newestFirst = [...sessions].sort((a, b) => b.createdAt - a.createdAt)
-  for (const s of newestFirst) {
-    const key = projectKey(s.cwd, platform)
-    let group = byKey.get(key)
-    if (!group) {
-      group = { key, path: s.cwd, label: lastParts(s.cwd, 1), sessions: [] }
-      byKey.set(key, group)
+/** Status groups, in the order they are shown: what needs the user first. */
+const STATUS_GROUPS: readonly { key: string; label: string; statuses: SessionStatus[] }[] = [
+  { key: 'status:needs-approval', label: 'Needs approval', statuses: ['needs-approval'] },
+  { key: 'status:waiting', label: 'Waiting for you', statuses: ['waiting', 'quiet'] },
+  { key: 'status:working', label: 'Working', statuses: ['working'] },
+  { key: 'status:running', label: 'Running', statuses: ['running'] },
+  { key: 'status:stopped', label: 'Not running', statuses: ['not-started', 'exited'] },
+]
+
+const DAY = 24 * 60 * 60 * 1000
+
+/** Date groups, newest first. `startOfToday` is local midnight. */
+function dateGroup(time: number, startOfToday: number): { key: string; label: string; rank: number } {
+  if (time >= startOfToday) return { key: 'date:today', label: 'Today', rank: 0 }
+  if (time >= startOfToday - DAY) return { key: 'date:yesterday', label: 'Yesterday', rank: 1 }
+  if (time >= startOfToday - 7 * DAY) return { key: 'date:week', label: 'Previous 7 days', rank: 2 }
+  if (time >= startOfToday - 30 * DAY) return { key: 'date:month', label: 'Previous 30 days', rank: 3 }
+  return { key: 'date:older', label: 'Older', rank: 4 }
+}
+
+export interface ListContext {
+  platform: string
+  statusOf: (sessionId: string) => SessionStatus
+  /** Local midnight today, for the date groups. */
+  startOfToday: number
+}
+
+function compareSessions(view: ListView): (a: Session, b: Session) => number {
+  const dir = view.ascending ? 1 : -1
+  return (a, b) => {
+    let d = 0
+    if (view.sortBy === 'name') d = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true })
+    else if (view.sortBy === 'created') d = a.createdAt - b.createdAt
+    else d = lastUpdated(a) - lastUpdated(b)
+    return d * dir || (b.createdAt - a.createdAt)
+  }
+}
+
+/** Sorts the sessions, then groups them. Groups keep the order of their first session, except fixed orders for status and date. */
+export function groupSessions(sessions: readonly Session[], view: ListView, ctx: ListContext): SessionGroup[] {
+  const sorted = [...sessions].sort(compareSessions(view))
+  if (view.groupBy === 'none') return sorted.length ? [{ key: 'all', label: '', sessions: sorted }] : []
+
+  if (view.groupBy === 'status') {
+    return STATUS_GROUPS.map((g) => ({
+      key: g.key,
+      label: g.label,
+      sessions: sorted.filter((s) => g.statuses.includes(ctx.statusOf(s.id))),
+    })).filter((g) => g.sessions.length > 0)
+  }
+
+  if (view.groupBy === 'date') {
+    const time = view.sortBy === 'created' ? (s: Session) => s.createdAt : lastUpdated
+    const byKey = new Map<string, SessionGroup & { rank: number }>()
+    for (const s of sorted) {
+      const g = dateGroup(time(s), ctx.startOfToday)
+      let group = byKey.get(g.key)
+      if (!group) byKey.set(g.key, (group = { key: g.key, label: g.label, rank: g.rank, sessions: [] }))
+      group.sessions.push(s)
     }
+    const dir = view.ascending && view.sortBy !== 'name' ? -1 : 1
+    return [...byKey.values()].sort((a, b) => (a.rank - b.rank) * dir).map(({ rank: _rank, ...g }) => g)
+  }
+
+  // Folder: one group per project.
+  const byKey = new Map<string, SessionGroup>()
+  for (const s of sorted) {
+    const key = projectKey(s.cwd, ctx.platform)
+    let group = byKey.get(key)
+    if (!group) byKey.set(key, (group = { key, label: lastParts(s.cwd, 1), detail: s.cwd, sessions: [] }))
     group.sessions.push(s)
   }
   const groups = [...byKey.values()]
   // Two folders with the same name: show each with its parent folder.
   const counts = new Map<string, number>()
   for (const g of groups) counts.set(g.label, (counts.get(g.label) ?? 0) + 1)
-  for (const g of groups) if ((counts.get(g.label) ?? 0) > 1) g.label = lastParts(g.path, 2)
+  for (const g of groups) if ((counts.get(g.label) ?? 0) > 1) g.label = lastParts(g.detail!, 2)
+  if (view.sortBy === 'name') {
+    const dir = view.ascending ? 1 : -1
+    groups.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }) * dir)
+  }
   return groups
 }

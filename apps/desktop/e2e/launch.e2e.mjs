@@ -130,6 +130,8 @@ try {
   await menu.waitFor()
   const menuBox = await menu.boundingBox()
   check('the menu opens above the chip', menuBox.y + menuBox.height <= modelBox.y + 1)
+  // The model list comes from the sign-in check, which may still be running.
+  await menu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
   const items = await menu.locator(':scope > .menu-list > .menu-item .mi-label').allInnerTexts()
   check('the menu lists Default and the four aliases', items.join(',') === 'Default,Fable (latest),Opus (latest),Sonnet (latest),Haiku (latest)', items.join(','))
   check('the current model is checked', (await menu.locator('.menu-item[aria-checked="true"] .mi-label').first().innerText()) === 'Opus (latest)')

@@ -237,11 +237,11 @@ function ChipMenu(props: { className: string; label: string; title: string; chil
   )
 }
 
-function MenuList(props: { children: ReactNode }) {
+export function MenuList(props: { children: ReactNode }) {
   return <div className="menu-list">{props.children}</div>
 }
 
-function MenuItem(props: {
+export function MenuItem(props: {
   label: string
   detail?: string
   checked?: boolean

@@ -39,6 +39,8 @@ export interface Session {
   launch?: LaunchOptions
   /** 'chat' when the pane shows the conversation as a chat. Unset means the terminal. */
   view?: SessionView
+  /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
+  lastActiveAt?: number
 }
 
 export type SessionView = 'terminal' | 'chat'
@@ -245,8 +247,9 @@ export function parseState(raw: unknown): AppState | null {
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).map((x) => {
-    const { vendorSessionId, launch, view, ...rest } = x
+    const { vendorSessionId, launch, view, lastActiveAt, ...rest } = x
     const out: Session = rest
+    if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch
