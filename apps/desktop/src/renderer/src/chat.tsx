@@ -7,7 +7,6 @@ import { isValidElement, memo, useEffect, useLayoutEffect, useReducer, useRef, u
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
-  isImageFile,
   reduceChat,
   unshownMessages,
   vendorById,
@@ -23,6 +22,7 @@ import {
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
+import { droppedFile } from './files'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
 
@@ -196,6 +196,8 @@ function ChatMessage(props: { item: ChatItem }) {
 const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'quiet']
 /** How long a sent message may stay unshown once the agent is no longer busy. */
 const SENT_SETTLE_MS = 5000
+/** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
+const STEER_AFTER_MS = 1500
 
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
@@ -228,7 +230,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const [attachments, setAttachments] = useState<PendingAttachment[]>([])
+  const [attachments, setAttachments] = useState<PendingAttachment[]>(() => draftAttachments.get(session.id) ?? [])
   const [dropping, setDropping] = useState(false)
   const addFiles = (files: readonly File[]) => {
     void Promise.all(files.map(pendingAttachment)).then((list) => {
@@ -236,7 +238,10 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       if (added.length) setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))])
     })
   }
-  useEffect(() => setAttachments([]), [session.id])
+  useEffect(() => {
+    if (attachments.length) draftAttachments.set(session.id, attachments)
+    else draftAttachments.delete(session.id)
+  }, [session.id, attachments])
 
   // Keep the newest message in view, unless the user has scrolled up to read.
   useLayoutEffect(() => {
@@ -307,10 +312,40 @@ interface PendingAttachment extends ChatAttachment {
   preview?: string
 }
 
+// Drafts: what was typed but not sent stays with its session, across switching tabs or views
+// and across restarts (kept in this window's storage, which only this app reads). Attached
+// files stay while the app runs.
+const DRAFTS_KEY = 'oyakata.chatDrafts'
+const draftAttachments = new Map<string, PendingAttachment[]>()
+
+function readDrafts(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function draftText(sessionId: string): string {
+  const text = readDrafts()[sessionId]
+  return typeof text === 'string' ? text : ''
+}
+
+function saveDraftText(sessionId: string, text: string): void {
+  try {
+    const drafts = readDrafts()
+    if (text.trim()) drafts[sessionId] = text
+    else delete drafts[sessionId]
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts))
+  } catch {
+    // Storage can be full or unavailable; the draft then lasts only while the box is shown.
+  }
+}
+
 let nextAttachmentId = 1
 /** Images larger than this are attached without a picture in the box. */
 const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
-const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 function readDataUrl(file: File): Promise<string | undefined> {
   return new Promise((resolve) => {
@@ -327,16 +362,10 @@ function readDataUrl(file: File): Promise<string | undefined> {
  * Null for something that is neither (a pasted folder that could not be read).
  */
 async function pendingAttachment(file: File): Promise<PendingAttachment | null> {
-  const image = PASTED_IMAGE_TYPES.has(file.type) || isImageFile(file.name)
-  let path = window.oyakata.pathForFile(file)
-  if (!path) {
-    if (!PASTED_IMAGE_TYPES.has(file.type)) return null
-    path = (await window.oyakata.saveAttachment(new Uint8Array(await file.arrayBuffer()), file.type)) ?? ''
-    if (!path) return null
-  }
-  const preview = image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
-  const name = file.name || path.split(/[\\/]/).pop() || path
-  return { id: nextAttachmentId++, path, image, name, preview }
+  const found = await droppedFile(file)
+  if (!found) return null
+  const preview = found.image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
+  return { ...found, id: nextAttachmentId++, preview }
 }
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
@@ -352,7 +381,11 @@ function Composer(props: {
   onShowTerminal: () => void
 }) {
   const { session, status } = props
-  const [text, setText] = useState('')
+  const [text, setTextState] = useState(() => draftText(session.id))
+  const setText = (value: string) => {
+    setTextState(value)
+    saveDraftText(session.id, value)
+  }
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const running = RUNNING.includes(status)
@@ -361,14 +394,18 @@ function Composer(props: {
 
   const attachments = props.attachments
   const canSend = Boolean(text.trim()) || attachments.length > 0
-  const send = () => {
-    if (!canSend) return
+  /** Sends the box. True when it went to the agent. */
+  const send = (): boolean => {
+    if (!canSend) return false
     if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
       props.onSent(text.trim(), attachments.length)
       setText('')
       props.onClearAttachments()
       setFailed(false)
-    } else setFailed(true)
+      return true
+    }
+    setFailed(true)
+    return false
   }
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -377,12 +414,24 @@ function Composer(props: {
     e.preventDefault()
     props.onAddFiles(files)
   }
+  // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
+  // messages at once instead of after the step.
+  const working = status === 'working'
+  const steer = () => terminals.sendEscape(session.id)
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not send.
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
+    const chord = e.ctrlKey || e.metaKey
+    if (chord && e.shiftKey) {
+      // Ctrl+Shift+Enter: the queued messages go now, whatever the box holds.
       e.preventDefault()
-      send()
+      if (working && props.sent.length) steer()
+      return
     }
+    if (e.shiftKey) return
+    e.preventDefault()
+    // Ctrl+Enter while the agent works: send, then steer, so it reads the message now.
+    if (send() && chord && working) setTimeout(steer, STEER_AFTER_MS)
   }
 
   return (
@@ -415,10 +464,20 @@ function Composer(props: {
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
       {props.sent.length > 0 && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          {props.sent.map((m) => (
+          {props.sent.map((m, i) => (
             <li key={m.id} className="chat-sent-card">
               <span className="chat-sent-state">{status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
+              {i === 0 && working && (
+                <button
+                  type="button"
+                  className="mini chat-sent-now"
+                  title={t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)')}
+                  onClick={steer}
+                >
+                  {t('Send now')}
+                </button>
+              )}
             </li>
           ))}
         </ul>

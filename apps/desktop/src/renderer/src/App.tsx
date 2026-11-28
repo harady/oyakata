@@ -1309,7 +1309,7 @@ function Pane(props: {
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-          {chat && <ChatView session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
+          {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
           {!isDraft && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
               <SessionOptionsChips

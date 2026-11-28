@@ -10,6 +10,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import {
   chatPastes,
+  terminalDropPastes,
   type ChatAttachment,
   conversationIdFromHook,
   nextStatus,
@@ -22,6 +23,7 @@ import {
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
+import { droppedFiles } from './files'
 
 interface Entry {
   term: Terminal
@@ -194,6 +196,33 @@ function ensure(session: Session): Entry {
     }
   })
   term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
+  // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the
+  // clipboard is saved first), as terminals do; nothing is sent.
+  const typeFiles = (files: File[]) => {
+    if (!files.length) return
+    void droppedFiles(files).then((list) => pasteFiles(session.id, session.vendor, list))
+  }
+  host.addEventListener('dragover', (ev) => {
+    if (!ev.dataTransfer?.types.includes('Files')) return
+    ev.preventDefault()
+    ev.dataTransfer.dropEffect = 'copy'
+  })
+  host.addEventListener('drop', (ev) => {
+    if (!ev.dataTransfer?.types.includes('Files')) return
+    ev.preventDefault()
+    typeFiles(Array.from(ev.dataTransfer.files))
+  })
+  host.addEventListener(
+    'paste',
+    (ev) => {
+      const files = Array.from(ev.clipboardData?.files ?? [])
+      if (!files.length) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      typeFiles(files)
+    },
+    true,
+  )
   e = { term, fit, host, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0 }
   entries.set(session.id, e)
   return e
@@ -296,6 +325,14 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
 
 /** Time for the agent to read an image pasted as its path before the next paste. */
 const IMAGE_PASTE_MS = 500
+
+/** Types files' paths into a terminal, a moment apart, so each image path is taken in on its own. */
+function pasteFiles(sessionId: string, vendor: string, files: readonly ChatAttachment[]): void {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return
+  terminalDropPastes(vendor, files).forEach((paste, i) => setTimeout(() => e.term.paste(paste), i * IMAGE_PASTE_MS))
+  e.term.focus()
+}
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
 const READY_AFTER_QUIET_MS = 1500

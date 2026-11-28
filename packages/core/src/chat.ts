@@ -318,6 +318,23 @@ export function isImageFile(name: string): boolean {
 }
 
 /**
+ * What to paste into a terminal for files dropped (or pasted) on it, in order;
+ * nothing is sent, so the user goes on typing. A path with a space is quoted,
+ * as terminals do when a file is dropped on them. Claude Code turns an image
+ * path pasted on its own into an attached image (quoted or not), so each image
+ * goes in its own paste; anything else is pasted as paths followed by a space.
+ */
+export function terminalDropPastes(vendor: string, attachments: readonly ChatAttachment[]): string[] {
+  const quoted = (path: string) => (/\s/.test(path) ? `"${path}"` : path)
+  if (vendor === 'claude') {
+    const images = attachments.filter((a) => a.image).map((a) => quoted(a.path))
+    const others = attachments.filter((a) => !a.image).map((a) => quoted(a.path))
+    return others.length ? [...images, `${others.join(' ')} `] : images
+  }
+  return attachments.length ? [`${attachments.map((a) => quoted(a.path)).join(' ')} `] : []
+}
+
+/**
  * What to paste into the agent's terminal, in order, for a message with
  * attachments; Enter follows the last paste. Claude Code turns an image path
  * pasted on its own into an attached image, so each image goes in its own

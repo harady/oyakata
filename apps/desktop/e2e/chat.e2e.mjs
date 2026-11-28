@@ -83,12 +83,33 @@ async function ask(name) {
 }
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
+// A busy turn ends early on Esc, and what was queued is taken in at once, as Claude Code does.
+let busyTimer = null
+function endBusy(how) {
+  clearTimeout(busyTimer)
+  for (const q of held) {
+    const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
+    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, isSidechain: false, attachment }) + '\\n')
+  }
+  say(how + ': ' + held.join(', '))
+  held = []
+  busy = false
+  void post('Stop', {})
+}
 process.stdin.on('data', (d) => {
   if (asking && d === '1') {
     asking = false
     say('Decision: answered in the terminal')
     void post('PostToolUse', { tool_name: 'Write' })
     return
+  }
+  if (busy && d === '\\x1b') {
+    endBusy('Steered in')
+    return
+  }
+  // A file's path pasted on its own (a file dropped on the terminal) is shown as it arrived.
+  if (d.startsWith('\\x1b[200~') && d.endsWith('\\x1b[201~') && d.includes('.png')) {
+    process.stdout.write('pasted: ' + d.slice(6, -6) + '\\r\\n')
   }
   buf += d
   let i
@@ -107,16 +128,7 @@ process.stdin.on('data', (d) => {
       busy = true
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
       void post('UserPromptSubmit', { prompt: text })
-      setTimeout(() => {
-        for (const q of held) {
-          const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
-          appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, isSidechain: false, attachment }) + '\\n')
-        }
-        say('Took in: ' + held.join(', '))
-        held = []
-        busy = false
-        void post('Stop', {})
-      }, 4000)
+      busyTimer = setTimeout(() => endBusy('Took in'), 6000)
       continue
     }
     if (busy) {
@@ -251,7 +263,7 @@ try {
   await box.press('Enter')
   const sentCard = chat.locator('.chat-sent-card')
   await sentCard.waitFor({ timeout: 5_000 })
-  const cardText = (await sentCard.innerText()).replace(/\s+/g, ' ')
+  const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
   await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
@@ -261,6 +273,29 @@ try {
   const idle = (await page.locator('.pane .status').first().innerText()).trim()
   check('a finished turn reads Done', idle.endsWith('Done'), idle)
 
+  // Send now: Esc stops the current step, and the agent takes the queued message at once.
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 2)
+  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
+  await box.fill('Change of plan')
+  await box.press('Enter')
+  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
+  check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  await shot('chat-10-send-now.png')
+  await sendNow.click()
+  const steered = await chat.getByText('Steered in: Change of plan').waitFor({ timeout: 3_000 }).then(() => true, () => false)
+  check('Send now stops the step, and the agent takes the message at once', steered)
+
+  // A draft stays with its session when the view changes.
+  await box.fill('a half-written thought')
+  await showAs('Terminal')
+  await showAs('Chat')
+  check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
+  await chat.getByRole('textbox').fill('')
+
+
   // The same conversation in the terminal.
   await showAs('Terminal')
   check('Terminal shows the terminal again', (await page.locator('.chat').count()) === 0 && (await page.locator('.pane-body.hidden').count()) === 0)
@@ -268,6 +303,31 @@ try {
     .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('got: Please summarize the roadmap'), null, { timeout: 5_000 })
     .then(() => true, () => false)
   check('the agent got the message in its terminal, which is redrawn', reached, reached ? '' : await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(0, 300)))
+
+  // Files dropped on the terminal, or an image pasted into it, go in as their paths.
+  await page.evaluate((b64) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'dropped.png', { type: 'image/png' }))
+    const host = document.querySelector('.pane .term-host')
+    host.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  }, PNG)
+  const typedPath = await page
+    .waitForFunction(() => /pasted: .*attachments[\\/]pasted-.*\.png/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  check('a file dropped on the terminal goes in as its path, not sent', typedPath)
+  await page.evaluate((b64) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], '', { type: 'image/png' }))
+    document.querySelector('.pane .xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, PNG)
+  const pastedPath = await page
+    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/pasted: /g) ?? []).length >= 2, null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  check('an image pasted into the terminal goes in as its saved path', pastedPath)
+  // The pasted paths wait on the input line, as in any terminal; Enter sends them on.
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
 
   await showAs('Chat')
   // A permission prompt, answered from the chat.

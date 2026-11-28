@@ -203,6 +203,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Attached files': '添付したファイル',
   'Remove {name}': '{name} を外す',
   '{count} attached': '添付 {count} 件',
+  'Send now': '今すぐ送る',
+  'Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)': '今の作業の区切りを待たずに止めて、順番待ちの文をすぐ読んでもらいます（Ctrl+Shift+Enter）',
   '{agent} is not running': '{agent} は動いていません',
   'Message {agent}': '{agent} へのメッセージ',
   Send: '送信',

@@ -326,7 +326,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-sent { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .chat-sent-card { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 5px 10px; min-width: 0; }
 .chat-sent-state { flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
-.chat-sent-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-sent-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-sent-now { flex-shrink: 0; }
 .composer-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
 .composer-box:focus-within { border-color: var(--focus); }
 .composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
