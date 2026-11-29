@@ -82,9 +82,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Running from source. Its data is kept apart from the installed app.': 'ソースから動かしている開発版です。データはインストール版とは別です。',
   'Sessions resume after the restart. Otherwise the update is installed when you quit.': '再起動しても、セッションは続きから戻ります。押さなくても、終了するときに更新が入ります。',
   'Update {version} ready · Restart': 'バージョンアップがあります（{version}）· 再起動して更新',
-  'Session host from an earlier version · Renew': '常駐が前の版のままです · 新しくする',
-  'The sessions run on in the session host of an earlier version. Renewing starts them again on the new one, resuming their conversations.':
-    'セッションは前の版の常駐で動き続けています。新しくすると、新しい常駐でセッションを起こし直し、会話は続きから再開します。',
+  'Update terminal service': 'セッションの仕組みを更新',
+  'The service that runs your sessions in the background is from an earlier version. Updating it puts in the new one: every session starts again once, and work in progress goes on where it was.':
+    '裏でセッションを動かしている仕組みが、前の版のままです。押すと新しい版に入れ替えます。そのとき全部のセッションが一度起こし直され、作業の途中のものは続きから再開します。',
+  '1 session is working. Update the terminal service anyway? It stops now, and is asked to go on once it starts again.': '1 件のセッションが作業中です。それでもセッションの仕組みを更新しますか？いったん止まり、起こし直したあとに続きをお願いします。',
+  '{n} sessions are working. Update the terminal service anyway? They stop now, and are asked to go on once they start again.': '{n} 件のセッションが作業中です。それでもセッションの仕組みを更新しますか？いったん止まり、起こし直したあとに続きをお願いします。',
   Settings: '設定',
   'New session': '新しいセッション',
   Workbenches: 'ワークベンチ',

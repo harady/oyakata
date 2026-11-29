@@ -1209,14 +1209,14 @@ function Brand() {
       {hostOfOtherCode && (
         <button
           className="host-other-code"
-          title={t('The sessions run on in the session host of an earlier version. Renewing starts them again on the new one, resuming their conversations.')}
+          title={t('The service that runs your sessions in the background is from an earlier version. Updating it puts in the new one: every session starts again once, and work in progress goes on where it was.')}
           onClick={() => {
-            if (!terminals.agreeToStopWork(true)) return
+            if (!terminals.agreeToStopWork('renew')) return
             setHostOfOtherCode(false)
             void terminals.renewHost()
           }}
         >
-          {t('Session host from an earlier version · Renew')}
+          {t('Update terminal service')}
         </button>
       )}
     </>
