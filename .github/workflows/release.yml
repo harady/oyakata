@@ -40,9 +40,14 @@ jobs:
       - name: Skip a system not chosen
         id: chosen
         shell: bash
+        # Passed through the environment, never written into the script, so the text typed in
+        # can never run as a command.
+        env:
+          SYSTEMS: ${{ github.event.inputs.systems }}
+          EVENT: ${{ github.event_name }}
+          SYSTEM: ${{ matrix.system }}
         run: |
-          systems="${{ github.event.inputs.systems }}"
-          if [ "${{ github.event_name }}" = workflow_dispatch ] && [[ ",${systems// /}," != *",${{ matrix.system }},"* ]]; then
+          if [ "$EVENT" = workflow_dispatch ] && [[ ",${SYSTEMS// /}," != *",$SYSTEM,"* ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
