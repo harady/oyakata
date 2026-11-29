@@ -15,7 +15,7 @@
 // tool or for another session.
 
 import { execFile } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
@@ -290,6 +290,73 @@ export interface WorktreeOptions {
   branchPrefix?: string
 }
 
+/**
+ * The worktrees the app made, wherever the settings put them and whatever their branch is
+ * called: the ones it may take away again when their session goes. A worktree the page names
+ * is taken away only when it is one of these (or where and as the app has always made them,
+ * see isMadeHere): the page's word alone is not enough to delete a folder. Kept in a file of
+ * the app's data, a worktree's entry going when it is taken away.
+ */
+interface Made {
+  root: string
+  path: string
+  branch: string
+}
+let madeFile = ''
+let made: Made[] = []
+
+/** Where the list is kept; read once the app knows its data folder. */
+export function startMadeWorktrees(file: string): void {
+  madeFile = file
+  try {
+    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    made = Array.isArray(raw)
+      ? raw.filter((m): m is Made => !!m && typeof m.root === 'string' && typeof m.path === 'string' && typeof m.branch === 'string' && isAbsolute(m.root) && isAbsolute(m.path))
+      : []
+  } catch {
+    made = []
+  }
+}
+
+function saveMade(): void {
+  if (!madeFile) return
+  try {
+    const tmp = `${madeFile}.tmp`
+    writeFileSync(tmp, JSON.stringify(made, null, 2), 'utf8')
+    renameSync(tmp, madeFile)
+  } catch {
+    // Kept in memory; written with the next change.
+  }
+}
+
+function rememberMade(m: Made): void {
+  made = [...made.filter((x) => folderKey(x.path) !== folderKey(m.path)), m]
+  saveMade()
+}
+
+function forgetMade(path: string): void {
+  const before = made.length
+  made = made.filter((x) => folderKey(x.path) !== folderKey(path))
+  if (made.length !== before) saveMade()
+}
+
+/** Where and as the app has always made them: in the repository's worktree folder, on a worktree-* branch. */
+function isMadeHere(root: string, path: string, branch: string): boolean {
+  const inPlace = relative(join(root, ...WORKTREES_DIR.split('/')), path)
+  return !!inPlace && !inPlace.startsWith('..') && !isAbsolute(inPlace) && /^worktree-[\w./-]{1,190}$/.test(branch) && !branch.includes('..')
+}
+
+/**
+ * The worktree the page names, when it is one the app made (see Made): with its folder and branch
+ * as the app knows them. Null for any other.
+ */
+export function madeWorktree(root: unknown, path: unknown, branch: unknown): Made | null {
+  if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) return null
+  const known = made.find((m) => folderKey(m.root) === folderKey(root) && folderKey(m.path) === folderKey(path) && m.branch === branch)
+  if (known) return known
+  return isMadeHere(root, path, branch) ? { root, path, branch } : null
+}
+
 /** The options as the page sent them, keeping only what is usable. */
 export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   const o = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
@@ -333,6 +400,7 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   const copied = await copyIncluded(root, path)
   const inside = relative(root, resolve(folder))
   const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
+  rememberMade({ root, path, branch })
   return { ok: true, root, path, branch, cwd, copied }
 }
 
@@ -425,7 +493,9 @@ export async function removeWorktree(
   closing.add(folderKey(path))
   try {
     await gitIdle(path)
-    return await removeWorktreeNow(root, path, branch, options)
+    const removed = await removeWorktreeNow(root, path, branch, options)
+    if (removed.ok) forgetMade(path)
+    return removed
   } finally {
     closing.delete(folderKey(path))
   }

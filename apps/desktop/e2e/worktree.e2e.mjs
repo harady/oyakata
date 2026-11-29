@@ -456,6 +456,22 @@ try {
   await rowMenu.locator('.menu-item', { hasText: 'VS Code' }).click()
   const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('the editor opens its folder', opened?.how === 'opened in VS Code' && opened.path === outside?.cwd, JSON.stringify(opened))
+
+  // The settings put back, the worktree made elsewhere is still the app's own: removing its
+  // session asks about its changes, then takes it and its branch away.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await modal.locator('.settings-nav button', { hasText: 'New sessions' }).click()
+  await modal.getByRole('button', { name: 'Inside the repository' }).click()
+  await modal.locator('#branch-prefix').fill('worktree-')
+  await modal.locator('#branch-prefix').press('Enter')
+  check('the settings go back', await until(page, async () => !saved().settings?.worktreeFolder && !saved().settings?.branchPrefix, 5000), JSON.stringify(saved().settings))
+  await page.keyboard.press('Escape')
+  writeFileSync(join(outside.worktree.path, 'note.txt'), 'kept?\n')
+  await questions.clear()
+  await removeSessionRow('Elsewhere')
+  check('removing it asks about its changes', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('note.txt'))), (await questions.asked()).join(' | '))
+  const laneBranches = () => git(repo, 'branch', '--list', 'lane/*', '--format=%(refname:short)').split('\n').filter(Boolean)
+  check('and takes it away, with its branch', await until(page, async () => !existsSync(outside.worktree.path) && !laneBranches().includes(outside.worktree.branch), 30000), `${existsSync(outside.worktree.path)} ${laneBranches().join(',')} | ${(await questions.asked()).join(' | ')}`)
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder.

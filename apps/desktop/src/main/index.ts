@@ -62,7 +62,7 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent, findCommands } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, madeWorktree, startMadeWorktrees, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -678,12 +678,7 @@ function registerIpc(): void {
     Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
   )
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
-  const sessionWorktree = (root: unknown, path: unknown, branch: unknown): { root: string; path: string; branch: string } | null => {
-    if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) return null
-    const inPlace = relative(join(root, '.claude', 'worktrees'), path)
-    if (!inPlace || inPlace.startsWith('..') || isAbsolute(inPlace) || !/^worktree-[\w./-]{1,190}$/.test(branch) || branch.includes('..')) return null
-    return { root, path, branch }
-  }
+  const sessionWorktree = madeWorktree
   ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
@@ -1256,6 +1251,7 @@ app.whenReady().then(async () => {
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url))
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()

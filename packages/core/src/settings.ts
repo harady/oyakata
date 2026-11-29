@@ -311,7 +311,6 @@ export function shellLaunch(settings: AppSettings | undefined): { file: string; 
   return file ? { file, args } : undefined
 }
 
-/** Sets (or with an empty value, resets) the shell Shell sessions start. */
 /** Where new worktrees go, and what their branches start with: as set, else the defaults. */
 export function worktreeOptions(settings: AppSettings | undefined): { folder?: string; branchPrefix: string } {
   const folder = cleanFolder(settings?.worktreeFolder)
@@ -336,6 +335,7 @@ export function setBranchPrefix(state: AppState, prefix: string): AppState {
   return { ...state, settings }
 }
 
+/** Sets (or with an empty value, resets) the shell Shell sessions start. */
 export function setShellCommand(state: AppState, command: string): AppState {
   const settings: AppSettings = { ...state.settings }
   const clean = cleanCommand(command)

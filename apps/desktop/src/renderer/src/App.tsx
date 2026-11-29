@@ -1616,11 +1616,9 @@ function Sidebar(props: {
   )
 }
 
-/** A session's menu in the sidebar (right-click on its row). */
 /**
  * Opens a session's folder (its worktree's, for one in a worktree) in an editor installed here or
- * in the system's file manager. Any session has them, as in the session menu of the desktop
- * apps; failing (the folder has gone), it says why.
+ * in the system's file manager. Any session has them; failing (the folder has gone), it says why.
  */
 function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => void }) {
   const editors = useEditors()
@@ -1638,6 +1636,7 @@ function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => vo
   )
 }
 
+/** A session's menu in the sidebar (right-click on its row). */
 function SessionRowMenu(props: {
   at: { x: number; y: number }
   session: Session
