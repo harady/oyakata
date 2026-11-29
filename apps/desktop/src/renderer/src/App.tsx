@@ -114,7 +114,8 @@ import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
-import { ChangesChip, ChangesFrame, toggleChanges, useChangesOpen } from './changes'
+import { ChangesChip } from './changes'
+import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -208,6 +209,7 @@ export function App() {
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
+  const side = useSide()
   const [showSettings, setShowSettings] = useState(false)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
@@ -552,6 +554,16 @@ export function App() {
     if (order[0] !== shownHere) recentTabs.set(focusedId, [shownHere, ...order.filter((id) => id !== shownHere)].slice(0, 20))
   }
   const shownSession = shownHere ? sessionsById.get(shownHere) : undefined
+  // The right sidebar shows the folder of the pane in use: of a session started, and there.
+  const sideFolder = shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
+  const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
+  const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
+  /** Shows a session's changes in the right sidebar (its pane in use), or hides them. */
+  const toggleChangesOf = (sessionId: string) => {
+    const holder = paneHolding(wb.layout, sessionId)
+    if (holder) setFocusedPaneId(holder.id)
+    toggleSideTab('changes')
+  }
 
   /**
    * Opens the New session page: in a given pane (its ＋, as a new tab), or else
@@ -792,8 +804,9 @@ export function App() {
       paneProps.onActivate(focusedId, back)
       focusView(back)
     },
+    sideBar: toggleSide,
     changes: () => {
-      if (shownSession && !shownSession.draft && shownSession.worktree) toggleChanges(shownSession.id)
+      if (shownSession && !shownSession.draft) toggleChangesOf(shownSession.id)
     },
     toggleView: () => {
       if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor)) {
@@ -821,7 +834,7 @@ export function App() {
         onJump={() => setOverlay('jump')}
         onShortcuts={() => setOverlay('shortcuts')}
       />
-      <div className="body" style={{ gridTemplateColumns: `${sidebarWidth}px 1fr` }}>
+      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <Sidebar
           state={state}
@@ -856,6 +869,7 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
+        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} />}
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
@@ -1173,6 +1187,7 @@ function TopBar(props: {
       />
       <Brand />
       <span className="topbar-spacer" />
+      <SideToggle />
       <button className="settings-btn" aria-label={t('Settings')} title={t('Settings')} onClick={() => setShowSettings(true)}>
         ⚙ {t('Settings')}
       </button>
@@ -1736,6 +1751,8 @@ function TabMenu(props: {
   onClosePane?: () => void
   /** Shown with more than one pane. */
   onEvenPanes?: () => void
+  /** Shows the session's changes in the right sidebar. */
+  onShowChanges: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -1802,9 +1819,9 @@ function TabMenu(props: {
             <hr />
           </>
         )}
+        {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(props.onShowChanges)} />}
         {props.session.worktree?.branch && (
           <>
-            {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(() => toggleChanges(props.session.id))} />}
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
             <hr />
           </>
@@ -2006,9 +2023,9 @@ function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
-  // What its branch has changed, for a session in a worktree (see changes.tsx).
-  const branchFolder = session && !isDraft && !gone && session.worktree ? session.cwd : null
-  const changesShown = useChangesOpen(session?.id ?? '') && branchFolder !== null
+  // What its folder has changed (see changes.tsx), shown in the right sidebar.
+  const branchFolder = session && !isDraft && !gone ? session.cwd : null
+  const side = useSide()
   // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
   const branchBusy = props.status === 'working' || props.status === 'needs-approval' || props.status === 'background'
   // The branch its folder is on now (an agent may switch it), for the header.
@@ -2234,6 +2251,10 @@ function Pane(props: {
                   if (menuSession.id !== session.id) props.onActivate(menuSession.id)
                   props.onSetView(menuSession, view)
                 }}
+                onShowChanges={() => {
+                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
+                  showSideTab('changes')
+                }}
                 onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
                 onCloseTab={() => props.onCloseTab(menuSession.id)}
                 onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
@@ -2244,7 +2265,7 @@ function Pane(props: {
                 onClose={closeTabMenu}
               />
             )}
-            {branchFolder && <ChangesChip sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
+            {branchFolder && <ChangesChip folder={branchFolder} trigger={branchBusy} shown={props.focused && side.open && side.tab === 'changes'} onClick={(wasShown) => (wasShown ? toggleSideTab('changes') : showSideTab('changes'))} />}
             {!isDraft && <StatusBadge status={props.status} short />}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
             {props.status === 'exited' && !gone && (
@@ -2299,9 +2320,7 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div className="pane-main">
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
-              {changesShown && branchFolder && <ChangesFrame sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
-            </div>
+              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}            </div>
           )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">

@@ -21,8 +21,9 @@ export const HOST_INFO_FILE = 'session-host.json'
 
 /**
  * What kind of process a session runs: a terminal (a shell, an agent drawing its own screen), or
- * one spoken to in JSON over its standard input and output (`pipe`; not run yet, so a host asked
- * for one says it cannot). A kind a host does not know is refused the same way.
+ * one spoken to in JSON lines over its standard input and output (`pipe`: an agent's stream mode,
+ * which has no screen; a host from before it says it cannot start one). A kind a host does not know
+ * is refused that way.
  */
 export type HostProcessKind = 'terminal' | 'pipe'
 
@@ -98,7 +99,8 @@ export type FromHost =
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
   | { t: 'data'; id: string; pid: number; data: string }
-  | { t: 'exit'; id: string; pid: number; exitCode: number }
+  /** `error`: for a pipe that failed, the end of what it wrote to its error output. */
+  | { t: 'exit'; id: string; pid: number; exitCode: number; error?: string }
   /** What a terminal printed lately, for a client that takes it up (see `attach`). */
   | { t: 'replay'; id: string; pid: number; data: string }
   // What the agents report to the host's endpoint (see hookServer.ts), passed on as it comes. The

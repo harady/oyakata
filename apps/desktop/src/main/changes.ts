@@ -12,7 +12,7 @@ import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, t
 import { git } from './worktrees'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
-interface Repo {
+export interface Repo {
   top: string
   gitDir: string
 }
@@ -21,7 +21,7 @@ interface Repo {
  * The repository a folder is in, found from its files alone: the nearest folder up with a `.git`
  * (a folder, or a worktree's file naming its git folder).
  */
-async function repoOf(folder: string): Promise<Repo | null> {
+export async function repoOf(folder: string): Promise<Repo | null> {
   for (let dir = resolve(folder); ; ) {
     const dot = join(dir, '.git')
     try {
@@ -45,7 +45,7 @@ async function repoOf(folder: string): Promise<Repo | null> {
  * keeps it from being deleted on Windows, and the worktree may be taken away at any moment. A
  * read is left out while the app takes the worktree away (see removeWorktree).
  */
-function gitIn(repo: Repo, args: string[], timeout?: number) {
+export function gitIn(repo: Repo, args: string[], timeout?: number) {
   return git(tmpdir(), [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, undefined, { about: repo.top, optional: true })
 }
 
@@ -70,7 +70,7 @@ export function setSessionFolders(folders: readonly string[]): void {
 }
 
 /** Whether a folder is one the app may read changes of: a session's own, on this computer. */
-function folderOk(folder: unknown): folder is string {
+export function folderOk(folder: unknown): folder is string {
   return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
 }
 

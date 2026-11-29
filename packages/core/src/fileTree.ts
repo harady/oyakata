@@ -1,0 +1,98 @@
+// The list of a session's files: what git says of each one, read once for the whole folder,
+// and how a file or a folder of the list is marked from it.
+
+/** What git says of a file, as the list marks it. */
+export type FileMark = 'conflict' | 'modified' | 'added' | 'deleted' | 'untracked' | 'ignored'
+
+/** One file or folder of a folder, as the list shows it. */
+export interface FolderEntry {
+  name: string
+  /** A folder that can be opened in the list. A link is never one: it could point anywhere. */
+  folder: boolean
+  /** A link (shown, never followed). */
+  link?: boolean
+}
+
+/** One folder's rows; `more` when it has more than the list shows. */
+export interface FolderListing {
+  entries: FolderEntry[]
+  more?: true
+}
+
+/** The marks of a folder's files, read from git once, to look up for each row. */
+export interface FileMarks {
+  /** A file's own mark, by its path from the folder's top (with `/`). */
+  files: Map<string, FileMark>
+  /** Folders git reports as a whole (all new, or all ignored), as `path/`. */
+  wholeFolders: Array<[string, FileMark]>
+  /** For a folder with changed files in it, the mark that matters most of them. */
+  within: Map<string, FileMark>
+}
+
+/** Which mark a folder shows when several of its files have one: the one to look at first. */
+const WEIGHT: Record<FileMark, number> = { conflict: 5, modified: 4, added: 3, untracked: 3, deleted: 2, ignored: 0 }
+
+const CONFLICT = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
+
+/** The mark of one line of `git status --porcelain=v1`: its two letters. */
+function markOf(xy: string): FileMark | null {
+  if (xy === '??') return 'untracked'
+  if (xy === '!!') return 'ignored'
+  if (CONFLICT.has(xy)) return 'conflict'
+  if (xy.includes('A')) return 'added'
+  if (xy.includes('D')) return 'deleted'
+  if (/[MRCT]/.test(xy)) return 'modified'
+  return null
+}
+
+/**
+ * Reads `git status --porcelain=v1 -z --no-renames --untracked-files=normal --ignored=matching`:
+ * each file with a change, and the folders git reports as a whole (new or ignored) as `path/`.
+ * Paths are from the repository's top; `under` is the listed folder's place in it (`''` for the
+ * top), and the marks are of its files, from it.
+ */
+export function parseFileMarks(out: string, under = ''): FileMarks {
+  const marks: FileMarks = { files: new Map(), wholeFolders: [], within: new Map() }
+  const prefix = under ? `${under.replace(/\/$/, '')}/` : ''
+  for (const line of out.split('\0')) {
+    if (line.length < 4) continue
+    const mark = markOf(line.slice(0, 2))
+    let path = line.slice(3)
+    if (!mark || !path) continue
+    if (prefix) {
+      // A folder reported as a whole that holds the listed one: all of it is so.
+      if (path.endsWith('/') && prefix.startsWith(path)) {
+        marks.wholeFolders.push(['', mark])
+        continue
+      }
+      if (!path.startsWith(prefix)) continue
+      path = path.slice(prefix.length)
+      if (!path) continue
+    }
+    if (path.endsWith('/')) marks.wholeFolders.push([path, mark])
+    else marks.files.set(path, mark)
+    // An ignored file does not make its folders look changed.
+    if (mark === 'ignored') continue
+    const parts = path.replace(/\/$/, '').split('/')
+    for (let i = 1; i < parts.length + (path.endsWith('/') ? 1 : 0); i++) {
+      const folder = parts.slice(0, i).join('/')
+      const had = marks.within.get(folder)
+      if (!had || WEIGHT[mark] > WEIGHT[had]) marks.within.set(folder, mark)
+    }
+  }
+  return marks
+}
+
+/** The mark a row of the list shows: its own, its folder's as a whole, or (a folder) its files'. */
+export function markFor(marks: FileMarks, path: string, folder: boolean): FileMark | null {
+  const own = marks.files.get(path)
+  if (own) return own
+  for (const [whole, mark] of marks.wholeFolders) if (`${path}/`.startsWith(whole)) return mark
+  return folder ? (marks.within.get(path) ?? null) : null
+}
+
+/** Folders first, then files, each by name as people sort them (a2 before a10, case aside). */
+export function sortEntries(entries: FolderEntry[]): FolderEntry[] {
+  const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+  return [...entries].sort((a, b) => (a.folder === b.folder ? byName.compare(a.name, b.name) : a.folder ? -1 : 1))
+}
