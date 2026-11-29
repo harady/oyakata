@@ -405,6 +405,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .pane[data-vendor] .options-chip.permission-chip { color: var(--muted); }
+/* The next start, beside the permission chip, when it differs from the mode the agent runs in. */
+.chip-note { font-size: 11px; color: var(--muted); white-space: nowrap; align-self: center; }
 .options-menu { position: fixed; z-index: 50; width: 260px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px var(--shadow); }
 .options-menu.submenu { position: absolute; right: calc(100% + 6px); bottom: -4px; width: 220px; }
 .submenu-anchor { position: relative; }

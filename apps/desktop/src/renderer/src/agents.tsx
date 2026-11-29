@@ -12,6 +12,7 @@ import {
   hasLaunchOptions,
   isValidOptionValue,
   permissionChoice,
+  startLaunchOptions,
   permissionChoices,
   sameLaunchOptions,
   vendorById,
@@ -227,6 +228,10 @@ export function SessionOptionsChips(props: {
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
+  // The chip shows the mode the agent runs in; its next start is never looser than chosen.
+  const next = startLaunchOptions(session)
+  const nextPermission = next?.permission === launch.permission ? null : permissionChoice(session.vendor, next)
+  const nextLabel = next?.permission === launch.permission ? null : nextPermission ? t(nextPermission.label) : (permissionDefault ?? t('Default permissions'))
   // A shortcut asks for one of the menus (see OPEN_CHIP_EVENT).
   const [request, setRequest] = useState<{ which: string; n: number }>({ which: '', n: 0 })
   useEffect(() => {
@@ -282,6 +287,11 @@ export function SessionOptionsChips(props: {
             </MenuList>
           )}
         </ChipMenu>
+      )}
+      {permissions.length > 0 && nextLabel && (
+        <span className="chip-note" title={t('It is never started looser than the mode chosen for it')}>
+          {t('Next start: {mode}', { mode: nextLabel })}
+        </span>
       )}
     </>
   )

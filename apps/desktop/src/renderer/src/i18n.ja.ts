@@ -219,6 +219,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Copy branch name': 'ブランチ名をコピー',
   '{caller} started {title}': '「{caller}」が「{title}」を始めました',
   'Started by {name}': '「{name}」が始めたセッション',
+  'Next start: {mode}': '次の起動は {mode}',
+  'It is never started looser than the mode chosen for it': '選んだ権限より緩い権限では起動しません',
   'Show changes': '変更を見る',
   'Show the changes of the session (its branch)': 'セッションの変更を見る（ブランチの変更）',
   '{files} files changed: {added} lines added, {removed} removed': '{files} 個のファイルを変更：{added} 行足して {removed} 行消した',

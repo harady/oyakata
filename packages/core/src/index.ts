@@ -151,11 +151,16 @@ export interface AppState {
   activeWorkbenchId: string
   /** App-wide settings. Missing in state saved before v0.0.4. */
   settings?: AppSettings
+  /**
+   * Each session's permission mode chosen by a person is kept (`chosenPermission`). Missing in
+   * state saved before: there, the mode a session starts with is taken as the chosen one.
+   */
+  chosenPermissions?: true
 }
 
 export function createInitialState(): AppState {
   const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1) }
-  return { version: 2, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id }
+  return { version: 2, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id, chosenPermissions: true }
 }
 
 export function activeWorkbench(state: AppState): Workbench {
@@ -489,7 +494,7 @@ export function savedState(state: AppState): unknown {
  */
 export function parseState(raw: unknown): AppState | null {
   if (!raw || typeof raw !== 'object') return null
-  const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown }
+  const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown }
   if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
@@ -517,6 +522,8 @@ export function parseState(raw: unknown): AppState | null {
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch
+    // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
+    if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     return out
   })
@@ -530,5 +537,5 @@ export function parseState(raw: unknown): AppState | null {
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
-  return { version: 2, sessions, workbenches, activeWorkbenchId, settings }
+  return { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true }
 }
