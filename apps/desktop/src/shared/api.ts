@@ -60,8 +60,6 @@ export interface SpawnRequest {
   findVendorSession?: boolean
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
-  /** Not started when its folder is not there (a session in a worktree), instead of in the home folder. */
-  needsFolder?: boolean
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
   fastMode?: boolean
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */

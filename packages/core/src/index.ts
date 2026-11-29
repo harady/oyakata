@@ -374,6 +374,20 @@ export function renameSession(state: AppState, id: string, title: string, at: nu
   return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title: name, titleSince: at } : s)) }
 }
 
+/**
+ * Moves a session to another folder, as when its folder was moved or renamed. Its
+ * conversation is resumed there. A session in a worktree stays with its worktree, and a
+ * session still being set up chooses its folder on its own page: neither moves.
+ */
+export function moveSession(state: AppState, id: string, cwd: string): AppState {
+  const folder = cwd.trim()
+  if (!folder) return state
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => (s.id === id && !s.worktree && !s.draft ? { ...s, cwd: folder } : s)),
+  }
+}
+
 /** Vendors whose conversation can be shown as a chat. Claude Code and Codex; the others follow. */
 export function hasChatView(vendor: VendorId): boolean {
   return vendor === 'claude' || vendor === 'codex'

@@ -232,6 +232,15 @@ export const ja: Readonly<Record<string, string>> = {
     '{path} は親方の外で消されたので、このセッションは始めません（ほかのフォルダで始めると、別のファイルを触ってしまうため）。',
   'Its branch {branch} may still be there, in {repo}.': 'ブランチ {branch} は、{repo} にまだ残っているかもしれません。',
   'Remove the session': 'セッションを削除',
+  'Folder missing': 'フォルダなし',
+  'Its folder {path} is not there': 'フォルダ {path} がありません',
+  'This session’s folder is not there': 'このセッションのフォルダがありません',
+  '{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.':
+    '{path} がありません。動かしたか名前を変えたか、つながっていないドライブにあるのかもしれません。ほかのフォルダで始めると別のファイルを触ってしまうので、このセッションは始めません。',
+  'It starts by itself when the folder is back. If it moved, choose where it is now.': 'フォルダが戻れば、ひとりでに始まります。動かした場合は、いまの場所を選んでください。',
+  'Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in the pane header starts a new one.':
+    'そのとき会話は続きから再開します。エージェントが会話を見つけられないときは止まるので、パネルの上の［新しい会話］で新しく始めてください。',
+  'Choose the folder…': 'フォルダを選ぶ…',
   'A worktree needs a folder in a git repository': '作業ブランチは、git のリポジトリのフォルダでだけ使えます',
   'Making a worktree…': '作業ブランチを作っています…',
   'The worktree could not be made: {error}': '作業ブランチを作れませんでした：{error}',
