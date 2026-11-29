@@ -1141,7 +1141,7 @@ function createWindow(): void {
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
-protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
 /** Brings the window back: from the notification area, a notification, or the app started again. */
 function showWindow(): void {

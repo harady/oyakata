@@ -134,7 +134,9 @@ export async function serveChatImage(url: string): Promise<Response> {
   try {
     const data = await readFile(file)
     const type = TYPES[file.split('.').pop()!.toLowerCase()]!
-    return new Response(data, { headers: { 'content-type': type, 'cache-control': 'max-age=31536000, immutable' } })
+    // The page draws it small on a canvas, which the image must allow. Nothing else reads this scheme.
+    const headers = { 'content-type': type, 'cache-control': 'max-age=31536000, immutable', 'access-control-allow-origin': '*' }
+    return new Response(data, { headers })
   } catch {
     return new Response(null, { status: 404 })
   }
