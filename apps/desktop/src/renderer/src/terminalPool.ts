@@ -130,11 +130,14 @@ function wireIpc(): void {
     apply(id, { kind: 'exited' })
   })
   window.oyakata.onAgentEvent((event) => {
-    // The vendor's session ID wins: Grok Build's shared hooks name no session.
-    const known = event.vendorSessionId
-      ? knownVendorSessions().find((k) => k.vendorSessionId === event.vendorSessionId)?.sessionId
-      : undefined
-    const id = known ?? event.sessionId
+    // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
+    // session, Grok Build's shared one, is matched by the conversation ID in its body: a body
+    // must not move a session's hooks onto another one.
+    const id = event.sessionId
+      ? event.sessionId
+      : event.vendorSessionId
+        ? knownVendorSessions().find((k) => k.vendorSessionId === event.vendorSessionId)?.sessionId
+        : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
     // Once a session's hooks report, they replace the activity estimate.

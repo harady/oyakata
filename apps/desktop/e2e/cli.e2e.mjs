@@ -107,7 +107,7 @@ try {
   const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
   check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
   const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())
-  check('naming another session in the body is refused', inBody.ok === false, JSON.stringify(inBody))
+  check('naming another session in the body is refused', inBody.ok === false && inBody.message === 'oyakata: a session can only change itself', JSON.stringify(inBody))
   await page.waitForTimeout(500)
   check('the other session keeps its name', saved().sessions.find((s) => s.id === 's_claude').title === 'Claude Code')
 
