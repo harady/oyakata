@@ -339,11 +339,11 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
-const launch = () =>
+const launch = (extra = {}) =>
   electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
   })
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
@@ -1144,6 +1144,17 @@ try {
   check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
   check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
   check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
+  // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
+  // nothing is typed, though the names differ again (the resumed conversation's made-up name).
+  await app.close()
+  app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
+  page = await app.firstWindow()
+  const unhookedFrom = renames().length
+  await page.waitForTimeout(25_000)
+  check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
 
   // The New session page takes files too: dropped on the page or pasted into its box, shown
   // as in the chat, and given to the agent with the first message.

@@ -333,6 +333,9 @@ function ensure(session: Session): Entry {
     ev.preventDefault()
     window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, x: ev.clientX, y: ev.clientY } }))
   })
+  // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
+  host.addEventListener('compositionstart', () => composing.add(session.id))
+  host.addEventListener('compositionend', () => composing.delete(session.id))
   term.onData((data) => {
     window.oyakata.write(session.id, data)
     lastInputAt.set(session.id, Date.now())
@@ -580,11 +583,17 @@ export function sendWhenReady(
  * never pressed again. A command that runs in the agent starts no turn, so the status
  * would not show it was taken, and a second Enter could send what someone types next.
  */
-export function sendCommand(sessionId: string, command: string): boolean {
+export function sendCommand(sessionId: string, command: string, stillOk?: () => boolean): boolean {
   const e = entries.get(sessionId)
   if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
   e.term.paste(command)
-  setTimeout(() => e.term.input('\r', true), SUBMIT_AFTER_MS)
+  const pastedAt = Date.now()
+  setTimeout(() => {
+    // Looked at again before Enter (when asked): someone may have started typing meanwhile,
+    // and Enter would send their words with the command. The command is then left in the box.
+    if (stillOk && ((lastInputAt.get(sessionId) ?? 0) > pastedAt || composing.has(sessionId) || !stillOk())) return
+    e.term.input('\r', true)
+  }, SUBMIT_AFTER_MS)
   return true
 }
 
@@ -730,6 +739,12 @@ export function mayBeWorking(sessionId: string): boolean {
 const lastInputAt = new Map<string, number>()
 export function inputWithin(sessionId: string, ms: number): boolean {
   return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
+}
+
+/** Sessions whose terminal has words being put together with an IME. */
+const composing = new Set<string>()
+export function composingIn(sessionId: string): boolean {
+  return composing.has(sessionId)
 }
 
 /** Whether a message waits to be sent once the agent is ready (see sendWhenReady). */
