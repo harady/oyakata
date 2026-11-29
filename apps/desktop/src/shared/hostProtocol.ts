@@ -1,5 +1,5 @@
-import type { CliReply } from '@oyakata/core'
-import type { AgentEvent } from './api'
+import type { CliReply, SessionStatus } from '@oyakata/core'
+import type { AgentEvent, StatusSource } from './api'
 
 // What the app and its session host say to each other.
 //
@@ -35,6 +35,8 @@ export interface HostSpawn {
   rows: number
   /** An agent run in a shell: the host notes when the shell says it has ended (AGENT_ENDED_MARK). */
   agent?: boolean
+  /** What its status is read from (see statusTracker.ts): its agent's hooks, its activity, or nothing. */
+  statusSource?: StatusSource
 }
 
 /** A terminal the host runs, as it tells a client that comes (an app started again). */
@@ -43,6 +45,9 @@ export interface HostTerminal {
   pid: number
   /** Its agent has ended, its shell left open (see HostSpawn.agent). */
   agentEnded: boolean
+  /** Its status as the host keeps it (see statusTracker.ts). */
+  status?: SessionStatus
+  source?: StatusSource
 }
 
 /** From the app to the host. `rid` pairs a request with its reply. */
@@ -73,14 +78,22 @@ export type ToHost =
   | { t: 'hook-answer'; rid: number; reply: string | null }
   /** The app's answer to a session's `oyakata` command (see `cli`). */
   | { t: 'cli-answer'; rid: number; reply: CliReply }
+  /**
+   * For a terminal's status: what an agent reported that names no session (Grok Build's shared
+   * hook), once the app has told whose it is; and a permission prompt answered from the app.
+   */
+  | { t: 'status-hook'; id: string; event: AgentEvent }
+  | { t: 'approval-answered'; id: string }
 
 /** From the host to the app. */
 export type FromHost =
   /**
    * `fingerprint`: the mark of the code it runs (see hostFingerprint.ts). `execPath`: the program
    * it runs on, which says whether it runs apart from the app's files (see hostFiles.ts).
+   * `keepsStatus`: it keeps each terminal's status and says it (`status`); a host of an earlier
+   * version does not, and the app keeps the statuses of its terminals itself.
    */
-  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string }
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string; keepsStatus?: boolean }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
@@ -97,6 +110,11 @@ export type FromHost =
   | { t: 'status-line'; sessionId: string; payload: unknown }
   /** A session's `oyakata` command, for the app to answer (`cli-answer`). */
   | { t: 'cli'; rid: number; sessionId: string; payload: unknown }
+  /**
+   * A terminal's status, as the host keeps it (see statusTracker.ts), on each change and to a
+   * client that takes the terminal up.
+   */
+  | { t: 'status'; id: string; pid: number; status: SessionStatus; source: StatusSource }
 
 /**
  * The host's endpoint for the agents' status hooks: its port, and the keys the sessions' tokens

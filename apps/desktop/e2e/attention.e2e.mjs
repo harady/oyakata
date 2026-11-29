@@ -298,6 +298,10 @@ try {
   check('a no keeps the app open, and the agent working', stillOpen === 1 && workingSessions().includes('s_other') && (await row('Other work').innerText()).includes('Working'), `${stillOpen} ${await row('Other work').innerText()}`)
   await questions.sayNoTo(null)
   await questions.clear()
+  // The page loaded again: each session's status is as it was, kept where its process runs.
+  await page.evaluate(() => window.oyakata.menuAction('reload'))
+  await page.waitForSelector('.pane .xterm')
+  check('a page loaded again shows each session’s status as it is', await until(page, async () => (await row('Other work').innerText()).includes('Working')), await row('Other work').innerText())
   menu = await openMenu('Other work')
   await menu.locator('.menu-item', { hasText: 'Archive' }).click()
   check('archiving it asks first', await until(page, async () => (await questions.asked()).some((m) => m.includes('is working'))), (await questions.asked()).join(' | '))
