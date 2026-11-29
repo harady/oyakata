@@ -71,6 +71,7 @@ export type SessionView = 'terminal' | 'chat'
 
 import type { SessionWorktree } from './worktrees.ts'
 import { cleanWorktree } from './worktrees.ts'
+export * from './about.ts'
 export * from './status.ts'
 export * from './chat.ts'
 export * from './codexChat.ts'

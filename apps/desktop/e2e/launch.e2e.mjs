@@ -317,6 +317,16 @@ try {
   const started = saved().sessions.find((x) => x.vendor === 'shell')
   check('the title comes from the first message', started?.title === 'echo first-message-ok', started?.title)
   check('a started session is listed in the sidebar', (await page.locator('.sidebar .session').count()) === 2)
+
+  // About: the facts only, one a line, ready to copy into a bug report.
+  await page.evaluate(() => window.oyakata.menuAction('about'))
+  const about = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestAbout ?? ''))
+  const names = about.split('\n').slice(1).map((l) => l.split(':')[0])
+  check(
+    'About lists the version, commit, date, runtimes, system and license',
+    /^Oyakata Dev\n/.test(about) && names.join(',') === 'Version,Commit,Date,Electron,Chromium,Node.js,V8,OS,License' && /\nCommit: [0-9a-f]{7,}\n/.test(about),
+    about,
+  )
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

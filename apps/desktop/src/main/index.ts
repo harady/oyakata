@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
@@ -45,6 +45,8 @@ import {
   type VendorId,
   WINDOW_DEFAULT_SIZE,
   WINDOW_MIN_SIZE,
+  aboutLines,
+  REPOSITORY_URL,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -774,17 +776,54 @@ function runMenuAction(action: unknown): void {
     case 'close': return w.close()
     case 'quit': return app.quit()
     case 'about':
-      void dialog.showMessageBox(w, {
-        type: 'info',
-        title: uiLanguage === 'ja' ? `${productName} について` : `About ${productName}`,
-        message: `${productName} ${app.getVersion()}`,
-        detail:
-          uiLanguage === 'ja'
-            ? 'いろいろな会社のコーディングエージェントを、並べて動かすためのデスクトップの作業台です。'
-            : 'A desktop workbench for running coding agents from any vendor, side by side.',
-      })
+      void showAbout(w)
       return
   }
+}
+
+declare const __BUILD_COMMIT__: string
+declare const __BUILD_DATE__: string
+
+/** The facts of this build, for the About box. */
+function aboutText(): string {
+  const lines = aboutLines({
+    version: app.getVersion(),
+    commit: __BUILD_COMMIT__,
+    built: __BUILD_DATE__,
+    electron: process.versions.electron ?? '',
+    chromium: process.versions.chrome ?? '',
+    node: process.versions.node,
+    v8: process.versions.v8,
+    os: `${type()} ${process.arch} ${release()}`,
+  })
+  return `${productName}\n${lines.join('\n')}`
+}
+
+/**
+ * The About box: the facts only, with Copy to put them in a bug report and a link to the
+ * source. In a test run, what it would show is noted instead.
+ */
+async function showAbout(w: BrowserWindow): Promise<void> {
+  const text = aboutText()
+  const [, ...facts] = text.split('\n')
+  if (hiddenWindow) {
+    ;(globalThis as { oyakataTestAbout?: unknown }).oyakataTestAbout = text
+    return
+  }
+  const ja = uiLanguage === 'ja'
+  const buttons = ja ? ['OK', 'コピー', 'GitHub'] : ['OK', 'Copy', 'GitHub']
+  const { response } = await dialog.showMessageBox(w, {
+    type: 'info',
+    title: ja ? `${productName} について` : `About ${productName}`,
+    message: productName,
+    detail: facts.join('\n'),
+    buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  })
+  if (response === 1) clipboard.writeText(text)
+  if (response === 2) void shell.openExternal(REPOSITORY_URL)
 }
 
 /**
