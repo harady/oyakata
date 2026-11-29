@@ -31,6 +31,8 @@ export interface Picker {
 export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>): Picker {
   const [caret, setCaret] = useState(text.length)
   const [index, setIndex] = useState(0)
+  // Whether a candidate was chosen with the arrows or the mouse since the query last changed.
+  const [chosen, setChosen] = useState(false)
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [commands, setCommands] = useState<CommandItem[] | null>(null)
   const [files, setFiles] = useState<string[] | null>(null)
@@ -70,7 +72,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const at = Math.min(index, Math.max(0, items.length - 1))
 
   // A new query starts at the top of the list.
-  useEffect(() => setIndex(0), [trigger?.kind, trigger?.query])
+  useEffect(() => {
+    setIndex(0)
+    setChosen(false)
+  }, [trigger?.kind, trigger?.query])
 
   const pick = (item: Item) => {
     if (!trigger) return
@@ -87,7 +92,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     trigger: open ? trigger : null,
     items: open ? items : [],
     index: at,
-    setIndex,
+    setIndex: (i) => {
+      setIndex(i)
+      setChosen(true)
+    },
     pick,
     onCaret: () => setCaret(box.current?.selectionStart ?? text.length),
     caretAt: setCaret,
@@ -96,12 +104,14 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         setIndex((at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
+        setChosen(true)
         return true
       }
       if ((e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') {
         const item = items[at]
         // Enter does not turn what was typed into a command of another name: it sends it as typed.
-        if (e.key === 'Enter' && item && trigger?.kind === 'command' && !enterPicksCommand(item.token.slice(1), trigger.query)) return false
+        // A candidate chosen with the arrows or the mouse is picked, as Tab does.
+        if (e.key === 'Enter' && item && !chosen && trigger?.kind === 'command' && !enterPicksCommand(item.token.slice(1), trigger.query)) return false
         e.preventDefault()
         if (item) pick(item)
         return true

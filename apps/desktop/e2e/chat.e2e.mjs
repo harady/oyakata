@@ -756,6 +756,14 @@ try {
   await input.press('Enter')
   check('Enter does not turn /review into another command; it sends what was typed', reviewFirst === '/code-review' && (await input.inputValue()) === '', `${reviewFirst} → ${JSON.stringify(await input.inputValue())}`)
   await chat.getByText('Echo: /review').waitFor({ timeout: 10_000 }).catch(() => {})
+  // But one chosen with the arrows is what Enter picks, as Tab does.
+  await input.type('/review')
+  await picker.waitFor({ timeout: 5_000 })
+  await input.press('ArrowDown')
+  const chosenLabel = await picker.locator('[aria-selected="true"] .picker-label').innerText()
+  await input.press('Enter')
+  check('a command chosen with the arrows is what Enter picks', chosenLabel !== '/review' && (await input.inputValue()) === `${chosenLabel} `, `${chosenLabel} → ${JSON.stringify(await input.inputValue())}`)
+  await input.fill('')
   // A skill can follow other words; a command cannot.
   await input.fill('')
   await input.type('please use /voi')
