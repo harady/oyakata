@@ -64,6 +64,12 @@ export interface Terminal {
   statusHook(event: AgentEvent): void
   /** A permission prompt was answered from the app. */
   approvalAnswered(): void
+  /**
+   * What it printed lately comes again, then all it prints, for a window that draws it anew (one
+   * loaded again, or opened again after it was folded). A terminal run in this process keeps
+   * nothing to give again.
+   */
+  replay(): void
 }
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
@@ -108,6 +114,8 @@ class HostedTerminal implements Terminal {
   readonly exit = new Listeners<{ exitCode: number }>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
+  /** Asked to give again what it printed lately: what it prints meanwhile is in that already. */
+  private replaying = false
   ended = false
   constructor(
     private readonly host: HostConnection,
@@ -119,10 +127,17 @@ class HostedTerminal implements Terminal {
     this.local = host.keepsStatus ? null : new StatusTracker(source, (s) => this.setStatus(s))
     this.local?.started()
   }
-  /** What it printed (or printed lately, when taken up). */
-  received(data: string): void {
-    this.local?.output()
+  /** What it printed (`again`: what it printed lately, when taken up or drawn anew). */
+  received(data: string, again: boolean): void {
+    if (this.replaying && !again) return
+    if (again) this.replaying = false
+    else this.local?.output()
     this.data.emit(data)
+  }
+  replay(): void {
+    if (this.ended) return
+    this.replaying = true
+    this.host.send({ t: 'attach', id: this.id, pid: this.pid })
   }
   onStatus(listener: (status: TrackedStatus) => void): void {
     this.statuses.add(listener)
@@ -307,7 +322,7 @@ class HostConnection {
       }
       case 'data':
       case 'replay':
-        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data)
+        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data, m.t === 'replay')
         return
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
@@ -425,6 +440,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     },
     statusHook: (event) => tracker.hook(event),
     approvalAnswered: () => tracker.approvalAnswered(),
+    replay: () => {},
   }
 }
 

@@ -278,6 +278,13 @@ export interface OyakataApi {
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */
   setBadge(count: number, overlay: string | null, description: string): void
   /** A notification was clicked: the window is in front; show its session. */
+  /** The window, closed to its icon a while, is about to be folded: the page says what it keeps of its view (`folded`). */
+  onFoldAsked(listener: () => void): () => void
+  folded(view: unknown): void
+  /** What the page folded last kept of its view, once, for the page loaded after it. */
+  foldedView(): Promise<unknown>
+  /** A notification clicked while the window was folded: its session, once. */
+  pendingNotificationClick(): Promise<string | null>
   onNotificationClick(listener: (sessionId: string) => void): () => void
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void

@@ -134,8 +134,12 @@ export interface HostInfo {
   token: string
 }
 
-/** How much of what each terminal printed the host keeps to send again (characters). */
-export const HOST_REPLAY_CHARS = 128 * 1024
+/**
+ * How much of what each terminal printed the host keeps to send again (characters): about as much
+ * as a terminal in the window keeps to scroll back to (10,000 lines), so a window drawn anew (after
+ * it was folded) shows about what it showed.
+ */
+export const HOST_REPLAY_CHARS = 1024 * 1024
 
 /**
  * The end of a terminal's output, kept to send again: at least the last `max` characters once

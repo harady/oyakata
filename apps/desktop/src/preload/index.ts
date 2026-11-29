@@ -145,6 +145,14 @@ const api: OyakataApi = {
   },
   notify: (note) => ipcRenderer.send('notify:show', note),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
+  onFoldAsked: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('app:fold', handler)
+    return () => ipcRenderer.removeListener('app:fold', handler)
+  },
+  folded: (view) => ipcRenderer.send('app:folded', view),
+  foldedView: () => ipcRenderer.invoke('app:folded-view'),
+  pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string) => listener(id)
     ipcRenderer.on('notify:clicked', handler)

@@ -108,7 +108,7 @@ import { JumpPalette, ShortcutSheet } from './palettes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { ChatView } from './chat'
+import { ChatView, keptChatViews, restoreChatViews } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -213,6 +213,8 @@ export function App() {
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
+  // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
+  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
@@ -236,9 +238,11 @@ export function App() {
   const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
   useAppShortcuts(shortcutActions)
 
-  // Load once, then save every change (debounced).
+  // Load once, then save every change (debounced). A page loaded after one was folded (its window
+  // closed to its icon a while) first takes back where each chat was being read.
   useEffect(() => {
-    void window.oyakata.loadState().then((raw) => {
+    const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
+    void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
       const read = parseState(raw)
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
@@ -255,6 +259,10 @@ export function App() {
   const loaded = state !== null
   useEffect(() => {
     if (loaded) panesShown = true
+  }, [loaded])
+  // A notification clicked while the window was folded: its session is shown once the page is up.
+  useEffect(() => {
+    if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && showSessionRef.current(id))
   }, [loaded])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
