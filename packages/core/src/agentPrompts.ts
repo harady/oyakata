@@ -110,6 +110,37 @@ export function screenChoices(lines: readonly string[]): { number: number; label
   return out
 }
 
+/** The pointer a selector draws beside its current option: Claude Code's ❯, Codex's ›. */
+const POINTED = /^\s*[❯›]\s*(?:(\d+)\.\s+)?\S/
+const NUMBERED = /^\s*(\d+)\.\s+\S/
+/** The hint a selector shows under its options. */
+const SELECTOR_HINT = /enter to (?:select|confirm|continue)|esc to (?:cancel|exit|go back|close)|↑\/?↓|to navigate/i
+
+/**
+ * Whether the agent is waiting for the user to pick from a selector of its own in the
+ * terminal (a command's menu such as /model or /chrome, a dialog): something the chat
+ * cannot show, and that would take in a message sent meanwhile. Read from the last lines
+ * of the screen: the pointer beside an option, with a neighbouring numbered option or a
+ * selector's hint (Enter to confirm, Esc to cancel) under it. A numbered list in the
+ * agent's answer has no pointer, and the prompt the user types into has no options.
+ */
+export function selectorOpen(lines: readonly string[]): boolean {
+  const tail = lines.filter((l) => l.trim()).slice(-16)
+  const at = tail.findLastIndex((l) => POINTED.test(l))
+  if (at < 0) return false
+  const pointed = POINTED.exec(tail[at]!)?.[1]
+  const numberAt = (i: number) => {
+    const line = tail[i]
+    const m = line === undefined ? null : (NUMBERED.exec(line) ?? POINTED.exec(line))
+    return m?.[1] ? Number(m[1]) : null
+  }
+  if (pointed) {
+    const n = Number(pointed)
+    if (numberAt(at - 1) === n - 1 || numberAt(at + 1) === n + 1) return true
+  }
+  return tail.slice(at + 1).some((l) => SELECTOR_HINT.test(l))
+}
+
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */
 export function isFeedbackChoice(label: string): boolean {
   return /tell claude what to change|keep planning|no,/i.test(label)

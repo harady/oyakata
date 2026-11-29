@@ -213,6 +213,8 @@ export const ja: Readonly<Record<string, string>> = {
   'No messages yet. Write to {agent} below.': 'まだメッセージはありません。下の欄から {agent} に書いてください。',
   'Loading the conversation…': '会話を読み込んでいます…',
   '{agent} is asking for your approval. Answer it in the terminal.': '{agent} が承認を求めています。ターミナルで答えてください。',
+  '{agent} is waiting for you to choose in the terminal. Messages are held until you answer there.':
+    '{agent} がターミナルで選ぶのを待っています。そちらで答えるまで、メッセージは送れません。',
   'Show terminal': 'ターミナルを表示',
   'Working…': '作業中…',
   'Press Esc in the agent: stops the current turn': 'エージェントに Esc を送り、今の作業を止めます',

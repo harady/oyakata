@@ -20,6 +20,7 @@ import {
   type ChatTurnSteps,
   isFeedbackChoice,
   screenChoices,
+  selectorOpen,
   type AskQuestion,
   type AskSelection,
   type KeyStep,
@@ -794,8 +795,12 @@ function Composer(props: {
     }
   })
 
+  // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
+  // whatever is sent, so nothing is sent until it is answered there.
+  const choosing = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
+
   const attachments = props.attachments
-  const canSend = Boolean(text.trim()) || attachments.length > 0
+  const canSend = (Boolean(text.trim()) || attachments.length > 0) && !choosing
   /** Sends the box. True when it went to the agent. */
   const send = (): boolean => {
     if (!canSend) return false
@@ -857,7 +862,15 @@ function Composer(props: {
           </div>
         )
       )}
-      {status === 'working' && !approval && (
+      {choosing && (
+        <div className="composer-note ask" role="status">
+          <span>! {t('{agent} is waiting for you to choose in the terminal. Messages are held until you answer there.', { agent: label })}</span>
+          <button className="mini" onClick={props.onShowTerminal}>
+            {t('Show terminal')}
+          </button>
+        </div>
+      )}
+      {status === 'working' && !approval && !choosing && (
         <div className="composer-note work" role="status">
           <span>◐ {t('Working…')}</span>
           <button className="mini" title={t('Press Esc in the agent: stops the current turn')} onClick={() => terminals.sendEscape(session.id)}>
@@ -945,6 +958,28 @@ function Composer(props: {
       </div>
     </div>
   )
+}
+
+/** How often the terminal's screen is looked at for a selector the agent is waiting on. */
+const SELECTOR_LOOK_MS = 600
+
+/**
+ * Whether the agent is waiting on a selector of its own in the terminal, read off the
+ * screen while `watching` (the agent runs, and no approval card is answering it).
+ */
+function useTerminalSelector(sessionId: string, watching: boolean): boolean {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!watching) {
+      setOpen(false)
+      return
+    }
+    const look = () => setOpen(selectorOpen(terminals.screenLines(sessionId)))
+    look()
+    const timer = setInterval(look, SELECTOR_LOOK_MS)
+    return () => clearInterval(timer)
+  }, [sessionId, watching])
+  return open
 }
 
 const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
