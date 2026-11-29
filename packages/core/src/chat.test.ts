@@ -18,6 +18,7 @@ import {
   toolSummary,
   unshownMessages,
   type ChatEntry,
+  type ChatItem,
 } from './index.ts'
 
 const line = (o: object) => JSON.stringify(o)
@@ -147,7 +148,7 @@ test('a command the agent runs itself shows as sent; only a reporting command’
   assert.deepEqual(newer, [
     { kind: 'user', id: 'c', text: '/rename docs review', images: [] },
     { kind: 'user', id: 'r', text: '/recap', images: [] },
-    { kind: 'command-output', id: 'p', text: 'So far: see the notes and the plan', isError: false },
+    { kind: 'command-output', id: 'p', text: 'So far: see the notes and the plan', isError: false, command: 'recap' },
   ])
   // Older versions: user turns after a caveat line; what was printed names no command and is left out.
   const older = read(
@@ -379,4 +380,26 @@ test('a task list is read from Claude Code and Codex calls, and the latest one i
   assert.equal(parseTodos({ todos: [] }), undefined)
   assert.equal(latestTodos(items)?.length, 3)
   assert.equal(latestTodos([]), null)
+})
+
+test('what /context reports is shown in the chat, as its tables, in place of what it printed', () => {
+  const lines = [
+    { type: 'system', uuid: 'c', subtype: 'local_command', content: '<command-name>/context</command-name>\n            <command-message>context</command-message>\n            <command-args></command-args>' },
+    { type: 'system', uuid: 'o', subtype: 'local_command', commandRun: { command: 'context', args: '' }, content: '<local-command-stdout> \x1b[1mContext usage\x1b[22m\n\x1b[38;2;136;136;136m⛁ ⛁\x1b[39m  12k/200k tokens (6%)</local-command-stdout>' },
+    { type: 'user', uuid: 'r', isMeta: true, message: { content: '## Context Usage\n\n**Tokens:** 12k / 200k (6%)\n\n| Category | Tokens |\n|---|---|\n| Messages | 9k |' } },
+  ]
+  const entries = lines.flatMap((l) => parseClaudeTranscriptLine(JSON.stringify(l)))
+  assert.deepEqual(entries.map((e) => e.kind), ['user', 'command-output', 'command-output'])
+  // Shown one after the other, the report replaces the printed lines.
+  const items = reduceChat([], entries)
+  assert.deepEqual(items, [
+    { kind: 'user', id: 'c', text: '/context', images: [] },
+    { kind: 'command-output', id: 'r', text: '## Context Usage\n\n**Tokens:** 12k / 200k (6%)\n\n| Category | Tokens |\n|---|---|\n| Messages | 9k |', isError: false, command: 'context', markdown: true },
+  ])
+  // Read a line at a time, as the chat does as the file grows: the same.
+  assert.deepEqual(entries.reduce((acc, e) => reduceChat(acc, [e]), [] as ChatItem[]), items)
+  // Without the report (other versions), what it printed is shown, without the terminal's colors.
+  assert.deepEqual(reduceChat([], entries.slice(0, 2))[1], { kind: 'command-output', id: 'o', text: 'Context usage\n⛁ ⛁  12k/200k tokens (6%)', isError: false, command: 'context' })
+  // Other lines Claude Code writes for itself stay out.
+  assert.deepEqual(parseClaudeTranscriptLine(JSON.stringify({ type: 'user', uuid: 'm', isMeta: true, message: { content: 'Caveat: the messages below…' } })), [])
 })

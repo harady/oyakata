@@ -93,7 +93,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, SHOW_TERMINAL_EVENT } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -336,15 +336,6 @@ export function App() {
       }),
     [update],
   )
-  // A chip's command answers in the agent's terminal (Claude Code's /context): show it there.
-  useEffect(() => {
-    const onShow = (e: Event) => {
-      const id = (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId
-      if (id) update((s) => setSessionView(s, id, 'terminal'))
-    }
-    window.addEventListener(SHOW_TERMINAL_EVENT, onShow)
-    return () => window.removeEventListener(SHOW_TERMINAL_EVENT, onShow)
-  }, [update])
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -2023,14 +2014,26 @@ function Pane(props: {
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!isDraft && !gone && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
           {chat && !gone && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
-          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
+          {!isDraft && !gone && (hasLaunchOptions(session.vendor) || (hasChatView(session.vendor) && !chat)) && (
             <footer className="pane-foot">
-              <SessionOptionsChips
+              {/* Shown as its terminal, a session that has a chat always offers the way back to it. */}
+              {hasChatView(session.vendor) && !chat && (
+                <button
+                  className="link-button back-to-chat"
+                  title={t('Show this session as a chat again ({keys})', { keys: 'Ctrl+Shift+F11' })}
+                  onClick={() => props.onSetView(session, 'chat')}
+                >
+                  ← {t('Back to chat')}
+                </button>
+              )}
+              {hasLaunchOptions(session.vendor) && (
+                <SessionOptionsChips
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}
                 onApply={(launch, restart) => props.onApplyOptions(session, launch, restart)}
-              />
+                />
+              )}
             </footer>
           )}
         </>

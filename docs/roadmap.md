@@ -285,6 +285,12 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - **A worktree taken away outside the app** (`git worktree remove`, or its folder deleted) is noticed at the start, when the window comes back to the front, and every few seconds while it is shown (looked for without blocking, one look at a time; a folder that does not answer in time, as on a network drive gone away, is taken to be there): the session's row says "Worktree gone" (while it is not running: working or asking for an approval shows as such), and its pane says what happened instead of starting it (a session in a worktree never starts in another folder, where it would work on other files; an agent still running goes on as it is). The pane offers to remove the session, which takes the branch made for it too (asked about as above).
 - `e2e/worktree.e2e.mjs` also checks the menu offering the worktrees there already, starting in one made with git and keeping it on removing the session, and a worktree removed with git while its session's shell had ended: noticed in the sidebar and the pane, and removed from there with its branch.
 
+## Done (what fills the context, in the chat)
+
+- **See what fills it**, in the context chip's menu, sends Claude Code's `/context` and leaves the session as it is shown: it no longer switches to the terminal on its own. In the chat, the report shows in the conversation: Claude Code writes it there in Markdown, with tables, after what it prints for the terminal, and the chat shows it as a report with its tables, in place of the printed lines (or the printed lines, without the terminal's colors, where no report follows).
+- A session that has a chat, shown as its terminal, always offers **Back to chat** at the left under it (as Ctrl+Shift+F11 does).
+- `e2e/chat.e2e.mjs` checks the report shown in the chat from the chip, the chat staying, and the way back to the chat from the terminal.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

@@ -511,6 +511,14 @@ function ChatMessage(props: { item: ChatItem }) {
     case 'notice':
       return <p className="chat-notice">— {t(item.text)} —</p>
     case 'command-output':
+      // A report written in Markdown (what /context reports, with tables) is drawn as such.
+      if (item.markdown) {
+        return (
+          <div className="chat-command-output report">
+            <MessageText text={item.text} />
+          </div>
+        )
+      }
       // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
       return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.text}</pre>
   }

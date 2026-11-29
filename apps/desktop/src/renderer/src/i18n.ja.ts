@@ -134,7 +134,6 @@ export const ja: Readonly<Record<string, string>> = {
   '{used} of {size} tokens of context used': 'コンテキストを {used} / {size} トークン使っています',
   'Compact the conversation': '会話を圧縮する',
   'See what fills it': '中身の内訳を見る',
-  '{command}, in the terminal': '{command}（ターミナルで）',
   'Shell and its arguments': 'シェルとその引数',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':
     'シェルのセッションで起動するシェルと、その引数です。空白を含むパスは引用符で囲みます。新しいシェルのセッションから使われます（エージェントは既定のシェルで起動します）。',
@@ -212,6 +211,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file in the folder': 'フォルダのファイルを指定する',
   'Copy message name': '宛名をコピー',
   'Copy branch name': 'ブランチ名をコピー',
+  'Back to chat': 'チャットに戻る',
+  'Show this session as a chat again ({keys})': 'このセッションをチャットの表示に戻します（{keys}）',
   Worktree: '作業ブランチ',
   'New worktree': '新しい作業ブランチ',
   'In {repo} itself': '{repo} そのもので作業します',

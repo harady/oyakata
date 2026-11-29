@@ -322,7 +322,8 @@ const CONTEXT_COMMANDS: Partial<Record<VendorId, { compact: string; details?: st
 
 /**
  * How full the session's context window is, as the agent last reported it, with ways to make
- * room (its own /compact) and to see what fills it (Claude Code's /context, shown in its terminal).
+ * room (its own /compact) and to see what fills it (Claude Code's /context, shown in the chat or the
+ * terminal, wherever the session is shown).
  */
 function ContextChip(props: { session: Session; context: ContextUsage }) {
   const { session, context } = props
@@ -355,13 +356,14 @@ function ContextChip(props: { session: Session; context: ContextUsage }) {
             />
           )}
           {commands?.details && (
+            // Its report shows where the session is shown: in the chat, or in the terminal. The view
+            // is never switched for it.
             <MenuItem
               label={t('See what fills it')}
-              detail={t('{command}, in the terminal', { command: commands.details })}
+              detail={commands.details}
               onPick={() => {
                 close()
                 terminals.sendMessage(session.id, commands.details!, session.vendor)
-                window.dispatchEvent(new CustomEvent(SHOW_TERMINAL_EVENT, { detail: { sessionId: session.id } }))
               }}
             />
           )}
@@ -370,9 +372,6 @@ function ContextChip(props: { session: Session; context: ContextUsage }) {
     </ChipMenu>
   )
 }
-
-/** Asks for a session to be shown as its terminal (a command's answer is drawn there): `{ sessionId }`. */
-export const SHOW_TERMINAL_EVENT = 'oyakata:show-terminal'
 
 /**
  * Asks a session's chips to open a menu, as their shortcuts do (Ctrl+Shift+I, E and M):
