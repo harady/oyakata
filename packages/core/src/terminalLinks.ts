@@ -88,3 +88,36 @@ export function findPathsInLine(text: string): PathInLine[] {
   }
   return found
 }
+
+/** A piece of a chat message's text: plain words, or a file path the user can open. */
+export interface TextPiece {
+  text: string
+  /** The file the piece names, without its line number. Unset for plain words. */
+  path?: string
+}
+
+/**
+ * A message's text cut into plain words and the file paths it names, in order, so the chat
+ * can make each path something to open. Each line is read as the terminal reads one; a path
+ * keeps its line number in its text (`src/app.ts:12`), while `path` is the file alone.
+ */
+export function pathPieces(text: string): TextPiece[] {
+  const pieces: TextPiece[] = []
+  const plain = (s: string) => {
+    if (!s) return
+    const last = pieces[pieces.length - 1]
+    if (last && last.path === undefined) last.text += s
+    else pieces.push({ text: s })
+  }
+  text.split('\n').forEach((line, i) => {
+    if (i > 0) plain('\n')
+    let at = 0
+    for (const found of findPathsInLine(line)) {
+      plain(line.slice(at, found.start))
+      pieces.push({ text: line.slice(found.start, found.end), path: found.path })
+      at = found.end
+    }
+    plain(line.slice(at))
+  })
+  return pieces
+}

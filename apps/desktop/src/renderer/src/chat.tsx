@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
   askAnswered,
+  pathPieces,
   askAnswerKeys,
   foldFinishedTurns,
   formatChatQuote,
@@ -44,7 +45,7 @@ import {
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
-import { openFile } from './files'
+import { fileExists, openFile } from './files'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
@@ -148,13 +149,112 @@ function CodeBlock(props: { children?: ReactNode }) {
   )
 }
 
+/** A Markdown tree node, as far as the file-path pass reads it. */
+interface MdNode {
+  type: string
+  value?: string
+  children?: MdNode[]
+  data?: { hName?: string; hProperties?: Record<string, unknown>; hChildren?: unknown[] }
+}
+
+/**
+ * Marks the file paths a reply names, in its words and in inline code that holds a path and
+ * nothing else, so they can be opened. Code blocks and links are left as they are.
+ */
+function remarkFilePaths() {
+  const visit = (node: MdNode): void => {
+    if (node.type === 'code' || node.type === 'link' || node.type === 'linkReference' || !node.children) return
+    node.children = node.children.flatMap((child): MdNode[] => {
+      if (child.type === 'inlineCode') {
+        const [only, ...rest] = pathPieces(child.value ?? '')
+        if (only?.path && !rest.length) child.data = { ...child.data, hProperties: { ...child.data?.hProperties, dataPath: only.path } }
+        return [child]
+      }
+      if (child.type !== 'text') {
+        visit(child)
+        return [child]
+      }
+      const pieces = pathPieces(child.value ?? '')
+      if (!pieces.some((p) => p.path)) return [child]
+      return pieces.map((p) =>
+        p.path
+          ? { type: 'filePath', data: { hName: 'span', hProperties: { dataPath: p.path }, hChildren: [{ type: 'text', value: p.text }] } }
+          : { type: 'text', value: p.text },
+      )
+    })
+  }
+  return (tree: MdNode) => visit(tree)
+}
+
+/**
+ * A file path in a reply. Once it is found on disk (from the session's folder when it is
+ * relative), a click opens it the way the app opens files; until then, or when it is not
+ * there, it stays plain text.
+ */
+function FilePath(props: { path: string; children: ReactNode; code?: boolean }) {
+  const folder = useContext(ChatFolder)
+  const [there, setThere] = useState(false)
+  const [problem, setProblem] = useState('')
+  useEffect(() => {
+    let live = true
+    void fileExists(props.path, folder).then((found) => live && setThere(found))
+    return () => {
+      live = false
+    }
+  }, [props.path, folder])
+  const content = props.code ? <code>{props.children}</code> : props.children
+  if (!there) return <>{content}</>
+  return (
+    <button
+      type="button"
+      className="file-link"
+      title={problem || t('Open {path}', { path: props.path })}
+      onClick={() => void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))}
+    >
+      {content}
+    </button>
+  )
+}
+
+/** A link the agent wrote to a file (no web address): opened as a file, not in the browser. */
+function fileHref(href: string | undefined): string | null {
+  if (!href || /^[a-z][a-z0-9+.-]*:\/\//i.test(href) || /^(mailto|data|javascript):/i.test(href) || href.startsWith('#')) return null
+  const decoded = (() => {
+    try {
+      return decodeURI(href)
+    } catch {
+      return href
+    }
+  })()
+  // A line number after the name, as `src/app.ts:12` or `#L12`, is not part of the file's name.
+  return decoded.replace(/#L?\d+.*$/, '').replace(/:\d+(?::\d+)?$/, '') || null
+}
+
 const MARKDOWN: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    const file = fileHref(href)
+    if (file) return <FilePath path={file}>{children}</FilePath>
+    return (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    )
+  },
+  span: ({ node: _node, children, ...rest }) => {
+    const path = (rest as Record<string, unknown>)['data-path']
+    return typeof path === 'string' ? <FilePath path={path}>{children}</FilePath> : <span {...rest}>{children}</span>
+  },
+  code: ({ node: _node, children, ...rest }) => {
+    const path = (rest as Record<string, unknown>)['data-path']
+    return typeof path === 'string' ? (
+      <FilePath path={path} code>
+        {children}
+      </FilePath>
+    ) : (
+      <code {...rest}>{children}</code>
+    )
+  },
   img: ({ src, alt }) => (typeof src === 'string' && SAFE_IMAGE.test(src) ? <img src={src} alt={alt ?? ''} /> : null),
   table: ({ children }) => (
     <div className="md-table">
@@ -163,14 +263,16 @@ const MARKDOWN: Components = {
   ),
 }
 
+const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
+
 /**
- * Markdown with tables. Raw HTML in a message is shown as text, never run. An agent's reply
+ * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
 const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean }) {
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined}>
-      <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN}>
         {props.text}
       </Markdown>
     </div>

@@ -581,6 +581,26 @@ try {
   check('a background task’s report shows as a one-line notice', (await chat.locator('.chat-notice', { hasText: 'A background task reported back' }).count()) === 1)
   await shot('chat-22-pasted.png')
 
+  // File paths in a reply open with a click once they are found on disk; others stay words.
+  // A hidden test run opens nothing on the computer: it notes what it would have opened.
+  await app.evaluate(() => {
+    globalThis.oyakataTestOpened = undefined
+  })
+  await box.fill('Check docs/requirements.md, `packages/core/src/chat.ts:12` and docs/no-such-file.md')
+  await box.press('Enter')
+  const pathsReply = chat.locator('.md', { hasText: 'Echo: Check' }).last()
+  await pathsReply.waitFor({ timeout: 10_000 })
+  const linked = await page
+    .waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  const linkTexts = await pathsReply.locator('.file-link').allInnerTexts()
+  check('paths in a reply that are on disk can be clicked, in words and in code', linked && linkTexts.join(' | ') === 'docs/requirements.md | packages/core/src/chat.ts:12', linkTexts.join(' | '))
+  check('a path that is not there stays words', (await pathsReply.innerText()).includes('docs/no-such-file.md'))
+  await shot('chat-25-file-paths.png')
+  await pathsReply.locator('.file-link').nth(1).click()
+  const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('a click opens the file, found from the session’s folder', opened?.how === 'opened' && /packages[\\/]core[\\/]src[\\/]chat\.ts$/.test(opened.path), JSON.stringify(opened))
+
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')
   const picker = chat.locator('.picker')
@@ -599,7 +619,9 @@ try {
   await input.type('please use /voi')
   check('after a space, / offers skills only', (await picker.locator('.picker-label').allInnerTexts()).join(' ') === '/voice-check')
   await input.press('Escape')
-  check('Esc closes the picker and keeps the text', (await picker.count()) === 0 && (await input.inputValue()) === 'please use /voi')
+  const escPicker = await picker.count()
+  const escValue = await input.inputValue()
+  check('Esc closes the picker and keeps the text', escPicker === 0 && escValue === 'please use /voi', `picker=${escPicker} value=${JSON.stringify(escValue)} focused=${await input.evaluate((el) => el === document.activeElement)}`)
   // @ lists the files of the session's folder.
   await input.fill('')
   await input.type('look at @READ')

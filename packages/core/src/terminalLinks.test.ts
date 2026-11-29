@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { findPathsInLine, runsWhenOpened } from './index.ts'
+import { findPathsInLine, pathPieces, runsWhenOpened } from './index.ts'
 
 test('files that run when opened are told apart from those that are only shown', () => {
   for (const p of ['scripts/setup.cmd', 'C:\\tools\\a.EXE', 'x/run.ps1', 'a.lnk', 'b.url', 'c.hta', 'install.sh', 'App.app/', 'tools/build.py', 'gen.rb', 'x.pl', 'a.php', 'm.ahk']) {
@@ -30,4 +30,18 @@ test('commands, web addresses and words with a slash are not paths', () => {
   assert.deepEqual(paths('open https://example.com/docs/a.html now'), [])
   assert.deepEqual(paths('either and/or works'), [])
   assert.deepEqual(paths('x=abc/def.ts'), [])
+})
+
+test('a chat message is cut into plain words and the file paths it names', () => {
+  assert.deepEqual(pathPieces('See src/app.ts:12 and docs/notes.md.'), [
+    { text: 'See ' },
+    { text: 'src/app.ts:12', path: 'src/app.ts' },
+    { text: ' and ' },
+    { text: 'docs/notes.md', path: 'docs/notes.md' },
+    { text: '.' },
+  ])
+  assert.deepEqual(pathPieces('one\nC:\\work\\a.txt'), [{ text: 'one\n' }, { text: 'C:\\work\\a.txt', path: 'C:\\work\\a.txt' }])
+  // Web addresses and commands stay words.
+  assert.deepEqual(pathPieces('Run /compact, then see https://example.com/a/b.html'), [{ text: 'Run /compact, then see https://example.com/a/b.html' }])
+  assert.deepEqual(pathPieces(''), [])
 })
