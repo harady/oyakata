@@ -18,6 +18,7 @@ import {
 } from '@oyakata/core'
 import { useAgentCheck } from './agents'
 import { currentLanguage, t } from './i18n'
+import { KeepAwakeChip } from './keepAwake'
 
 /** Vendors that offer a way to read usage. */
 const USAGE_VENDORS: VendorId[] = ['claude', 'codex']
@@ -49,7 +50,7 @@ const STATE_DETAIL: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = 
   unavailable: () => t('The last reading could not be taken.'),
 }
 
-export function UsageBar(props: { state: AppState }) {
+export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const claude = useAgentCheck('claude', vendorCommand(props.state.settings, 'claude'))
   const codex = useAgentCheck('codex', vendorCommand(props.state.settings, 'codex'))
   const checks = { claude: claude.check, codex: codex.check } as const
@@ -114,24 +115,26 @@ export function UsageBar(props: { state: AppState }) {
     if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }]
     return [reading ?? { vendor, state: vendor === 'claude' ? 'waiting' : 'unavailable', windows: [], readAt: now }]
   })
-  if (shown.length === 0) return null
   const sorted = sortUsage(shown, now)
 
   return (
-    // Along the bottom left.
+    // Along the bottom: usage on the left, keep awake at the right end.
     <footer className="usage-bar" ref={ref}>
-      <button
-        className={`usage-summary ${open ? 'on' : ''}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={t('Subscription usage. Click for details.')}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {shown.map((u) => (
-          <VendorSummary key={u.vendor} usage={u} now={now} show={show} />
-        ))}
-      </button>
-      {open && (
+      {shown.length > 0 && (
+        <button
+          className={`usage-summary ${open ? 'on' : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          title={t('Subscription usage. Click for details.')}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {shown.map((u) => (
+            <VendorSummary key={u.vendor} usage={u} now={now} show={show} />
+          ))}
+        </button>
+      )}
+      <KeepAwakeChip state={props.state} update={props.update} />
+      {open && shown.length > 0 && (
         <div className="usage-panel" role="dialog" aria-label={t('Usage')}>
           <div className="usage-panel-head">
             <strong>{t('Usage')}</strong>

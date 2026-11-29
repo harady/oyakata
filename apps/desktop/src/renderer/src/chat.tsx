@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -23,7 +23,6 @@ import {
   type AskQuestion,
   type AskSelection,
   type KeyStep,
-  isImageFile,
   latestTodos,
   type ChatTodo,
   summarizeToolRun,
@@ -44,7 +43,8 @@ import {
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
-import { droppedFile, openFile } from './files'
+import { openFile } from './files'
+import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
@@ -352,6 +352,25 @@ function ToolRunRow(props: { run: ChatToolRun }) {
   )
 }
 
+/** Text pasted into a message beside typed words: a card marked Pasted, its first lines until opened. */
+function PastedText(props: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const lines = props.text.split('\n').length
+  return (
+    // Only the head opens and closes it, so the pasted text can be selected and copied.
+    <div className={`chat-pasted${open ? ' open' : ''}`}>
+      <button type="button" className="chat-pasted-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="chat-pasted-tag">{t('Pasted')}</span>
+        {lines > 1 && <span className="chat-pasted-lines">{t('{n} lines', { n: lines })}</span>}
+        <span className="chat-pasted-toggle" aria-hidden="true">
+          {open ? '▾' : '▸'}
+        </span>
+      </button>
+      <div className="chat-pasted-text">{props.text}</div>
+    </div>
+  )
+}
+
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   switch (item.kind) {
@@ -365,7 +384,9 @@ function ChatMessage(props: { item: ChatItem }) {
               ))}
             </div>
           )}
-          {item.text && <div className="chat-user-text">{item.text}</div>}
+          {item.parts
+            ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text">{part.text}</div>))
+            : item.text && <div className="chat-user-text">{item.text}</div>}
         </div>
       )
     case 'text':
@@ -374,6 +395,9 @@ function ChatMessage(props: { item: ChatItem }) {
       return <ToolRow tool={item} />
     case 'notice':
       return <p className="chat-notice">— {t(item.text)} —</p>
+    case 'command-output':
+      // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
+      return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.text}</pre>
   }
 }
 
@@ -385,44 +409,89 @@ function QuoteIcon() {
   )
 }
 
-/** Text selected in an agent's reply, and where its last line ends in the chat. */
+/** Text selected in an agent's reply, and where its offer goes in the chat. */
 interface QuotableSelection {
   text: string
   top: number
   left: number
 }
 
+/** Height of the offer, and its gap from the selection. */
+const OFFER_HEIGHT = 26
+const OFFER_GAP = 4
+
 /**
  * The selection, when it lies within one of the agent's replies in the list. Tool calls,
- * the user's own messages and notices are not quoted.
+ * the user's own messages and notices are not quoted. A triple click ends its range at the
+ * start of the next block, so what lies outside the reply may be blank; the selection is
+ * then narrowed to the reply. Null while the selection is scrolled out of view.
  */
-function readQuotableSelection(list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
+function readQuotableSelection(list: HTMLElement, chat: HTMLElement, mayNarrow: boolean): QuotableSelection | null {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null
   const range = selection.getRangeAt(0)
   const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('[data-quotable]') ?? null
-  const reply = replyOf(range.startContainer)
-  if (!reply || reply !== replyOf(range.endContainer) || !list.contains(reply)) return null
+  // The reply the selection is in, once what lies outside it (if anything) is only blank.
+  // Either end may be the one in a reply: a selection can start at the very end of one
+  // reply, or end at the start of the next block.
+  const visible = (r: Range) => r.toString().replace(/\s+/g, '')
+  const candidates = [replyOf(range.startContainer), replyOf(range.endContainer)].filter((r): r is Element => r !== null && list.contains(r))
+  for (const reply of new Set(candidates)) {
+    const inside = document.createRange()
+    inside.selectNodeContents(reply)
+    const startsBefore = range.compareBoundaryPoints(Range.START_TO_START, inside) < 0
+    const endsAfter = range.compareBoundaryPoints(Range.END_TO_END, inside) > 0
+    if (!startsBefore) inside.setStart(range.startContainer, range.startOffset)
+    if (!endsAfter) inside.setEnd(range.endContainer, range.endOffset)
+    if (!startsBefore && !endsAfter) return offerFor(selection, range, list, chat)
+    if (inside.collapsed || visible(range) !== visible(inside) || !visible(inside)) continue
+    // Narrowed (never while the mouse is down or the list scrolls), the selection changes
+    // again and is read once more.
+    if (mayNarrow) {
+      selection.removeAllRanges()
+      selection.addRange(inside)
+    }
+    return null
+  }
+  return null
+}
+
+/** Where the offer goes for a selection inside one reply, or null when it is out of view. */
+function offerFor(selection: Selection, range: Range, list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
   const text = selection.toString()
   if (!text.trim()) return null
   const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
-  const last = rects[rects.length - 1] ?? range.getBoundingClientRect()
+  const first = rects[0] ?? range.getBoundingClientRect()
+  const last = rects[rects.length - 1] ?? first
   const box = chat.getBoundingClientRect()
-  return { text, top: last.bottom - box.top + 4, left: Math.max(8, Math.min(last.right - box.left, box.width - 130)) }
+  const view = list.getBoundingClientRect()
+  // Below the last line when it fits in the list's visible part, else above the first line.
+  let top: number
+  if (last.bottom >= view.top && last.bottom + OFFER_GAP + OFFER_HEIGHT <= view.bottom) top = last.bottom + OFFER_GAP
+  else if (first.top <= view.bottom && first.top - OFFER_GAP - OFFER_HEIGHT >= view.top) top = first.top - OFFER_GAP - OFFER_HEIGHT
+  else return null
+  const right = top > last.bottom - 1 ? last.right : first.left
+  return { text, top: top - box.top, left: Math.max(8, Math.min(right - box.left, box.width - 130)) }
 }
 
 /**
  * Follows the selection in the conversation: offered once the mouse is let go (or the
- * selection is made with the keyboard), and gone when it is cleared or leaves a reply.
+ * selection is made with the keyboard), and gone when it is cleared, leaves a reply or
+ * is scrolled out of view.
  */
-function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef: RefObject<HTMLDivElement | null>): QuotableSelection | null {
+function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef: RefObject<HTMLDivElement | null>, enabled: boolean): QuotableSelection | null {
   const [found, setFound] = useState<QuotableSelection | null>(null)
   useEffect(() => {
+    if (!enabled) {
+      setFound(null)
+      return
+    }
     let pressed = false
-    const read = () => {
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const read = (mayNarrow: boolean) => {
       const list = listRef.current
       const chat = chatRef.current
-      setFound(list && chat ? readQuotableSelection(list, chat) : null)
+      setFound(list && chat ? readQuotableSelection(list, chat, mayNarrow) : null)
     }
     const down = () => {
       pressed = true
@@ -430,25 +499,54 @@ function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef
     const up = () => {
       pressed = false
       // The selection settles after mouseup; read it once it has.
-      setTimeout(read, 0)
+      clearTimeout(settle)
+      settle = setTimeout(() => read(true), 0)
     }
     const changed = () => {
       if (pressed) setFound(null)
-      else read()
+      else read(true)
+    }
+    // While scrolling the offer follows its selection; a drag that scrolls the list shows none.
+    const scrolled = () => {
+      if (pressed) setFound(null)
+      else read(false)
     }
     document.addEventListener('mousedown', down)
     document.addEventListener('mouseup', up)
     document.addEventListener('selectionchange', changed)
     const list = listRef.current
-    list?.addEventListener('scroll', read)
+    list?.addEventListener('scroll', scrolled)
     return () => {
+      clearTimeout(settle)
       document.removeEventListener('mousedown', down)
       document.removeEventListener('mouseup', up)
       document.removeEventListener('selectionchange', changed)
-      list?.removeEventListener('scroll', read)
+      list?.removeEventListener('scroll', scrolled)
     }
-  }, [listRef, chatRef])
+  }, [listRef, chatRef, enabled])
   return found
+}
+
+/**
+ * "Add to chat" beside text selected in a reply. Its own component, so following the
+ * selection while the list scrolls redraws only the offer, not the conversation.
+ */
+function QuoteOffer(props: { listRef: RefObject<HTMLDivElement | null>; chatRef: RefObject<HTMLDivElement | null>; enabled: boolean; onQuote: (text: string) => void }) {
+  const selected = useQuotableSelection(props.listRef, props.chatRef, props.enabled)
+  if (!selected) return null
+  return (
+    <button
+      type="button"
+      className="quote-selection"
+      style={{ top: selected.top, left: selected.left }}
+      // Pressing must not clear the selection before the click reads it.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => props.onQuote(selected.text)}
+    >
+      <QuoteIcon />
+      {t('Add to chat')}
+    </button>
+  )
 }
 
 const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'quiet']
@@ -463,8 +561,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const listRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
-  // Text selected in a reply, offered to the message box as a quote.
-  const selected = useQuotableSelection(listRef, chatRef)
+  // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
   const quote = (text: string) => {
     window.getSelection()?.removeAllRanges()
@@ -496,24 +593,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const [attachments, setAttachments] = useState<PendingAttachment[]>(() => draftAttachments.get(session.id) ?? [])
-  const [dropping, setDropping] = useState(false)
-  const addFiles = (files: readonly File[]) => {
-    void Promise.all(files.map(pendingAttachment)).then((list) => {
-      const added = list.filter((a): a is PendingAttachment => a !== null)
-      if (added.length) setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))])
-    })
-  }
-  // Files chosen in the ＋ menu's dialog: they have paths already; images get a small picture.
-  const addPaths = (paths: readonly string[]) => {
-    void Promise.all(
-      paths.map(async (path): Promise<PendingAttachment> => {
-        const image = isImageFile(path)
-        const preview = image ? ((await window.oyakata.imagePreview(path)) ?? undefined) : undefined
-        return { id: nextAttachmentId++, path, image, name: path.split(/[\\/]/).pop() || path, preview }
-      }),
-    ).then((added) => setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))]))
-  }
+  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
+  const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
     else draftAttachments.delete(session.id)
@@ -525,7 +606,6 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [items])
 
-  const hasFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes('Files')
   return (
     <ChatFolder.Provider value={session.cwd}>
     <div
@@ -533,21 +613,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       className={`chat${dropping ? ' dropping' : ''}`}
       // Esc here stops this session's agent, and a key that shows this session puts the keyboard in its box.
       data-session-id={session.id}
-      onDragOver={(e) => {
-        if (!hasFiles(e)) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'copy'
-        setDropping(true)
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
-      }}
-      onDrop={(e) => {
-        if (!hasFiles(e)) return
-        e.preventDefault()
-        setDropping(false)
-        addFiles(Array.from(e.dataTransfer.files))
-      }}
+      {...dropHandlers}
     >
       <div
         className="chat-list"
@@ -565,19 +631,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           foldFinishedTurns(groupToolRuns(items), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
       </div>
-      {selected && (
-        <button
-          type="button"
-          className="quote-selection"
-          style={{ top: selected.top, left: selected.left }}
-          // Pressing must not clear the selection before the click reads it.
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => quote(selected.text)}
-        >
-          <QuoteIcon />
-          {t('Add to chat')}
-        </button>
-      )}
+      <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
       {dropping && (
         <div className="chat-drop" aria-hidden="true">
           {t('Drop to attach')}
@@ -592,21 +646,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onAddFiles={addFiles}
         onAddPaths={addPaths}
         todos={latestTodos(items)}
-        onRemoveAttachment={(id) => setAttachments((now) => now.filter((a) => a.id !== id))}
-        onClearAttachments={() => setAttachments([])}
+        onRemoveAttachment={remove}
+        onClearAttachments={clear}
+        attachmentsLoading={attachmentsLoading}
         onShowTerminal={props.onShowTerminal}
         addQuote={addQuote}
       />
     </div>
     </ChatFolder.Provider>
   )
-}
-
-/** A file in the message box: where it is, and a small picture of it when it is an image. */
-interface PendingAttachment extends ChatAttachment {
-  id: number
-  name: string
-  preview?: string
 }
 
 // Drafts: what was typed but not sent stays with its session, across switching tabs or views
@@ -640,31 +688,6 @@ function saveDraftText(sessionId: string, text: string): void {
   }
 }
 
-let nextAttachmentId = 1
-/** Images larger than this are attached without a picture in the box. */
-const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
-
-function readDataUrl(file: File): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)
-    reader.onerror = () => resolve(undefined)
-    reader.readAsDataURL(file)
-  })
-}
-
-/**
- * A dropped or pasted file, ready to send. A file on disk is sent by its path;
- * a pasted image with no file (a screenshot on the clipboard) is saved first.
- * Null for something that is neither (a pasted folder that could not be read).
- */
-async function pendingAttachment(file: File): Promise<PendingAttachment | null> {
-  const found = await droppedFile(file)
-  if (!found) return null
-  const preview = found.image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
-  return { ...found, id: nextAttachmentId++, preview }
-}
-
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 function Composer(props: {
   session: Session
@@ -678,6 +701,8 @@ function Composer(props: {
   todos: readonly ChatTodo[] | null
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
+  /** Files dropped or pasted that are still being read; sending waits for them. */
+  attachmentsLoading: boolean
   onShowTerminal: () => void
   /** Set by the box: adds a quote at the end of the draft and puts the cursor there, without sending. */
   addQuote: MutableRefObject<((quote: string) => void) | null>
@@ -695,23 +720,37 @@ function Composer(props: {
   const approval = approvals.useApproval(session.id)
   approvals.useChatShown(session.id)
   const picker = usePicker(session, text, setText, ref)
-  props.addQuote.current = (quote: string) => {
-    const value = appendChatQuote(text, quote)
-    setText(value)
-    requestAnimationFrame(() => {
-      const box = ref.current
-      if (!box) return
-      box.focus()
-      box.setSelectionRange(value.length, value.length)
-      box.scrollTop = box.scrollHeight
-    })
-  }
+  // Kept current after each render, so a quote is added to the draft as it is now.
+  useEffect(() => {
+    props.addQuote.current = (quote: string) => {
+      const value = appendChatQuote(text, quote)
+      setText(value)
+      requestAnimationFrame(() => {
+        const box = ref.current
+        if (!box) return
+        box.focus()
+        box.setSelectionRange(value.length, value.length)
+        box.scrollTop = box.scrollHeight
+      })
+    }
+  })
 
   const attachments = props.attachments
-  const canSend = Boolean(text.trim()) || attachments.length > 0
+  const canSend = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
+  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
+  const [sendQueued, setSendQueued] = useState(false)
+  useEffect(() => {
+    if (!sendQueued || props.attachmentsLoading) return
+    setSendQueued(false)
+    send()
+  })
   /** Sends the box. True when it went to the agent. */
   const send = (): boolean => {
     if (!canSend) return false
+    if (props.attachmentsLoading) {
+      setSendQueued(true)
+      return false
+    }
     if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
       props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
@@ -807,23 +846,7 @@ function Composer(props: {
       )}
       <div className="composer-box">
         <PickerList picker={picker} />
-        {attachments.length > 0 && (
-          <ul className="composer-attachments" aria-label={t('Attached files')}>
-            {attachments.map((a) => (
-              <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.path}>
-                {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
-                <button
-                  type="button"
-                  className="attachment-remove"
-                  aria-label={t('Remove {name}', { name: a.name })}
-                  onClick={() => props.onRemoveAttachment(a.id)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
         <PlusMenu
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}

@@ -25,6 +25,7 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   parseSettings,
+  keepAwakeMode,
   type AppSettings,
   hasLaunchOptions,
   parseClaudePeer,
@@ -48,6 +49,7 @@ import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './cha
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
+import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { cliAnswered, handleCli, installCli } from './cli'
 import { currentChosenNames, stopWatchingChosenNames, watchChosenNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
@@ -312,6 +314,8 @@ function registerIpc(): void {
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
   ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
+  ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
+  ipcMain.handle('awake:status', () => keepAwakeStatus())
 
   ipcMain.handle('state:load', () => {
     try {
@@ -375,6 +379,9 @@ function registerIpc(): void {
     }
   })()
   ipcMain.handle('working:atStart', () => workingAtStart)
+  ipcMain.on('awake:working', (_e, list: unknown) => {
+    if (Array.isArray(list) && list.every((s) => typeof s === 'string')) setWorkingForKeepAwake(list)
+  })
   ipcMain.on('working:set', (_e, list: unknown) => {
     if (!Array.isArray(list) || !list.every((s) => typeof s === 'string')) return
     try {
@@ -464,6 +471,7 @@ function registerIpc(): void {
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
         send('pty:exit', req.sessionId, exitCode)
+        sessionEndedForKeepAwake()
       })
       return { ok: true, statusSource }
     } catch (err) {
@@ -495,6 +503,7 @@ function registerIpc(): void {
     releaseSession(sessionId)
     removeHookSettings(sessionId)
     stopWatchingCodexSession(sessionId)
+    sessionEndedForKeepAwake()
   })
 }
 
@@ -594,6 +603,8 @@ function createWindow(): void {
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
+  // A crashed page cannot report that its agents stopped working; it sends a fresh list when it loads again.
+  mainWindow.webContents.on('render-process-gone', () => setWorkingForKeepAwake([]))
 
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -675,6 +686,7 @@ app.whenReady().then(async () => {
   createWindow()
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
+  startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -691,6 +703,7 @@ app.on('before-quit', () => {
   unwatchAllChats()
   removeGrokEndpoint()
   stopUpdater()
+  stopKeepAwake()
   rmSync(hooksDir(), { recursive: true, force: true })
 })
 

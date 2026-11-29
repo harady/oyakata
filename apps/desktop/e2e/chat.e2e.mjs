@@ -179,6 +179,27 @@ process.stdin.on('data', (d) => {
       setTimeout(() => void post('Stop', {}), 300)
       continue
     }
+    // '/rename <name>' and '/recap' run in the agent itself; newer Claude Code records the
+    // command and what it printed as two system lines, the second naming the command, and
+    // no turn starts.
+    if (text.startsWith('/rename ') || text === '/recap') {
+      const [command, args = ''] = [text.slice(1).split(' ')[0], text.split(' ').slice(1).join(' ')]
+      const printed = command === 'rename' ? 'Session renamed to: ' + args : 'So far: the roadmap was summarized.'
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
+      line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
+      continue
+    }
+    // A message with text pasted into it, recorded with Claude Code's paste tags, and then a
+    // background task's notification, which Claude Code records as a turn of its own.
+    if (text === 'Why does this paste fail?') {
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      const pasted = '<pasted_content id="4a50">\\nError: x\\n  at one\\n  at two\\n  at three\\n</pasted_content id="4a50">\\n'
+      line({ type: 'user', uuid: 'u' + ++n, origin: { kind: 'human' }, message: { role: 'user', content: text + '\\n\\n' + pasted } })
+      line({ type: 'user', uuid: 'n' + ++n, origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\\n<task-id>b1</task-id>\\n<status>completed</status>\\n</task-notification>' } })
+      say('It fails at one.')
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -414,7 +435,7 @@ try {
   check('selecting the user’s own message offers no quote', ownText !== null && (await addToChat.count()) === 0)
   const replyText = await selectLast('.chat-list .md[data-quotable] p')
   check('selecting text in a reply offers Add to chat', replyText !== null && (await addToChat.waitFor({ timeout: 3_000 }).then(() => true, () => false)))
-  await shot('chat-17-quote.png')
+  await shot('chat-20-quote.png')
   await addToChat.click()
   const quoted = await chat.getByRole('textbox').inputValue()
   check('Add to chat puts the text in the box as a quote, after the draft', quoted === `a half-written thought\n\n> ${replyText}\n\n`, JSON.stringify(quoted))
@@ -424,6 +445,92 @@ try {
   check('without sending, and with the cursor at the end of the box', cursorAtEnd)
   check('and the offer goes', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').fill('')
+
+  // A triple click, whose range ends at the start of the next block, still offers the paragraph.
+  const lastReply = chat.locator('.chat-list .md[data-quotable] p').last()
+  await lastReply.click({ clickCount: 3 })
+  check('a triple click on a reply offers Add to chat', await addToChat.waitFor({ timeout: 3_000 }).then(() => true, () => false))
+  await addToChat.click()
+  const tripled = await chat.getByRole('textbox').inputValue()
+  check('and quotes that paragraph only', tripled === `> ${await lastReply.innerText()}\n\n`, JSON.stringify(tripled))
+  await chat.getByRole('textbox').fill('')
+  // A selection across a code block leaves out its language label.
+  const codeReply = chat.locator('.chat-list .md[data-quotable]', { has: page.locator('.code-lang') }).first()
+  await codeReply.scrollIntoViewIfNeeded()
+  await page.evaluate(() => {
+    const reply = [...document.querySelectorAll('.chat-list .md[data-quotable]')].find((el) => el.querySelector('.code-lang'))
+    const range = document.createRange()
+    range.selectNodeContents(reply)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    document.dispatchEvent(new MouseEvent('mouseup'))
+  })
+  await addToChat.waitFor({ timeout: 3_000 })
+  await addToChat.click()
+  const codeQuote = await chat.getByRole('textbox').inputValue()
+  check('a quote across a code block has the code but not its language label', codeQuote.includes('> const a = 1') && !/^> ts$/m.test(codeQuote), JSON.stringify(codeQuote))
+  await chat.getByRole('textbox').fill('')
+  // Across two replies, or on a tool call, nothing is offered.
+  const selectBetween = (from, to) =>
+    page.evaluate(
+      ([from, to]) => {
+        const first = document.querySelector(from)
+        const all = document.querySelectorAll(to)
+        const last = all[all.length - 1]
+        if (!first || !last) return false
+        const range = document.createRange()
+        range.setStart(first, 0)
+        range.setEnd(last, last.childNodes.length)
+        window.getSelection().removeAllRanges()
+        window.getSelection().addRange(range)
+        document.dispatchEvent(new MouseEvent('mouseup'))
+        return true
+      },
+      [from, to],
+    )
+  const across = await selectBetween('.chat-list .md[data-quotable]', '.chat-list .md[data-quotable]')
+  await page.waitForTimeout(300)
+  check('a selection across two replies offers no quote', across && (await addToChat.count()) === 0)
+  const onTool = await selectBetween('.chat-list .chat-tool summary', '.chat-list .chat-tool summary')
+  await page.waitForTimeout(300)
+  check('a selection on a tool call offers no quote', onTool && (await addToChat.count()) === 0)
+  // Scrolled out of view, the offer goes.
+  await lastReply.scrollIntoViewIfNeeded()
+  await lastReply.click({ clickCount: 3 })
+  await addToChat.waitFor({ timeout: 3_000 })
+  await chat.locator('.chat-list').evaluate((el) => {
+    el.scrollTop = 0
+  })
+  check('the offer goes when its selection is scrolled out of view', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  await page.evaluate(() => window.getSelection().removeAllRanges())
+
+  // A command the agent runs itself shows as sent. What a reporting command prints is shown;
+  // what others print only says they took effect, and is left out.
+  await box.fill('/rename docs review')
+  await box.press('Enter')
+  await chat.locator('.chat-user-text', { hasText: /^\/rename docs review$/ }).waitFor({ timeout: 10_000 })
+  check('a command shows once as sent, and no card waits for it', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  await box.fill('/recap')
+  await box.press('Enter')
+  const recap = chat.locator('.chat-command-output', { hasText: 'So far: the roadmap was summarized.' })
+  check('a reporting command’s result is shown in the conversation', await recap.waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
+  await shot('chat-21-command-output.png')
+
+  // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
+  await box.fill('Why does this paste fail?')
+  await box.press('Enter')
+  await chat.getByText('It fails at one.').waitFor({ timeout: 10_000 })
+  const conversation = await chat.locator('.chat-list').innerText()
+  check('no tag meant for the agent shows in the conversation', !/pasted_content|task-notification/.test(conversation), conversation.slice(-300))
+  const pastedCard = chat.locator('.chat-pasted')
+  check('pasted text is a card marked Pasted, apart from the typed words', (await pastedCard.locator('.chat-pasted-tag').innerText()).toLowerCase() === 'pasted' && (await chat.locator('.chat-user-text', { hasText: /^Why does this paste fail\?$/ }).count()) === 1)
+  check('it shows its first lines until opened', (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight > el.clientHeight)) === true)
+  await pastedCard.locator('.chat-pasted-head').click()
+  check('and opens in full from its head', (await pastedCard.locator('.chat-pasted-head').getAttribute('aria-expanded')) === 'true' && (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)))
+  check('the pasted text itself is not a button, so it can be selected', (await pastedCard.locator('button .chat-pasted-text').count()) === 0)
+  check('a background task’s report shows as a one-line notice', (await chat.locator('.chat-notice', { hasText: 'A background task reported back' }).count()) === 1)
+  await shot('chat-22-pasted.png')
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')
@@ -628,6 +735,7 @@ try {
   const got = chat.getByText(/^Echo: .*attachments[\\/]pasted-.*\.png.*What is in this picture\?$/)
   const reachedImage = await got.waitFor({ timeout: 15_000 }).then(() => true, () => false)
   check('the image goes to the agent by its saved path, before the text', reachedImage, (await chat.locator('.md p').allInnerTexts()).slice(-2).join(' | '))
+  check('and only the one left in the box', reachedImage && ((await got.innerText()).match(/pasted-/g) ?? []).length === 1, reachedImage ? await got.innerText() : '')
   check('the box is empty again', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
   check('and the queued card goes once the conversation shows the message', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
@@ -675,6 +783,91 @@ try {
   await page.waitForTimeout(4000)
   const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
   check('an agent that had finished is not asked again', asks === 1, String(asks))
+
+  // The New session page takes files too: dropped on the page or pasted into its box, shown
+  // as in the chat, and given to the agent with the first message.
+  const draft = page.locator('.new-page')
+  const openDraft = async () => {
+    await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+    await draft.waitFor()
+    await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+  }
+  const dropOnDraft = () =>
+    page.evaluate((b64) => {
+      const drop = new DataTransfer()
+      drop.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'first.png', { type: 'image/png' }))
+      const target = document.querySelector('.new-page .new-scroll')
+      target.dispatchEvent(new DragEvent('dragover', { dataTransfer: drop, bubbles: true, cancelable: true }))
+      target.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }))
+    }, PNG)
+  const pasteOnDraft = () =>
+    page.evaluate((b64) => {
+      const paste = new DataTransfer()
+      paste.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], '', { type: 'image/png' }))
+      document.querySelector('.new-page textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: paste, bubbles: true, cancelable: true }))
+    }, PNG)
+  // What the stand-in agent printed it got, in the terminal shown: each "got:" up to its line's end.
+  const gotLines = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
+        .map((r) => r.textContent)
+        .join('\n')
+        .split('got: ')
+        .slice(1)
+        .map((s) => s.split('\n')[0]),
+    )
+
+  // A shell takes no files, and says so.
+  await openDraft()
+  await draft.getByRole('radio', { name: /Shell/ }).click()
+  await dropOnDraft()
+  const shellNote = draft.locator('.composer-note', { hasText: 'Files cannot be attached to a shell.' })
+  check('a shell refuses dropped files, and says so', (await shellNote.waitFor({ timeout: 3_000 }).then(() => true, () => false)) && (await draft.locator('.composer-attachments').count()) === 0)
+  await draft.getByRole('radio', { name: /Claude Code/ }).click()
+  check('and the note goes with another agent', (await shellNote.count()) === 0)
+  await page.locator('.pane', { has: draft }).getByRole('button', { name: 'Cancel' }).click()
+
+  await openDraft()
+  await dropOnDraft()
+  await pasteOnDraft()
+  const draftThumbs = draft.locator('.composer-attachments .attachment')
+  const bothShown = await page
+    .waitForFunction(() => document.querySelectorAll('.new-page .composer-attachments .attachment img').length === 2, null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  check('on the New session page, a dropped and a pasted image show as small pictures', bothShown)
+  await shot('chat-23-new-session-attachments.png')
+  await draftThumbs.nth(1).getByRole('button').click()
+  check('× takes one out', (await draftThumbs.count()) === 1)
+  await draft.getByRole('textbox').fill('Look at this')
+  await draft.getByRole('button', { name: /Start chat/ }).click()
+  // The stand-in agent prints what it got; a new session's chat waits for the agent to name its
+  // conversation, which the stand-in does not, so its terminal is read.
+  await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
+  await showAs('Terminal')
+  const firstWithImage = await page
+    .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })
+    .then(() => true, () => false)
+  check('the image goes to the agent with the first message, by its path', firstWithImage)
+  const firstGot = (await gotLines()).find((l) => l.includes('Look at this')) ?? ''
+  check('and only the one left on the page', (firstGot.match(/pasted-/g) ?? []).length === 1, firstGot)
+
+  // Started in the terminal with a file and no words, and right after pasting it, while it
+  // is still being saved: it starts once the file is in, and the agent gets the file alone.
+  await openDraft()
+  await pasteOnDraft()
+  await draft.getByRole('textbox').press('Control+Enter')
+  await page.locator('.pane .tab.on', { hasText: 'New session' }).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
+  const alone = await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
+          .map((r) => r.textContent)
+          .some((t) => /got: .*attachments[\\/]pasted-[^ ]*\.png\s*$/.test(t)),
+      null,
+      { timeout: 30_000 },
+    )
+    .then(() => true, () => false)
+  check('a file alone, pasted and started in the terminal at once, still reaches the agent', alone, JSON.stringify(await gotLines()))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

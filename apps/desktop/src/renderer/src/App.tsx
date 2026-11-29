@@ -71,6 +71,7 @@ import {
   type AppState,
   type DropSide,
   type LayoutNode,
+  type ChatAttachment,
   type Session,
   type SessionStatus,
   type VendorId,
@@ -291,11 +292,11 @@ export function App() {
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
-    onDraftStart: (session: Session, message: string, view: SessionView) => {
+    onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => {
       if (!session.cwd) return
       update((s) => startDraft(s, session.id, { message, view }))
-      // The first message goes in once the agent has started and gone quiet.
-      if (message.trim()) terminals.sendWhenReady(session.id, message)
+      // The first message, with its attached files, goes in once the agent has started and gone quiet.
+      if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
     },
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
@@ -448,7 +449,7 @@ export function App() {
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
       </div>
-      <UsageBar state={state} />
+      <UsageBar state={state} update={update} />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {overlay === 'jump' && (
         <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
@@ -464,7 +465,7 @@ type PaneProps = {
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
-  onDraftStart: (session: Session, message: string, view: SessionView) => void
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => void
   onDraftCancel: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
@@ -1457,7 +1458,7 @@ function Pane(props: {
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
-              onStart={(message, view) => props.draft.onDraftStart(session, message, view)}
+              onStart={(message, view, attachments) => props.draft.onDraftStart(session, message, view, attachments)}
             />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
