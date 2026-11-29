@@ -10,6 +10,7 @@ import { defaultTitle, renameSession, renameWorkbench, updateLayout, type AppSta
 import { cleanName, NAME_MAX } from './names.ts'
 import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
 import { permissionChoices, type LaunchOptions } from './launch.ts'
+import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
@@ -160,8 +161,8 @@ const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: '
 export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): number {
   if (session.vendor === 'shell') return 1
   const level = (id: string | undefined) => (id !== undefined ? PERMISSION_LEVELS[id] : undefined) ?? 1
-  const fallback = VENDOR_DEFAULT_PERMISSION[session.vendor]
-  return Math.min(level(session.chosenPermission ?? fallback), level(session.launch?.permission ?? fallback))
+  // None chosen (a session from before this was kept): asking first, whatever the agent's own default.
+  return Math.min(level(session.chosenPermission), level(session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]))
 }
 
 function choiceLevel(id: string): number {
@@ -187,8 +188,11 @@ export function sessionNewPermission(
     }
     return {}
   }
-  // An agent's message that starts with ! runs as a command of the shell, unasked.
-  if (request.message?.trimStart().startsWith('!')) return { error: 'oyakata: a first message starting with ! would run as a shell command without asking; start it without the !' }
+  // An agent's message that starts with ! runs as a command of the shell, unasked: looked at as it
+  // is typed, with what is dropped on the way (control characters) dropped.
+  if (request.message !== undefined && chatInput(request.message)?.trimStart().startsWith('!')) {
+    return { error: 'oyakata: a first message starting with ! would run as a shell command without asking; start it without the !' }
+  }
   const choices = permissionChoices(request.agent)
   const label = (id: string) => choices.find((c) => c.id === id)?.label ?? id
   if (request.permission) {

@@ -230,7 +230,14 @@ try {
   const got = receivedIn(helperDir)
   const deadline = Date.now() + 30_000
   while (!got().includes('Read the notes') && Date.now() < deadline) await page.waitForTimeout(300)
-  check('it was started at once, unseen, and its first message reached it', got().includes('Read the notes'), JSON.stringify(got().slice(0, 120)))
+  // Not reached: what its terminal shows says why.
+  let helperScreen = ''
+  if (!got().includes('Read the notes')) {
+    await helperTab.click()
+    helperScreen = (await terminalText()).slice(-300)
+    await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  }
+  check('it was started at once, unseen, and its first message reached it', got().includes('Read the notes'), `${JSON.stringify(got().slice(0, 120))} ${helperScreen}`)
   // A first message never goes into a selector the agent shows (Enter would answer it): it waits.
   const trustDir = join(userData, 'trust')
   mkdirSync(trustDir)
@@ -238,6 +245,9 @@ try {
   await waitForText(/Started "Asking"/)
   await page.waitForTimeout(8000)
   check('a first message waits while the agent asks to trust its folder', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
+  await page.locator('.pane .tab', { hasText: 'Asking' }).click()
+  check('and its terminal says it waits for the answer', await waitForText(/sends the first message once this is answered/), (await terminalText()).slice(-300))
+  await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // A folder that is not there is refused (and not counted).
   await run('oyakata session new --agent shell --cwd ./no-such-folder')
   check('a folder that is not there is refused', await waitForText(/the folder is not there/), (await terminalText()).slice(-300))

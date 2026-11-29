@@ -135,6 +135,8 @@ test('a session never starts one looser than itself', () => {
   assert.equal(sessionPermissionLevel({ vendor: 'claude', chosenPermission: 'auto', launch: { permission: 'bypassPermissions' } }), 3)
   assert.equal(sessionPermissionLevel({ vendor: 'claude', chosenPermission: 'bypassPermissions', launch: { permission: 'plan' } }), 0)
   assert.equal(sessionPermissionLevel({ vendor: 'claude', launch: { permission: 'bypassPermissions' } }), 1)
+  // None chosen counts as asking first, whatever the agent's own default (Codex's runs commands).
+  assert.equal(sessionPermissionLevel({ vendor: 'codex' }), 1)
   // A shell: anything may run in it, an agent started by hand among them.
   assert.equal(sessionPermissionLevel({ vendor: 'shell' }), 1)
   // Asked for: refused when looser, kept when not.
@@ -162,6 +164,8 @@ test('a session never starts one looser than itself', () => {
   assert.ok('error' in sessionNewPermission({ vendor: 'shell' }, { agent: 'claude', permission: 'bypassPermissions' }, {}))
   // An agent's first message starting with ! would run as a shell command, unasked.
   assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', message: '  !rm -rf build' }, {}))
+  // Control characters before it are dropped on the way, so they do not hide it.
+  assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', message: '\x07\x1b!rm -rf build' }, {}))
   assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'claude', message: 'Fix the test! Then report.' }, {}), { permission: 'manual' })
 })
 
@@ -173,6 +177,10 @@ test('what a person chose is kept apart from what the agent reports', () => {
   // The agent says it runs without asking now: followed, but not taken as chosen.
   state = setLaunchOptions(state, id, { permission: 'bypassPermissions' }, 'agent')
   assert.deepEqual([state.sessions[0]!.launch?.permission, state.sessions[0]!.chosenPermission], ['bypassPermissions', 'auto'])
+  assert.equal(sessionPermissionLevel(state.sessions[0]!), 3)
+  // A person changes the model from its chip, the mode carried as it is: not taken as chosen.
+  state = setLaunchOptions(state, id, { model: 'opus', permission: 'bypassPermissions' })
+  assert.deepEqual([state.sessions[0]!.launch?.model, state.sessions[0]!.chosenPermission], ['opus', 'auto'])
   assert.equal(sessionPermissionLevel(state.sessions[0]!), 3)
   // A person picks a mode from its chip: chosen.
   state = setLaunchOptions(state, id, { permission: 'acceptEdits' })

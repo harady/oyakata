@@ -488,6 +488,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.': '親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。',
   'Could not start: {error}': '起動できませんでした：{error}',
   'Oyakata could not send the first message: the agent did not get ready': 'Oyakata は最初のメッセージを送れませんでした：エージェントの準備ができませんでした',
+  'Oyakata sends the first message once this is answered': 'これに答えると、Oyakata が最初のメッセージを送ります',
 
   // Usage bar
   'No limits reported': '上限の知らせなし',

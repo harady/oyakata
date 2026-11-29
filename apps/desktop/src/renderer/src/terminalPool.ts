@@ -117,9 +117,13 @@ function wireIpc(): void {
   window.oyakata.onData((id, data) => {
     const e = entries.get(id)
     if (!e) return
-    e.term.write(data)
-    if (e.vendor === 'claude') readScreenSoon(id, e)
     const first = firstMessages.get(id)
+    // Counted again once the terminal has read it: what the agent shows (a selector) is on its
+    // screen before the first message may go.
+    e.term.write(data, () => {
+      if (first) first.lastOutputAt = Date.now()
+    })
+    if (e.vendor === 'claude') readScreenSoon(id, e)
     if (first) first.lastOutputAt = Date.now()
     if (e.statusSource === 'activity' && e.status === 'working') armQuietTimer(id, e)
   })
@@ -522,6 +526,8 @@ interface FirstMessage {
   attachments: readonly ChatAttachment[]
   lastOutputAt: number
   since: number
+  /** Said in the terminal that it waits for a selector to be answered. */
+  toldWaiting?: boolean
   timer: ReturnType<typeof setInterval>
 }
 const firstMessages = new Map<string, FirstMessage>()
@@ -584,8 +590,16 @@ export function sendWhenReady(
       }
       if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt || now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
       // A selector of the agent's own (trusting the folder, a menu) would take the message as
-      // its answer: it waits until the person has answered it.
-      if (selectorOpen(screenLines(sessionId))) return
+      // its answer: it waits until the person has answered it, however long that takes (the
+      // clock stops meanwhile), and the terminal says so once.
+      if (selectorOpen(screenLines(sessionId))) {
+        m.since = now
+        if (!m.toldWaiting) {
+          m.toldWaiting = true
+          e.term.write(`\r\n\x1b[33m[${t('Oyakata sends the first message once this is answered')}]\x1b[0m\r\n`)
+        }
+        return
+      }
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }

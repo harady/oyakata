@@ -392,10 +392,18 @@ export function App() {
     // others; taken back when no session comes of it.
     const mark = { at, by: callerId }
     recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), mark)
-    const reply = await startFromCli(request, caller, current)
-    const counted = recentStarts.indexOf(mark)
-    if (!reply.ok && counted >= 0) recentStarts.splice(counted, 1)
-    return reply
+    let started = false
+    try {
+      // An agent that has ended leaves the shell it ran in: whatever runs the command there now
+      // counts as a shell does.
+      const asCaller = terminals.statusOf(callerId) === 'exited' ? { ...caller, vendor: 'shell' as const } : caller
+      const reply = await startFromCli(request, asCaller, current)
+      started = reply.ok
+      return reply
+    } finally {
+      const counted = recentStarts.indexOf(mark)
+      if (!started && counted >= 0) recentStarts.splice(counted, 1)
+    }
   }
   /** Makes and starts the session `oyakata session new` asked for, once it may (see startFromCliRef). */
   const startFromCli = async (request: SessionNewRequest, caller: Session, current: AppState): Promise<CliReply> => {
