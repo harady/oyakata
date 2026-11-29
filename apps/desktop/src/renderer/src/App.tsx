@@ -1053,6 +1053,7 @@ function SidebarResizer(props: { width: number; onChange: (width: number) => voi
     const startWidth = props.width
     let last = startWidth
     document.body.classList.add('resizing-col')
+    terminals.holdTerminalSizes(true)
     const move = (ev: MouseEvent) => {
       last = clampSidebar(startWidth + ev.clientX - startX)
       props.onChange(last)
@@ -1061,6 +1062,7 @@ function SidebarResizer(props: { width: number; onChange: (width: number) => voi
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
       document.body.classList.remove('resizing-col')
+      terminals.holdTerminalSizes(false)
       saveSidebarWidth(last)
     }
     window.addEventListener('mousemove', move)
@@ -1095,6 +1097,7 @@ function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number)
     if (total <= 0) return
     let last = horizontal ? e.clientX : e.clientY
     document.body.classList.add(horizontal ? 'resizing-col' : 'resizing-row')
+    terminals.holdTerminalSizes(true)
     const move = (ev: MouseEvent) => {
       const pos = horizontal ? ev.clientX : ev.clientY
       if (pos === last) return
@@ -1105,6 +1108,7 @@ function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number)
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
       document.body.classList.remove('resizing-col', 'resizing-row')
+      terminals.holdTerminalSizes(false)
     }
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)
