@@ -787,6 +787,20 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   void start(options.fresh ? withoutId : session, e)
 }
 
+/**
+ * Starts the sessions again on a new session host, the one found running being of an earlier
+ * version's code: those running are started again, resuming their conversations.
+ */
+export async function renewHost(): Promise<void> {
+  const running = [...entries].filter(([, e]) => e.status !== 'not-started' && e.status !== 'exited').map(([id]) => id)
+  await window.oyakata.renewHost()
+  const sessions = sessionsSource()
+  for (const id of running) {
+    const session = sessions.find((s) => s.id === id)
+    if (session) restart(session)
+  }
+}
+
 let settingsSource: () => AppSettings | undefined = () => undefined
 /** The app's sessions, for what one's start depends on (see planLaunch). */
 let sessionsSource: () => readonly Session[] = () => []

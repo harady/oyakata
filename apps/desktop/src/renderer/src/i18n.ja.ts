@@ -80,6 +80,9 @@ export const ja: Readonly<Record<string, string>> = {
   'Running from source. Its data is kept apart from the installed app.': 'ソースから動かしている開発版です。データはインストール版とは別です。',
   'Sessions resume after the restart. Otherwise the update is installed when you quit.': '再起動しても、セッションは続きから戻ります。押さなくても、終了するときに更新が入ります。',
   'Update {version} ready · Restart': 'バージョンアップがあります（{version}）· 再起動して更新',
+  'Session host from an earlier version · Renew': '常駐が前の版のままです · 新しくする',
+  'The sessions run on in the session host of an earlier version. Renewing starts them again on the new one, resuming their conversations.':
+    'セッションは前の版の常駐で動き続けています。新しくすると、新しい常駐でセッションを起こし直し、会話は続きから再開します。',
   Settings: '設定',
   'New session': '新しいセッション',
   Workbenches: 'ワークベンチ',

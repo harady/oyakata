@@ -18,6 +18,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
 const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
 const work = join(userData, 'work')
 mkdirSync(work)
@@ -274,10 +276,10 @@ const selfLine = process.platform === 'win32' ? (tag) => `Write-Output ("${tag}=
 // driver that starts an app ends what the app started with it when it goes, the host among them,
 // which an app started from the system's menu never sees.
 let nextPort = 9400 + Math.floor(Math.random() * 400)
-const launchKeeping = async (data = keptData) => {
+const launchKeeping = async (data = keptData, extra = {}) => {
   const port = nextPort++
   const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
-    env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' },
+    env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1', ...extra },
     stdio: 'ignore',
   })
   let browser = null
@@ -352,6 +354,8 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     await page.locator('.pane .xterm').first().waitFor({ timeout: 20_000 })
     const kept = inPane(page, 0)
     check('the app started again finds the host it left', await until(() => keptInfo() === keptHost), `${keptInfo()} ${keptHost}`)
+    await page.waitForTimeout(1000)
+    check('a host of the same code shows no mark', (await page.locator('.host-other-code').count()) === 0)
     check('and draws the terminal again from what it printed', await until(async () => new RegExp(`SELF=${keptShell}=END`).test(await kept.text())), (await kept.text()).slice(-200))
     await page.waitForTimeout(1000)
     await kept.run(process.platform === 'win32' ? 'Write-Output ("AGAIN=" + $PID + " " + $kept + "=END")' : 'echo "AGAIN=$$ $kept=END"')
@@ -490,6 +494,71 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     if (alive(app.proc.pid)) spawnSync('taskkill', ['/PID', String(app.proc.pid), '/T', '/F'], { stdio: 'ignore' })
     await sleep(800)
     rmSync(promptData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
+// A host of an earlier version's code found running: its sessions run on there, with a quiet
+// mark; renewing ends it and starts them again on a new host.
+{
+  const renewData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  mkdirSync(join(renewData, 'work'))
+  writeFileSync(
+    join(renewData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_one', vendor: 'shell', cwd: join(renewData, 'work'), title: 'One', createdAt: 1 }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_one' } }],
+      activeWorkbenchId: 'wb_main',
+    }),
+  )
+  let oldHost = 0
+  let oldShell = 0
+  const earlier = await launchKeeping(renewData, { OYAKATA_HOST_FINGERPRINT: 'an-earlier-version' })
+  try {
+    const shell = inPane(earlier.page, 0)
+    await until(async () => /\S/.test(await shell.text()), 20_000)
+    await earlier.page.waitForTimeout(1500)
+    await shell.run(selfLine('SELF'))
+    await until(async () => (oldShell = Number(/SELF=(\d+)=END/.exec(await shell.text())?.[1] ?? 0)) > 0)
+    oldHost = hostOf(renewData)
+  } finally {
+    await quitKeeping(earlier)
+  }
+  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: renewData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+  let newHost = 0
+  let newShell = 0
+  try {
+    const page = await app.firstWindow({ timeout: 20_000 })
+    const mark = page.locator('.host-other-code')
+    check('a host of an earlier version’s code shows a quiet mark', await until(async () => (await mark.count()) > 0), String(oldHost))
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'host-1-earlier-version.png'), Buffer.from(png, 'base64'))
+    const shell = inPane(page, 0)
+    check('and its session runs on there meanwhile', await until(async () => new RegExp(`SELF=${oldShell}=END`).test(await shell.text())), (await shell.text()).slice(-150))
+    await mark.click()
+    check('renewing ends that host and its terminals', await until(() => !alive(oldHost) && !alive(oldShell), 15_000), `host ${oldHost} (${alive(oldHost)}) shell ${oldShell} (${alive(oldShell)})`)
+    check('and the mark goes', (await mark.count()) === 0)
+    await until(() => (newHost = hostOf(renewData)) > 0 && newHost !== oldHost, 15_000)
+    await page.waitForTimeout(1500)
+    await shell.run(selfLine('NEW'))
+    await until(async () => (newShell = Number(/NEW=(\d+)=END/.exec(await shell.text())?.[1] ?? 0)) > 0)
+    check('the session starts again on a new host', newHost > 0 && newHost !== oldHost && newShell > 0 && newShell !== oldShell, `host ${newHost} shell ${newShell}`)
+  } finally {
+    await app.close()
+    for (const pid of [oldHost, oldShell, newHost, newShell]) {
+      if (pid && alive(pid)) {
+        if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+        else process.kill(pid, 'SIGKILL')
+      }
+    }
+    await sleep(800)
+    rmSync(renewData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 

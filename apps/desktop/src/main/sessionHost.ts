@@ -25,6 +25,7 @@ import * as pty from 'node-pty'
 import type { CliReply } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
+import { hostFingerprint, ptyVersion } from '../shared/hostFingerprint'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -358,6 +359,13 @@ let hostProcess: HostProcess | null = null
 let lastHost: HostProcess | null = null
 /** After the host could not be started, the terminals run in this process. */
 let hostUnavailable = false
+/** The host found running runs other code than the host this app would start (an earlier version's). */
+let hostOfOtherCode = false
+let ownFingerprint: string | null = null
+function fingerprint(): string {
+  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion())
+  return ownFingerprint
+}
 
 /**
  * Where the host's script is and where it writes what it is (the app's data folder). With
@@ -446,6 +454,9 @@ async function findHost(): Promise<HostConnection | null> {
   if (answer.hello.protocol === HOST_PROTOCOL) {
     hostProcess = found
     lastHost = found
+    // Another version's host speaks these messages too: its sessions run on there, until the
+    // person chooses to start them again on a new one (see renewSessionHost).
+    hostOfOtherCode = !!answer.hello.fingerprint && !!fingerprint() && answer.hello.fingerprint !== fingerprint()
     return connectionOn(answer.socket, answer.hello)
   }
   answer.socket.write(messageLine({ t: 'stop' }))
@@ -571,6 +582,22 @@ export async function keepOnlySessions(ids: string[]): Promise<void> {
   const wanted = new Set(ids)
   for (const id of [...c.found.keys()]) if (!wanted.has(id)) c.found.delete(id)
   c.send({ t: 'keep-only', ids })
+}
+
+/** Whether the host the app found running runs other code than its own (an earlier version's). */
+export async function sessionHostOfOtherCode(): Promise<boolean> {
+  const c = await host()
+  return !!c && hostOfOtherCode
+}
+
+/**
+ * Ends the host the app found running, of other code than its own, with all its terminals, so its
+ * sessions start again on a new host (the page starts them again, resuming their conversations).
+ */
+export async function renewSessionHost(): Promise<void> {
+  await stopSessionHostAndWait(5000)
+  hostOfOtherCode = false
+  hostUnavailable = process.env.OYAKATA_SESSION_HOST === '0'
 }
 
 /** Whether the host's process is still there (asked to stop, it takes a moment to end). */

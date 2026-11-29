@@ -80,6 +80,8 @@ import {
   keepOnlySessions,
   leaveSessionHost,
   prepareSessionHost,
+  renewSessionHost,
+  sessionHostOfOtherCode,
   sessionHostRunning,
   setHostHookHandlers,
   spawnTerminal,
@@ -754,6 +756,8 @@ function registerIpc(): void {
     return started
   })
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? adoptable(sessionId) : false))
+  ipcMain.handle('host:other-code', () => sessionHostOfOtherCode())
+  ipcMain.handle('host:renew', () => renewSessionHost())
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
   })

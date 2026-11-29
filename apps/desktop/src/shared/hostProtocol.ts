@@ -76,7 +76,8 @@ export type ToHost =
 
 /** From the host to the app. */
 export type FromHost =
-  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks }
+  /** `fingerprint`: the mark of the code it runs (see hostFingerprint.ts). */
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */

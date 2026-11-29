@@ -26,6 +26,7 @@ import * as pty from 'node-pty'
 import { readAgentEndedMark, type CliReply } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 import { startHookServer, type HookKeys } from './hookServer'
+import { hostFingerprint, ptyVersion } from '../shared/hostFingerprint'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -68,6 +69,9 @@ interface Running {
 }
 
 const infoFile = join(dataDir, HOST_INFO_FILE)
+/** The mark of the code this host runs; tests may give one (an earlier version's, say). */
+const fingerprint = process.env.OYAKATA_HOST_FINGERPRINT || hostFingerprint(__filename, ptyVersion())
+delete process.env.OYAKATA_HOST_FINGERPRINT
 const terminals = new Map<string, Running>()
 let client: Socket | null = null
 /**
@@ -283,7 +287,7 @@ function handle(socket: Socket, raw: unknown): void {
     const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, ...(hooks ? { hooks } : {}) })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, ...(hooks ? { hooks } : {}) })
     return
   }
   switch (m.t) {
