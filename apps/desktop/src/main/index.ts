@@ -88,8 +88,9 @@ const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
-/** Notifications on screen, kept so they are not collected before they are clicked. */
+/** Notifications shown lately, kept so they can be clicked (on screen or in the notification center). */
 const shownNotifications = new Set<Notification>()
+const KEPT_NOTIFICATIONS = 50
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
@@ -451,9 +452,10 @@ function registerIpc(): void {
     }
     if (!Notification.isSupported()) return
     const notification = new Notification({ title, body })
-    // Kept until it goes, or it may be collected before it is clicked.
+    // Kept, or it may be collected before it is clicked. A notification that left the screen is in
+    // the notification center and can still be clicked there, so the last few are all kept.
     shownNotifications.add(notification)
-    notification.on('close', () => shownNotifications.delete(notification))
+    if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value!)
     notification.on('click', () => {
       shownNotifications.delete(notification)
       if (!mainWindow) return

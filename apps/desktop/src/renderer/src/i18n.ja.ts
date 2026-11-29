@@ -158,8 +158,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{agent} finished': '{agent} が終わりました',
   '{agent} needs you': '{agent} が返事を待っています',
   'In {folder}': '{folder} で',
-  'Waiting for your answer, in {folder}': '{folder} で、あなたの返事を待っています',
-  Pinned: '固定',
+  Pinned: '固定中',
   Archived: 'アーカイブ',
   'Archived ({n})': 'アーカイブ（{n}）',
   'Click to bring it back and show it': '押すと一覧に戻して開きます',
@@ -180,6 +179,8 @@ export const ja: Readonly<Record<string, string>> = {
   'When an agent needs you': 'エージェントが返事を待っているとき',
   'Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.':
     '親方を前に出して見ているセッションは通知しません。未読のセッションは太字になり、タスクバーにその数が出ます。',
+  'Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the Dock.':
+    '親方を前に出して見ているセッションは通知しません。未読のセッションは太字になり、Dock にその数が出ます。',
   'Close tabs to the left': '左のタブをまとめて閉じる',
   'Close tabs to the right': '右のタブをまとめて閉じる',
   Close: '閉じる',

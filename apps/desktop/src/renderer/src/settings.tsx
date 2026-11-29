@@ -197,7 +197,11 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           </label>
         </div>
       </div>
-      <p className="hint setting-note">{t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.')}</p>
+      <p className="hint setting-note">
+        {window.oyakata.platform === 'darwin'
+          ? t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the Dock.')
+          : t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.')}
+      </p>
       <KeepAwakeSetting settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
     </>

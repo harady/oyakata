@@ -445,7 +445,8 @@ export function parseState(raw: unknown): AppState | null {
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     return out
   })
-  const ids = new Set(sessions.map((x) => x.id))
+  // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
+  const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
   const workbenches = (s.workbenches as { id: string; name: string; layout: unknown }[]).map((w) => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
     return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids) }

@@ -168,9 +168,6 @@ function countBadge(count: number): string | null {
   return canvas.toDataURL('image/png')
 }
 
-/** Statuses in which putting a session away would cut it off in the middle of something. */
-const BUSY_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval']
-
 /** Statuses that mean the session just did something. */
 const ACTIVE_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
 
@@ -484,10 +481,12 @@ export function App() {
     window.oyakata.notify({
       sessionId: id,
       title: `${session.title} - ${reason === 'finished' ? t('{agent} finished', { agent }) : t('{agent} needs you', { agent })}`,
-      body: reason === 'finished' ? t('In {folder}', { folder: folderName(session.cwd) }) : t('Waiting for your answer, in {folder}', { folder: folderName(session.cwd) }),
+      body: t('In {folder}', { folder: folderName(session.cwd) }),
     })
   }
   showSessionRef.current = (id) => {
+    // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
+    if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
     const session = state.sessions.find((s) => s.id === id)
     if (!session) return
@@ -581,7 +580,7 @@ export function App() {
             update((s) => removeSession(s, id))
           }}
           onArchive={(id) => {
-            const working = BUSY_STATUSES.includes(statuses[id] ?? terminals.statusOf(id))
+            const working = terminals.mayBeWorking(id)
             const title = state.sessions.find((s) => s.id === id)?.title ?? ''
             if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title }))) return
             terminals.dispose(id)
@@ -1124,8 +1123,9 @@ function Sidebar(props: {
                                 aria-label={t('Session name')}
                                 onFocus={(e) => e.currentTarget.select()}
                                 onBlur={(e) => {
-                                  const title = e.currentTarget.value
-                                  props.update((st) => renameSession(st, s.id, title, Date.now()))
+                                  const title = e.currentTarget.value.trim()
+                                  // Unchanged, nothing is saved (the name is not marked as chosen now).
+                                  if (title && title !== s.title) props.update((st) => renameSession(st, s.id, title, Date.now()))
                                   setRenaming(null)
                                 }}
                                 onKeyDown={(e) => {

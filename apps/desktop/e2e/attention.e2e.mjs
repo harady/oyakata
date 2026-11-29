@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +29,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const agent = join(userData, 'stand-in-claude.mjs')
 writeFileSync(
   agent,
-  `import { existsSync, readFileSync, rmSync } from 'node:fs'
+  `import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) {
   console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
@@ -57,8 +57,11 @@ setInterval(() => {
     void hook('UserPromptSubmit')
     setTimeout(() => void hook('Notification', { notification_type: 'permission_prompt' }), 400)
   }
+  // A turn that goes on (until the agent is stopped).
+  if (what === 'busy') void hook('UserPromptSubmit')
 }, 150)
-process.stdin.resume()
+// What the app types to it, kept to see whether it was asked to continue.
+process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
 `,
 )
 const cueDir = join(userData, 'cues')
@@ -74,8 +77,12 @@ writeFileSync(
       claude('s_main', 'Main work', 1),
       claude('s_other', 'Other work', 2),
       { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 3, lastActiveAt: 90 },
+      { id: 's_docs', vendor: 'shell', cwd: repo, title: 'Docs shell', createdAt: 4, lastActiveAt: 80 },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_other', 's_shell'] } }],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_other', 's_shell'] } },
+      { id: 'wb_docs', name: 'Docs', layout: { kind: 'pane', id: 'p_docs', sessionId: 's_docs' } },
+    ],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${agent}'` } },
   }),
@@ -93,20 +100,37 @@ const until = async (page, fn, timeout = 8000) => {
   return false
 }
 
-const app = await electron.launch({
-  executablePath: electronPath,
-  args: [appDir],
-  env: {
-    ...process.env,
-    OYAKATA_USER_DATA: userData,
-    OYAKATA_HIDDEN: '1',
-    OYAKATA_LANGUAGE: 'en',
-    CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
-    CODEX_HOME: join(userData, 'codex-home'),
-    OYAKATA_E2E_CUE_DIR: cueDir.replace(/\\/g, '/'),
-  },
-})
-const page = await app.firstWindow()
+const launch = () =>
+  electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: {
+      ...process.env,
+      OYAKATA_USER_DATA: userData,
+      OYAKATA_HIDDEN: '1',
+      OYAKATA_LANGUAGE: 'en',
+      CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+      CODEX_HOME: join(userData, 'codex-home'),
+      OYAKATA_E2E_CUE_DIR: cueDir.replace(/\\/g, '/'),
+    },
+  })
+let app = await launch()
+let page = await app.firstWindow()
+// Questions the app asks (confirm), answered yes and kept to check their words.
+const dialogs = []
+const answerDialogs = (p) =>
+  p.on('dialog', (d) => {
+    dialogs.push(d.message())
+    void d.accept()
+  })
+answerDialogs(page)
+const workingSessions = () => {
+  try {
+    return JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
+  } catch {
+    return []
+  }
+}
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -207,6 +231,45 @@ try {
   await page.locator('.project.archived .session', { hasText: 'Renamed shell' }).click()
   check('clicking an archived session brings it back and shows it', await until(page, async () => !sessionOf('s_shell').archived && (saved().workbenches[0].layout.tabs ?? []).includes('s_shell')))
   check('and the archived group goes', (await page.locator('.project.archived').count()) === 0)
+
+  // A notification of a session archived since brings it back and shows it.
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Archive' }).click()
+  await until(page, async () => sessionOf('s_shell').archived === true)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 's_shell'))
+  check('a notification of an archived session brings it back and shows it', await until(page, async () => !sessionOf('s_shell').archived && saved().workbenches[0].layout.sessionId === 's_shell'))
+
+  // A notification shows its session in the workbench that holds it.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 's_docs'))
+  check('a notification switches to the workbench holding its session', await until(page, async () => saved().activeWorkbenchId === 'wb_docs'))
+  await page.locator('.workbench', { hasText: 'Main' }).click()
+
+  // Archiving a working session asks, and it is not continued at the next start.
+  await tab('Other work').click()
+  cue('s_other', 'busy')
+  check('a working session is noted as working', await until(page, async () => workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
+  dialogs.length = 0
+  menu = await openMenu('Other work')
+  await menu.locator('.menu-item', { hasText: 'Archive' }).click()
+  check('archiving it asks first', await until(page, async () => dialogs.some((m) => m.includes('is working'))), dialogs.join(' | '))
+  check('archived, it is no longer noted as working', await until(page, async () => sessionOf('s_other').archived === true && !workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
+  // A real restart: closed and started again on the same data.
+  await page.waitForTimeout(800)
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  answerDialogs(page)
+  await page.waitForSelector('.pane')
+  // The archive group remembers whether it was open.
+  await page.locator('.project.archived').waitFor({ timeout: 5000 })
+  if ((await page.locator('.project.archived .session').count()) === 0) await page.locator('.project.archived .project-toggle').click()
+  rmSync(join(cueDir, 's_other.typed'), { force: true })
+  await page.locator('.project.archived .session', { hasText: 'Other work' }).click()
+  check('brought back after a restart, it starts', await until(page, async () => !sessionOf('s_other').archived && saved().workbenches[0].layout.sessionId === 's_other'))
+  check('reading as not started, not working', await until(page, async () => !(await row('Other work').innerText()).includes('Working')), await row('Other work').innerText())
+  await page.waitForTimeout(6000)
+  const typed = existsSync(join(cueDir, 's_other.typed')) ? readFileSync(join(cueDir, 's_other.typed'), 'utf8') : ''
+  check('and is not asked to continue the work that was stopped', !typed.includes('continue'), JSON.stringify(typed.slice(0, 120)))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

@@ -53,6 +53,14 @@ test('unread is counted for the taskbar, and archiving puts a session away from 
   assert.deepEqual(listedSessions(unarchiveSession(state, 'b').sessions).listed.map((s) => s.id), ['a', 'b', 'c'])
 })
 
+test('an archived session is in no workbench, even one an older version put it back in', () => {
+  const saved = JSON.parse(JSON.stringify(stateWith(session('a', 1), session('b', 2, { archived: true }))))
+  const state = parseState(saved)!
+  const layout = state.workbenches[0]!.layout as { sessionId: string | null; tabs?: string[] }
+  assert.deepEqual([layout.sessionId, layout.tabs], ['a', undefined])
+  assert.equal(state.sessions.find((s) => s.id === 'b')?.archived, true)
+})
+
 test('the flags are kept across a restart, and only as true', () => {
   const saved = JSON.parse(JSON.stringify(setSessionPinned(setSessionUnread(stateWith(session('a', 1), session('b', 2, { archived: true })), 'a', true), 'a', true)))
   saved.sessions[1].pinned = 'yes'
