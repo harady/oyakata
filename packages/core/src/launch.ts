@@ -257,6 +257,11 @@ export function cleanLaunchOptions(raw: unknown): LaunchOptions | undefined {
  * quoted for its shell. A permission ID the vendor does not know passes nothing.
  */
 export function launchOptionArgs(vendor: VendorId, options: LaunchOptions | undefined, platform: string): string[] {
+  return launchOptionArgv(vendor, options).map((a) => (a.startsWith('-') ? a : quoteShellArg(a, platform)))
+}
+
+/** The same arguments unquoted, for a process started without a shell. */
+export function launchOptionArgv(vendor: VendorId, options: LaunchOptions | undefined): string[] {
   const spec = LAUNCH_SPECS[vendor]
   const clean = cleanLaunchOptions(options)
   if (!spec || !clean) return []
@@ -265,7 +270,7 @@ export function launchOptionArgs(vendor: VendorId, options: LaunchOptions | unde
   if (clean.effort) args.push(...spec.effortArgs(clean.effort))
   const permission = permissionChoice(vendor, clean)
   if (permission) args.push(...permission.args)
-  return args.map((a) => (a.startsWith('-') ? a : quoteShellArg(a, platform)))
+  return args
 }
 
 /**

@@ -24,7 +24,7 @@ If a task needs context that is private, keep it out of the repository and descr
 - Write code, comments, documentation and commit messages in English.
 - Keep commits small and explain *why* in the message.
 - Stage specific paths. Never use `git add -A`.
-- Run official vendor CLIs. Never resell tokens, proxy vendor APIs, or pass a claude.ai subscription login through the Claude Agent SDK.
+- Run official vendor CLIs, unmodified, as the user installed and signed in to them. Never handle their sign-in, read or pass their tokens, resell tokens, or proxy vendor APIs. See "Claude and the Agent SDK" in [docs/requirements.md](docs/requirements.md).
 - Prefer familiar, established interactions over inventing new ones.
 - When borrowing code from other MIT-licensed projects, keep their copyright notice and record the source in `THIRD-PARTY-NOTICES.md`.
 

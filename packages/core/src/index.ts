@@ -31,7 +31,13 @@ export type VendorId =
 
 export interface Vendor {
   id: VendorId
+  /** The agent's name, as lists, tabs and the chat show it. */
   label: string
+  /**
+   * The program's own name, where the CLI itself is meant: installing it, signing in, its own
+   * settings. Unset when it is the same as the label.
+   */
+  program?: string
   /** Command started in the session's folder. Empty means a plain shell. */
   command: string
   /**
@@ -42,7 +48,9 @@ export interface Vendor {
 }
 
 export const VENDORS: readonly Vendor[] = [
-  { id: 'claude', label: 'Claude Code', command: 'claude' },
+  // Shown as Claude in either way it runs (a terminal, or chat only through the Agent SDK's
+  // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
+  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude' },
   { id: 'codex', label: 'Codex', command: 'codex' },
   { id: 'grok', label: 'Grok Build', command: 'grok' },
   { id: 'antigravity', label: 'Antigravity', command: 'agy' },
@@ -67,6 +75,12 @@ export const VENDORS: readonly Vendor[] = [
 
 export function vendorById(id: VendorId): Vendor {
   return VENDORS.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1]!
+}
+
+/** The vendor's program by its own name (see `Vendor.program`). */
+export function vendorProgram(id: VendorId): string {
+  const vendor = vendorById(id)
+  return vendor.program ?? vendor.label
 }
 
 export interface Session {
@@ -129,6 +143,7 @@ export * from './chat.ts'
 export * from './codexChat.ts'
 export * from './approval.ts'
 export * from './claudeHooks.ts'
+export * from './claudeStream.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './resume.ts'

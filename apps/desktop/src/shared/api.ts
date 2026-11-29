@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -252,6 +252,10 @@ export interface OyakataApi {
   answerApproval(id: string, answer: ApprovalAnswer): Promise<boolean>
   /** The prompt was declined in the terminal (Escape): stop holding it. */
   releaseApprovals(sessionId: string): void
+  /** A permission prompt was answered from the page: the session's status goes on from it. */
+  approvalAnswered(sessionId: string): void
+  /** A hook that names no session (Grok Build's shared one), matched to this session by the page. */
+  statusHook(sessionId: string, event: AgentEvent): void
   /** The sessions shown as a chat now; Codex's questions are held only for these. */
   setChatsShown(sessionIds: string[]): void
   onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
@@ -272,6 +276,8 @@ export interface OyakataApi {
   stopProcess(sessionId: string): Promise<void>
   onData(listener: (sessionId: string, data: string) => void): () => void
   onExit(listener: (sessionId: string, exitCode: number) => void): () => void
+  /** A session's status, as where its process runs keeps it, on each change. */
+  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void
