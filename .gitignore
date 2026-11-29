@@ -1,6 +1,8 @@
 node_modules/
 dist/
 out/
+# The session host's runtime, made by apps/desktop/scripts/host-runtime.cjs.
+host-runtime/
 build/
 release/
 *.log
