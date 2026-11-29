@@ -1,9 +1,8 @@
-// What a session's branch has changed: a "+N −M" chip in its pane's header, and a frame at the
-// pane's right with the files in two groups (not committed yet, committed on the branch) whose
-// diffs open in place. The list and the diffs are one piece (ChangesView), so it can be shown
-// elsewhere too; the frame only holds it.
+// What a session's folder has changed: a "+N −M" chip in its pane's header, and the files in two
+// groups (not committed yet, committed on the branch) whose diffs open in place (ChangesView),
+// shown in the right sidebar (rightSidebar.tsx).
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
 import { DiffView } from './chat'
 import { t } from './i18n'
@@ -69,57 +68,34 @@ function useLookAgain(folder: string, trigger: unknown): void {
   }, [folder])
 }
 
-// ---- Which sessions have their changes shown -------------------------------------------------
-
-const open = new Set<string>()
-const openListeners = new Set<() => void>()
-
-/** Shows or hides a session's changes. */
-export function toggleChanges(sessionId: string): void {
-  if (open.has(sessionId)) open.delete(sessionId)
-  else open.add(sessionId)
-  for (const l of openListeners) l()
-}
-
-export function useChangesOpen(sessionId: string): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      openListeners.add(l)
-      return () => openListeners.delete(l)
-    },
-    () => open.has(sessionId),
-  )
-}
-
 // ---- The pieces --------------------------------------------------------------------------------
 
-/** The lines the branch has changed, in the pane's header; none when nothing changed. Opens the changes. */
-export function ChangesChip(props: { sessionId: string; folder: string; trigger: unknown }) {
+/**
+ * The lines the folder has changed, in the pane's header; none when nothing changed. Shows the
+ * changes in the right sidebar, or hides them when they were shown (`shown`, as it was before
+ * the press: pressing it also makes its pane the one in use, which the sidebar follows).
+ */
+export function ChangesChip(props: { folder: string; trigger: unknown; shown: boolean; onClick: (wasShown: boolean) => void }) {
   const changes = useChanges(props.folder)
-  const shown = useChangesOpen(props.sessionId)
   useLookAgain(props.folder, props.trigger)
+  const wasShown = useRef<boolean | null>(null)
   const totals = changeTotals(changes)
   if (!totals.files) return null
   const label = t('{files} files changed: {added} lines added, {removed} removed', { files: totals.files, added: totals.added, removed: totals.removed })
   return (
-    <button className="mini changes-chip" aria-pressed={shown} aria-label={label} title={`${label} (Ctrl+Shift+D)`} onClick={() => toggleChanges(props.sessionId)}>
+    <button
+      className="mini changes-chip"
+      aria-pressed={props.shown}
+      aria-label={label}
+      title={`${label} (Ctrl+Shift+D)`}
+      onMouseDown={() => (wasShown.current = props.shown)}
+      onClick={() => {
+        props.onClick(wasShown.current ?? props.shown)
+        wasShown.current = null
+      }}
+    >
       <span className="add">+{totals.added}</span> <span className="del">−{totals.removed}</span>
     </button>
-  )
-}
-
-/** The frame at a pane's right that holds a session's changes. */
-export function ChangesFrame(props: { sessionId: string; folder: string; trigger: unknown }) {
-  return (
-    <aside className="changes-frame" aria-label={t('Changes')}>
-      <header className="changes-head">
-        <span>{t('Changes')}</span>
-        <button className="mini" aria-label={t('Close')} title={t('Close (Ctrl+Shift+D)')} onClick={() => toggleChanges(props.sessionId)}>
-          ×
-        </button>
-      </header>
-      <ChangesView folder={props.folder} trigger={props.trigger} />
-    </aside>
   )
 }
 
