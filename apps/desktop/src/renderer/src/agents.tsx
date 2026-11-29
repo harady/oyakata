@@ -206,6 +206,17 @@ export function SessionOptionsChips(props: {
   const modelId = launch.model ?? defaults?.model
   const effort = launch.effort ?? defaultEffort(findModel(models, modelId), defaults)?.effort
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
+  // A shortcut asks for one of the menus (see OPEN_CHIP_EVENT).
+  const [request, setRequest] = useState<{ which: string; n: number }>({ which: '', n: 0 })
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ sessionId: string; which: string }>).detail
+      if (detail?.sessionId === session.id) setRequest((r) => ({ which: detail.which, n: r.n + 1 }))
+    }
+    window.addEventListener(OPEN_CHIP_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_CHIP_EVENT, onOpen)
+  }, [session.id])
+  const modelRequest = request.which === 'model' || request.which === 'effort' ? request.n : 0
   return (
     <>
       <ChipMenu
@@ -213,8 +224,11 @@ export function SessionOptionsChips(props: {
         label={[modelId ? modelName(models, modelId) : t('Default model'), effort].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
         onOpen={reread}
+        openRequest={modelRequest}
       >
-        {(close) => <ModelMenu session={session} check={check} running={running} apply={apply} close={close} />}
+        {(close, byKeys) => (
+          <ModelMenu session={session} check={check} running={running} apply={apply} close={close} startWithEffort={byKeys && request.which === 'effort'} />
+        )}
       </ChipMenu>
       {permissions.length > 0 && (
         <ChipMenu
@@ -222,6 +236,7 @@ export function SessionOptionsChips(props: {
           label={permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
           title={t('Permission mode')}
           onOpen={reread}
+          openRequest={request.which === 'permission' ? request.n : 0}
         >
           {(close) => (
             <MenuList>
@@ -249,47 +264,113 @@ export function SessionOptionsChips(props: {
   )
 }
 
+/**
+ * Asks a session's chips to open a menu, as their shortcuts do (Ctrl+Shift+I, E and M):
+ * a window event with `{ sessionId, which }`, where which is model, effort or permission.
+ */
+export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
+
 /** A chip that opens a menu above itself, aligned to its right edge. Escape or a click outside closes it. */
-function ChipMenu(props: { className: string; label: string; title: string; onOpen?: () => void; children: (close: () => void) => ReactNode }) {
-  const [at, setAt] = useState<{ right: number; bottom: number } | null>(null)
+function ChipMenu(props: {
+  className: string
+  label: string
+  title: string
+  onOpen?: () => void
+  /** Opens the menu each time it changes (a shortcut asked for it); 0 does nothing. */
+  openRequest?: number
+  /** `byKeys`: this time the menu was opened by its shortcut. */
+  children: (close: () => void, byKeys: boolean) => ReactNode
+}) {
+  const [at, setAt] = useState<{ right: number; bottom: number; byKeys: boolean } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setAt(null), [])
+  const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  // Where the keyboard was before a shortcut opened the menu, to give it back on closing.
+  const back = useRef<HTMLElement | null>(null)
+  const close = useCallback(() => {
+    setAt(null)
+    const el = back.current
+    back.current = null
+    if (el?.isConnected) setTimeout(() => el.focus(), 0)
+  }, [])
+  const open = (byKeys: boolean) => {
+    const r = button.current?.getBoundingClientRect()
+    if (!r) return
+    back.current = byKeys && document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setAt({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys })
+    // The agent's settings may have changed since; read them again.
+    props.onOpen?.()
+  }
+  useEffect(() => {
+    if (props.openRequest) open(true)
+    // Only a new request opens it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.openRequest])
+  // Opened by keys: the keyboard moves into the menu, onto the current choice.
+  useEffect(() => {
+    if (!at?.byKeys) return
+    const list = menu.current?.querySelector('.submenu') ?? menu.current
+    const item = list?.querySelector<HTMLElement>('.menu-item[aria-checked="true"]') ?? list?.querySelector<HTMLElement>('.menu-item')
+    item?.focus()
+  }, [at])
   useEffect(() => {
     if (!at) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    // Capture phase, and kept from going further: Esc must close the menu, not reach a terminal and stop the agent.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+    }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close()
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     // Capture phase: the chips stop mousedown from reaching the pane, which would also hide it from here.
     window.addEventListener('mousedown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
   }, [at, close])
   return (
     <div className="chip-wrap" ref={ref} onMouseDown={(e) => e.stopPropagation()}>
       <button
+        ref={button}
         className={`options-chip ${props.className}`}
         title={props.title}
         aria-haspopup="menu"
         aria-expanded={at !== null}
-        onClick={(e) => {
-          if (at) return close()
-          const r = e.currentTarget.getBoundingClientRect()
-          setAt({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4 })
-          // The agent's settings may have changed since; read them again.
-          props.onOpen?.()
-        }}
+        onClick={() => (at ? close() : open(false))}
       >
         {props.label}
       </button>
       {at && (
-        <div className="options-menu" role="menu" aria-label={props.title} style={{ right: at.right, bottom: at.bottom }}>
-          {props.children(close)}
+        <div
+          className="options-menu"
+          role="menu"
+          aria-label={props.title}
+          style={{ right: at.right, bottom: at.bottom }}
+          ref={menu}
+          onKeyDown={(e) => moveInMenu(e.nativeEvent)}
+        >
+          {props.children(close, at.byKeys)}
         </div>
       )}
     </div>
   )
+}
+
+/** Up and down arrows move between the items of the menu (or submenu) that has the keyboard. */
+export function moveInMenu(e: KeyboardEvent): void {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const list = current?.closest('[role="menu"]')
+  if (!list) return
+  const items = [...list.querySelectorAll<HTMLElement>('.menu-item')].filter((i) => i.closest('[role="menu"]') === list)
+  if (!items.length) return
+  e.preventDefault()
+  const i = items.indexOf(current!)
+  const down = e.key === 'ArrowDown'
+  items[i < 0 ? (down ? 0 : items.length - 1) : (i + (down ? 1 : items.length - 1)) % items.length]?.focus()
 }
 
 export function MenuList(props: { children: ReactNode }) {
@@ -358,11 +439,13 @@ function ModelMenu(props: {
   running: boolean
   apply: (next: LaunchOptions) => boolean
   close: () => void
+  /** Opens with the effort list showing (its shortcut, Ctrl+Shift+E). */
+  startWithEffort?: boolean
 }) {
   const { session, check, apply, close } = props
   const launch = session.launch ?? {}
   const agent = vendorById(session.vendor).label
-  const [sub, setSub] = useState<'effort' | 'other' | null>(null)
+  const [sub, setSub] = useState<'effort' | 'other' | null>(props.startWithEffort ? 'effort' : null)
   const [custom, setCustom] = useState('')
   const all = check?.models ?? []
   const models = all.filter((m) => !m.more)

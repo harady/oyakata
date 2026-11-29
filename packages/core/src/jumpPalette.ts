@@ -1,0 +1,74 @@
+// The jump palette: a search over every session, to show one in a keystroke.
+// With nothing typed it lists the few sessions most worth going to: those
+// waiting on the user first, then those done, then those working, then idle.
+
+import { vendorById, type AppState, type Session } from './index.ts'
+import { sessionsInLayout } from './layout.ts'
+import type { SessionStatus } from './status.ts'
+
+export interface JumpItem {
+  session: Session
+  status: SessionStatus
+  /** The workbench showing it, or null when no workbench does. */
+  workbenchId: string | null
+  workbenchName: string | null
+}
+
+/** How many sessions the palette lists before anything is typed. */
+export const RECENT_JUMPS = 6
+
+/** Lower comes first: what needs the user, then what is done, then what works, then the rest. */
+function urgency(status: SessionStatus): number {
+  if (status === 'needs-approval') return 0
+  if (status === 'waiting' || status === 'quiet') return 1
+  if (status === 'working') return 2
+  if (status === 'running') return 3
+  return 4
+}
+
+function folderName(path: string): string {
+  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path
+}
+
+/**
+ * The palette's rows. Nothing typed: up to RECENT_JUMPS sessions by urgency,
+ * then by last activity, leaving out the one being looked at unless it
+ * needs the user or is done. Something typed: every session whose title,
+ * agent or folder has it, title matches first, then by last activity.
+ */
+export function jumpItems(
+  state: AppState,
+  statusOf: (sessionId: string) => SessionStatus,
+  query: string,
+  currentSessionId: string | null,
+): JumpItem[] {
+  const where = new Map<string, { id: string; name: string }>()
+  // The active workbench first, so a session shown in several is reached where the user is.
+  const workbenches = [...state.workbenches].sort((a, b) => Number(b.id === state.activeWorkbenchId) - Number(a.id === state.activeWorkbenchId))
+  for (const wb of workbenches) for (const id of sessionsInLayout(wb.layout)) if (!where.has(id)) where.set(id, { id: wb.id, name: wb.name })
+  const items = state.sessions
+    .filter((s) => !s.draft)
+    .map((session) => {
+      const wb = where.get(session.id)
+      return { session, status: statusOf(session.id), workbenchId: wb?.id ?? null, workbenchName: wb?.name ?? null }
+    })
+  const recent = (a: JumpItem, b: JumpItem) => (b.session.lastActiveAt ?? b.session.createdAt) - (a.session.lastActiveAt ?? a.session.createdAt)
+  const q = query.trim().toLowerCase()
+  if (!q) {
+    return items
+      .filter((i) => i.session.id !== currentSessionId || urgency(i.status) <= 1)
+      .sort((a, b) => urgency(a.status) - urgency(b.status) || recent(a, b))
+      .slice(0, RECENT_JUMPS)
+  }
+  const score = (i: JumpItem) => {
+    if (i.session.title.toLowerCase().includes(q)) return 0
+    if (vendorById(i.session.vendor).label.toLowerCase().includes(q)) return 1
+    if (folderName(i.session.cwd).toLowerCase().includes(q)) return 1
+    return -1
+  }
+  return items
+    .map((i) => ({ i, s: score(i) }))
+    .filter((x) => x.s >= 0)
+    .sort((a, b) => a.s - b.s || recent(a.i, b.i))
+    .map((x) => x.i)
+}
