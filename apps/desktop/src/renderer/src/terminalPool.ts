@@ -24,7 +24,7 @@ import {
   type ChatAttachment,
   type KeyStep,
   conversationIdFromHook,
-  nextStatus,
+  nextStatusState,
   planLaunch,
   vendorCommand,
   type AppSettings,
@@ -52,6 +52,8 @@ interface Entry {
   opened: boolean
   statusSource: StatusSource
   quietTimer: ReturnType<typeof setTimeout> | null
+  /** What the status was before a subagent asked for a permission (see core's nextStatusState). */
+  beforeSubagentAsked: SessionStatus | undefined
   /** Counts every status change, so a sender can tell whether anything happened since. */
   changes: number
 }
@@ -271,7 +273,9 @@ export function approvalAnswered(id: string): void {
 function apply(id: string, event: StatusEvent): void {
   const e = entries.get(id)
   if (!e) return
-  const next = nextStatus(e.status, event)
+  const state = nextStatusState({ status: e.status, beforeSubagentAsked: e.beforeSubagentAsked }, event)
+  e.beforeSubagentAsked = state.beforeSubagentAsked
+  const next = state.status
   if (next !== e.status) {
     setStatus(id, next)
     noteWorking(id, next)
@@ -415,7 +419,7 @@ function ensure(session: Session): Entry {
     },
     true,
   )
-  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0 }
+  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0, beforeSubagentAsked: undefined }
   entries.set(session.id, e)
   return e
 }

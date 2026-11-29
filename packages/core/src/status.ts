@@ -134,6 +134,32 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
   }
 }
 
+/**
+ * A session's status, and what it was before a subagent asked for a permission: once that is
+ * answered (the subagent's tool runs, or the app's card is answered), the session goes back to
+ * it. A subagent in the background may ask after the session's turn ended, and no turn end
+ * follows to put the session back.
+ */
+export interface StatusState {
+  status: SessionStatus
+  beforeSubagentAsked?: SessionStatus
+}
+
+export function nextStatusState(state: StatusState, event: StatusEvent): StatusState {
+  const before = state.beforeSubagentAsked
+  if (event.kind === 'hook' && event.hook.agentId) {
+    const { name } = event.hook
+    if (name === 'PermissionRequest') {
+      const status = nextStatus(state.status, event)
+      return status === 'needs-approval' ? { status, beforeSubagentAsked: before ?? state.status } : { status }
+    }
+    if (before && (name === 'PostToolUse' || name === 'PostToolUseFailure')) return { status: before }
+  }
+  if (before && event.kind === 'approval-answered' && state.status === 'needs-approval') return { status: before }
+  const status = nextStatus(state.status, event)
+  return before && status === 'needs-approval' ? { status, beforeSubagentAsked: before } : { status }
+}
+
 /** Statuses that ask the user to do something. */
 export function needsAttention(status: SessionStatus): boolean {
   return status === 'needs-approval' || status === 'waiting' || status === 'quiet'
