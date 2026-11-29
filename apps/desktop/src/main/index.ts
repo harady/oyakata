@@ -40,6 +40,7 @@ import {
   CLI_SESSION_VAR,
   CLI_URL_VAR,
   CLI_RUNTIME_VAR,
+  CLI_AGENT_ENDED_VAR,
   type ClaudePeer,
   type ApprovalAnswer,
   type VendorId,
@@ -137,13 +138,14 @@ function sessionPath(path: unknown, cwd: unknown): string | null {
  */
 function shellFor(command: string, chosen?: { file: string; args: string[] }): { file: string; args: string[] } {
   if (!command && chosen?.file) return { file: chosen.file, args: chosen.args }
+  // The shell stays open when the agent ends, marked as no longer the agent's (CLI_AGENT_ENDED_VAR).
   if (process.platform === 'win32') {
     const args = ['-NoLogo']
-    if (command) args.push('-NoExit', '-Command', command)
+    if (command) args.push('-NoExit', '-Command', `${command}; $env:${CLI_AGENT_ENDED_VAR} = '1'`)
     return { file: 'powershell.exe', args }
   }
   const sh = process.env.SHELL || '/bin/bash'
-  return command ? { file: sh, args: ['-l', '-c', `${command}; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+  return command ? { file: sh, args: ['-l', '-c', `${command}; export ${CLI_AGENT_ENDED_VAR}=1; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
 }
 
 /** Per-session settings files for agent hooks. Recreated on every launch. */

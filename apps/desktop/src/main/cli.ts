@@ -44,11 +44,13 @@ export function handleCli(
   isSession: (sessionId: string) => boolean,
   ask: (id: string, sessionId: string, request: CliRequest) => boolean,
 ): Promise<CliReply> {
-  const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
+  const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown; agentEnded?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
   if (body.session !== undefined && body.session !== sessionId) return Promise.resolve({ ok: false, message: 'oyakata: a session can only change itself' })
-  const parsed = parseCliArgs(Array.isArray(body.args) ? body.args : [])
-  if ('ok' in parsed) return Promise.resolve(parsed)
+  const read = parseCliArgs(Array.isArray(body.args) ? body.args : [])
+  if ('ok' in read) return Promise.resolve(read)
+  // Run in the shell an agent left (see CLI_AGENT_ENDED_VAR): only ever lowers what it may.
+  const parsed: CliRequest = read.kind === 'session-new' && body.agentEnded === true ? { ...read, callerEnded: true } : read
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined

@@ -35,13 +35,25 @@ writeFileSync(
   standIn,
   `import { appendFileSync } from 'node:fs'
 import { basename } from 'node:path'
-const asking = basename(process.cwd()) === 'trust'
+let asking = basename(process.cwd()).startsWith('trust')
 process.stdout.write('\\x1b[?2004h' + (asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
-process.stdin.on('data', (d) => appendFileSync('received.txt', d))
+process.stdin.on('data', (d) => {
+  // Enter answers the question (the folder is trusted), and the prompt is drawn.
+  if (asking && d.includes('\\r')) {
+    asking = false
+    process.stdout.write('\\x1b[2J\\x1b[H Trusted.\\r\\n> ')
+    return
+  }
+  appendFileSync('received.txt', d)
+})
 `,
 )
+
+// A stand-in for Codex that ends at once, as one quit with /quit does, leaving its shell open.
+const quitter = join(userData, 'quitter.mjs')
+writeFileSync(quitter, "process.stdout.write('codex stand-in done\\r\\n')\n")
 
 // The session is shown in both workbenches; "Review" is on screen, so it is the one renamed.
 // The Claude Code session is in no workbench, so it is listed but never started.
@@ -53,13 +65,15 @@ writeFileSync(
     sessions: [
       { id: 's_cli', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
+      // Chosen by a person to run without asking, in no workbench until the test shows it.
+      { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: pane('p_1') },
       { id: 'wb_review', name: 'Review', layout: pane('p_2') },
     ],
     activeWorkbenchId: 'wb_review',
-    settings: { commands: { claude: `node '${standIn}'` } },
+    settings: { commands: { claude: `node '${standIn}'`, codex: `node '${quitter}'` } },
   }),
 )
 
@@ -247,6 +261,28 @@ try {
   check('a first message waits while the agent asks to trust its folder', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
   await page.locator('.pane .tab', { hasText: 'Asking' }).click()
   check('and its terminal says it waits for the answer', await waitForText(/sends the first message once this is answered/), (await terminalText()).slice(-300))
+  // Answered, and then typed in by the person: the session is theirs, the message is dropped.
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await waitForText(/Trusted\./)
+  await page.waitForTimeout(700)
+  await page.keyboard.type('x')
+  check('typed in after the answer, the first message is dropped, said so', await waitForText(/did not send the first message/), (await terminalText()).slice(-300))
+  await page.waitForTimeout(2500)
+  check('and never sent', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
+  await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  // Answered and left alone: it goes, once the agent waits at its prompt.
+  const trustDir2 = join(userData, 'trust2')
+  mkdirSync(trustDir2)
+  await run(`oyakata session new --agent claude --cwd "${trustDir2}" --name Answered --message "Now it goes"`)
+  await waitForText(/Started "Answered"/)
+  await page.locator('.pane .tab', { hasText: 'Answered' }).click()
+  await waitForText(/sends the first message once this is answered/)
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  const answeredDeadline = Date.now() + 20_000
+  while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(300)
+  check('answered and left alone, the first message goes', receivedIn(trustDir2)().includes('Now it goes'), JSON.stringify(receivedIn(trustDir2)()))
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // A folder that is not there is refused (and not counted).
   await run('oyakata session new --agent shell --cwd ./no-such-folder')
@@ -256,9 +292,18 @@ try {
     [1, 2, 3, 4].map((i) => post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['session', 'new', '--agent', 'shell', '--cwd', helperDir, '--name', `Together ${i}`] }).then((r) => r.json())),
   )
   const started = asked.filter((r) => r.ok).length
-  check('sent together, only the one left of 3 a minute starts', started === 1 && asked.filter((r) => /started 3 sessions in the last minute/.test(r.message)).length === 3, JSON.stringify(asked))
+  check('sent together, none starts once 3 started in the minute', started === 0 && asked.every((r) => /started 3 sessions in the last minute/.test(r.message)), JSON.stringify(asked))
   await page.waitForTimeout(800)
-  check('and only that one is made', saved().sessions.filter((s) => s.title.startsWith('Together')).length === 1)
+  check('and none is made', !saved().sessions.some((s) => s.title.startsWith('Together')))
+
+  // An agent that has ended leaves its shell open, marked as no longer the agent's: a command run
+  // there starts nothing looser than asking, though a person let the agent never ask.
+  await page.locator('.sidebar .session', { hasText: 'Ended agent' }).click()
+  check('the agent ends, and its shell stays', await waitForText(/codex stand-in done[\s\S]*>\s*$/), (await terminalText()).slice(-300))
+  await run('Write-Output ("ended=" + $env:OYAKATA_AGENT_ENDED)')
+  check('the shell is marked as the agent’s no longer', await waitForText(/ended=1/), (await terminalText()).slice(-300))
+  await run(`oyakata session new --agent codex --cwd "${helperDir}" --permission workspace-write`)
+  check('from there, nothing looser than asking starts', await waitForText(/cannot start a looser session/), (await terminalText()).slice(-300))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

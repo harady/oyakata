@@ -384,7 +384,7 @@ export function App() {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
         const next = session ? followAgentChange(session.launch, before, info) : null
-        if (next) update((s) => setLaunchOptions(s, id, next, 'agent'))
+        if (next) update((s) => setLaunchOptions(s, id, next))
       }),
     [update],
   )
@@ -439,10 +439,10 @@ export function App() {
     recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), mark)
     let started = false
     try {
-      // An agent that has ended leaves the shell it ran in: whatever runs the command there now
-      // counts as a shell does.
-      const asCaller = terminals.statusOf(callerId) === 'exited' ? { ...caller, vendor: 'shell' as const } : caller
-      const reply = await startFromCli(request, asCaller, current)
+      // An agent read as ended leaves the shell it ran in: whatever runs the command there now
+      // is not the agent (the shell itself also says so; see CLI_AGENT_ENDED_VAR).
+      const asked = terminals.statusOf(callerId) === 'exited' ? { ...request, callerEnded: true as const } : request
+      const reply = await startFromCli(asked, caller, current)
       started = reply.ok
       return reply
     } finally {
@@ -683,10 +683,10 @@ export function App() {
     },
     // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
-    onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => {
-      update((s) => setLaunchOptions(s, session.id, launch))
+    onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
+      update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
       // The stored conversation is kept, so the restart resumes it with the new options.
-      if (restart) terminals.restart(setLaunchOptions(state, session.id, launch).sessions.find((s) => s.id === session.id)!)
+      if (restart) terminals.restart(setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!)
     },
     search,
     onCloseSearch: () => setSearch(null),
@@ -919,7 +919,7 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
-  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
+  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
@@ -1955,7 +1955,7 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
-  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
+  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -2256,7 +2256,7 @@ function Pane(props: {
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}
-                onApply={(launch, restart) => props.onApplyOptions(session, launch, restart)}
+                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
               />
             </footer>
           )}

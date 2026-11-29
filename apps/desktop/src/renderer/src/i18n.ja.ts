@@ -506,6 +506,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Could not start: {error}': '起動できませんでした：{error}',
   'Oyakata could not send the first message: the agent did not get ready': 'Oyakata は最初のメッセージを送れませんでした：エージェントの準備ができませんでした',
   'Oyakata sends the first message once this is answered': 'これに答えると、Oyakata が最初のメッセージを送ります',
+  'Oyakata did not send the first message: the session was typed in after the question was answered':
+    'Oyakata は最初のメッセージを送りませんでした：答えたあとに、このセッションに入力があったためです',
 
   // Usage bar
   'No limits reported': '上限の知らせなし',

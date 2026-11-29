@@ -17,6 +17,11 @@ export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
 /** The app's executable, which the launchers run as Node. Passed this way so no path is written into them. */
 export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
+/**
+ * Set to 1 in the shell an agent leaves when it ends (the app runs each agent in a shell that
+ * stays open): a command run there afterwards is no longer the agent's, and counts as a shell's.
+ */
+export const CLI_AGENT_ENDED_VAR = 'OYAKATA_AGENT_ENDED'
 
 /** The agents `oyakata session new` starts. */
 export const SESSION_NEW_AGENTS = ['claude', 'codex', 'grok', 'shell'] as const
@@ -35,6 +40,11 @@ export interface SessionNewRequest {
   worktree?: string
   /** One of the agent's permission choices, never looser than the caller's (see sessionNewPermission). */
   permission?: string
+  /**
+   * Run where the caller's agent has ended (its shell, left open; or the session read as exited).
+   * Set by the app, never from the command's words; it only lowers what the caller may.
+   */
+  callerEnded?: true
 }
 
 export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest
@@ -177,10 +187,12 @@ function choiceLevel(id: string): number {
  */
 export function sessionNewPermission(
   caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
-  request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message'>,
+  request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
   defaults: LaunchOptions,
 ): { permission?: string; note?: string } | { error: string } {
-  const limit = sessionPermissionLevel(caller)
+  // Where the agent has ended, its shell runs the command: no more than asking first, and no
+  // more than the agent might (a plan mode's stays changing nothing).
+  const limit = request.callerEnded ? Math.min(sessionPermissionLevel(caller), 1) : sessionPermissionLevel(caller)
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
@@ -307,7 +319,7 @@ const fail = (message) => {
   process.exit(1)
 }
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
-const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd() })
+const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd(), agentEnded: process.env.${CLI_AGENT_ENDED_VAR} === '1' })
 const req = http.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 150000 }, (res) => {
   let text = ''
   res.setEncoding('utf8')

@@ -150,6 +150,12 @@ test('a session never starts one looser than itself', () => {
   assert.ok('permission' in down && down.permission === 'acceptEdits' && down.note?.includes('Bypass permissions'), JSON.stringify(down))
   const codex = sessionNewPermission(claude('manual'), { agent: 'codex' }, {})
   assert.ok('permission' in codex && codex.permission === 'read-only', JSON.stringify(codex))
+  // Where the agent has ended (its shell), no more than asking first, nor than the agent might.
+  assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', permission: 'acceptEdits', callerEnded: true }, {}))
+  assert.deepEqual(sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', callerEnded: true }, {}), { permission: 'manual' })
+  const fromPlan = sessionNewPermission(claude('plan'), { agent: 'claude', callerEnded: true }, {})
+  assert.ok('permission' in fromPlan && fromPlan.permission === 'plan', JSON.stringify(fromPlan))
+  assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'shell', message: 'npm test', callerEnded: true }, {}))
   // Codex's workspace runs commands in its folder unasked: more than accepting edits.
   const codexFromEdits = sessionNewPermission(claude('acceptEdits'), { agent: 'codex' }, {})
   assert.ok('permission' in codexFromEdits && codexFromEdits.permission === 'read-only', JSON.stringify(codexFromEdits))
@@ -175,7 +181,7 @@ test('what a person chose is kept apart from what the agent reports', () => {
   const id = state.sessions[0]!.id
   assert.equal(state.sessions[0]!.chosenPermission, 'auto')
   // The agent says it runs without asking now: followed, but not taken as chosen.
-  state = setLaunchOptions(state, id, { permission: 'bypassPermissions' }, 'agent')
+  state = setLaunchOptions(state, id, { permission: 'bypassPermissions' })
   assert.deepEqual([state.sessions[0]!.launch?.permission, state.sessions[0]!.chosenPermission], ['bypassPermissions', 'auto'])
   assert.equal(sessionPermissionLevel(state.sessions[0]!), 3)
   // A person changes the model from its chip, the mode carried as it is: not taken as chosen.
@@ -183,7 +189,7 @@ test('what a person chose is kept apart from what the agent reports', () => {
   assert.deepEqual([state.sessions[0]!.launch?.model, state.sessions[0]!.chosenPermission], ['opus', 'auto'])
   assert.equal(sessionPermissionLevel(state.sessions[0]!), 3)
   // A person picks a mode from its chip: chosen.
-  state = setLaunchOptions(state, id, { permission: 'acceptEdits' })
+  state = setLaunchOptions(state, id, { permission: 'acceptEdits' }, true)
   assert.equal(state.sessions[0]!.chosenPermission, 'acceptEdits')
   // Kept across a restart.
   assert.equal(parseState(JSON.parse(JSON.stringify(state)))!.sessions[0]!.chosenPermission, 'acceptEdits')
