@@ -549,7 +549,7 @@ try {
   const shapes = new Set()
   for (let i = 0; i < 12; i++) {
     shapes.add(await shownShape())
-    await page.waitForTimeout(60)
+    await page.waitForTimeout(120)
   }
   check('its mark twinkles through the star’s shapes', shapes.size >= 3 && [...shapes].every((c) => c && '·✢✳✶✻✽'.includes(c)), [...shapes].join(''))
   // Less motion asked for: it stays a whole star.
@@ -558,7 +558,7 @@ try {
   const still = new Set()
   for (let i = 0; i < 6; i++) {
     still.add(await shownShape())
-    await page.waitForTimeout(60)
+    await page.waitForTimeout(120)
   }
   check('with less motion asked for, it stays a whole star', [...still].join('') === '✳', [...still].join(''))
   await page.emulateMedia({ reducedMotion: 'no-preference' })

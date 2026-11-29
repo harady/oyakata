@@ -3,7 +3,7 @@
 // heavy; these change a few small marks a few times a second instead.
 // - The marks of the sidebar and the tabs turn a quarter at a time, twice a second.
 // - The mark of a chat's working row twinkles: a star that grows and shrinks, a shape every
-//   0.12 s. Only the marks on screen are changed, and the clock runs only while one is.
+//   0.24 s. Only the marks on screen are changed, and the clock runs only while one is.
 // Neither clock runs while the window is hidden, nor at all when the system asks for less motion.
 // Each mark is changed by itself, so nothing else on the page is styled again.
 // (A CSS animation in steps was measured too: while one runs, the browser keeps ticking on every
@@ -11,7 +11,7 @@
 
 const TURN_EVERY_MS = 500
 const TURNING = '.st-working .st-icon, .tab-status.ts-working'
-const TWINKLE_EVERY_MS = 120
+const TWINKLE_EVERY_MS = 240
 const TWINKLING = '.chat-working-mark'
 const STAR = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢']
 /** The chat mark when it does not move: the star at its fullest. */
