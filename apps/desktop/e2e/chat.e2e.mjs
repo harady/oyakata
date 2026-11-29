@@ -375,6 +375,23 @@ const shot = async (name) => {
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
+/**
+ * Whether a condition comes true within a few seconds. The page draws a change a moment after
+ * the key or click that made it, later still when the computer is busy (other tests running).
+ */
+const soon = async (fn, ms = 5_000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+    if (Date.now() > end) return false
+    await page.waitForTimeout(100)
+  }
+}
+
 
 // Terminal or chat is chosen from the tab's right-click menu.
 const tabMenuItems = async () => {
@@ -418,17 +435,17 @@ try {
   const taskHead = (await tasks.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
   check('the task list shows how far along it is and what is under way', taskHead === 'Tasks 1 of 3 done ◐ Draft the summary', taskHead)
   await tasks.locator('summary').click()
-  check('and opens to list every item', (await tasks.locator('.task').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim()).join(' | ') === '✓ Read the roadmap | ◐ Draft the summary | ○ Check the links')
+  check('and opens to list every item', await soon(async () => (await tasks.locator('.task').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim()).join(' | ') === '✓ Read the roadmap | ◐ Draft the summary | ○ Check the links'))
   await shot('chat-16-tasks.png')
   await tasks.locator('summary').click()
-  check('its row in the conversation says how many are done', (await chat.locator('.chat-tool', { hasText: 'TodoWrite' }).innerText()).includes('1 of 3 done'))
+  check('its row in the conversation says how many are done', await soon(async () => (await chat.locator('.chat-tool', { hasText: 'TodoWrite' }).innerText()).includes('1 of 3 done')))
   // Calls between two replies show as one row that says what they did, and opens to list them.
   const run = chat.locator('.chat-tool-run')
   const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a run of calls is one row saying what they did', runText === '✕ Read 1 file · Searched once · Ran 1 command · 1 failed', runText)
   check('it starts folded', !(await run.evaluate((el) => el.open)))
   await run.locator('summary').first().click()
-  check('and opens to list each call', (await run.locator('.tool-run-calls .chat-tool').count()) === 3)
+  check('and opens to list each call', await soon(async () => (await run.locator('.tool-run-calls .chat-tool').count()) === 3))
   await shot('chat-13-tool-run.png')
   await run.locator('summary').first().click()
   // Code blocks have a copy button that copies only the code.
@@ -452,10 +469,10 @@ try {
   await box.click()
   await box.type('first line')
   await box.press('Shift+Enter')
-  check('Shift+Enter starts a new line instead of sending', (await box.inputValue()) === 'first line\n')
+  check('Shift+Enter starts a new line instead of sending', await soon(async () => (await box.inputValue()) === 'first line\n'))
   await box.fill('Please summarize the roadmap')
   await box.press('Enter')
-  check('the message box empties after sending', (await box.inputValue()) === '')
+  check('the message box empties after sending', await soon(async () => (await box.inputValue()) === ''))
   await chat.getByText('Echo: Please summarize the roadmap').waitFor({ timeout: 15_000 })
   check('the message reached the agent and its answer is shown', true)
   const users = await chat.locator('.chat-user-text').allInnerTexts()
@@ -654,7 +671,7 @@ try {
   check('a message is not sent while it waits, and stays in the box', (await box.inputValue()) === 'Is this taken in?' && (await chat.getByRole('button', { name: 'Send', exact: true }).isDisabled()))
   await shot('chat-24-terminal-menu.png')
   await waitingNote.getByRole('button', { name: 'Show terminal' }).click()
-  check('Show terminal shows the terminal', (await page.locator('.chat').count()) === 0)
+  check('Show terminal shows the terminal', await soon(async () => (await page.locator('.chat').count()) === 0))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('menu closed'), null, { timeout: 5_000 })
@@ -668,7 +685,7 @@ try {
   await waitingNote.waitFor({ timeout: 5_000 })
   await box.fill('Sent anyway')
   await waitingNote.getByRole('button', { name: 'Send anyway' }).click()
-  check('Send anyway sends the message although a menu seems to wait', (await box.inputValue()) === '')
+  check('Send anyway sends the message although a menu seems to wait', await soon(async () => (await box.inputValue()) === ''))
   await showAs('Terminal')
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
@@ -778,7 +795,7 @@ try {
   await page.keyboard.press('Shift+Tab')
   check('and Shift+Tab back round to the last', (await focused()) === 'Close', await focused())
   await viewer.getByRole('button', { name: 'Actual size' }).click()
-  check('it can be seen at its actual size', await viewer.locator('.image-viewer-body.actual').count() === 1)
+  check('it can be seen at its actual size', await soon(async () => await viewer.locator('.image-viewer-body.actual').count() === 1))
   await shot('chat-26-image.png')
   await page.keyboard.press('Escape')
   check('Esc closes the image', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
@@ -801,40 +818,44 @@ try {
   check('/ lists the built-in commands and the user’s skills', listed.includes('/compact') && listed.includes('/voice-check'), listed.join(' '))
   await shot('chat-11-commands.png')
   await input.type('comp')
-  check('typing narrows the list', (await picker.locator('.picker-label').first().innerText()) === '/compact')
+  check('typing narrows the list', await soon(async () => (await picker.locator('.picker-label').first().innerText()) === '/compact'))
   await input.press('Enter')
-  check('Enter puts the command in the box instead of sending', (await input.inputValue()) === '/compact ' && (await picker.count()) === 0, await input.inputValue())
+  check('Enter puts the command in the box instead of sending', await soon(async () => (await input.inputValue()) === '/compact ' && (await picker.count()) === 0), await input.inputValue())
   // /rename is offered; part of it typed, Enter completes it in the box.
   await input.fill('')
   await input.type('/rena')
   await picker.waitFor({ timeout: 5_000 })
   check('/rename is offered', (await picker.locator('.picker-label').first().innerText()) === '/rename')
   await input.press('Enter')
-  check('and Enter completes it in the box', (await input.inputValue()) === '/rename ', await input.inputValue())
+  check('and Enter completes it in the box', await soon(async () => (await input.inputValue()) === '/rename '), await input.inputValue())
   // A command found only by a word inside its name is not what Enter picks: what was typed is sent.
   await input.fill('')
   await input.type('/review')
   await picker.waitFor({ timeout: 5_000 })
+  await soon(async () => (await picker.locator('.picker-label').first().innerText()) === '/code-review')
   const reviewFirst = await picker.locator('.picker-label').first().innerText()
   await input.press('Enter')
-  check('Enter does not turn /review into another command; it sends what was typed', reviewFirst === '/code-review' && (await input.inputValue()) === '', `${reviewFirst} → ${JSON.stringify(await input.inputValue())}`)
+  check('Enter does not turn /review into another command; it sends what was typed', reviewFirst === '/code-review' && (await soon(async () => (await input.inputValue()) === '')), `${reviewFirst} → ${JSON.stringify(await input.inputValue())}`)
   await chat.getByText('Echo: /review').waitFor({ timeout: 10_000 }).catch(() => {})
   // But one chosen with the arrows is what Enter picks, as Tab does.
   await input.type('/review')
   await picker.waitFor({ timeout: 5_000 })
+  await soon(async () => (await picker.locator('.picker-label').first().innerText()) === '/code-review')
   await input.press('ArrowDown')
+  await soon(async () => (await picker.locator('[aria-selected="true"] .picker-label').innerText()) !== '/code-review')
   const chosenLabel = await picker.locator('[aria-selected="true"] .picker-label').innerText()
   await input.press('Enter')
-  check('a command chosen with the arrows is what Enter picks', chosenLabel !== '/review' && (await input.inputValue()) === `${chosenLabel} `, `${chosenLabel} → ${JSON.stringify(await input.inputValue())}`)
+  check('a command chosen with the arrows is what Enter picks', chosenLabel !== '/code-review' && (await soon(async () => (await input.inputValue()) === `${chosenLabel} `)), `${chosenLabel} → ${JSON.stringify(await input.inputValue())}`)
   await input.fill('')
   // A skill can follow other words; a command cannot.
   await input.fill('')
   await input.type('please use /voi')
-  check('after a space, / offers skills only', (await picker.locator('.picker-label').allInnerTexts()).join(' ') === '/voice-check')
+  check('after a space, / offers skills only', await soon(async () => (await picker.locator('.picker-label').allInnerTexts()).join(' ') === '/voice-check'))
   await input.press('Escape')
+  const escClosed = await soon(async () => (await picker.count()) === 0 && (await input.inputValue()) === 'please use /voi')
   const escPicker = await picker.count()
   const escValue = await input.inputValue()
-  check('Esc closes the picker and keeps the text', escPicker === 0 && escValue === 'please use /voi', `picker=${escPicker} value=${JSON.stringify(escValue)} focused=${await input.evaluate((el) => el === document.activeElement)}`)
+  check('Esc closes the picker and keeps the text', escClosed,`picker=${escPicker} value=${JSON.stringify(escValue)} focused=${await input.evaluate((el) => el === document.activeElement)}`)
   // @ lists the files of the session's folder.
   await input.fill('')
   await input.type('look at @READ')
@@ -842,7 +863,7 @@ try {
   check('@ lists the folder’s files', (await picker.locator('.picker-label').first().innerText()) === 'README.md')
   await shot('chat-12-files.png')
   await input.press('Tab')
-  check('Tab picks the file as @path', (await input.inputValue()) === 'look at @README.md ', await input.inputValue())
+  check('Tab picks the file as @path', await soon(async () => (await input.inputValue()) === 'look at @README.md '), await input.inputValue())
   // The + menu: attach, or start either picker.
   await input.fill('')
   await chat.getByRole('button', { name: 'Add', exact: true }).click()
@@ -855,6 +876,7 @@ try {
     window.requestAnimationFrame = () => 0
   })
   await chat.locator('.plus-menu li', { hasText: 'Mention a file' }).click()
+  await soon(async () => (await input.inputValue()) === '@')
   const mentionValue = await input.inputValue()
   const mentionPicker = await picker.waitFor({ timeout: 10_000 }).then(() => true, () => false)
   await page.evaluate(() => {
@@ -986,7 +1008,7 @@ try {
   const scrolled = () => changes.locator('.diff').evaluate((el) => el.scrollTop)
   check('the bar counts the changes', (await count()) === '2 changes', await count())
   await bar.getByRole('button', { name: 'Next change' }).click()
-  check('Next marks the first change', (await count()) === '1 of 2' && (await changes.locator('.diff-line.current').count()) === 2, await count())
+  check('Next marks the first change', await soon(async () => (await count()) === '1 of 2' && (await changes.locator('.diff-line.current').count()) === 2), await count())
   await bar.getByRole('button', { name: 'Next change' }).click()
   check('then the second, and the diff scrolls down to it', (await count()) === '2 of 2' && (await scrolled()) > 100, `${await count()} at ${await scrolled()}`)
   await changes.locator('.diff').scrollIntoViewIfNeeded()
@@ -999,9 +1021,9 @@ try {
   await page.keyboard.press('F7')
   check('and F7 forward', (await count()) === '1 of 2', await count())
   await bar.getByRole('button', { name: 'Line numbers' }).click()
-  check('line numbers turn off', (await changes.locator('.diff .diff-no').count()) === 0)
+  check('line numbers turn off', await soon(async () => (await changes.locator('.diff .diff-no').count()) === 0))
   await bar.getByRole('button', { name: 'Line numbers' }).click()
-  check('and on again', (await changes.locator('.diff .diff-no').count()) === 58)
+  check('and on again', await soon(async () => (await changes.locator('.diff .diff-no').count()) === 58))
   await bar.getByRole('button', { name: 'Wrap long lines' }).click()
   check('wrapping turns off', await changes.locator('.diff').evaluate((el) => el.classList.contains('nowrap')))
   await page.reload()
@@ -1042,7 +1064,8 @@ try {
   await plan.getByRole('button', { name: 'Tell Claude what to change' }).click()
   await plan.locator('textarea').fill('Keep it to one step')
   await plan.getByRole('button', { name: 'Send', exact: true }).click()
-  check('feedback goes back to the agent through the third choice', await chat.getByText('Plan feedback: Keep it to one step').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  // The choice and the words are typed into the terminal a step at a time: slower when the computer is busy.
+  check('feedback goes back to the agent through the third choice', await chat.getByText('Plan feedback: Keep it to one step').waitFor({ timeout: 25_000 }).then(() => true, () => false))
   await box.fill('make a plan')
   await box.press('Enter')
   await plan.getByRole('button', { name: 'Yes, manually approve edits' }).waitFor({ timeout: 15_000 })
@@ -1072,7 +1095,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment').length === 2)
   await shot('chat-8-attachments.png')
   await thumbs.nth(1).getByRole('button').click()
-  check('× removes an attachment', (await thumbs.count()) === 1)
+  check('× removes an attachment', await soon(async () => (await thumbs.count()) === 1))
   await box.fill('What is in this picture?')
   await box.press('Enter')
   const got = chat.getByText(/^Echo: .*attachments[\\/]pasted-.*\.png.*What is in this picture\?$/)
@@ -1269,7 +1292,7 @@ try {
   const shellNote = draft.locator('.composer-note', { hasText: 'Files cannot be attached to a shell.' })
   check('a shell refuses dropped files, and says so', (await shellNote.waitFor({ timeout: 3_000 }).then(() => true, () => false)) && (await draft.locator('.composer-attachments').count()) === 0)
   await draft.getByRole('radio', { name: /Claude Code/ }).click()
-  check('and the note goes with another agent', (await shellNote.count()) === 0)
+  check('and the note goes with another agent', await soon(async () => (await shellNote.count()) === 0))
   await page.locator('.pane', { has: draft }).getByRole('button', { name: 'Cancel' }).click()
 
   await openDraft()
@@ -1282,7 +1305,7 @@ try {
   check('on the New session page, a dropped and a pasted image show as small pictures', bothShown)
   await shot('chat-23-new-session-attachments.png')
   await draftThumbs.nth(1).getByRole('button').click()
-  check('× takes one out', (await draftThumbs.count()) === 1)
+  check('× takes one out', await soon(async () => (await draftThumbs.count()) === 1))
   await draft.getByRole('textbox').fill('Look at this')
   await draft.getByRole('button', { name: /Start chat/ }).click()
   // The stand-in agent prints what it got; a new session's chat waits for the agent to name its
