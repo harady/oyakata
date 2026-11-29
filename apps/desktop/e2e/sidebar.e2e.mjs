@@ -128,6 +128,8 @@ try {
   check('a folded Workbenches section names the current one', (await workbenchSection.locator('.section-current').count()) === 1)
   await shot('sidebar-2-folded-workbenches.png')
   await workbenchSection.locator('.section-toggle').click()
+  // Opened again, the list comes in with a short motion (opacity and position only).
+  check('an opened list comes in with a short motion', (await workbenchSection.locator('.workbench-list').evaluate((el) => getComputedStyle(el).animationName)) === 'list-in')
 
   // The group and sort menu.
   let menu = await openMenu()

@@ -255,6 +255,11 @@ export function App() {
     const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), 300)
     return () => clearTimeout(timer)
   }, [state])
+  // Once the first panes are up, a pane not seen before is a new one (see Pane).
+  const loaded = state !== null
+  useEffect(() => {
+    if (loaded) panesShown = true
+  }, [loaded])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
   // Sessions' folders that are not there: a worktree taken away outside the app (`git worktree
@@ -1946,6 +1951,10 @@ function WorktreeGone(props: { session: Session; onRemove: () => void }) {
   )
 }
 
+/** Panes shown so far, and whether the first ones are up: a pane not seen before after that is new. */
+const seenPanes = new Set<string>()
+let panesShown = false
+
 function Pane(props: {
   paneId: string
   session: Session | null
@@ -1985,6 +1994,9 @@ function Pane(props: {
   onRemove: (session: Session) => void
   onMoveFolder: (session: Session) => void
 }) {
+  // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
+  const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))
+  seenPanes.add(props.paneId)
   const bodyRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
@@ -2097,7 +2109,7 @@ function Pane(props: {
 
   return (
     <section
-      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}`}
+      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}`}
       data-vendor={session?.vendor}
       onMouseDown={() => {
         props.onFocus()

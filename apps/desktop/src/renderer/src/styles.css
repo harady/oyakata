@@ -405,11 +405,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .composer-box .send.stop { font-size: 11px; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
 .chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.chat-working-mark { display: inline-block; animation: chat-working-spin 1.2s linear infinite; }
+.chat-working-mark { display: inline-block; }
 .chat-working-time { font-variant-numeric: tabular-nums; }
 .chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-@keyframes chat-working-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .chat-working-mark { animation: none; } }
 
 /* Option chips at the bottom right of a pane */
 .pane-foot { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
@@ -764,3 +762,18 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Archived sessions, folded at the end of the list. */
 .project.archived .session { opacity: .75; }
 .setting .checks { display: flex; flex-direction: column; gap: 4px; }
+
+/* Small motions, all short and only of position and opacity (nothing laid out again on each
+   frame), run by the browser itself, and none when the system asks for less motion. */
+/* A pane just made (split off, or opened) comes in; the panes beside it take their new sizes at once. */
+.pane.pane-new { animation: pane-in .18s ease-out; }
+@keyframes pane-in { from { opacity: 0; transform: scale(.985); } }
+/* A project's sessions and the workbenches, as their list is opened. */
+.side-section .sessions, .workbench-list { animation: list-in .16s ease-out; }
+@keyframes list-in { from { opacity: 0; transform: translateY(-4px); } }
+/* The working marks turn: in the sidebar, on tabs, in the pane header and in the chat. */
+.st-working .st-icon, .tab-status.ts-working { display: inline-block; }
+/* Turned a quarter at a time by one clock (see spin.ts), not by the browser on every frame. */
+@media (prefers-reduced-motion: reduce) {
+  .pane.pane-new, .side-section .sessions, .workbench-list { animation: none; }
+}

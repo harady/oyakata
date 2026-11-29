@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@xterm/xterm/css/xterm.css'
 import './styles.css'
 import { App } from './App'
+import { startSpinning } from './spin'
 
 // The first paint, before the saved state is read, in the theme the window was made in (it
 // follows the saved theme, and the main process passes it), so a dark app does not draw a
@@ -33,3 +34,4 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+startSpinning()
