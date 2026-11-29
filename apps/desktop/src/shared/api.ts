@@ -121,6 +121,10 @@ export interface OyakataApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
+  /** The app is about to quit (window closed, Quit): the page says whether it may. */
+  onQuitAsked(listener: () => void): () => void
+  /** 'asking' at once when it asks the user; then whether to quit. */
+  answerQuit(answer: 'asking' | boolean): void
   /** Checks for an update now. The result arrives through onUpdateStatus. */
   checkForUpdates(): void
   /** Where updates come from: a folder on this computer, or GitHub Releases when null. */

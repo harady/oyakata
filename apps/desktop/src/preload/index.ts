@@ -15,6 +15,12 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  onQuitAsked: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('app:quit-asked', handler)
+    return () => ipcRenderer.removeListener('app:quit-asked', handler)
+  },
+  answerQuit: (answer) => ipcRenderer.send('app:quit-answer', answer),
   checkForUpdates: () => ipcRenderer.send('update:check'),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),

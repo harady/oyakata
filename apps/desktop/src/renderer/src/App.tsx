@@ -215,6 +215,16 @@ export function App() {
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  // The app is about to quit, which stops every agent: asked once when some are working.
+  useEffect(
+    () =>
+      window.oyakata.onQuitAsked(() => {
+        if (!terminals.workingByHooks().length) return window.oyakata.answerQuit(true)
+        window.oyakata.answerQuit('asking')
+        window.oyakata.answerQuit(terminals.agreeToStopWork())
+      }),
+    [],
+  )
   useEffect(() => {
     const onMenu = (e: Event) => setLinkMenu((e as CustomEvent<{ link: terminals.TerminalLink; x: number; y: number }>).detail)
     window.addEventListener(terminals.LINK_MENU_EVENT, onMenu)
@@ -1014,7 +1024,7 @@ function Brand() {
         <button
           className="update-ready"
           title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
-          onClick={() => window.oyakata.restartToUpdate()}
+          onClick={() => terminals.agreeToStopWork(true) && window.oyakata.restartToUpdate()}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
         </button>

@@ -215,6 +215,11 @@ export function startUpdater(
   setInterval(() => void checkForUpdates(), CHECK_EVERY_MS).unref()
 }
 
+/** Whether restartToUpdate would restart now. */
+export function updateReady(): boolean {
+  return status.kind === 'ready' && !isTestRun
+}
+
 /** Quits, installs the downloaded update and starts the new version. */
 export function restartToUpdate(): void {
   if (status.kind !== 'ready' || isTestRun) return

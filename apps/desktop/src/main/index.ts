@@ -60,7 +60,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
-import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
+import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 
 const ptys = new Map<string, IPty>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -385,7 +385,12 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
 function registerIpc(): void {
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
-  ipcMain.on('update:restart', () => restartToUpdate())
+  // The page asked first whether to stop working agents (see askToQuit).
+  ipcMain.on('update:restart', () => {
+    if (!updateReady()) return
+    quitAgreed = true
+    restartToUpdate()
+  })
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
   ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
@@ -874,10 +879,21 @@ function createWindow(): void {
         }
         const image = await mainWindow?.webContents.capturePage()
         if (image) writeFileSync(shotPath, image.toPNG())
-        app.quit()
+        quitNow()
       }, 5000)
     })
   }
+
+  // Closing the window quits: the page is asked first whether agents are working.
+  mainWindow.on('close', (e) => {
+    if (quitAgreed) return
+    e.preventDefault()
+    askToQuit()
+  })
+  // Windows is shutting down or signing out: it is not held up with a question.
+  mainWindow.on('query-session-end', () => {
+    quitAgreed = true
+  })
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -940,8 +956,45 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('before-quit', () => {
+/**
+ * Quitting stops every agent. When one is working (as its hooks say), the page asks once
+ * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
+ * would keep the app from quitting, so without that word in a few seconds the app quits.
+ */
+let quitAgreed = false
+let quitAsked = false
+const QUIT_ASK_WAIT_MS = 3_000
+let quitAskTimer: ReturnType<typeof setTimeout> | null = null
+
+function quitNow(): void {
+  quitAgreed = true
+  app.quit()
+}
+
+function askToQuit(): void {
+  if (quitAsked) return
+  const page = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+  if (!page || page.isCrashed()) return quitNow()
+  quitAsked = true
+  quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
+  page.send('app:quit-asked')
+}
+
+ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  if (answer === 'asking') return
+  quitAsked = false
+  if (answer === true) quitNow()
+})
+
+app.on('before-quit', (e) => {
   if (!isFirstInstance) return
+  if (!quitAgreed) {
+    e.preventDefault()
+    askToQuit()
+    return
+  }
   for (const p of ptys.values()) p.kill()
   ptys.clear()
   releaseAll()
