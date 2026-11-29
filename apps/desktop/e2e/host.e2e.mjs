@@ -298,13 +298,13 @@ const hostOf = (data) => {
     return 0
   }
 }
-/** Quits an app started by launchKeeping (its window closed, as a person closes it), and waits for its main process to end. */
+/** Quits an app started by launchKeeping (from its menu, as a person quits it completely), and waits for its main process to end. */
 const quitKeeping = async ({ proc, browser, page, data }) => {
   const mainProcess =
     process.platform === 'win32'
       ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${hostOf(data)}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
       : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(hostOf(data))], { encoding: 'utf8' }).stdout.trim())
-  await page.evaluate(() => window.close()).catch(() => {})
+  await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   await until(() => !alive(mainProcess) && !alive(proc.pid), 20_000)
   await browser.close().catch(() => {})
   await sleep(1000)
