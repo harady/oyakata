@@ -284,6 +284,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sent messages': '送ったメッセージ',
   'Copy code': 'コードをコピー',
   Copied: 'コピーしました',
+  Diagram: '図',
   'Files cannot be attached to a shell.': 'シェルにはファイルを添付できません。',
   'Add to chat': 'チャットに追加',
   Pasted: '貼り付け',

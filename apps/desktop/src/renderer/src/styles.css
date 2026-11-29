@@ -308,6 +308,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .code-copy { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .code-copy:hover { background: var(--line); color: var(--ink); }
 .code-copy.copied { color: var(--done); }
+/* A diagram drawn from a code block, in place of its code. */
+.diagram { padding: 10px 12px; overflow-x: auto; text-align: center; }
+.diagram svg { max-width: 100%; height: auto; }
 .md blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
 .md a { color: var(--accent); }
 .md img { max-width: 100%; border-radius: 6px; }

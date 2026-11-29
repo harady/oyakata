@@ -257,6 +257,12 @@ process.stdin.on('data', (d) => {
       process.stdout.write('\\r\\n Pick a color\\r\\n\\r\\n ❯ 1. Red\\r\\n   2. Blue\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
       continue
     }
+    // 'diagram': an answer with a diagram, and one that cannot be drawn.
+    if (text === 'diagram') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('The flow:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A[Start] --> B[Done]\\n\`\`\`\\n\\nNot finished:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A -->\\n\`\`\`')
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -900,6 +906,20 @@ try {
   await page.getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
 
+  // A diagram in a reply is drawn; one that cannot be drawn shows as its code.
+  await showAs('Chat')
+  await box.fill('diagram')
+  await box.press('Enter')
+  const diagramReply = chat.locator('.md', { hasText: 'The flow:' }).last()
+  await diagramReply.waitFor({ timeout: 10_000 })
+  const drawn = await diagramReply.locator('.diagram svg').waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  check('a mermaid block in a reply is drawn as a diagram', drawn && (await diagramReply.locator('.diagram').innerText()).includes('Start'))
+  check('one that cannot be drawn shows as its code', (await diagramReply.locator('.diagram').count()) === 1 && (await diagramReply.locator('pre', { hasText: 'A -->' }).count()) === 1)
+  await diagramReply.locator('.code-block').first().getByRole('button', { name: 'Copy code' }).click()
+  check('the copy button copies the diagram’s code, not the picture', (await copiedText()).replace(/\r\n/g, '\n') === 'graph TD\n  A[Start] --> B[Done]', JSON.stringify(await copiedText()))
+  await shot('chat-27-diagram.png')
+  const lightDiagram = drawn ? await diagramReply.locator('.diagram').innerHTML() : ''
+
   // Dark theme, for the report.
   await showAs('Chat')
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -907,6 +927,12 @@ try {
   await page.keyboard.press('Escape')
   await chat.locator('.md table').waitFor()
   await shot('chat-3-dark.png')
+  const redrawn = await page
+    .waitForFunction((before) => { const d = [...document.querySelectorAll('.chat .diagram')].pop(); return Boolean(d && d.innerHTML !== before) }, lightDiagram, { timeout: 10_000 })
+    .then(() => true, () => false)
+  check('the diagram is drawn again in the dark theme', redrawn)
+  await diagramReply.scrollIntoViewIfNeeded()
+  await shot('chat-28-diagram-dark.png')
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.

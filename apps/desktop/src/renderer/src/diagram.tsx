@@ -1,0 +1,78 @@
+// Diagrams in the chat: a ```mermaid code block in a reply is drawn as a diagram. The
+// diagram library is large, so it is loaded the first time a reply has one. A diagram that
+// cannot be drawn (unfinished while the reply streams in, or wrong) shows as its code.
+
+import { useEffect, useState, type ReactNode } from 'react'
+import { t } from './i18n'
+
+type Mermaid = (typeof import('mermaid'))['default']
+
+let library: Promise<Mermaid> | null = null
+/** Draws one diagram at a time: the library keeps state while it draws. */
+let queue: Promise<unknown> = Promise.resolve()
+let nextId = 1
+
+function loadLibrary(): Promise<Mermaid> {
+  library ??= import('mermaid').then((m) => m.default)
+  return library
+}
+
+/**
+ * The diagram as SVG markup, or null when it cannot be drawn. The library runs in its
+ * strict mode: what a reply writes into a diagram is cleaned of scripts and links that run
+ * code, and the markup it returns is safe to put in the page.
+ */
+export function drawDiagram(code: string, dark: boolean): Promise<string | null> {
+  const draw = async (): Promise<string | null> => {
+    const mermaid = await loadLibrary()
+    // Laid out by dagre (MIT), which ships with the app; the ELK layout does not (see elkUnavailable.ts).
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', fontFamily: 'inherit', layout: 'dagre' })
+    const id = `oyakata-diagram-${nextId++}`
+    try {
+      if (!(await mermaid.parse(code, { suppressErrors: true }))) return null
+      const { svg } = await mermaid.render(id, code)
+      return svg
+    } catch (e) {
+      console.warn('The diagram could not be drawn:', e)
+      return null
+    } finally {
+      // A failed drawing can leave its scratch element in the page.
+      document.getElementById(id)?.remove()
+      document.getElementById(`d${id}`)?.remove()
+    }
+  }
+  const result = queue.then(draw, draw)
+  queue = result.catch(() => null)
+  return result
+}
+
+/** Whether the app is drawn dark now, following changes of the theme. */
+export function useDarkTheme(): boolean {
+  const read = () => document.documentElement.dataset.theme === 'dark'
+  const [dark, setDark] = useState(read)
+  useEffect(() => {
+    const watch = new MutationObserver(() => setDark(read()))
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => watch.disconnect()
+  }, [])
+  return dark
+}
+
+/**
+ * A diagram's code drawn as a diagram, or `fallback` (the code block) while it is drawn
+ * and when it cannot be.
+ */
+export function Diagram(props: { code: string; fallback: ReactNode }) {
+  const dark = useDarkTheme()
+  const [svg, setSvg] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    void drawDiagram(props.code, dark).then((drawn) => live && setSvg(drawn))
+    return () => {
+      live = false
+    }
+  }, [props.code, dark])
+  if (!svg) return <>{props.fallback}</>
+  // The markup comes from the diagram library in its strict mode (see drawDiagram).
+  return <div className="diagram" role="img" aria-label={t('Diagram')} dangerouslySetInnerHTML={{ __html: svg }} />
+}

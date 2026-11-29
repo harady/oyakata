@@ -49,6 +49,7 @@ import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
 import { fileExists, openFile } from './files'
+import { Diagram } from './diagram'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
@@ -147,7 +148,8 @@ function CodeBlock(props: { children?: ReactNode }) {
           </div>
         )
       )}
-      <pre>{props.children}</pre>
+      {/* A diagram's code is drawn as the diagram; the copy button above still copies the code. */}
+      {language === 'mermaid' && text ? <Diagram code={text} fallback={<pre>{props.children}</pre>} /> : <pre>{props.children}</pre>}
     </div>
   )
 }
