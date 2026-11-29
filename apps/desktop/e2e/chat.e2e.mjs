@@ -34,7 +34,7 @@ const history = [
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The requirements |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
-  { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: '# Roadmap' }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
+  { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
@@ -444,6 +444,9 @@ try {
   const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a run of calls is one row saying what they did', runText === '✕ Read 1 file · Searched once · Ran 1 command · 1 failed', runText)
   check('it starts folded', !(await run.evaluate((el) => el.open)))
+  // An image a call gave (a screenshot, an image file read) is a thumbnail under the row, seen without opening it.
+  const thumb = chat.locator('.chat-tool-run + .chat-tool-images img')
+  check('an image a call gave shows under its folded row', (await thumb.count()) === 1 && /^oyakata-image:\/\/chat\//.test(await thumb.getAttribute('src')), await thumb.getAttribute('src'))
   await run.locator('summary').first().click()
   check('and opens to list each call', await soon(async () => (await run.locator('.tool-run-calls .chat-tool').count()) === 3))
   await shot('chat-13-tool-run.png')
@@ -753,11 +756,11 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, show it in its folder, open it in VS Code, or copy it', pathItems.join(',') === 'Open file,Show in folder,Open in VS Code,Copy path', pathItems.join(','))
+  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy path`, pathItems.join(','))
   await shot('chat-25b-path-menu.png')
-  await pathMenu.locator('.menu-item', { hasText: 'Show in folder' }).click()
+  await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('Show in folder shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
+  check('Reveal shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Open in VS Code' }).click()
   const edited = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
@@ -1026,12 +1029,24 @@ try {
   const editRow = steps.locator('.chat-tool:not(.chat-tool-run)', { hasText: 'e2e-missing.md' })
   check('an edit says how many lines went in and out', (await editRow.locator('.line-counts').innerText()).replace(/\s+/g, ' ') === '+2 −1')
   await shot('chat-17-folded-turn.png')
+  // A tool's file has the same menu as a path in a reply.
+  const fileMenu = page.locator('.link-menu')
+  await editRow.locator('.tool-summary').click({ button: 'right' })
+  check('right-click on a tool’s file offers the path menu', await fileMenu.waitFor({ timeout: 4000 }).then(() => true, () => false))
+  check('and leaves the row as it was', !(await editRow.evaluate((el) => el.open)))
+  await fileMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
+  check('its Copy path copies the file', /e2e-missing\.md$/.test(await app.evaluate(() => globalThis.oyakataTestClipboard)))
   await steps.locator('summary').first().click()
   // The files the turn changed, after its answer: each opens to its changes; Open opens the file.
   const changes = chat.locator('.turn-changes').last()
   const changesHead = (await changes.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
   check('a finished turn says which files it changed', changesHead === 'Changed 1 file +2 −1', changesHead)
   await changes.locator('summary').click()
+  // A changed file too.
+  await changes.getByRole('button', { name: 'docs/e2e-missing.md' }).click({ button: 'right' })
+  await fileMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await fileMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
+  check('right-click on a changed file offers the path menu', /e2e-missing\.md$/.test(await app.evaluate(() => globalThis.oyakataTestClipboard)))
   await changes.getByRole('button', { name: 'docs/e2e-missing.md' }).click()
   // Each line as [old number, new number, text], the numbers as Claude Code recorded them with the edit's result.
   const diffRows = () =>

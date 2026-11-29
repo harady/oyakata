@@ -88,6 +88,12 @@ function sayWhy(why: string): void {
 }
 
 /** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
+/** Showing a file in its folder, in the words of the system's own file manager. */
+export function revealLabel(): string {
+  const platform = window.oyakata.platform
+  return platform === 'win32' ? t('Reveal in File Explorer') : platform === 'darwin' ? t('Reveal in Finder') : t('Open Containing Folder')
+}
+
 export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -124,8 +130,8 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
     >
       <MenuList>
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
-        {!isUrl && <MenuItem label={t('Show in folder')} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
         {!isUrl && <MenuItem label={t('Open in VS Code')} onPick={pick(() => void openFileWith(link.target, link.cwd, 'editor').then(sayWhy))} />}
+        {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
         <MenuItem label={isUrl ? t('Copy link') : t('Copy path')} onPick={pick(() => window.oyakata.copyText(link.target))} />
       </MenuList>
     </div>
