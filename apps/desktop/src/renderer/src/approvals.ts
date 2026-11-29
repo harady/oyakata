@@ -19,8 +19,6 @@ function start(): void {
   window.oyakata.onApprovalRequest((request) => {
     bySession.set(request.sessionId, request)
     changed()
-    // Given a moment for a chat that is about to show it.
-    if (request.waitsForChat) setTimeout(() => releaseUnlessShown(request.sessionId), LOOK_MS)
   })
   window.oyakata.onApprovalCleared((id, sessionId) => {
     if (bySession.get(sessionId)?.id !== id) return
@@ -30,7 +28,6 @@ function start(): void {
   void window.oyakata.pendingApprovals().then((open) => {
     for (const r of open) if (!bySession.has(r.sessionId)) bySession.set(r.sessionId, r)
     if (open.length) changed()
-    for (const r of open) if (r.waitsForChat) setTimeout(() => releaseUnlessShown(r.sessionId), LOOK_MS)
   })
 }
 
@@ -40,28 +37,36 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-// Sessions shown as a chat now. A question the agent shows only after the hook answers
-// (`waitsForChat`, Codex) is let go when its session is not one of them, so the agent's
-// own prompt appears in the terminal instead of nothing.
+// Sessions shown as a chat now, told to the main process. A question the agent shows only
+// after the hook answers (`waitsForChat`, Codex) is held only for these, and let go when its
+// session leaves the list, so the agent's own prompt appears in the terminal instead of nothing.
 const chatsShown = new Map<string, number>()
-const LOOK_MS = 300
+/** A chat that is taken down and put up again at once (a re-render) does not let go of its question. */
+const SETTLE_MS = 300
+let tellTimer: ReturnType<typeof setTimeout> | null = null
 
-function releaseUnlessShown(sessionId: string): void {
-  if (chatsShown.get(sessionId)) return
-  const r = bySession.get(sessionId)
-  if (r?.waitsForChat) window.oyakata.releaseApprovals(sessionId)
+function tellChatsShown(): void {
+  if (tellTimer) clearTimeout(tellTimer)
+  tellTimer = setTimeout(() => {
+    tellTimer = null
+    window.oyakata.setChatsShown([...chatsShown.keys()])
+  }, SETTLE_MS)
 }
 
 /** Says that a session's chat is on screen while the calling component is mounted. */
 export function useChatShown(sessionId: string): void {
   useEffect(() => {
+    start()
+    const first = !chatsShown.has(sessionId)
     chatsShown.set(sessionId, (chatsShown.get(sessionId) ?? 0) + 1)
+    // Shown: told at once, so a question that arrives right away is held for it.
+    if (first) window.oyakata.setChatsShown([...chatsShown.keys()])
     return () => {
       const n = (chatsShown.get(sessionId) ?? 1) - 1
       if (n > 0) chatsShown.set(sessionId, n)
       else chatsShown.delete(sessionId)
       // Switched to the terminal, or the tab closed: the terminal must show the prompt.
-      setTimeout(() => releaseUnlessShown(sessionId), LOOK_MS)
+      tellChatsShown()
     }
   }, [sessionId])
 }

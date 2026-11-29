@@ -1050,8 +1050,9 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
 }
 
 /**
- * A permission prompt, answered from the chat.
- * The same prompt is in the terminal; whichever is answered first counts.
+ * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
+ * the same prompt in its terminal, and whichever is answered first counts; Codex shows
+ * its own only once the chat lets the question go (see main/approvals.ts).
  */
 function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {
   const { request, label } = props

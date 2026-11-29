@@ -66,6 +66,7 @@ const api: OyakataApi = {
   pendingApprovals: () => ipcRenderer.invoke('approval:pending'),
   answerApproval: (id, answer) => ipcRenderer.invoke('approval:answer', id, answer),
   releaseApprovals: (sessionId) => ipcRenderer.send('approval:release', sessionId),
+  setChatsShown: (ids) => ipcRenderer.send('approval:chats', ids),
   onApprovalRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, request: ApprovalRequest) => listener(request)
     ipcRenderer.on('approval:request', handler)

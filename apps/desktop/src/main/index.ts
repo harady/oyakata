@@ -46,7 +46,7 @@ import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent } from './agentCheck'
 import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -486,6 +486,9 @@ function registerIpc(): void {
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
+  ipcMain.on('approval:chats', (_e, ids: unknown) => {
+    if (Array.isArray(ids) && ids.every((s) => typeof s === 'string')) setChatsShown(ids)
+  })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => ptys.get(sessionId)?.write(data))
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
     try {
@@ -604,7 +607,12 @@ function createWindow(): void {
   // would otherwise open in the window in place of the app.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
   // A crashed page cannot report that its agents stopped working; it sends a fresh list when it loads again.
-  mainWindow.webContents.on('render-process-gone', () => setWorkingForKeepAwake([]))
+  mainWindow.webContents.on('render-process-gone', () => {
+    setWorkingForKeepAwake([])
+    setChatsShown([])
+  })
+  // A reload shows no chat until the page says so again.
+  mainWindow.webContents.on('did-start-loading', () => setChatsShown([]))
 
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -637,6 +645,8 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null
+    // No window shows a chat any more: Codex's prompts go back to its terminal.
+    setChatsShown([])
   })
 }
 
@@ -659,8 +669,8 @@ app.whenReady().then(async () => {
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
     }, (sessionId, body, reply, gone) => {
-      // Codex's prompt is answered with keys in its terminal; its hook gets no decision.
-      // Codex shows its own prompt only once the hook has answered, so its terminal waits on the chat.
+      // Codex shows its own prompt only once the hook has answered, so it is held only while
+      // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
     }, recordClaudeStatusLine, (payload) =>

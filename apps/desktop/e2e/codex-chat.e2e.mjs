@@ -173,6 +173,18 @@ const showAs = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in codex ready'), null, { timeout: 30_000 })
+  // Right after start, with no chat ever shown: an approval is not held, and Codex shows its own prompt.
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.type('run the build')
+  await page.keyboard.press('Enter')
+  const atOnce = await page
+    .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Press enter to confirm'), null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  check('with no chat shown since start, Codex’s own prompt appears in the terminal at once', atOnce)
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Escape')
+  const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
+  check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
   check('a Codex tab offers Chat and Terminal on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Close tab')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
@@ -245,18 +257,24 @@ try {
   check('No reaches Codex as a denial', await terminalHas('approval: deny by hook'))
 
   // Shown as a terminal, nothing would show while the chat held the question: it is let go, and Codex draws its prompt.
+  // Codex's prompts drawn so far (one was drawn at the start), to wait for the next one.
+  const prompts = () => page.evaluate(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/Press enter to confirm/g) ?? []).length)
+  const nextPrompt = (count) =>
+    page
+      .waitForFunction((n) => (document.querySelector('.pane .xterm-rows')?.textContent.match(/Press enter to confirm/g) ?? []).length > n, count, { timeout: 5_000 })
+      .then(() => true, () => false)
   await askFor()
   await card.getByRole('button', { name: 'Show terminal' }).click()
-  check('Show terminal lets the question go, and Codex shows its own prompt', await terminalShows('Press enter to confirm'), (await terminalText()).slice(-200))
+  await page.locator('.pane .xterm-rows').waitFor()
+  check('Show terminal lets the question go, and Codex shows its own prompt', await nextPrompt(1), (await terminalText()).slice(-200))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('y')
   check('the prompt is answered in the terminal as usual', await terminalShows('approval: proceed'))
+  const drawn = await prompts()
   await page.keyboard.type('run the build')
   await page.keyboard.press('Enter')
-  const secondPrompt = await page
-    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/Press enter to confirm/g) ?? []).length >= 2, null, { timeout: 5_000 })
-    .then(() => true, () => false)
-  check('asked while shown as a terminal, Codex’s own prompt appears there', secondPrompt, (await terminalText()).slice(-200))
+  check('asked while shown as a terminal, Codex’s own prompt appears there', await nextPrompt(drawn), (await terminalText()).slice(-200))
+  await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
 } finally {
   await app.close()

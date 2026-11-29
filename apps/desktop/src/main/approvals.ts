@@ -8,8 +8,10 @@
 // on the app.
 //
 // Codex answers the same way, but shows its own prompt only after the hook
-// has answered (`waitsForChat`): the window lets a question go as soon as the
-// session is not shown as a chat, so the prompt then appears in the terminal.
+// has answered (`waitsForChat`). Such a question is held only while the
+// window says the session is shown as a chat (`setChatsShown`), and let go
+// (no decision) as soon as it is not, so the prompt then appears in the
+// terminal. A minimized window still counts as showing it.
 
 import { randomBytes } from 'node:crypto'
 import { parsePermissionRequest, permissionReply, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
@@ -28,6 +30,19 @@ let notify: { request: (r: ApprovalRequest) => void; cleared: (id: string, sessi
 
 export function onApprovals(handlers: NonNullable<typeof notify>): void {
   notify = handlers
+}
+
+/** Sessions the window shows as a chat now. */
+let chatsShown = new Set<string>()
+
+/**
+ * The window's list of sessions shown as a chat. Questions that only a chat
+ * shows (`waitsForChat`) are let go for the sessions no longer in it; an
+ * empty list (the window went away or reloaded) lets them all go.
+ */
+export function setChatsShown(sessionIds: readonly string[]): void {
+  chatsShown = new Set(sessionIds)
+  for (const [id, p] of pending) if (p.request.waitsForChat && !chatsShown.has(p.request.sessionId)) finish(id, null)
 }
 
 function finish(id: string, answer: ApprovalAnswer | null): boolean {
@@ -54,8 +69,8 @@ export function holdApproval(
   if (!sessionId || !notify) return false
   const parsed = parsePermissionRequest(randomBytes(8).toString('hex'), sessionId, body)
   if (!parsed) return false
-  // A prompt only the terminal can answer must not be held where the terminal cannot show it.
-  if (options.waitsForChat && parsed.answerInTerminal) return false
+  // Held only where a chat shows it; otherwise the agent's own prompt must appear in its terminal.
+  if (options.waitsForChat && (parsed.answerInTerminal || !chatsShown.has(sessionId))) return false
   const request: ApprovalRequest = options.waitsForChat ? { ...parsed, waitsForChat: true } : parsed
   // A session asks one thing at a time; an older question is settled by now.
   releaseSession(sessionId)
