@@ -77,6 +77,11 @@ export interface AgentHookEvent {
   reason?: string
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
   permissionMode?: string
+  /** Claude Code's `SubagentStart` and `SubagentStop` name the subagent and its kind. */
+  agentId?: string
+  agentType?: string
+  /** Where Claude Code keeps the conversation; a subagent's record is beside it. */
+  transcriptPath?: string
 }
 
 /** Pure transition function. Unknown events leave the status unchanged. */
@@ -92,7 +97,11 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     if (event.activity === 'prompt') return prev === 'needs-approval' ? prev : 'working'
     return prev === 'working' ? 'quiet' : prev
   }
-  const { name, notificationType, reason } = event.hook
+  const { name, notificationType, reason, agentId } = event.hook
+  // A subagent's own tool calls (Claude Code names the subagent on them) say nothing about the
+  // session's turn: one running in the background goes on after the turn ended, and is listed
+  // under the session as working by itself. What it asks of the user still counts.
+  if (agentId && (name === 'PreToolUse' || name === 'PostToolUse' || name === 'PostToolUseFailure')) return prev
   switch (name) {
     case 'UserPromptSubmit':
     case 'PreToolUse':
@@ -123,6 +132,32 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     default:
       return prev
   }
+}
+
+/**
+ * A session's status, and what it was before a subagent asked for a permission: once that is
+ * answered (the subagent's tool runs, or the app's card is answered), the session goes back to
+ * it. A subagent in the background may ask after the session's turn ended, and no turn end
+ * follows to put the session back.
+ */
+export interface StatusState {
+  status: SessionStatus
+  beforeSubagentAsked?: SessionStatus
+}
+
+export function nextStatusState(state: StatusState, event: StatusEvent): StatusState {
+  const before = state.beforeSubagentAsked
+  if (event.kind === 'hook' && event.hook.agentId) {
+    const { name } = event.hook
+    if (name === 'PermissionRequest') {
+      const status = nextStatus(state.status, event)
+      return status === 'needs-approval' ? { status, beforeSubagentAsked: before ?? state.status } : { status }
+    }
+    if (before && (name === 'PostToolUse' || name === 'PostToolUseFailure')) return { status: before }
+  }
+  if (before && event.kind === 'approval-answered' && state.status === 'needs-approval') return { status: before }
+  const status = nextStatus(state.status, event)
+  return before && status === 'needs-approval' ? { status, beforeSubagentAsked: before } : { status }
 }
 
 /** Statuses that ask the user to do something. */
