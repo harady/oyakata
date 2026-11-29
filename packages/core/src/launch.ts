@@ -187,7 +187,7 @@ export const PERMISSION_LEVELS: Readonly<Record<string, number>> = {
 }
 
 /** What an agent does with no permission choice given: its own default. */
-export const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: 'manual', grok: 'default', codex: 'workspace-write' }
+export const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: 'manual', grok: 'default', codex: 'workspace-write', antigravity: 'auto' }
 
 /**
  * Whether a permission mode (undefined: the agent's own default) lets the session do no more
