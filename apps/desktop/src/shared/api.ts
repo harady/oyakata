@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ClaudeNames, CliReply, PullRequest, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -144,6 +144,10 @@ export interface OyakataApi {
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
+  /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
+  branchChanges(folder: string): Promise<BranchChanges>
+  /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** Opens the page of a branch's pull request in the browser. False when none was found. */

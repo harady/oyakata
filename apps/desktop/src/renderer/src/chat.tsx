@@ -383,7 +383,7 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
  * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
  * and turns line numbers and wrapping on and off.
  */
-function DiffView(props: { lines: readonly DiffLine[] }) {
+export function DiffView(props: { lines: readonly DiffLine[] }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
   const [chosen, setAt] = useState(-1)

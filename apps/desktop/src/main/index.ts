@@ -53,6 +53,7 @@ import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
@@ -393,15 +394,23 @@ function registerIpc(): void {
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
 
+  // The sessions' folders, the only ones whose changes are read (see changes.ts).
+  const noteSessionFolders = (state: unknown) => {
+    const sessions = (state as { sessions?: unknown } | null)?.sessions
+    if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
+  }
   ipcMain.handle('state:load', () => {
     try {
-      return existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+      const state = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+      noteSessionFolders(state)
+      return state
     } catch {
       return null
     }
   })
 
   ipcMain.handle('state:save', (_e, state: unknown) => {
+    noteSessionFolders(state)
     const file = statePath()
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
@@ -534,6 +543,9 @@ function registerIpc(): void {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
+  // What a session's folder has changed (see changes.ts). Only read.
+  ipcMain.handle('changes:list', (_e, folder: unknown) => branchChanges(folder))
+  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown) => changeDiff(folder, group, path, oldPath ?? undefined))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
