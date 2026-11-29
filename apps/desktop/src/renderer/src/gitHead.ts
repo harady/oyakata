@@ -13,12 +13,7 @@ export function useGitHead(folder: string | undefined, busy: boolean): GitHead |
   useEffect(() => {
     if (!folder) return
     let gone = false
-    let at = 0
     const read = () => {
-      if (document.hidden) return
-      // Coming back to the front can say so twice (focus and visibility): one read is enough.
-      if (Date.now() - at < 500) return
-      at = Date.now()
       void window.oyakata.gitHead(folder).then(
         (next) => {
           if (!gone) setHead((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
@@ -26,13 +21,24 @@ export function useGitHead(folder: string | undefined, busy: boolean): GitHead |
         () => {},
       )
     }
+    // Coming back to the front can say so twice at once (focus, then visibility): the second,
+    // right after the first, is dropped.
+    let lastBack = 0
+    const back = (e: Event) => {
+      // Going to the back says nothing new. (Focus says the window is in front by itself.)
+      if (e.type === 'visibilitychange' && document.hidden) return
+      const now = Date.now()
+      const twice = now - lastBack < 200
+      lastBack = now
+      if (!twice) read()
+    }
     read()
-    window.addEventListener('focus', read)
-    document.addEventListener('visibilitychange', read)
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
     return () => {
       gone = true
-      window.removeEventListener('focus', read)
-      document.removeEventListener('visibilitychange', read)
+      window.removeEventListener('focus', back)
+      document.removeEventListener('visibilitychange', back)
     }
   }, [folder, busy])
   return head
