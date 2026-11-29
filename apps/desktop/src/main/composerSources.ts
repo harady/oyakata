@@ -2,11 +2,11 @@
 // skills found on disk (the built-in commands come from core), and the files
 // of a session's folder. Only read; nothing here is ever written.
 
-import { execFile } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
 import { readFrontMatter, type CommandItem } from '@oyakata/core'
+import { git, GIT_LEFT_OUT } from './worktrees'
 
 function readText(file: string): string | null {
   try {
@@ -94,21 +94,12 @@ function walk(root: string): string[] {
  * repository the tracked and new files that are not ignored (as git sees
  * them), elsewhere a walk of the folder.
  */
-export function folderFiles(cwd: string): Promise<string[]> {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      ['ls-files', '--cached', '--others', '--exclude-standard'],
-      { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 15000 },
-      (err, stdout) => {
-        if (err) {
-          resolve(walk(cwd))
-          return
-        }
-        resolve(stdout.split('\n').filter(Boolean).slice(0, FILE_LIMIT))
-      },
-    )
-  })
+export async function folderFiles(cwd: string): Promise<string[]> {
+  // Through the app's one way of running git (see worktrees.ts): no command the repository's
+  // configuration names runs, and nothing is read while the folder is being taken away.
+  const listed = await git(cwd, ['ls-files', '--cached', '--others', '--exclude-standard'], 15_000, undefined, { optional: true })
+  if (listed.ok) return listed.out.split('\n').filter(Boolean).slice(0, FILE_LIMIT)
+  return listed.err === GIT_LEFT_OUT ? [] : walk(cwd)
 }
 
 /** A small picture of an image file for the message box, as a data URL; null when it is not one or too large. */

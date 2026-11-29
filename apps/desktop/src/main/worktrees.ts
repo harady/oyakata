@@ -53,6 +53,12 @@ async function gitIdle(folder: string, ms = 10_000): Promise<void> {
   }
 }
 
+/** The same, for a program that runs git itself (gh): git takes it from its environment. */
+export const SAFE_GIT_ENV: Record<string, string> = { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' }
+
+/** The error of a read left out because its folder is being taken away. */
+export const GIT_LEFT_OUT = 'Its folder is being taken away'
+
 /** How a git is run: the folder it is about (its working folder unless said), and whether it may be left out. */
 export interface GitRun {
   about?: string
@@ -63,7 +69,7 @@ export interface GitRun {
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
 export function git(cwd: string, args: string[], timeout = 20_000, input?: string, run: GitRun = {}): Promise<GitResult> {
   const about = folderKey(run.about ?? cwd)
-  if (run.optional && [...closing].some((c) => within(about, c))) return Promise.resolve({ ok: false, out: '', err: 'Its folder is being taken away' })
+  if (run.optional && [...closing].some((c) => within(about, c))) return Promise.resolve({ ok: false, out: '', err: GIT_LEFT_OUT })
   running.set(about, (running.get(about) ?? 0) + 1)
   const finished = () => {
     const left = (running.get(about) ?? 1) - 1

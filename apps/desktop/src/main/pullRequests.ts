@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { parsePullRequests, PULL_REQUEST_FIELDS, type PullRequest } from '@oyakata/core'
+import { SAFE_GIT_ENV } from './worktrees'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -25,7 +26,8 @@ function listOf(root: string): Promise<string> {
     execFile(
       'gh',
       ['pr', 'list', '--state', 'all', '--limit', '100', '--json', PULL_REQUEST_FIELDS],
-      { cwd: root, timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
+      // gh runs git in the repository to find it on GitHub: no command its configuration names runs.
+      { cwd: root, timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV } },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     ),
   )
