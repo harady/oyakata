@@ -226,6 +226,12 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
           if (e.detail > 1) return
           void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))
         }}
+        // Right-click: open, show in its folder, open in VS Code, or copy the path, as in a terminal.
+        onContextMenu={(e) => {
+          e.preventDefault()
+          const link: terminals.TerminalLink = { kind: 'file', target: props.path, sessionId: '', cwd: folder || undefined }
+          window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+        }}
       >
         {content}
       </button>
@@ -383,7 +389,7 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
  * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
  * and turns line numbers and wrapping on and off.
  */
-function DiffView(props: { lines: readonly DiffLine[] }) {
+export function DiffView(props: { lines: readonly DiffLine[] }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
   const [chosen, setAt] = useState(-1)
@@ -631,6 +637,14 @@ function ChatMessage(props: { item: ChatItem }) {
     case 'notice':
       return <p className="chat-notice">— {t(item.text, item.from ? { name: item.from } : undefined)} —</p>
     case 'command-output':
+      // A report written in Markdown (what /context reports, with tables) is drawn as such.
+      if (item.markdown) {
+        return (
+          <div className="chat-command-output report">
+            <MessageText text={item.text} />
+          </div>
+        )
+      }
       // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
       return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.text}</pre>
   }

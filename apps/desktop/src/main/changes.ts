@@ -1,0 +1,184 @@
+// What a session's folder has changed, read from git (see branchChanges in @oyakata/core):
+// the changes not committed yet, and what its branch has committed since it left its base.
+// Only read: nothing here changes the repository, and nothing is fetched. A folder may be one
+// the person received from anyone, so git runs no command its configuration names (see `git`),
+// a file is read only inside the folder and never through a link, and only folders of the
+// app's own sessions are looked at.
+
+import { lstat, readFile, realpath } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
+import { git } from './worktrees'
+
+/** A repository's folder (its top, or a worktree's) and its git folder. */
+interface Repo {
+  top: string
+  gitDir: string
+}
+
+/**
+ * The repository a folder is in, found from its files alone: the nearest folder up with a `.git`
+ * (a folder, or a worktree's file naming its git folder).
+ */
+async function repoOf(folder: string): Promise<Repo | null> {
+  for (let dir = resolve(folder); ; ) {
+    const dot = join(dir, '.git')
+    try {
+      const found = await lstat(dot)
+      if (found.isDirectory()) return { top: dir, gitDir: dot }
+      if (found.isFile()) {
+        const named = /^gitdir:\s*(.+)$/m.exec(await readFile(dot, 'utf8'))
+        return named ? { top: dir, gitDir: resolve(dir, named[1]!.trim()) } : null
+      }
+    } catch {
+      // Not here: one folder up.
+    }
+    const up = dirname(dir)
+    if (up === dir) return null
+    dir = up
+  }
+}
+
+/**
+ * Runs a read in a repository with git working from outside it: a process working in a folder
+ * keeps it from being deleted on Windows, and the worktree may be taken away at any moment. A
+ * read is left out while the app takes the worktree away (see removeWorktree).
+ */
+function gitIn(repo: Repo, args: string[], timeout?: number) {
+  return git(tmpdir(), [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, undefined, { about: repo.top, optional: true })
+}
+
+/** A path as git takes it from outside the folder: from its top, and as it is (no patterns). */
+const pathspec = (p: string) => `:(top,literal)${toSlash(p)}`
+
+/** A new file larger than this is counted and shown as one that cannot be read line by line. */
+const NEW_FILE_MAX = 1024 * 1024
+/** New files read to count their lines, in all, at one look; the rest show no count. */
+const NEW_FILES_READ_MAX = 8 * 1024 * 1024
+/** New files listed at most. */
+const NEW_FILES_MAX = 500
+const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
+
+const toSlash = (p: string) => p.replace(/\\/g, '/')
+const sameFolder = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
+
+/** The folders of the app's own sessions, the only ones looked at (set from the app's state). */
+let sessionFolders: string[] = []
+export function setSessionFolders(folders: readonly string[]): void {
+  sessionFolders = folders.filter((f) => isAbsolute(f) && !isNetworkPath(f))
+}
+
+/** Whether a folder is one the app may read changes of: a session's own, on this computer. */
+function folderOk(folder: unknown): folder is string {
+  return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
+}
+
+/**
+ * The branch the committed changes are counted from: the remote's default branch as already
+ * known here (`origin/main`), else a local main or master (a repository with no remote).
+ * Nothing is fetched.
+ */
+async function baseOf(repo: Repo): Promise<string | null> {
+  const noted = await gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], 10_000)
+  if (noted.ok && noted.out.trim().startsWith('origin/')) return noted.out.trim()
+  for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master']) {
+    if ((await gitIn(repo, ['rev-parse', '--verify', '--quiet', ref], 10_000)).ok) return ref.replace(/^refs\/(remotes|heads)\//, '')
+  }
+  return null
+}
+
+/** Where the branch left its base: the commit both have, or null (none, or a shallow clone without it). */
+async function mergeBaseOf(repo: Repo, base: string): Promise<string | null> {
+  const found = await gitIn(repo, ['merge-base', base, 'HEAD'], 10_000)
+  const sha = found.out.trim()
+  return found.ok && /^[0-9a-f]{40,64}$/.test(sha) ? sha : null
+}
+
+/**
+ * A new file's text, when it is a plain file in the folder that can be read line by line;
+ * 'binary' for one that is not text, and null for one not read (too large, a link, gone).
+ */
+async function newFileText(root: string, path: string): Promise<string | 'binary' | null> {
+  if (!insidePath(path)) return null
+  const file = join(root, path)
+  try {
+    // Never through a link: it could point anywhere.
+    const found = await lstat(file)
+    if (!found.isFile() || found.size > NEW_FILE_MAX) return null
+    const real = await realpath(file)
+    const inside = relative(await realpath(root), real)
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+    const data = await readFile(real)
+    return data.includes(0) ? 'binary' : data.toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+/** The new files git does not know yet (not ignored ones), as git lists them. */
+async function newFiles(repo: Repo): Promise<string[] | null> {
+  const out = await gitIn(repo, ['ls-files', '--others', '--exclude-standard', '-z'])
+  return out.ok ? out.out.split('\0').filter(Boolean) : null
+}
+
+/** The changes of a session's folder. None outside git, or when git cannot tell. */
+export async function branchChanges(folder: unknown): Promise<BranchChanges> {
+  if (!folderOk(folder)) return NONE
+  const repo = await repoOf(folder)
+  if (!repo) return NONE
+  // A repository with no commit yet has nothing to count against.
+  if (!(await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)).ok) return NONE
+  const [tracked, untracked, base] = await Promise.all([
+    gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--']),
+    newFiles(repo),
+    baseOf(repo),
+  ])
+  const uncommitted: BranchFile[] = tracked.ok ? parseNumstat(tracked.out) : []
+  let read = 0
+  for (const path of (untracked ?? []).slice(0, NEW_FILES_MAX)) {
+    const text = read < NEW_FILES_READ_MAX ? await newFileText(repo.top, path) : null
+    const file: BranchFile = { path: toSlash(path), added: 0, removed: 0, untracked: true }
+    if (text === 'binary') file.binary = true
+    else if (text === null) file.uncounted = true
+    else {
+      read += text.length
+      file.added = text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
+    }
+    uncommitted.push(file)
+  }
+  let committed: BranchFile[] = []
+  const mergeBase = base ? await mergeBaseOf(repo, base) : null
+  if (mergeBase) {
+    const out = await gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', mergeBase, 'HEAD', '--'])
+    if (out.ok) committed = parseNumstat(out.out)
+  }
+  return { uncommitted, committed, base: mergeBase ? base : null, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}) }
+}
+
+/** One file's change in one of the groups, as lines; null when it cannot be shown line by line. */
+export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown): Promise<RecordedPatch | null> {
+  if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || typeof path !== 'string' || !insidePath(path)) return null
+  if (oldPath !== undefined && (typeof oldPath !== 'string' || !insidePath(oldPath))) return null
+  const repo = await repoOf(folder)
+  if (!repo) return null
+  const paths = oldPath ? [oldPath, path] : [path]
+  let from = 'HEAD'
+  const to: string[] = []
+  if ((group as ChangeGroup) === 'committed') {
+    const base = await baseOf(repo)
+    const mergeBase = base ? await mergeBaseOf(repo, base) : null
+    if (!mergeBase) return null
+    from = mergeBase
+    to.push('HEAD')
+  } else {
+    // A new file git does not know yet: read only one git lists as such (not an ignored one).
+    const known = await newFiles(repo)
+    if (known?.some((p) => toSlash(p) === toSlash(path))) {
+      const text = await newFileText(repo.top, path)
+      return text === null || text === 'binary' ? null : addedFile(text)
+    }
+  }
+  const out = await gitIn(repo, ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', from, ...to, '--', ...paths.map(pathspec)])
+  return out.ok ? parseUnifiedDiff(out.out) : null
+}

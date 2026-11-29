@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
@@ -47,6 +47,8 @@ import {
   WINDOW_MIN_SIZE,
   subagentDescription,
   subagentMetaPath,
+  aboutLines,
+  REPOSITORY_URL,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -54,7 +56,8 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
@@ -63,7 +66,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
-import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
+import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 
 const ptys = new Map<string, IPty>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -408,22 +411,35 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
 function registerIpc(): void {
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
-  ipcMain.on('update:restart', () => restartToUpdate())
+  // The page asked first whether to stop working agents (see askToQuit).
+  ipcMain.on('update:restart', () => {
+    if (!updateReady()) return
+    quitAgreed = true
+    restartToUpdate()
+  })
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
   ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
 
+  // The sessions' folders, the only ones whose changes are read (see changes.ts).
+  const noteSessionFolders = (state: unknown) => {
+    const sessions = (state as { sessions?: unknown } | null)?.sessions
+    if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
+  }
   ipcMain.handle('state:load', () => {
     try {
-      return existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+      const state = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+      noteSessionFolders(state)
+      return state
     } catch {
       return null
     }
   })
 
   ipcMain.handle('state:save', (_e, state: unknown) => {
+    noteSessionFolders(state)
     const file = statePath()
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
@@ -556,6 +572,9 @@ function registerIpc(): void {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
+  // What a session's folder has changed (see changes.ts). Only read.
+  ipcMain.handle('changes:list', (_e, folder: unknown) => branchChanges(folder))
+  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown) => changeDiff(folder, group, path, oldPath ?? undefined))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
@@ -572,6 +591,7 @@ function registerIpc(): void {
   )
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
+  ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
   )
@@ -596,7 +616,7 @@ function registerIpc(): void {
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
-  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
+  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats
@@ -604,6 +624,23 @@ function registerIpc(): void {
       found = await stat(full)
     } catch {
       return 'The file is not there'
+    }
+    if (how === 'reveal' || how === 'editor') {
+      if (hiddenWindow) {
+        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: how === 'reveal' ? 'shown in its folder' : 'opened in VS Code' }
+        return ''
+      }
+      if (how === 'reveal') {
+        shell.showItemInFolder(full)
+        return ''
+      }
+      // VS Code's own address for a file: no command is run, and nothing in the path is read as one.
+      const slashed = full.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:')
+      const url = `vscode://file${slashed.startsWith('/') ? '' : '/'}${slashed}`
+      return shell.openExternal(url).then(
+        () => '',
+        () => 'VS Code could not be opened',
+      )
     }
     const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
     const onlyShow = found.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
@@ -783,17 +820,54 @@ function runMenuAction(action: unknown): void {
     case 'close': return w.close()
     case 'quit': return app.quit()
     case 'about':
-      void dialog.showMessageBox(w, {
-        type: 'info',
-        title: uiLanguage === 'ja' ? `${productName} について` : `About ${productName}`,
-        message: `${productName} ${app.getVersion()}`,
-        detail:
-          uiLanguage === 'ja'
-            ? 'いろいろな会社のコーディングエージェントを、並べて動かすためのデスクトップの作業台です。'
-            : 'A desktop workbench for running coding agents from any vendor, side by side.',
-      })
+      void showAbout(w)
       return
   }
+}
+
+declare const __BUILD_COMMIT__: string
+declare const __BUILD_DATE__: string
+
+/** The facts of this build, for the About box. */
+function aboutText(): string {
+  const lines = aboutLines({
+    version: app.getVersion(),
+    commit: __BUILD_COMMIT__,
+    built: __BUILD_DATE__,
+    electron: process.versions.electron ?? '',
+    chromium: process.versions.chrome ?? '',
+    node: process.versions.node,
+    v8: process.versions.v8,
+    os: `${type()} ${process.arch} ${release()}`,
+  })
+  return `${productName}\n${lines.join('\n')}`
+}
+
+/**
+ * The About box: the facts only, with Copy to put them in a bug report and a link to the
+ * source. In a test run, what it would show is noted instead.
+ */
+async function showAbout(w: BrowserWindow): Promise<void> {
+  const text = aboutText()
+  const [, ...facts] = text.split('\n')
+  if (hiddenWindow) {
+    ;(globalThis as { oyakataTestAbout?: unknown }).oyakataTestAbout = text
+    return
+  }
+  const ja = uiLanguage === 'ja'
+  const buttons = ja ? ['OK', 'コピー', 'GitHub'] : ['OK', 'Copy', 'GitHub']
+  const { response } = await dialog.showMessageBox(w, {
+    type: 'info',
+    title: ja ? `${productName} について` : `About ${productName}`,
+    message: productName,
+    detail: facts.join('\n'),
+    buttons,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  })
+  if (response === 1) clipboard.writeText(text)
+  if (response === 2) void shell.openExternal(REPOSITORY_URL)
 }
 
 /**
@@ -888,10 +962,24 @@ function createWindow(): void {
         }
         const image = await mainWindow?.webContents.capturePage()
         if (image) writeFileSync(shotPath, image.toPNG())
-        app.quit()
+        quitNow()
       }, 5000)
     })
   }
+
+  // Closing the window quits: the page is asked first whether agents are working.
+  mainWindow.on('close', (e) => {
+    if (quitAgreed) return
+    e.preventDefault()
+    askToQuit()
+  })
+  // Windows is shutting down or signing out: it is not held up with a question.
+  // (Set when it is certain: a shutdown can still be called off after it is asked about.)
+  mainWindow.on('session-end', () => {
+    quitAgreed = true
+  })
+  mainWindow.webContents.on('render-process-gone', forgetQuitQuestion)
+  mainWindow.webContents.on('did-start-loading', forgetQuitQuestion)
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -957,8 +1045,55 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('before-quit', () => {
+/**
+ * Quitting stops every agent. When one is working (as its hooks say), the page asks once
+ * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
+ * would keep the app from quitting, so without that word in a few seconds the app quits.
+ */
+let quitAgreed = false
+let quitAsked = false
+const QUIT_ASK_WAIT_MS = 3_000
+let quitAskTimer: ReturnType<typeof setTimeout> | null = null
+
+function quitNow(): void {
+  quitAgreed = true
+  app.quit()
+}
+
+function askToQuit(): void {
+  // A page that is gone (crashed while it asked, say) cannot answer: the app quits.
+  const page = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+  if (!page || page.isCrashed()) return quitNow()
+  if (quitAsked) return
+  quitAsked = true
+  quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
+  // A minimized window would hide the question.
+  if (mainWindow?.isMinimized()) mainWindow.restore()
+  page.send('app:quit-asked')
+}
+
+/** The page went away or loaded again while it asked: its answer will not come. */
+function forgetQuitQuestion(): void {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  quitAsked = false
+}
+
+ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  if (answer === 'asking') return
+  quitAsked = false
+  if (answer === true) quitNow()
+})
+
+app.on('before-quit', (e) => {
   if (!isFirstInstance) return
+  if (!quitAgreed) {
+    e.preventDefault()
+    askToQuit()
+    return
+  }
   for (const p of ptys.values()) p.kill()
   ptys.clear()
   releaseAll()

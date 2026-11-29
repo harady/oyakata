@@ -1,9 +1,27 @@
+import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 
+/**
+ * The commit being built, for the About box. Empty outside git, and when this repository is
+ * kept inside another one: that one's commit is not one of this repository's.
+ */
+function buildCommit(): string {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: resolve(__dirname, '../..'), encoding: 'utf8', windowsHide: true }).trim()
+  try {
+    return git('rev-parse', '--show-prefix') === '' ? git('rev-parse', '--short', 'HEAD') : ''
+  } catch {
+    return ''
+  }
+}
+
 export default defineConfig({
   main: {
+    define: {
+      __BUILD_COMMIT__: JSON.stringify(buildCommit()),
+      __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
+    },
     build: {
       rollupOptions: {
         // Native module: loaded from node_modules at runtime, never bundled.

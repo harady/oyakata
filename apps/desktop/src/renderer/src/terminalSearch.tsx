@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { MenuItem, MenuList } from './agents'
+import { openFileWith } from './files'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -81,6 +82,11 @@ export function TerminalSearch(props: { sessionId: string; focusRequest: number;
   )
 }
 
+/** Says why a file could not be shown or opened (nothing when it was). */
+function sayWhy(why: string): void {
+  if (why) alert(t(why))
+}
+
 /** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
 export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -113,11 +119,13 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
       role="menu"
       aria-label={t('Link')}
       ref={ref}
-      style={{ left: Math.min(props.x, window.innerWidth - 268), top: Math.min(props.y, window.innerHeight - 110) }}
+      style={{ left: Math.min(props.x, window.innerWidth - 268), top: Math.min(props.y, window.innerHeight - 170) }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
+        {!isUrl && <MenuItem label={t('Show in folder')} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {!isUrl && <MenuItem label={t('Open in VS Code')} onPick={pick(() => void openFileWith(link.target, link.cwd, 'editor').then(sayWhy))} />}
         <MenuItem label={isUrl ? t('Copy link') : t('Copy path')} onPick={pick(() => window.oyakata.copyText(link.target))} />
       </MenuList>
     </div>

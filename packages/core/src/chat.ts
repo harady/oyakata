@@ -76,6 +76,10 @@ export interface ChatCommandOutput {
   id: string
   text: string
   isError: boolean
+  /** The command that printed it, for a report shown in the chat (`context`). */
+  command?: string
+  /** Written in Markdown (a report with tables), shown as such rather than as printed. */
+  markdown?: true
 }
 export type ChatItem = ChatUser | ChatText | ChatTool | ChatNotice | ChatCommandOutput
 
@@ -139,7 +143,19 @@ const TERMINAL_CODES = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)
  * commands print (/model, /rename, /color, ...) only says they took effect, which shows
  * elsewhere, so it is left out.
  */
-const REPORTING_COMMANDS: ReadonlySet<string> = new Set(['recap'])
+const REPORTING_COMMANDS: ReadonlySet<string> = new Set(['recap', 'context'])
+
+/** How much of a report in Markdown is kept (its tables can be long; the rest is cut). */
+const REPORT_LIMIT = 20000
+
+/**
+ * Claude Code's report of what fills the context (/context), which it also writes into the
+ * conversation in Markdown, with tables, after what it printed. Shown in the chat in its place.
+ */
+function contextReport(id: string, content: unknown): ChatCommandOutput | null {
+  if (typeof content !== 'string' || !content.trimStart().startsWith('## Context Usage')) return null
+  return { kind: 'command-output', id, text: truncate(content.trim(), REPORT_LIMIT), isError: false, command: 'context', markdown: true }
+}
 
 /**
  * A command's printed result, which Claude Code records wrapped in local-command tags.
@@ -320,6 +336,11 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     return []
   }
   if (!entry || typeof entry !== 'object') return []
+  // Of the lines Claude Code writes for itself, /context's report is shown (see contextReport).
+  if (entry.isMeta === true && entry.isSidechain !== true && entry.type === 'user') {
+    const report = contextReport(str(entry.uuid) || 'line', (entry.message as { content?: unknown } | undefined)?.content)
+    if (report) return [report]
+  }
   // Claude Code marks a message from another session as meta (the user did not type it), but
   // the agent answers it as a turn of its own: dropped, that answer joined the turn before.
   const fromPeer = (entry.origin as { kind?: unknown } | undefined)?.kind === 'peer'
@@ -335,7 +356,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     const output = commandOutput(uuid, content)
     if (output !== undefined) {
       const command = str((entry.commandRun as { command?: unknown } | undefined)?.command)
-      return output && REPORTING_COMMANDS.has(command) ? [output] : []
+      return output && REPORTING_COMMANDS.has(command) ? [{ ...output, command }] : []
     }
     const e = userText(uuid, content)
     return e ? [e] : []
@@ -482,6 +503,14 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
     const key = `${e.kind}:${e.id}`
     if (seen.has(key)) continue
     seen.add(key)
+    // A report in Markdown takes the place of what its command printed just before (the same, drawn for a terminal).
+    if (e.kind === 'command-output' && e.markdown && e.command) {
+      const last = next.at(-1)
+      if (last?.kind === 'command-output' && last.command === e.command && !last.markdown) {
+        next[next.length - 1] = e
+        continue
+      }
+    }
     next.push(e)
   }
   return next

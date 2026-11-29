@@ -785,6 +785,25 @@ function forgetWorking(id: string): void {
 }
 
 /**
+ * The sessions whose agent says (by its hooks) that it is working or waiting on the user's
+ * answer: quitting would cut them off. An estimate from the terminal's output does not count.
+ */
+export function workingByHooks(): string[] {
+  return [...entries].flatMap(([id, e]) => (e.statusSource === 'hooks' && (e.status === 'working' || e.status === 'needs-approval') ? [id] : []))
+}
+
+/**
+ * Before the app quits (or restarts to update), which stops every agent: asks once when some
+ * are working. True to go on.
+ */
+export function agreeToStopWork(forUpdate = false): boolean {
+  const n = workingByHooks().length
+  if (!n) return true
+  if (forUpdate) return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
+  return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
+}
+
+/**
  * Whether a session's agent may be in the middle of something. Hooks say so exactly; without
  * them (the activity estimate) a running agent may be working while it reads as quiet.
  */

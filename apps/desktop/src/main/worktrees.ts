@@ -18,7 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
-import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 
 interface GitResult {
   ok: boolean
@@ -26,12 +26,54 @@ interface GitResult {
   err: string
 }
 
+/**
+ * What every git the app runs starts with. A repository's own configuration can name commands
+ * for git to run (a file system monitor); those never run for the app. Nor does it take locks it
+ * can do without, so an agent committing meanwhile is never held up.
+ */
+const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false']
+
+/**
+ * The git the app has running, by the folder each is about. On Windows a folder a process works
+ * in, or has a file of open, is not deleted, so a worktree is taken away only once none is
+ * running about it (see `removeWorktree`), and reads that can wait are not started meanwhile.
+ */
+const running = new Map<string, number>()
+const closing = new Set<string>()
+const folderKey = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p))
+const within = (p: string, folder: string) => {
+  const inside = relative(folderKey(folder), folderKey(p))
+  return inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))
+}
+
+/** Waits until no git the app runs is about a folder or one in it (at most `ms`). */
+async function gitIdle(folder: string, ms = 10_000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
+    if (![...running.keys()].some((k) => within(k, folder))) return
+  }
+}
+
+/** How a git is run: the folder it is about (its working folder unless said), and whether it may be left out. */
+export interface GitRun {
+  about?: string
+  /** A read that can be left out: not run while the folder it is about is being taken away. */
+  optional?: boolean
+}
+
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
-function git(cwd: string, args: string[], timeout = 20_000, input?: string): Promise<GitResult> {
-  return new Promise((done) => {
+export function git(cwd: string, args: string[], timeout = 20_000, input?: string, run: GitRun = {}): Promise<GitResult> {
+  const about = folderKey(run.about ?? cwd)
+  if (run.optional && [...closing].some((c) => within(about, c))) return Promise.resolve({ ok: false, out: '', err: 'Its folder is being taken away' })
+  running.set(about, (running.get(about) ?? 0) + 1)
+  const finished = () => {
+    const left = (running.get(about) ?? 1) - 1
+    if (left > 0) running.set(about, left)
+    else running.delete(about)
+  }
+  return new Promise<GitResult>((done) => {
     const child = execFile(
       'git',
-      args,
+      [...SAFE_GIT, ...args],
       {
         cwd,
         windowsHide: true,
@@ -42,7 +84,7 @@ function git(cwd: string, args: string[], timeout = 20_000, input?: string): Pro
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
     )
     child.stdin?.end(input ?? '')
-  })
+  }).finally(finished)
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -102,6 +144,35 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
   if (sameFolder(path, root)) return null
   const head = await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
   return { root, path, branch: head.ok ? head.out.trim() : '', existing: true }
+}
+
+/**
+ * What a folder has checked out now: its branch, or, with none (a detached HEAD), the branches
+ * that point at its commit, local ones first (`origin/main` for a folder left at main). Null
+ * outside git.
+ */
+export async function gitHead(folder: string): Promise<GitHead | null> {
+  const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 5_000, undefined, { optional: true })
+  if (branch.ok && branch.out.trim()) return { branch: branch.out.trim() }
+  const commit = await git(folder, ['rev-parse', '--short', 'HEAD'], 5_000, undefined, { optional: true })
+  if (!commit.ok) return null
+  const refs = await git(folder, ['for-each-ref', '--points-at', 'HEAD', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 5_000, undefined, { optional: true })
+  const names = (refs.ok ? refs.out.split('\n') : [])
+    .map((r) => r.trim())
+    .filter((r) => r && !r.endsWith('/HEAD'))
+    .map((r) => r.replace(/^refs\/(heads|remotes)\//, ''))
+    .sort((a, b) => headRank(refs.out, a) - headRank(refs.out, b))
+  return { detached: true, commit: commit.out.trim(), at: names[0] ?? null }
+}
+
+/**
+ * Which branch names a commit best: the main line first (a folder left at main is waiting
+ * there), local branches before the remote's.
+ */
+function headRank(listed: string, name: string): number {
+  const local = listed.includes(`refs/heads/${name}\n`) || listed.endsWith(`refs/heads/${name}`)
+  const main = /^(?:[^/]+\/)?(?:main|master)$/.test(name)
+  return (main ? 0 : 2) + (local ? 0 : 1)
 }
 
 /** Of these folders, the ones that are not there (taken away outside the app). */
@@ -321,6 +392,17 @@ export async function removeWorktree(
   branch: string,
   options: { discardChanges?: boolean; dropBranch?: boolean } = {},
 ): Promise<RemoveWorktreeResult> {
+  // No read of it starts now, and those under way end first: a git working in it would keep it.
+  closing.add(folderKey(path))
+  try {
+    await gitIdle(path)
+    return await removeWorktreeNow(root, path, branch, options)
+  } finally {
+    closing.delete(folderKey(path))
+  }
+}
+
+async function removeWorktreeNow(root: string, path: string, branch: string, options: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult> {
   if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
   // A folder deleted by hand is still on git's list: forgetting it (below) is all there is to do.
   if (existsSync(path) && (await registered(root, path)) !== false) {

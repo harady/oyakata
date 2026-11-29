@@ -71,6 +71,13 @@ let held = []
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks : {}
 const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
+// How full its context is, sent once to the status line the app set up, as Claude Code does.
+const statusScript = settingsAt >= 0 ? /'([^']+)'/.exec(JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).statusLine?.command ?? '')?.[1] : undefined
+const statusUrl = statusScript ? /'(http:[^']+)'/.exec(readFileSync(statusScript, 'utf8'))?.[1] : undefined
+if (statusUrl) {
+  const context_window = { context_window_size: 200000, current_usage: { input_tokens: 12000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: 6 }
+  fetch(statusUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: id, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window }) }).catch(() => {})
+}
 const post = (name, body) =>
   fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) })
 const say = (text) => appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'text', text }] } }) + '\\n')
@@ -257,6 +264,16 @@ process.stdin.on('data', (d) => {
       }
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
+      continue
+    }
+    // '/context' runs in the agent too; it prints its report for a terminal, then writes it
+    // again in Markdown, with tables, as a line of its own (isMeta).
+    if (text === '/context') {
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/context</command-name>\\n            <command-message>context</command-message>\\n            <command-args></command-args>' })
+      line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command: 'context', args: '' }, content: '<local-command-stdout> \\x1b[1mContext usage\\x1b[22m\\n⛁ ⛁ ⛀  12k/200k tokens (6%)</local-command-stdout>' })
+      const report = '## Context Usage\\n\\n**Tokens:** 12k / 200k (6%)\\n\\n### Estimated usage by category\\n\\n| Category | Tokens | Percentage |\\n|----------|--------|------------|\\n| Messages | 9k | 4.5% |\\n| Free space | 188k | 94% |\\n'
+      line({ type: 'user', uuid: 'r' + ++n, isMeta: true, message: { role: 'user', content: report } })
       continue
     }
     // A message with text pasted into it, recorded with Claude Code's paste tags, and then a
@@ -611,6 +628,20 @@ try {
   check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
   await shot('chat-21-command-output.png')
 
+  // What fills the context, asked from its chip: answered in the chat, which stays.
+  const contextChip = page.locator('.pane .context-chip')
+  check('the context chip shows under the chat', await contextChip.waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  await contextChip.click()
+  const fills = page.locator('.options-menu .menu-item', { hasText: 'See what fills it' })
+  const fillsText = (await fills.innerText()).replace(/\s+/g, ' ')
+  check('its menu offers to see what fills it, saying nothing of a terminal', fillsText.includes('/context') && !/terminal/i.test(fillsText), fillsText)
+  await fills.click()
+  const report = chat.locator('.chat-command-output.report')
+  check('what /context reports is shown in the chat, with its table', await report.locator('table').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  check('in place of what it printed for a terminal', (await chat.locator('.chat-command-output:not(.report)', { hasText: '12k/200k tokens' }).count()) === 0)
+  check('and the chat is still shown, not the terminal', (await chat.isVisible()) && (await page.locator('.pane .pane-body.hidden').count()) === 1)
+  await shot('chat-22-context.png')
+
   // A command that opens a menu of the agent's own, not one the app knows: the chat sees the
   // menu waiting on the terminal's screen, says so, and sends nothing until it is answered.
   await box.fill('/pick-color')
@@ -678,6 +709,25 @@ try {
   await pathsReply.locator('.file-link').nth(1).click()
   const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('a click opens the file, found from the session’s folder', opened?.how === 'opened' && /packages[\\/]core[\\/]src[\\/]chat\.ts$/.test(opened.path), JSON.stringify(opened))
+  // Right-click: the same menu as a path in a terminal.
+  const pathMenu = page.locator('.link-menu')
+  const linkLabel = await pathsReply.locator('.file-link').nth(1).innerText()
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
+  check('right-click on a path offers to open it, show it in its folder, open it in VS Code, or copy it', pathItems.join(',') === 'Open file,Show in folder,Open in VS Code,Copy path', pathItems.join(','))
+  await shot('chat-25b-path-menu.png')
+  await pathMenu.locator('.menu-item', { hasText: 'Show in folder' }).click()
+  const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('Show in folder shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.locator('.menu-item', { hasText: 'Open in VS Code' }).click()
+  const edited = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('Open in VS Code opens it there', edited?.how === 'opened in VS Code' && /chat\.ts$/.test(edited.path), JSON.stringify(edited))
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
+  const copiedPath = await app.evaluate(() => globalThis.oyakataTestClipboard)
+  check('Copy path copies the path (without the line number)', copiedPath === linkLabel.replace(/:\d+$/, ''), `${linkLabel} → ${copiedPath}`)
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
   // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
   // folder), a web page (a web link still), and another computer's share (never looked at).
@@ -1077,7 +1127,7 @@ try {
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.keyboard.press('Escape')
-  await chat.locator('.md table').waitFor()
+  await chat.locator('.md table').first().waitFor()
   await shot('chat-3-dark.png')
   let darkBox = null
   for (let i = 0; i < 40 && (darkBox === null || darkBox === lightBox); i++) {
@@ -1155,7 +1205,7 @@ try {
   await app.close()
   app = await launch()
   page = await app.firstWindow()
-  await page.locator('.chat .md table').waitFor({ timeout: 30_000 })
+  await page.locator('.chat .md table').first().waitFor({ timeout: 30_000 })
   await page.waitForTimeout(4000)
   const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
   check('an agent that had finished is not asked again', asks === 1, String(asks))

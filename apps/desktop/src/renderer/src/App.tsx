@@ -95,7 +95,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, SHOW_TERMINAL_EVENT } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -106,8 +106,10 @@ import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
+import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
+import { ChangesChip, ChangesFrame, toggleChanges, useChangesOpen } from './changes'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -217,6 +219,16 @@ export function App() {
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  // The app is about to quit, which stops every agent: asked once when some are working.
+  useEffect(
+    () =>
+      window.oyakata.onQuitAsked(() => {
+        if (!terminals.workingByHooks().length) return window.oyakata.answerQuit(true)
+        window.oyakata.answerQuit('asking')
+        window.oyakata.answerQuit(terminals.agreeToStopWork())
+      }),
+    [],
+  )
   useEffect(() => {
     const onMenu = (e: Event) => setLinkMenu((e as CustomEvent<{ link: terminals.TerminalLink; x: number; y: number }>).detail)
     window.addEventListener(terminals.LINK_MENU_EVENT, onMenu)
@@ -381,15 +393,6 @@ export function App() {
       }),
     [update],
   )
-  // A chip's command answers in the agent's terminal (Claude Code's /context): show it there.
-  useEffect(() => {
-    const onShow = (e: Event) => {
-      const id = (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId
-      if (id) update((s) => setSessionView(s, id, 'terminal'))
-    }
-    window.addEventListener(SHOW_TERMINAL_EVENT, onShow)
-    return () => window.removeEventListener(SHOW_TERMINAL_EVENT, onShow)
-  }, [update])
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -724,6 +727,9 @@ export function App() {
       paneProps.onActivate(focusedId, back)
       focusView(back)
     },
+    changes: () => {
+      if (shownSession && !shownSession.draft && shownSession.worktree) toggleChanges(shownSession.id)
+    },
     toggleView: () => {
       if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor)) {
         paneProps.onSetView(shownSession, shownSession.view === 'chat' ? 'terminal' : 'chat')
@@ -1044,7 +1050,7 @@ function Brand() {
         <button
           className="update-ready"
           title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
-          onClick={() => window.oyakata.restartToUpdate()}
+          onClick={() => terminals.agreeToStopWork(true) && window.oyakata.restartToUpdate()}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
         </button>
@@ -1708,6 +1714,7 @@ function TabMenu(props: {
         )}
         {props.session.worktree?.branch && (
           <>
+            {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(() => toggleChanges(props.session.id))} />}
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
             <hr />
           </>
@@ -1900,6 +1907,13 @@ function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
+  // What its branch has changed, for a session in a worktree (see changes.tsx).
+  const branchFolder = session && !isDraft && !gone && session.worktree ? session.cwd : null
+  const changesShown = useChangesOpen(session?.id ?? '') && branchFolder !== null
+  // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
+  const branchBusy = props.status === 'working' || props.status === 'needs-approval'
+  // The branch its folder is on now (an agent may switch it), for the header.
+  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -2082,13 +2096,27 @@ function Pane(props: {
                 <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
                   {newButton}
                   {session.cwd && (
-                    <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('A worktree of {repo}, on {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
-                      {session.worktree ? (
-                        <>
-                          {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
-                        </>
+                    <span
+                      className="p-folder"
+                      title={[
+                        session.cwd,
+                        session.worktree ? t('A worktree of {repo}', { repo: session.worktree.root }) : '',
+                        head ? headDetail(head) : session.worktree?.branch ? t('On the branch {branch}', { branch: session.worktree.branch }) : '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n')}
+                    >
+                      {folderName(session.worktree ? session.worktree.root : session.cwd)}
+                      {head ? (
+                        <span className={`p-branch${'detached' in head ? ' detached' : ''}`}>
+                          <BranchIcon /> {headLabel(head)}
+                        </span>
                       ) : (
-                        folderName(session.cwd)
+                        session.worktree && (
+                          <span className="p-branch">
+                            <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
+                          </span>
+                        )
                       )}
                     </span>
                   )}
@@ -2116,6 +2144,7 @@ function Pane(props: {
                 onClose={closeTabMenu}
               />
             )}
+            {branchFolder && <ChangesChip sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
             {!isDraft && <StatusBadge status={props.status} short />}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
             {props.status === 'exited' && !gone && (
@@ -2167,8 +2196,13 @@ function Pane(props: {
             <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
-          {!isDraft && !gone && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-          {chat && !gone && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
+          {!gone && (!isDraft || chat) && (
+            <div className="pane-main">
+              {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
+              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
+              {changesShown && branchFolder && <ChangesFrame sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
+            </div>
+          )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
               <SessionOptionsChips
