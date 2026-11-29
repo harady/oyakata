@@ -10,7 +10,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type ChatEntry } from '@oyakata/core'
+import { codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
 
 const POLL_MS = 600
 /** Read at most this much per poll, so a huge file is shown in steps instead of freezing the app. */
@@ -174,6 +174,28 @@ export function unwatchChat(sessionId: string): void {
 
 export function unwatchAllChats(): void {
   for (const id of [...watches.keys()]) unwatchChat(id)
+}
+
+/** How much of the end of a Codex conversation file is read for its latest turn's settings and token count. */
+const INFO_READ = 512 * 1024
+
+/** The model, effort, permissions and context usage of a Codex session, from the end of its conversation file. */
+export function readCodexInfo(vendorSessionId: string): AgentInfo | null {
+  if (!isValidVendorSessionId(vendorSessionId)) return null
+  const path = findCodexRollout(vendorSessionId)
+  if (!path) return null
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const start = Math.max(0, size - INFO_READ)
+    const buf = Buffer.alloc(size - start)
+    const read = readSync(fd, buf, 0, buf.length, start)
+    const lines = buf.subarray(0, read).toString('utf8').split('\n')
+    // Starting in the middle of the file, the first line is cut.
+    return codexRolloutInfo(start > 0 ? lines.slice(1) : lines)
+  } finally {
+    closeSync(fd)
+  }
 }
 
 /** Read at most this much of a conversation for a handoff: its latest part, which is what the brief keeps. */

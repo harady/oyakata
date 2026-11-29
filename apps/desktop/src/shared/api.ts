@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -28,6 +28,10 @@ export interface SpawnRequest {
   findVendorSession?: boolean
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
+  /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
+  fastMode?: boolean
+  /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
+  shell?: { file: string; args: string[] }
 }
 
 /**
@@ -98,6 +102,8 @@ export interface OyakataApi {
   imagePreview(path: string): Promise<string | null>
   /** Opens a file (relative paths from the folder given). Resolves to why it could not, or '' when it did. */
   openFile(path: string, cwd?: string): Promise<string>
+  /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
+  fileExists(path: string, cwd?: string): Promise<boolean>
   /** An agent's commands and skills on disk, for the user and for a folder. */
   composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */
@@ -165,6 +171,10 @@ export interface OyakataApi {
   setBadge(count: number, overlay: string | null, description: string): void
   /** A notification was clicked: the window is in front; show its session. */
   onNotificationClick(listener: (sessionId: string) => void): () => void
+  /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
+  onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
+  /** The same, read from the end of a Codex conversation file. */
+  readCodexInfo(vendorSessionId: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
   onCliRequest(listener: (id: string, sessionId: string, request: CliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void

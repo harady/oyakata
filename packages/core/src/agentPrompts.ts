@@ -110,6 +110,30 @@ export function screenChoices(lines: readonly string[]): { number: number; label
   return out
 }
 
+/** A line of Claude Code's input box: the rule drawn above and below the prompt. */
+const INPUT_RULE = /^\s*─{8,}\s*$/
+/**
+ * The hint a selector shows on its last lines, its keys parted by "·": Claude Code's
+ * "Enter to select · Esc to close", Codex's "enter continue · esc back". Only keys that
+ * answer or leave a selector count: "esc to interrupt" is a turn being worked on.
+ */
+const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back|exit|select|confirm|save|continue)\b/i
+
+/**
+ * Whether the agent is waiting for the user to pick from a selector of its own in the
+ * terminal (a command's menu such as /model or /chrome, a dialog such as trusting a
+ * folder): something the chat cannot show, and that would take in a message sent meanwhile.
+ * Read off the bottom of the screen: a selector's hint on its last lines, and no input box
+ * there, since the agent draws its input box only while no selector is open. A message the
+ * user sent (Claude Code draws it as "❯ text") or an answer that mentions such keys sits
+ * above the input box, so neither counts.
+ */
+export function selectorOpen(lines: readonly string[]): boolean {
+  const bottom = lines.filter((l) => l.trim()).slice(-8)
+  if (bottom.some((l) => INPUT_RULE.test(l))) return false
+  return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
+}
+
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */
 export function isFeedbackChoice(label: string): boolean {
   return /tell claude what to change|keep planning|no,/i.test(label)

@@ -7,10 +7,20 @@
 // scrollback survive every re-arrangement.
 
 import { FitAddon } from '@xterm/addon-fit'
-import { Terminal } from '@xterm/xterm'
+import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
 import {
   chatPastes,
+  claudePermissionFromHook,
+  claudePermissionOnScreen,
+  loosensPermission,
+  findPathsInLine,
+  mergeAgentInfo,
+  shellLaunch,
   terminalDropPastes,
+  type AgentInfo,
+  type VendorId,
   type ChatAttachment,
   type KeyStep,
   conversationIdFromHook,
@@ -24,12 +34,17 @@ import {
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
-import { droppedFiles } from './files'
+import { droppedFiles, openFile } from './files'
 
 interface Entry {
+  vendor: VendorId
   term: Terminal
   fit: FitAddon
   host: HTMLDivElement
+  /** Reads the screen once its output settles (Claude Code's permission mode). */
+  screenTimer: ReturnType<typeof setTimeout> | null
+  /** Finds text in the terminal; loaded the first time it is searched. */
+  search: SearchAddon | null
   status: SessionStatus
   opened: boolean
   statusSource: StatusSource
@@ -102,6 +117,7 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (!e) return
     e.term.write(data)
+    if (e.vendor === 'claude') readScreenSoon(id, e)
     const first = firstMessages.get(id)
     if (first) first.lastOutputAt = Date.now()
     if (e.statusSource === 'activity' && e.status === 'working') armQuietTimer(id, e)
@@ -127,11 +143,84 @@ function wireIpc(): void {
       clearQuietTimer(e)
     }
     apply(id, { kind: 'hook', hook: event })
+    // Claude Code's hooks name its permission mode as it is (after Shift+Tab, say).
+    const mode = e.vendor === 'claude' ? claudePermissionFromHook(event.permissionMode) : undefined
+    if (mode) mergeInfo(id, { permission: mode })
     // The conversation ID, once a prompt has created it (and again after /clear).
     const conversationId = conversationIdFromHook(event)
     if (conversationId) emitVendorSession(id, conversationId)
   })
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
+  window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
+}
+
+// --- What an agent says about itself -------------------------------------------
+// Its model, effort, permission mode, fast mode and context usage, as it reports them
+// (see core's agentInfo). Reset at each start, so the first reading is what it began with.
+
+type InfoListener = (sessionId: string, info: AgentInfo | undefined, before: AgentInfo | undefined) => void
+const infos = new Map<string, AgentInfo>()
+const infoListeners = new Set<InfoListener>()
+
+function setInfo(id: string, info: AgentInfo | undefined): void {
+  const before = infos.get(id)
+  if (info) infos.set(id, info)
+  else infos.delete(id)
+  for (const l of infoListeners) l(id, info, before)
+}
+
+function mergeInfo(id: string, next: AgentInfo): void {
+  const before = infos.get(id)
+  const merged = mergeAgentInfo(before, next)
+  if (JSON.stringify(merged) !== JSON.stringify(before)) setInfo(id, merged)
+}
+
+export function infoOf(sessionId: string): AgentInfo | undefined {
+  return infos.get(sessionId)
+}
+
+/** Called with what a session says about itself each time it changes, and what it said before. */
+export function onInfo(listener: InfoListener): () => void {
+  infoListeners.add(listener)
+  return () => infoListeners.delete(listener)
+}
+
+/** How long Claude Code's screen is left to settle before its bottom lines are read. */
+const SCREEN_SETTLE_MS = 300
+
+/** Claude Code names its permission mode under its input box; read it once the output settles. */
+function readScreenSoon(id: string, e: Entry): void {
+  if (e.screenTimer) clearTimeout(e.screenTimer)
+  e.screenTimer = setTimeout(() => {
+    e.screenTimer = null
+    const mode = claudePermissionOnScreen(bottomLines(e, 12))
+    if (!mode) return
+    // The screen may only tighten the mode. A looser one (Bypass, say) waits for the agent's
+    // own word, its hooks, so words drawn on the screen can never loosen the next start.
+    const known = infos.get(id)?.permission
+    if (known && loosensPermission(known, mode)) return
+    mergeInfo(id, { permission: mode })
+  }, SCREEN_SETTLE_MS)
+}
+
+/**
+ * The last lines of a terminal's screen that hold text (it need not be shown). An agent that
+ * draws inline leaves the rest of a new screen blank below its own last line.
+ */
+function bottomLines(e: Entry, count: number): string[] {
+  const buffer = e.term.buffer.active
+  let end = buffer.baseY + e.term.rows
+  while (end > 0 && !buffer.getLine(end - 1)?.translateToString(true).trim()) end--
+  const lines: string[] = []
+  for (let y = Math.max(0, end - count); y < end; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? '')
+  return lines
+}
+
+/** A Codex turn ended: its conversation file has the turn's model, effort, permissions and tokens. */
+function readCodexInfo(id: string): void {
+  const vendorSessionId = knownVendorSessions().find((k) => k.sessionId === id)?.vendorSessionId
+  if (!vendorSessionId) return
+  void window.oyakata.readCodexInfo(vendorSessionId).then((info) => info && entries.has(id) && mergeInfo(id, info))
 }
 
 /** The user answered a permission prompt from the chat. */
@@ -197,6 +286,7 @@ function armQuietTimer(id: string, e: Entry): void {
 function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
+  if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
   e.changes++
   for (const l of statusListeners) l(id, status)
@@ -206,18 +296,40 @@ function ensure(session: Session): Entry {
   wireIpc()
   let e = entries.get(session.id)
   if (e) return e
+  const host = document.createElement('div')
+  host.className = 'term-host'
+  poolElement().appendChild(host)
+  const url = (target: string): TerminalLink => ({ kind: 'url', target, sessionId: session.id })
   const term = new Terminal({
     fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace',
     fontSize: appearance.fontSize,
     cursorBlink: true,
     scrollback: 10000,
     theme: TERMINAL_THEMES[appearance.theme],
+    // Search marks its matches with decorations.
+    allowProposedApi: true,
+    // Links a program marks as such (OSC 8), as the web addresses below.
+    linkHandler: {
+      activate: (e, uri) => openLink(e, url(uri)),
+      hover: (e, uri) => pointAt(host, e, url(uri)),
+      leave: () => pointAt(host, null, null),
+    },
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
-  const host = document.createElement('div')
-  host.className = 'term-host'
-  poolElement().appendChild(host)
+  // Web addresses and file paths in the output: Ctrl+click opens them, right-click offers a copy.
+  term.loadAddon(
+    new WebLinksAddon((e, uri) => openLink(e, url(uri)), {
+      hover: (e, uri) => pointAt(host, e, url(uri)),
+      leave: () => pointAt(host, null, null),
+    }),
+  )
+  term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done) })
+  host.addEventListener('contextmenu', (ev) => {
+    if (hovered?.sessionId !== session.id) return
+    ev.preventDefault()
+    window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, x: ev.clientX, y: ev.clientY } }))
+  })
   term.onData((data) => {
     window.oyakata.write(session.id, data)
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn.
@@ -259,13 +371,15 @@ function ensure(session: Session): Entry {
     },
     true,
   )
-  e = { term, fit, host, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0 }
+  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0 }
   entries.set(session.id, e)
   return e
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
   apply(session.id, { kind: 'spawned' })
+  // A new process: what it says about itself starts over.
+  if (infos.has(session.id)) setInfo(session.id, undefined)
   const plan = planLaunch(session, crypto.randomUUID(), {
     command: vendorCommand(settingsSource(), session.vendor),
     platform: window.oyakata.platform,
@@ -288,6 +402,8 @@ async function start(session: Session, e: Entry): Promise<void> {
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
+    fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
+    shell: session.vendor === 'shell' ? shellLaunch(settingsSource()) : undefined,
   })
   if (res.ok) {
     e.statusSource = res.statusSource
@@ -539,6 +655,8 @@ export function dispose(sessionId: string): void {
   window.oyakata.kill(sessionId)
   if (!e) return
   clearQuietTimer(e)
+  if (e.screenTimer) clearTimeout(e.screenTimer)
+  if (infos.has(sessionId)) setInfo(sessionId, undefined)
   e.term.dispose()
   e.host.remove()
   entries.delete(sessionId)
@@ -563,4 +681,155 @@ function safeFit(e: Entry): void {
   } catch {
     // Fitting fails while the element has no size; the next resize fixes it.
   }
+}
+
+// --- Search ---------------------------------------------------------------------
+
+/** How matches are marked, in each theme: all of them, and the current one more strongly. */
+const SEARCH_MARKS = {
+  light: { matchBackground: '#ffe9a8', activeMatchBackground: '#ffb84d', matchOverviewRuler: '#e0b000', activeMatchColorOverviewRuler: '#e07000' },
+  dark: { matchBackground: '#5c4a12', activeMatchBackground: '#9a5a00', matchOverviewRuler: '#b08800', activeMatchColorOverviewRuler: '#e07000' },
+} as const
+
+export interface FindOptions {
+  caseSensitive: boolean
+  regex: boolean
+  /** While typing: stay on the current match when it still matches. */
+  incremental?: boolean
+}
+
+function searchOf(e: Entry): SearchAddon {
+  if (!e.search) {
+    e.search = new SearchAddon()
+    e.term.loadAddon(e.search)
+  }
+  return e.search
+}
+
+/** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
+export function find(sessionId: string, query: string, options: FindOptions, direction: 1 | -1): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !query) return false
+  const search = searchOf(e)
+  const opts: ISearchOptions = {
+    caseSensitive: options.caseSensitive,
+    regex: options.regex,
+    incremental: options.incremental,
+    decorations: SEARCH_MARKS[appearance.theme],
+  }
+  try {
+    return direction > 0 ? search.findNext(query, opts) : search.findPrevious(query, opts)
+  } catch {
+    // A regular expression still being typed may not be valid yet.
+    return false
+  }
+}
+
+/** Takes the marks of a search away. */
+export function clearSearch(sessionId: string): void {
+  const e = entries.get(sessionId)
+  e?.search?.clearDecorations()
+  e?.term.clearSelection()
+}
+
+/** Called with the current match (from 0) and how many there are, each time a search changes them. */
+export function onSearchResults(sessionId: string, listener: (index: number, count: number) => void): () => void {
+  const e = entries.get(sessionId)
+  if (!e) return () => {}
+  const sub = searchOf(e).onDidChangeResults(({ resultIndex, resultCount }) => listener(resultIndex, resultCount))
+  return () => sub.dispose()
+}
+
+// --- Links ----------------------------------------------------------------------
+
+export interface TerminalLink {
+  kind: 'url' | 'file'
+  /** The web address, or the file's path as written. */
+  target: string
+  sessionId: string
+  /** For a file: the session's folder, which a relative path is taken from. */
+  cwd?: string
+}
+
+/** A right-click on a link: the app offers to open or copy it (`{ link, x, y }`). */
+export const LINK_MENU_EVENT = 'oyakata:terminal-link-menu'
+
+/** The link under the pointer, for a right-click. */
+let hovered: TerminalLink | null = null
+
+/** Ctrl+click (Cmd+click on macOS) opens a link; a plain click is for selecting text, as in other terminals. */
+function openLink(e: MouseEvent, link: TerminalLink): void {
+  if (!(e.ctrlKey || e.metaKey)) return
+  openTerminalLink(link)
+}
+
+/** Opens a web address in the browser, or a file the way the app opens files. */
+export function openTerminalLink(link: TerminalLink): void {
+  if (link.kind === 'url') {
+    // The main process sends http and https addresses to the browser and nothing else.
+    if (/^https?:\/\//i.test(link.target)) window.open(link.target)
+  } else {
+    void openFile(link.target, link.cwd)
+  }
+}
+
+/** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
+function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
+  hovered = e ? link : null
+  host.title = e ? t('Ctrl+click to open') : ''
+}
+
+/** Files on disk this session's output names, checked once each. */
+const fileChecks = new Map<string, Promise<boolean>>()
+
+function fileExists(path: string, cwd: string): Promise<boolean> {
+  const key = `${cwd}\0${path}`
+  let check = fileChecks.get(key)
+  if (!check) {
+    check = window.oyakata.fileExists(path, cwd)
+    fileChecks.set(key, check)
+    // A file made later gets its link once this answer is forgotten.
+    setTimeout(() => fileChecks.delete(key), 30_000)
+  }
+  return check
+}
+
+/** A line's text, and the cell each character starts in (wide characters take two cells). */
+function lineCells(line: IBufferLine, cols: number): { text: string; cells: number[] } {
+  let text = ''
+  const cells: number[] = []
+  for (let x = 0; x < cols; x++) {
+    const cell = line.getCell(x)
+    if (!cell || cell.getWidth() === 0) continue
+    const chars = cell.getChars() || ' '
+    for (let i = 0; i < chars.length; i++) cells.push(x)
+    text += chars
+  }
+  cells.push(cols)
+  return { text, cells }
+}
+
+/** Links for the file paths on a line of the terminal (1-based `y`) that are there on disk. */
+function providePathLinks(term: Terminal, session: Session, host: HTMLElement, y: number, done: (links: ILink[] | undefined) => void): void {
+  const line = term.buffer.active.getLine(y - 1)
+  if (!line) return done(undefined)
+  const { text, cells } = lineCells(line, term.cols)
+  const found = findPathsInLine(text)
+  if (!found.length) return done(undefined)
+  void Promise.all(found.map((f) => fileExists(f.path, session.cwd))).then((there) => {
+    const links = found.flatMap((f, i): ILink[] => {
+      if (!there[i]) return []
+      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd: session.cwd }
+      return [
+        {
+          range: { start: { x: (cells[f.start] ?? 0) + 1, y }, end: { x: cells[f.end - 1] !== undefined ? cells[f.end - 1]! + 1 : term.cols, y } },
+          text: text.slice(f.start, f.end),
+          activate: (e) => openLink(e, link),
+          hover: (e) => pointAt(host, e, link),
+          leave: () => pointAt(host, null, null),
+        },
+      ]
+    })
+    done(links.length ? links : undefined)
+  })
 }

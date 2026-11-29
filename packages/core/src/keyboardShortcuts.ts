@@ -30,6 +30,7 @@ export type ShortcutId =
   | 'previousTab'
   | 'recentTab'
   | 'toggleView'
+  | 'findInTerminal'
   | 'modelMenu'
   | 'effortMenu'
   | 'permissionMenu'
@@ -65,6 +66,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
+  { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the terminal', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
@@ -121,6 +123,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (shift && e.key === 'F11') return 'toggleView'
   if (slash(e)) return shift ? null : 'shortcuts'
   if (letter(e, 'n') && !shift) return 'newSession'
+  if (letter(e, 'f') && !shift) return 'findInTerminal'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (shift && letter(e, 'j')) return 'jump'
   if (shift && letter(e, 'i')) return 'modelMenu'

@@ -10,6 +10,7 @@ import {
   notifies,
   newSessionDefaults,
   setNewSessionDefaults,
+  setShellCommand,
   setVendorCommand,
   CHAT_TEXT_CHOICES,
   chatTextSize,
@@ -361,8 +362,35 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
         {AGENT_VENDORS.map((v) => (
           <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
         ))}
+        <ShellRow settings={props.settings} update={props.update} />
       </ul>
     </>
+  )
+}
+
+/**
+ * The shell Shell sessions start, with its arguments. Agents keep starting in the default
+ * shell, whose syntax their commands are written for.
+ */
+function ShellRow(props: { settings: AppSettings | undefined; update: Update }) {
+  const [draft, setDraft] = useState(props.settings?.shell ?? '')
+  const save = () => props.update((s) => setShellCommand(s, draft))
+  return (
+    <li className="agent-row shell-row">
+      <label>
+        <span className="agent-name">{t(vendorById('shell').label)}</span>
+        <input
+          value={draft}
+          placeholder={window.oyakata.platform === 'win32' ? 'powershell.exe -NoLogo' : '$SHELL -l'}
+          spellCheck={false}
+          aria-label={t('Shell and its arguments')}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      </label>
+      <p className="hint">{t('The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.')}</p>
+    </li>
   )
 }
 

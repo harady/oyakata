@@ -30,6 +30,7 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
     { name: 'model', description: 'Choose the model', kind: 'command', opensInTerminal: true },
     { name: 'resume', description: 'Resume an earlier conversation', kind: 'command', opensInTerminal: true },
     { name: 'mcp', description: 'Manage MCP servers', kind: 'command', opensInTerminal: true },
+    { name: 'chrome', description: 'Connect Claude Code to Chrome', kind: 'command', opensInTerminal: true },
     { name: 'help', description: 'Show the available commands', kind: 'command', opensInTerminal: true },
   ],
   codex: [

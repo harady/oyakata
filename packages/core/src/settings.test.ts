@@ -140,3 +140,17 @@ test('the chat text size is standard unless large is chosen, and only large is s
   assert.equal('chatTextSize' in state.settings!, false)
   assert.equal(chatTextSize(parseState(JSON.parse(JSON.stringify({ ...state, settings: { chatTextSize: "huge" } })))!.settings), 'standard')
 })
+
+test('the shell for Shell sessions is one command line, split into the program and its arguments', async () => {
+  const { parseSettings, setShellCommand, shellLaunch, splitCommandLine } = await import('./index.ts')
+  assert.deepEqual(splitCommandLine('pwsh -NoLogo'), ['pwsh', '-NoLogo'])
+  assert.deepEqual(splitCommandLine('"C:\\Program Files\\Git\\bin\\bash.exe"  --login -i'), ['C:\\Program Files\\Git\\bin\\bash.exe', '--login', '-i'])
+  assert.deepEqual(splitCommandLine("bash -c 'echo hi there' \"\""), ['bash', '-c', 'echo hi there', ''])
+  assert.deepEqual(shellLaunch({ shell: 'zsh -l' }), { file: 'zsh', args: ['-l'] })
+  assert.equal(shellLaunch({}), undefined)
+  assert.equal(parseSettings({ shell: '  fish  ' }).shell, 'fish')
+  assert.equal(parseSettings({ shell: 'a\nb' }).shell, undefined)
+  const state = createInitialState()
+  assert.equal(setShellCommand(state, 'pwsh').settings?.shell, 'pwsh')
+  assert.equal(setShellCommand(setShellCommand(state, 'pwsh'), '  ').settings?.shell, undefined)
+})

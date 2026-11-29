@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,8 +53,13 @@ writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync } from 'node:fs'
+  `import { appendFileSync, readFileSync } from 'node:fs'
 const file = process.env.OYAKATA_E2E_ROLLOUT
+// The app's hook relay, from the -c options it starts Codex with; its address is in the script.
+const relay = process.argv.slice(2).map((a) => /command='([^']+)'/.exec(a)?.[1]).find(Boolean)
+const endpoint = relay ? /(http:\\/\\/127\\.0\\.0\\.1:[^"' ]+)/.exec(readFileSync(relay, 'utf8'))?.[1] : undefined
+const hook = (name) =>
+  endpoint && fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: '${ID}' }) }).catch(() => {})
 process.stdout.write('\\x1b[?2004h' + 'stand-in codex ready\\r\\n')
 let n = 0
 let buf = ''
@@ -70,6 +75,14 @@ process.stdin.on('data', (d) => {
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
     n++
+    // 'model <id>' is a whole turn as Codex records it: the turn's settings, its tokens, and the hooks around it.
+    if (text.startsWith('model ')) {
+      void hook('UserPromptSubmit')
+      const turn = { type: 'turn_context', payload: { model: text.slice(6), effort: 'high', approval_policy: 'on-request', sandbox_policy: { type: 'workspace-write' } } }
+      const tokens = { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { total_tokens: 64600 }, model_context_window: 258400 } } }
+      appendFileSync(file, JSON.stringify(turn) + '\\n' + JSON.stringify(tokens) + '\\n')
+      setTimeout(() => void hook('Stop'), 300)
+    }
     appendFileSync(
       file,
       [
@@ -133,7 +146,7 @@ const showAs = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in codex ready'), null, { timeout: 30_000 })
-  check('a Codex tab offers Chat and Terminal on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Close tab')
+  check('a Codex tab offers Chat, Terminal and Rename on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Rename…,Close tab')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
@@ -172,6 +185,22 @@ try {
     .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('got: Please summarize the roadmap'), null, { timeout: 5_000 })
     .then(() => true, () => false)
   check('the stand-in got it in its terminal', reached)
+
+  // At the end of each turn the chips read Codex's model and context from its conversation file.
+  await showAs('Chat')
+  await box.fill('model gpt-test-1')
+  await box.press('Enter')
+  const contextChip = page.locator('.context-chip')
+  check('the context Codex reports shows next to its chips', await contextChip.waitFor({ timeout: 10_000 }).then(async () => (await contextChip.innerText()).trim() === '25%', () => false))
+  await box.fill('model gpt-test-2')
+  await box.press('Enter')
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].launch ?? {}
+  const followed = await page
+    .waitForFunction(() => document.querySelector('.model-chip')?.textContent?.startsWith('gpt-test-2'), null, { timeout: 10_000 })
+    .then(() => true, () => false)
+  check('a model changed in Codex moves its chip', followed, await page.locator('.model-chip').innerText())
+  await page.waitForTimeout(800)
+  check('and becomes the session’s launch option', saved().model === 'gpt-test-2', JSON.stringify(saved()))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

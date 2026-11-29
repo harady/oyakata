@@ -8,6 +8,7 @@ import {
   defaultEffort,
   effortChoices,
   findModel,
+  hasFastMode,
   hasLaunchOptions,
   isValidOptionValue,
   permissionChoice,
@@ -15,6 +16,8 @@ import {
   sameLaunchOptions,
   vendorById,
   type AgentDefaults,
+  type AgentInfo,
+  type ContextUsage,
   type LaunchOptions,
   type ModelChoice,
   type Session,
@@ -23,6 +26,19 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { t } from './i18n'
+import * as terminals from './terminalPool'
+
+/** What a running session's agent says about itself (model, effort, fast mode, context), kept current. */
+export function useAgentInfo(sessionId: string): AgentInfo | undefined {
+  const [info, setInfo] = useState(() => terminals.infoOf(sessionId))
+  useEffect(() => {
+    setInfo(terminals.infoOf(sessionId))
+    return terminals.onInfo((id, next) => {
+      if (id === sessionId) setInfo(next)
+    })
+  }, [sessionId])
+  return info
+}
 
 /**
  * Checks a vendor CLI once per command; `recheck` asks again. `reread` only
@@ -203,8 +219,12 @@ export function SessionOptionsChips(props: {
   const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd)
   const models = check?.models ?? []
   const defaults = check?.defaults
+  const info = useAgentInfo(session.id)
   const modelId = launch.model ?? defaults?.model
   const effort = launch.effort ?? defaultEffort(findModel(models, modelId), defaults)?.effort
+  // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
+  const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
+  const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
   // A shortcut asks for one of the menus (see OPEN_CHIP_EVENT).
   const [request, setRequest] = useState<{ which: string; n: number }>({ which: '', n: 0 })
@@ -219,15 +239,16 @@ export function SessionOptionsChips(props: {
   const modelRequest = request.which === 'model' || request.which === 'effort' ? request.n : 0
   return (
     <>
+      {info?.context && <ContextChip session={session} context={info.context} />}
       <ChipMenu
         className="model-chip"
-        label={[modelId ? modelName(models, modelId) : t('Default model'), effort].filter(Boolean).join(' · ')}
+        label={[shownModel, effort, fast ? t('Fast') : null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
         onOpen={reread}
         openRequest={modelRequest}
       >
         {(close, byKeys) => (
-          <ModelMenu session={session} check={check} running={running} apply={apply} close={close} startWithEffort={byKeys && request.which === 'effort'} />
+          <ModelMenu session={session} check={check} running={running} apply={apply} close={close} startWithEffort={byKeys && request.which === 'effort'} info={info} />
         )}
       </ChipMenu>
       {permissions.length > 0 && (
@@ -246,9 +267,10 @@ export function SessionOptionsChips(props: {
                 detail={t('As configured for {agent}', { agent: vendorById(session.vendor).label })}
                 onPick={() => apply({ ...launch, permission: undefined }) && close()}
               />
-              {permissions.map((p) => (
+              {permissions.map((p, i) => (
                 <MenuItem
                   key={p.id}
+                  digit={i + 1}
                   checked={permission?.id === p.id}
                   label={t(p.label)}
                   detail={t(p.detail)}
@@ -264,6 +286,94 @@ export function SessionOptionsChips(props: {
   )
 }
 
+/** Tokens for people: 1,234 below ten thousand, then 12k, 1.2M. */
+function tokenCount(n: number): string {
+  if (n < 10_000) return n.toLocaleString('en-US')
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`
+  return `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0).replace(/\.0$/, '')}M`
+}
+
+/** A ring that fills as the context does. */
+function ContextRing(props: { percent: number }) {
+  const r = 5
+  const length = 2 * Math.PI * r
+  return (
+    <svg className="context-ring" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <circle cx="6" cy="6" r={r} fill="none" strokeWidth="2" className="ring-back" />
+      <circle
+        cx="6"
+        cy="6"
+        r={r}
+        fill="none"
+        strokeWidth="2"
+        className="ring-fill"
+        strokeDasharray={`${(length * props.percent) / 100} ${length}`}
+        transform="rotate(-90 6 6)"
+      />
+    </svg>
+  )
+}
+
+/** Slash commands that act on the context, for each agent that has them. */
+const CONTEXT_COMMANDS: Partial<Record<VendorId, { compact: string; details?: string }>> = {
+  claude: { compact: '/compact', details: '/context' },
+  codex: { compact: '/compact' },
+}
+
+/**
+ * How full the session's context window is, as the agent last reported it, with ways to make
+ * room (its own /compact) and to see what fills it (Claude Code's /context, shown in its terminal).
+ */
+function ContextChip(props: { session: Session; context: ContextUsage }) {
+  const { session, context } = props
+  const commands = CONTEXT_COMMANDS[session.vendor]
+  const level = context.percent >= 90 ? 'full' : context.percent >= 70 ? 'filling' : ''
+  return (
+    <ChipMenu
+      className={`context-chip ${level}`}
+      label={
+        <>
+          <ContextRing percent={context.percent} />
+          {context.percent}%
+        </>
+      }
+      title={t('Context')}
+    >
+      {(close) => (
+        <MenuList>
+          <p className="menu-note">
+            {t('{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) })}
+          </p>
+          {commands && (
+            <MenuItem
+              label={t('Compact the conversation')}
+              detail={commands.compact}
+              onPick={() => {
+                close()
+                terminals.sendMessage(session.id, commands.compact, session.vendor)
+              }}
+            />
+          )}
+          {commands?.details && (
+            <MenuItem
+              label={t('See what fills it')}
+              detail={t('{command}, in the terminal', { command: commands.details })}
+              onPick={() => {
+                close()
+                terminals.sendMessage(session.id, commands.details!, session.vendor)
+                window.dispatchEvent(new CustomEvent(SHOW_TERMINAL_EVENT, { detail: { sessionId: session.id } }))
+              }}
+            />
+          )}
+        </MenuList>
+      )}
+    </ChipMenu>
+  )
+}
+
+/** Asks for a session to be shown as its terminal (a command's answer is drawn there): `{ sessionId }`. */
+export const SHOW_TERMINAL_EVENT = 'oyakata:show-terminal'
+
 /**
  * Asks a session's chips to open a menu, as their shortcuts do (Ctrl+Shift+I, E and M):
  * a window event with `{ sessionId, which }`, where which is model, effort or permission.
@@ -273,7 +383,7 @@ export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
 /** A chip that opens a menu above itself, aligned to its right edge. Escape or a click outside closes it. */
 export function ChipMenu(props: {
   className: string
-  label: string
+  label: ReactNode
   title: string
   onOpen?: () => void
   /** Opens the menu each time it changes (a shortcut asked for it); 0 does nothing. */
@@ -285,18 +395,19 @@ export function ChipMenu(props: {
   const ref = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  // Where the keyboard was before a shortcut opened the menu, to give it back on closing.
+  // Where the keyboard was before the menu opened, to give it back on closing.
   const back = useRef<HTMLElement | null>(null)
-  const close = useCallback(() => {
+  /** `giveBack`: return the keyboard to where it was (not when a click elsewhere closed the menu). */
+  const close = useCallback((giveBack = true) => {
     setAt(null)
     const el = back.current
     back.current = null
-    if (el?.isConnected) setTimeout(() => el.focus(), 0)
+    if (giveBack && el?.isConnected) setTimeout(() => el.focus(), 0)
   }, [])
   const open = (byKeys: boolean) => {
     const r = button.current?.getBoundingClientRect()
     if (!r) return
-    back.current = byKeys && document.activeElement instanceof HTMLElement ? document.activeElement : null
+    back.current = document.activeElement instanceof HTMLElement && document.activeElement !== button.current ? document.activeElement : null
     setAt({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys })
     // The agent's settings may have changed since; read them again.
     props.onOpen?.()
@@ -306,9 +417,10 @@ export function ChipMenu(props: {
     // Only a new request opens it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.openRequest])
-  // Opened by keys: the keyboard moves into the menu, onto the current choice.
+  // The keyboard moves into the menu, onto the current choice, so keys (arrows, digits, Esc)
+  // go to the menu and never to a terminal behind it.
   useEffect(() => {
-    if (!at?.byKeys) return
+    if (!at) return
     const list = menu.current?.querySelector('.submenu') ?? menu.current
     const item = list?.querySelector<HTMLElement>('.menu-item[aria-checked="true"]') ?? list?.querySelector<HTMLElement>('.menu-item')
     item?.focus()
@@ -322,7 +434,7 @@ export function ChipMenu(props: {
       e.stopPropagation()
       close()
     }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close()
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close(false)
     window.addEventListener('keydown', onKey, true)
     // Capture phase: the chips stop mousedown from reaching the pane, which would also hide it from here.
     window.addEventListener('mousedown', onDown, true)
@@ -340,6 +452,8 @@ export function ChipMenu(props: {
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={() => (at ? close() : open(false))}
+        // A click must not move the keyboard to the chip: the menu takes it, then gives it back.
+        onMouseDown={(e) => e.preventDefault()}
       >
         {props.label}
       </button>
@@ -350,7 +464,7 @@ export function ChipMenu(props: {
           aria-label={props.title}
           style={{ right: at.right, bottom: at.bottom }}
           ref={menu}
-          onKeyDown={(e) => moveInMenu(e.nativeEvent)}
+          onKeyDown={(e) => menuKeys(e.nativeEvent)}
         >
           {props.children(close, at.byKeys)}
         </div>
@@ -359,13 +473,44 @@ export function ChipMenu(props: {
   )
 }
 
-/** Up and down arrows move between the items of the menu (or submenu) that has the keyboard. */
-export function moveInMenu(e: KeyboardEvent): void {
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+/**
+ * Keys in a menu (or submenu) that has the keyboard: up and down arrows move between its items,
+ * 1 to 9 pick the item with that number, right opens a submenu and left goes back from it.
+ */
+export function menuKeys(e: KeyboardEvent): void {
+  if (e.ctrlKey || e.altKey || e.metaKey) return
+  // Typing in a box of the menu (a model ID) is typing: its digits pick nothing.
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
   const list = current?.closest('[role="menu"]')
   if (!list) return
   const items = [...list.querySelectorAll<HTMLElement>('.menu-item')].filter((i) => i.closest('[role="menu"]') === list)
+  if (/^[1-9]$/.test(e.key)) {
+    const item = items.find((i) => i.dataset.digit === e.key)
+    if (!item) return
+    e.preventDefault()
+    item.click()
+    return
+  }
+  if (e.key === 'ArrowRight' && current?.getAttribute('aria-haspopup') === 'menu') {
+    e.preventDefault()
+    if (current.getAttribute('aria-expanded') !== 'true') current.click()
+    // Into the submenu once it is shown, onto its current choice.
+    setTimeout(() => {
+      const sub = current.parentElement?.querySelector<HTMLElement>('[role="menu"]')
+      ;(sub?.querySelector<HTMLElement>('.menu-item[aria-checked="true"]') ?? sub?.querySelector<HTMLElement>('.menu-item'))?.focus()
+    }, 0)
+    return
+  }
+  if (e.key === 'ArrowLeft' && list.classList.contains('submenu')) {
+    const opener = list.parentElement?.querySelector<HTMLElement>(':scope > .menu-item')
+    if (!opener) return
+    e.preventDefault()
+    opener.focus()
+    opener.click()
+    return
+  }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   if (!items.length) return
   e.preventDefault()
   const i = items.indexOf(current!)
@@ -382,15 +527,27 @@ export function MenuItem(props: {
   detail?: string
   checked?: boolean
   hint?: string
+  /** Picked by this number key (1 to 9) while the menu has the keyboard; shown as its hint. */
+  digit?: number
   arrow?: boolean
+  /** With `arrow`: whether the submenu it opens is shown. */
+  expanded?: boolean
+  /** Switches something on or off (checked when on), rather than choosing one of several. */
+  toggle?: boolean
   onPick: () => void
   onHover?: () => void
 }) {
+  const digit = props.digit && props.digit <= 9 ? String(props.digit) : undefined
+  const hint = props.hint ?? digit
   return (
     <button
       className="menu-item"
-      role={props.arrow ? 'menuitem' : 'menuitemradio'}
+      role={props.arrow ? 'menuitem' : props.toggle ? 'menuitemcheckbox' : 'menuitemradio'}
       aria-checked={props.arrow ? undefined : Boolean(props.checked)}
+      aria-haspopup={props.arrow ? 'menu' : undefined}
+      aria-expanded={props.arrow ? Boolean(props.expanded) : undefined}
+      data-digit={digit}
+      aria-keyshortcuts={digit}
       onClick={props.onPick}
       onMouseEnter={props.onHover}
     >
@@ -398,7 +555,12 @@ export function MenuItem(props: {
         <span className="mi-label">{props.label}</span>
         {props.detail && <span className="mi-detail">{props.detail}</span>}
       </span>
-      {props.hint && <span className="mi-hint">{props.hint}</span>}
+      {/* A number is a key to press, not part of the name. */}
+      {hint && (
+        <span className="mi-hint" aria-hidden={props.hint ? undefined : true}>
+          {hint}
+        </span>
+      )}
       {props.checked && (
         <span className="mi-check" aria-hidden="true">
           ✓
@@ -441,6 +603,8 @@ function ModelMenu(props: {
   close: () => void
   /** Opens with the effort list showing (its shortcut, Ctrl+Shift+E). */
   startWithEffort?: boolean
+  /** What the running agent says about itself (its fast mode, when the session has not chosen one). */
+  info?: AgentInfo
 }) {
   const { session, check, apply, close } = props
   const launch = session.launch ?? {}
@@ -463,15 +627,7 @@ function ModelMenu(props: {
     const keepEffort = launch.effort && effortChoices(session.vendor, next).includes(launch.effort)
     if (apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined })) close()
   }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
-      const n = Number(e.key)
-      if (n >= 1 && n <= Math.min(models.length, 9)) pickModel(models[n - 1]!.id)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  const fast = launch.fast ?? props.info?.fast ?? false
   return (
     <MenuList>
       <MenuItem
@@ -488,7 +644,7 @@ function ModelMenu(props: {
           label={t(m.label)}
           detail={m.latest ? t('Latest {model}', { model: m.latest }) : undefined}
           checked={launch.model === m.id}
-          hint={i < 9 ? String(i + 1) : undefined}
+          digit={i + 1}
           onPick={() => pickModel(m.id)}
           onHover={() => setSub(null)}
         />
@@ -500,6 +656,7 @@ function ModelMenu(props: {
           label={t('Effort')}
           hint={launch.effort ?? (effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default'))}
           arrow
+          expanded={sub === 'effort'}
           onPick={() => setSub(sub === 'effort' ? null : 'effort')}
           onHover={() => setSub('effort')}
         />
@@ -518,15 +675,15 @@ function ModelMenu(props: {
                 checked={!launch.effort}
                 onPick={() => apply({ ...launch, effort: undefined }) && close()}
               />
-              {efforts.map((e) => (
-                <MenuItem key={e} label={e} checked={launch.effort === e} onPick={() => apply({ ...launch, effort: e }) && close()} />
+              {efforts.map((e, i) => (
+                <MenuItem key={e} label={e} digit={i + 1} checked={launch.effort === e} onPick={() => apply({ ...launch, effort: e }) && close()} />
               ))}
             </MenuList>
           </div>
         )}
       </div>
       <div className="submenu-anchor">
-        <MenuItem label={t('Other model')} arrow onPick={() => setSub(sub === 'other' ? null : 'other')} onHover={() => setSub('other')} />
+        <MenuItem label={t('Other model')} arrow expanded={sub === 'other'} onPick={() => setSub(sub === 'other' ? null : 'other')} onHover={() => setSub('other')} />
         {sub === 'other' && (
           <div className="options-menu submenu" role="dialog" aria-label={t('Other model')}>
             {others.length > 0 && (
@@ -555,6 +712,16 @@ function ModelMenu(props: {
           </div>
         )}
       </div>
+      {hasFastMode(session.vendor) && (
+        <MenuItem
+          label={t('Fast mode')}
+          detail={t('Faster replies, on the models that offer it')}
+          checked={fast}
+          toggle
+          onPick={() => apply({ ...launch, fast: !fast }) && close()}
+          onHover={() => setSub(null)}
+        />
+      )}
       <RestartNote session={session} running={props.running} />
     </MenuList>
   )
