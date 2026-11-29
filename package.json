@@ -11,6 +11,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "dist": "pnpm --filter @oyakata/desktop dist",
+    "dist:mac": "pnpm --filter @oyakata/desktop dist:mac",
+    "dist:linux": "pnpm --filter @oyakata/desktop dist:linux",
     "e2e": "pnpm --filter @oyakata/desktop e2e"
   }
 }
