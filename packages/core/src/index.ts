@@ -438,6 +438,22 @@ function usableLayout(raw: unknown): LayoutNode | null {
 }
 
 /**
+ * The state as it is written to disk. A session's worktree that was there already (never to be
+ * deleted with it) goes under `existingWorktree`, a key versions before it do not read: under
+ * `worktree` they would take it for one made for the session, and delete it with the session.
+ */
+export function savedState(state: AppState): unknown {
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (!s.worktree?.existing) return s
+      const { worktree, ...rest } = s
+      return { ...rest, existingWorktree: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+    }),
+  }
+}
+
+/**
  * Validates state loaded from disk. Returns null if it is unusable. State
  * saved before free layout (version 1, fixed grids) is converted.
  */
@@ -450,9 +466,12 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, pinned, unread, archived, ...rest } = x
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, ...rest } = x as Session & {
+      existingWorktree?: unknown
+    }
     const out: Session = rest
-    const cleanTree = cleanWorktree(worktree)
+    // A worktree there already is saved under a key of its own (see savedState).
+    const cleanTree = cleanWorktree(worktree) ?? cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined)
     if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
     if (archived === true) out.archived = true

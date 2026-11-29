@@ -93,11 +93,11 @@ export function NewSessionPage(props: {
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`
   }, [text])
 
+  // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
+  const checking = Boolean(session.useWorktree) && repository === undefined
   const start = (view: SessionView) => {
     if (!ready || starting) return
-    // Switched on, and whether the folder is in git is still being found out: not yet.
-    if (session.useWorktree && repository === undefined) return
-    if (loading && !shell) return setQueued(view)
+    if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
     void props.onStart(text, view, files, worktree).then((error) => {
@@ -106,7 +106,7 @@ export function NewSessionPage(props: {
     })
   }
   useEffect(() => {
-    if (queued === null || loading) return
+    if (queued === null || loading || checking) return
     setQueued(null)
     start(queued)
   })

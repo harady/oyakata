@@ -15,7 +15,7 @@
 
 import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { copyFile, mkdir, readFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
@@ -105,8 +105,32 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
 }
 
 /** Of these folders, the ones that are not there (taken away outside the app). */
-export function missingFolders(folders: readonly string[]): string[] {
-  return folders.filter((f) => !existsSync(f))
+export async function missingFolders(folders: readonly string[]): Promise<string[]> {
+  const gone = await Promise.all(folders.map(async (f) => ((await folderThere(f)) ? null : f)))
+  return gone.filter((f): f is string => f !== null)
+}
+
+/** How long a folder is waited for (a network drive gone away can take long) before it is taken to be there. */
+const FOLDER_LOOK_MS = 3000
+
+/**
+ * Whether a folder is there, without blocking (as existsSync would, on a drive that does not
+ * answer). Not known in time, it is taken to be there: a session is never said to be gone on a guess.
+ */
+function folderThere(folder: string): Promise<boolean> {
+  return new Promise((done) => {
+    const timer = setTimeout(() => done(true), FOLDER_LOOK_MS)
+    void access(folder).then(
+      () => {
+        clearTimeout(timer)
+        done(true)
+      },
+      (e: NodeJS.ErrnoException) => {
+        clearTimeout(timer)
+        done(e.code !== 'ENOENT' && e.code !== 'ENOTDIR')
+      },
+    )
+  })
 }
 
 /** Whether git has a worktree at `path` on its list; null when git could not say. */

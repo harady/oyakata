@@ -58,6 +58,7 @@ import {
   panesOf,
   parseState,
   removeSession,
+  savedState,
   worktreeToDelete,
   removeWorkbench,
   renameWorkbench,
@@ -227,7 +228,7 @@ export function App() {
   }, [])
   useEffect(() => {
     if (!state) return
-    const timer = setTimeout(() => void window.oyakata.saveState(state), 300)
+    const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), 300)
     return () => clearTimeout(timer)
   }, [state])
   // A New session page whose tab or pane was closed leaves nothing behind.
@@ -239,20 +240,28 @@ export function App() {
   useEffect(() => {
     const paths = treePaths ? treePaths.split('\n') : []
     let live = true
-    const look = () =>
+    // One look at a time; none while the window is hidden (it looks again when it comes back).
+    let looking = false
+    const look = () => {
+      if (looking || document.hidden) return
+      looking = true
       void window.oyakata.missingFolders(paths).then((gone) => {
+        looking = false
         if (!live) return
         setGoneTrees((before) => (before.size === gone.length && gone.every((g) => before.has(g)) ? before : new Set(gone)))
       })
+    }
     look()
     if (!paths.length) return
     const timer = setInterval(look, WORKTREE_LOOK_MS)
     window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
     const stop = terminals.onStatus((_id, status) => status === 'exited' && look())
     return () => {
       live = false
       clearInterval(timer)
       window.removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', look)
       stop()
     }
   }, [treePaths])
@@ -1302,7 +1311,8 @@ function Sidebar(props: {
                                   <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
                                 </svg>
                               )}
-                              {props.treeGone(s) ? (
+                              {/* Only while it is not running: working, or asking for an approval, shows as such. */}
+                              {props.treeGone(s) && (status === 'not-started' || status === 'exited') ? (
                                 <span className="status st-gone" title={t('Its worktree {path} is gone', { path: s.worktree!.path })}>
                                   {t('Worktree gone')}
                                 </span>

@@ -9,6 +9,7 @@ import {
   takenWorktreeNames,
   openDraft,
   parseState,
+  savedState,
   startDraft,
   updateDraft,
   worktreeBranch,
@@ -77,9 +78,16 @@ test('a session started in a worktree that was there already keeps it, never del
   const s = state.sessions.find((x) => x.id === id)!
   assert.deepEqual(s.worktree, tree)
   assert.equal(worktreeToDelete(state.sessions, s), null)
-  // Kept across a restart, a detached one too (on no branch).
-  const saved = JSON.parse(JSON.stringify(state))
+  // Kept across a restart, under a key of its own: a version that reads only `worktree` (and would
+  // take it for one made for the session) does not see it.
+  const saved = JSON.parse(JSON.stringify(savedState(state)))
+  const written = saved.sessions.find((x: { id: string }) => x.id === id)
+  assert.deepEqual([written.worktree, written.existingWorktree], [undefined, { root: tree.root, path: tree.path, branch: tree.branch }])
   assert.deepEqual(parseState(saved)!.sessions.find((x) => x.id === id)?.worktree, tree)
+  // One made for a session stays under `worktree`.
+  const made = { root: '/work/app', path: '/work/app/.claude/worktrees/calm-fox', branch: 'worktree-calm-fox' }
+  const both = savedState({ ...state, sessions: [...state.sessions, { id: 'm', vendor: 'shell', cwd: made.path, title: 'm', createdAt: 9, worktree: made }] }) as { sessions: { id: string; worktree?: unknown }[] }
+  assert.deepEqual(both.sessions.find((x) => x.id === 'm')?.worktree, made)
   assert.deepEqual(cleanWorktree({ ...tree, branch: '' }), { ...tree, branch: '' })
   // Only an existing one may be on no branch.
   assert.equal(cleanWorktree({ root: '/work/app', path: '/w', branch: '' }), undefined)
