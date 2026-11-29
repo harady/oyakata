@@ -9,11 +9,11 @@
 // - Antigravity: `agy -p /usage --output-format json`, at most every 15 minutes.
 // - Grok Build: its billing, asked with its own sign-in, at most every 15 minutes.
 
-import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { claudePlanName, parseAgyUsage, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, type VendorId, type VendorUsage } from '@oyakata/core'
+import { isTestRun, runHidden } from './hiddenRun'
+import { claudePlanName, parseAgyUsage, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
 
 const CODEX_TIMEOUT_MS = 20_000
 /** Codex is asked again only after this long, unless the user presses refresh. */
@@ -89,15 +89,17 @@ export async function readUsage(commands: Partial<Record<VendorId, string>>, for
     const age = old ? Date.now() - old.readAt : Infinity
     return age > maxAge || (force && age > CODEX_MIN_GAP_MS)
   }
-  const codex = commands.codex?.trim()
-  const agy = commands.antigravity?.trim()
+  // A test run asks only stand-ins, never an agent's own CLI or its sign-in (see isTestRun).
+  const own = (vendor: VendorId, command: string | undefined) => isTestRun() && command === vendorById(vendor).command
+  const codex = own('codex', commands.codex?.trim()) ? undefined : commands.codex?.trim()
+  const agy = own('antigravity', commands.antigravity?.trim()) ? undefined : commands.antigravity?.trim()
   const asks: Promise<void>[] = []
   if (codex) {
     codexCommand = codex
     if (due('codex', CODEX_MAX_AGE_MS)) asks.push(readCodex(codex).then(store))
   }
   if (agy && due('antigravity', OTHERS_MAX_AGE_MS)) asks.push(readAgy(agy).then(store))
-  if (commands.grok?.trim() && due('grok', OTHERS_MAX_AGE_MS)) asks.push(readGrok().then((u) => {
+  if (commands.grok?.trim() && !isTestRun() && due('grok', OTHERS_MAX_AGE_MS)) asks.push(readGrok().then((u) => {
     if (u) store(u)
   }))
   await Promise.all(asks)
@@ -138,11 +140,7 @@ function claudePlan(): string | undefined {
  */
 function readAgy(command: string): Promise<VendorUsage> {
   return new Promise((resolve) => {
-    const line = `${command} -p /usage --output-format json`
-    const child =
-      process.platform === 'win32'
-        ? spawn(line, { shell: true, cwd: tmpdir(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: sessionEnv(process.env) })
-        : spawn(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${line}`], { cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: sessionEnv(process.env) })
+    const child = runHidden(`${command} -p /usage --output-format json`, { cwd: tmpdir(), env: sessionEnv(process.env) })
     let out = ''
     let done = false
     const finish = (u: VendorUsage) => {
@@ -155,12 +153,10 @@ function readAgy(command: string): Promise<VendorUsage> {
       child.kill()
       finish(stale('antigravity', 'Antigravity did not answer in time.'))
     }, 30_000)
-    child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => {
-      if (out.length < 1_000_000) out += chunk
+    child.onData((chunk) => {
+      if (out.length < 1_000_000) out += chunk.toString('utf8')
     })
-    child.on('error', () => finish(stale('antigravity', 'Antigravity could not be started.')))
-    child.on('close', () => {
+    child.onExit(() => {
       const u = parseAgyUsage(out, Date.now())
       finish(u.state === 'unavailable' ? stale('antigravity', u.detail ?? 'Antigravity did not say its usage.') : u)
     })
@@ -256,11 +252,7 @@ function askCodex(command: string): Promise<VendorUsage> {
   }
   return new Promise((resolve) => {
     // The user's shell resolves the command as for sessions (npm shims on Windows need one).
-    const line = `${command} app-server`
-    const child =
-      process.platform === 'win32'
-        ? spawn(line, { shell: true, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: sessionEnv(process.env) })
-        : spawn(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${line}`], { stdio: ['pipe', 'pipe', 'ignore'], env: sessionEnv(process.env) })
+    const child = runHidden(`${command} app-server`, { input: true, env: sessionEnv(process.env) })
     let done = false
     let buf = ''
     let account: unknown = undefined
@@ -270,19 +262,16 @@ function askCodex(command: string): Promise<VendorUsage> {
       done = true
       clearTimeout(timer)
       // Codex exits when its input closes; this also ends the shell around it.
-      child.stdin.end()
+      child.end()
       resolve(u)
     }
     const timer = setTimeout(() => finish(unavailable('Codex did not answer in time.')), CODEX_TIMEOUT_MS)
     const send = (m: unknown) => {
-      if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(m)}\n`)
+      if (!done) child.write(`${JSON.stringify(m)}\n`)
     }
-    child.on('error', () => finish(unavailable('Codex could not be started.')))
-    child.on('exit', () => finish(unavailable('Codex stopped before answering.')))
-    child.stdin.on('error', () => {})
-    child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => {
-      buf += chunk
+    child.onExit(() => finish(unavailable('Codex stopped before answering.')))
+    child.onData((data) => {
+      buf += data.toString('utf8')
       if (buf.length > 4_000_000) return finish(unavailable('Codex sent too much.'))
       let i: number
       while ((i = buf.indexOf('\n')) >= 0) {
