@@ -10,6 +10,11 @@
 // terminal it runs with all they started; unless the client asked it to stay (`keep`): then its
 // terminals run on, and an app started again finds it (HOST_INFO_FILE), comes back and takes them
 // up, drawn again from what they printed lately.
+//
+// It also runs the endpoint the agents' status hooks, status lines and `oyakata` commands post to
+// (hookServer.ts), so their addresses hold while the app is away, and passes on to the app what
+// comes. With no app, a permission prompt is left to the agent's own screen and a command is told
+// the app is not open; the last status of each session is kept, for the app when it comes back.
 
 import { spawnSync } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
@@ -18,7 +23,9 @@ import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
-import { readAgentEndedMark } from '@oyakata/core'
+import { readAgentEndedMark, type CliReply } from '@oyakata/core'
+import type { AgentEvent } from '../shared/api'
+import { startHookServer, type HookKeys } from './hookServer'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -45,6 +52,8 @@ if (!token || !pipe || !dataDir) process.exit(2)
 /** The app has this long to come, and to say who it is once it has. */
 const FIRST_CLIENT_MS = 15_000
 const HELLO_MS = 5_000
+/** How long a session's `oyakata` command waits for the app's answer (its own wait is shorter). */
+const CLI_ANSWER_MS = 170_000
 
 interface Running {
   p: IPty
@@ -71,6 +80,71 @@ let notTakenUp = new Set<string>()
 /** What the client that went asked for (see `keep`), and the end of the wait it set. */
 let keep: { forMs: number | null } | null = null
 let keepTimer: ReturnType<typeof setTimeout> | null = null
+
+// --- The agents' status hooks -----------------------------------------------------------------
+
+let hooks: HookKeys | null = null
+/** The last each session reported, passed on again to a client that takes its terminal up. */
+const lastEvents = new Map<string, AgentEvent>()
+const lastStatusLines = new Map<string, unknown>()
+/** Asked of the app, waiting for its answer. */
+let nextRid = 1
+const heldPrompts = new Map<number, (reply: string | null) => void>()
+const askedCommands = new Map<number, { answer: (reply: CliReply) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** With no app to answer, what was held for it is let go: a prompt to the agent's screen. */
+function letGo(): void {
+  for (const reply of heldPrompts.values()) reply(null)
+  heldPrompts.clear()
+  for (const asked of askedCommands.values()) {
+    clearTimeout(asked.timer)
+    asked.answer({ ok: false, message: 'oyakata: the app went away before it answered' })
+  }
+  askedCommands.clear()
+}
+
+async function startHooks(): Promise<void> {
+  try {
+    const server = await startHookServer(
+      (event) => {
+        if (event.sessionId) lastEvents.set(event.sessionId, event)
+        send({ t: 'hook-event', event })
+      },
+      (sessionId, body, reply, gone) => {
+        if (!client) return false
+        const rid = nextRid++
+        heldPrompts.set(rid, reply)
+        gone(() => {
+          if (heldPrompts.delete(rid)) send({ t: 'hook-gone', rid })
+        })
+        send({ t: 'hook-permission', rid, sessionId, body })
+        return true
+      },
+      (payload, sessionId) => {
+        if (sessionId) lastStatusLines.set(sessionId, payload)
+        send({ t: 'status-line', sessionId, payload })
+      },
+      (payload, sessionId) =>
+        new Promise<CliReply>((answer) => {
+          if (!client) {
+            answer({ ok: false, message: 'oyakata: Oyakata is not open' })
+            return
+          }
+          const rid = nextRid++
+          const timer = setTimeout(() => {
+            askedCommands.delete(rid)
+            answer({ ok: false, message: 'oyakata: the app did not answer' })
+          }, CLI_ANSWER_MS)
+          askedCommands.set(rid, { answer, timer })
+          send({ t: 'cli', rid, sessionId, payload })
+        }),
+    )
+    hooks = server.keys
+  } catch {
+    // Sessions still run; they just report no status beyond running and exited.
+    hooks = null
+  }
+}
 
 function same(a: string, b: string): boolean {
   const x = Buffer.from(a)
@@ -133,6 +207,9 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
     return
   }
   const r: Running = { p, cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '' }
+  // A new process: what the last one reported is not its.
+  lastEvents.delete(id)
+  lastStatusLines.delete(id)
   terminals.set(id, r)
   const pid = p.pid
   p.onData((data) => {
@@ -145,7 +222,11 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
     if (!notTakenUp.has(id)) send({ t: 'data', id, pid, data })
   })
   p.onExit(({ exitCode }) => {
-    if (terminals.get(id) === r) terminals.delete(id)
+    if (terminals.get(id) === r) {
+      terminals.delete(id)
+      lastEvents.delete(id)
+      lastStatusLines.delete(id)
+    }
     send({ t: 'exit', id, pid, exitCode })
     endIfAlone()
   })
@@ -158,6 +239,11 @@ function attach(id: string, pid: number): void {
   if (!r || r.p.pid !== pid) return
   notTakenUp.delete(id)
   send({ t: 'replay', id, pid, data: r.kept.text() })
+  // And the last it reported of itself, so its status and chips are as they are.
+  const event = lastEvents.get(id)
+  if (event) send({ t: 'hook-event', event })
+  const statusLine = lastStatusLines.get(id)
+  if (statusLine !== undefined) send({ t: 'status-line', sessionId: id, payload: statusLine })
   // A size changed and back makes the terminal draw its whole screen again.
   try {
     r.p.resize(r.cols, Math.max(r.rows - 1, 2))
@@ -192,7 +278,7 @@ function handle(socket: Socket, raw: unknown): void {
     const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, ...(hooks ? { hooks } : {}) })
     return
   }
   switch (m.t) {
@@ -245,6 +331,20 @@ function handle(socket: Socket, raw: unknown): void {
     case 'stop':
       end(0)
       return
+    case 'hook-answer': {
+      const reply = heldPrompts.get(m.rid)
+      heldPrompts.delete(m.rid)
+      reply?.(typeof m.reply === 'string' ? m.reply : null)
+      return
+    }
+    case 'cli-answer': {
+      const asked = askedCommands.get(m.rid)
+      askedCommands.delete(m.rid)
+      if (!asked) return
+      clearTimeout(asked.timer)
+      asked.answer(m.reply && typeof m.reply === 'object' ? m.reply : { ok: false, message: 'oyakata: no answer' })
+      return
+    }
     default:
     // A kind of message this host does not know: left alone.
   }
@@ -270,6 +370,7 @@ const server = createServer((socket) => {
     clearTimeout(hello)
     if (socket !== client) return
     client = null
+    letGo()
     // The app went. Unless it asked the host to stay, so does everything it ran here.
     if (keep?.forMs) keepTimer = setTimeout(() => end(0), keep.forMs)
     endIfAlone()
@@ -281,12 +382,15 @@ const firstClient = setTimeout(() => end(0), FIRST_CLIENT_MS)
 process.on('uncaughtException', () => end(1))
 
 server.on('error', () => end(1))
-server.listen(pipe, () => {
-  if (process.platform !== 'win32') chmodSync(pipe, 0o600)
-  // How to reach it again, token included: in the app's data folder, which only this user can read.
-  const info: HostInfo = { pid: process.pid, pipe, protocol: HOST_PROTOCOL, token }
-  const tmp = `${infoFile}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(info), { encoding: 'utf8', mode: 0o600 })
-  renameSync(tmp, infoFile)
-  process.stdout.write('ready\n')
-})
+// The hooks' endpoint first: the app learns its address from the hello.
+void startHooks().then(() =>
+  server.listen(pipe, () => {
+    if (process.platform !== 'win32') chmodSync(pipe, 0o600)
+    // How to reach it again, token included: in the app's data folder, which only this user can read.
+    const info: HostInfo = { pid: process.pid, pipe, protocol: HOST_PROTOCOL, token }
+    const tmp = `${infoFile}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(info), { encoding: 'utf8', mode: 0o600 })
+    renameSync(tmp, infoFile)
+    process.stdout.write('ready\n')
+  }),
+)

@@ -64,7 +64,7 @@ import { createWorktree, gitHead, listWorktrees, missingFolders, removeWorktree,
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
-import { startHookServer, type HookServer } from './hookServer'
+import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
@@ -75,13 +75,16 @@ import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit
 import {
   adoptable,
   adoptTerminal,
+  hostHookKeys,
   initSessionHost,
   keepOnlySessions,
   leaveSessionHost,
   prepareSessionHost,
   sessionHostRunning,
+  setHostHookHandlers,
   spawnTerminal,
   stopSessionHostAndWait,
+  type HookHandlers,
   type Terminal,
 } from './sessionHost'
 
@@ -96,7 +99,18 @@ const statusSources = new Map<string, StatusSource>()
 /** The folder each session was started in (for `oyakata ask`, which asks only there). */
 const sessionFolders = new Map<string, string>()
 let mainWindow: BrowserWindow | null = null
-let hookServer: HookServer | null = null
+/** The app's own endpoint for the agents' hooks, run only when there is no session host to run it. */
+let ownHookServer: HookServer | null = null
+/** The session host's, made from the keys it gave (kept while they are the same). */
+let hostHooks: { keys: object; endpoints: HookServer } | null = null
+
+/** The sessions' hook addresses: the session host's endpoint (it keeps them while the app is away), or the app's own. */
+function hooks(): HookServer | null {
+  const keys = hostHookKeys()
+  if (!keys) return ownHookServer
+  if (hostHooks?.keys !== keys) hostHooks = { keys, endpoints: hookEndpoints(keys) }
+  return hostHooks.endpoints
+}
 /** The folder with the `oyakata` command, put first on each session's PATH. */
 let cliBinDir: string | null = null
 
@@ -274,6 +288,7 @@ function hasPosixShellForClaude(): boolean {
  * same settings files Claude Code reads, so the terminal shows what it did.
  */
 function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string): void {
+  const hookServer = hooks()
   if (!hookServer || !hasPosixShellForClaude()) return
   const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
   const user = pickClaudeStatusLine([
@@ -306,6 +321,7 @@ const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) =>
 function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource } {
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
   const fallback = { command: req.command, statusSource: 'activity' as const }
+  const hookServer = hooks()
   if (!hookServer || process.env.OYAKATA_STATUS_SOURCE === 'activity') {
     // Without hooks, Claude Code still gets a settings file when fast mode is chosen.
     if (req.vendor === 'claude' && req.fastMode !== undefined) {
@@ -374,6 +390,7 @@ function writeIfChanged(file: string, content: string): void {
  * this; see `grokHooks.ts` in core), and points the relay at this app.
  */
 function installGrokHooks(): void {
+  const hookServer = hooks()
   if (!hookServer) return
   try {
     const dir = grokHooksDir()
@@ -440,6 +457,7 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
   delete env[CLI_SESSION_VAR]
   delete env[CLI_URL_VAR]
   delete env[CLI_RUNTIME_VAR]
+  const hookServer = hooks()
   if (!hookServer || !cliBinDir) return env
   return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: cliBinDir, delimiter })
 }
@@ -740,10 +758,7 @@ function registerIpc(): void {
     if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
   })
 
-  /**
-   * Takes up the terminal a session host left running for the session, as it runs. Its status hooks
-   * were the app's before it went, so its status is estimated from its activity meanwhile.
-   */
+  /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
     const stopped = stops.get(req.sessionId) ?? 0
     const got = await adoptTerminal(req.sessionId)
@@ -752,7 +767,11 @@ function registerIpc(): void {
       got.terminal.kill()
       return { ok: false, error: 'Stopped before it started' }
     }
-    const statusSource: StatusSource = AGENT_VENDORS.has(req.vendor) ? 'activity' : 'none'
+    // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
+    const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
+    const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
+    if (statusSource === 'hooks' && req.vendor === 'claude') claudeSessions.add(req.sessionId)
+    if (statusSource === 'hooks' && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
     if (got.agentEnded) endedAgents.add(req.sessionId)
     return { ok: true, statusSource }
@@ -764,7 +783,8 @@ function registerIpc(): void {
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
-    // Its settings files are written once the old ones have been cleared away.
+    // Its settings files are written once the old ones have been cleared away, with the addresses
+    // of the hooks' endpoint (the session host's, or the app's own).
     await oldSettingsCleared
     const { command, statusSource } = withStatusHooks(req)
     const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
@@ -1114,19 +1134,9 @@ app.whenReady().then(async () => {
   // is found again, or one is started now, so the first session need not wait. Settings files left
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
   // left running are their own still.
-  initSessionHost({ dataDir: app.getPath('userData'), script: join(__dirname, 'host.js') })
-  oldSettingsCleared = prepareSessionHost().then((ids) => {
-    const keep = new Set(ids.map((id) => sessionHooksDir(id)))
-    try {
-      for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {
-        if (!keep.has(join(hooksDir(), dir))) removeQuietly(join(hooksDir(), dir))
-      }
-    } catch (err) {
-      console.warn('Oyakata could not clear old session settings:', err)
-    }
-  })
-  try {
-    hookServer = await startHookServer((event: AgentEvent) => {
+  // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
+  const hookHandlers: HookHandlers = {
+    event: (event: AgentEvent) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
@@ -1136,12 +1146,15 @@ app.whenReady().then(async () => {
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
       }
-    }, (sessionId, body, reply, gone) => {
+    },
+    permission: (sessionId, body, reply, gone) => {
       // Codex shows its own prompt only once the hook has answered, so it is held only while
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
-    }, onStatusLine, (payload, caller) =>
+    },
+    statusLine: onStatusLine,
+    cli: (payload, caller) =>
       handleCli(
         payload,
         caller,
@@ -1154,16 +1167,36 @@ app.whenReady().then(async () => {
         (id) => endedAgents.has(id),
         (id) => sessionFolders.get(id),
       ),
-    )
-    cliBinDir = installCli(app.getPath('userData'), process.platform)
-    onApprovals({
-      request: (request) => send('approval:request', request),
-      cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
-    })
-  } catch (err) {
-    // Sessions still run; they just report no status beyond running and exited.
-    console.error('Could not start the status hook server:', err)
   }
+  setHostHookHandlers(hookHandlers)
+  try {
+    cliBinDir = installCli(app.getPath('userData'), process.platform)
+  } catch (err) {
+    console.error('Could not install the oyakata command:', err)
+  }
+  onApprovals({
+    request: (request) => send('approval:request', request),
+    cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
+  })
+  initSessionHost({ dataDir: app.getPath('userData'), script: join(__dirname, 'host.js') })
+  oldSettingsCleared = prepareSessionHost().then(async (ids) => {
+    const keep = new Set(ids.map((id) => sessionHooksDir(id)))
+    try {
+      for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {
+        if (!keep.has(join(hooksDir(), dir))) removeQuietly(join(hooksDir(), dir))
+      }
+    } catch (err) {
+      console.warn('Oyakata could not clear old session settings:', err)
+    }
+    // No session host to run the hooks' endpoint: the app runs its own.
+    if (hostHookKeys()) return
+    try {
+      ownHookServer = await startHookServer(hookHandlers.event, hookHandlers.permission, hookHandlers.statusLine, hookHandlers.cli)
+    } catch (err) {
+      // Sessions still run; they just report no status beyond running and exited.
+      console.error('Could not start the status hook server:', err)
+    }
+  })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
@@ -1242,13 +1275,13 @@ app.on('before-quit', (e) => {
     return
   }
   if (keepSessionsOnQuit) {
+    // The host's endpoint stays with it: the Grok relay's note of it too.
     ptys.clear()
     releaseAll()
-    hookServer?.close()
+    ownHookServer?.close()
     stopAllCodexWatches()
     stopWatchingClaudeNames()
     unwatchAllChats()
-    removeGrokEndpoint()
     stopUpdater()
     stopKeepAwake()
     stopAsks()
@@ -1264,7 +1297,7 @@ app.on('before-quit', (e) => {
   for (const p of ptys.values()) p.kill()
   ptys.clear()
   releaseAll()
-  hookServer?.close()
+  ownHookServer?.close()
   stopAllCodexWatches()
   stopWatchingClaudeNames()
   unwatchAllChats()

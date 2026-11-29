@@ -1,3 +1,6 @@
+import type { CliReply } from '@oyakata/core'
+import type { AgentEvent } from './api'
+
 // What the app and its session host say to each other.
 //
 // The session host is a process of its own that runs what the sessions run, their terminals
@@ -66,10 +69,14 @@ export type ToHost =
    * other session end, with all they started.
    */
   | { t: 'keep-only'; ids: string[] }
+  /** The app's answer to a permission prompt held for it (see `hook-permission`); null: none. */
+  | { t: 'hook-answer'; rid: number; reply: string | null }
+  /** The app's answer to a session's `oyakata` command (see `cli`). */
+  | { t: 'cli-answer'; rid: number; reply: CliReply }
 
 /** From the host to the app. */
 export type FromHost =
-  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[] }
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
@@ -77,6 +84,25 @@ export type FromHost =
   | { t: 'exit'; id: string; pid: number; exitCode: number }
   /** What a terminal printed lately, for a client that takes it up (see `attach`). */
   | { t: 'replay'; id: string; pid: number; data: string }
+  // What the agents report to the host's endpoint (see hookServer.ts), passed on as it comes. The
+  // last of each session's is passed on again to a client that takes its terminal up.
+  | { t: 'hook-event'; event: AgentEvent }
+  /** A permission prompt held for the app to answer (`hook-answer`); `gone` once the agent hung up. */
+  | { t: 'hook-permission'; rid: number; sessionId: string; body: unknown }
+  | { t: 'hook-gone'; rid: number }
+  | { t: 'status-line'; sessionId: string; payload: unknown }
+  /** A session's `oyakata` command, for the app to answer (`cli-answer`). */
+  | { t: 'cli'; rid: number; sessionId: string; payload: unknown }
+
+/**
+ * The host's endpoint for the agents' status hooks: its port, and the keys the sessions' tokens
+ * come from, so the app can give each session its addresses (see hookEndpoints).
+ */
+export interface HostHooks {
+  port: number
+  secret: string
+  sharedKey: string
+}
 
 /** What the host writes to HOST_INFO_FILE, readable by this user only: how to reach it again. */
 export interface HostInfo {

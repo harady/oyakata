@@ -1,4 +1,5 @@
-// Local endpoint for agent status hooks.
+// Local endpoint for agent status hooks. Run by the session host (src/host/index.ts), so it keeps
+// its address while the app is away; by the app itself when there is no host.
 //
 // Listens on 127.0.0.1 only, on a random port, and accepts requests only on a
 // path that contains a token: each session's own (derived from a random
@@ -17,6 +18,13 @@ import { hookTokenInput, parseClaudeHookPayload, readHookPath, sessionHookPath, 
 import type { AgentEvent } from '../shared/api'
 
 const MAX_BODY = 1024 * 1024
+
+/** What the sessions' addresses are made from: the port, and the keys their tokens come from. */
+export interface HookKeys {
+  port: number
+  secret: string
+  sharedKey: string
+}
 
 export interface HookServer {
   /** The URL a session's hooks should post to. */
@@ -41,8 +49,26 @@ function same(a: string, b: string): boolean {
  * Holds a Claude Code permission request until the user answers in the chat.
  * Returns false when it does not hold it; the request is then answered at
  * once with no decision. `gone` is called if Claude Code hangs up first.
+ * `reply(null)` lets a held request go with no decision after all.
  */
-export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: string) => void, gone: (cb: () => void) => void) => boolean
+export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: string | null) => void, gone: (cb: () => void) => void) => boolean
+
+/** A session's token for one kind of address, from the secret. */
+function tokenFrom(secret: string, kind: HookKind, sessionId: string): string {
+  return createHmac('sha256', secret).update(hookTokenInput(kind, sessionId)).digest('hex')
+}
+
+/** The sessions' addresses, made from the server's port and keys (see HookKeys). */
+export function hookEndpoints(keys: HookKeys, close: () => void = () => {}): HookServer {
+  const base = `http://127.0.0.1:${keys.port}`
+  return {
+    baseEndpoint: () => `${base}${sharedHookPath(keys.sharedKey)}`,
+    usageEndpoint: (sessionId) => `${base}${sessionHookPath('usage', tokenFrom(keys.secret, 'usage', sessionId), sessionId)}`,
+    cliEndpoint: (sessionId) => `${base}${sessionHookPath('cli', tokenFrom(keys.secret, 'cli', sessionId), sessionId)}`,
+    endpointFor: (sessionId) => `${base}${sessionHookPath('hook', tokenFrom(keys.secret, 'hook', sessionId), sessionId)}`,
+    close,
+  }
+}
 
 export async function startHookServer(
   onEvent: (event: AgentEvent) => void,
@@ -51,12 +77,13 @@ export async function startHookServer(
   onStatusLine?: (payload: unknown, sessionId: string) => void,
   /** A session's `oyakata` command; `sessionId` is the one its token proved. */
   onCli?: (payload: unknown, sessionId: string) => Promise<CliReply>,
-): Promise<HookServer> {
-  // The key the sessions' tokens come from never leaves this process; the shared endpoint,
-  // whose address is written to a file every session can read, has a key of its own.
+): Promise<HookServer & { keys: HookKeys }> {
+  // The key the sessions' tokens come from is kept by whoever runs the server (and the app it
+  // runs for); the shared endpoint, whose address is written to a file every session can read,
+  // has a key of its own.
   const secret = randomBytes(32).toString('hex')
   const sharedKey = randomBytes(16).toString('hex')
-  const token = (kind: HookKind, sessionId: string) => createHmac('sha256', secret).update(hookTokenInput(kind, sessionId)).digest('hex')
+  const token = (kind: HookKind, sessionId: string) => tokenFrom(secret, kind, sessionId)
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same) : null
@@ -106,7 +133,9 @@ export async function startHookServer(
           sessionId,
           payload,
           (reply) => {
-            if (!res.writableEnded && !res.destroyed) res.writeHead(200, { 'content-type': 'application/json' }).end(reply)
+            if (res.writableEnded || res.destroyed) return
+            if (reply === null) res.writeHead(204).end()
+            else res.writeHead(200, { 'content-type': 'application/json' }).end(reply)
           },
           (cb) => res.on('close', () => {
             if (!res.writableEnded) cb()
@@ -127,11 +156,6 @@ export async function startHookServer(
     server.listen(0, '127.0.0.1', () => resolve())
   })
   const { port } = server.address() as AddressInfo
-  return {
-    baseEndpoint: () => `http://127.0.0.1:${port}${sharedHookPath(sharedKey)}`,
-    usageEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('usage', token('usage', sessionId), sessionId)}`,
-    cliEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('cli', token('cli', sessionId), sessionId)}`,
-    endpointFor: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('hook', token('hook', sessionId), sessionId)}`,
-    close: () => server.close(),
-  }
+  const keys: HookKeys = { port, secret, sharedKey }
+  return { ...hookEndpoints(keys, () => server.close()), keys }
 }

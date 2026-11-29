@@ -9,7 +9,7 @@
 //
 // Runs hidden like layout.e2e.mjs.
 
-import { _electron as electron } from 'playwright-core'
+import { _electron as electron, chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -270,13 +270,43 @@ const inPane = (page, n) => ({
   },
 })
 const selfLine = process.platform === 'win32' ? (tag) => `Write-Output ("${tag}=" + $PID + "=END")` : (tag) => `echo "${tag}=$$=END"`
+// An app that leaves its host running is started here and driven over its debugging port: the
+// driver that starts an app ends what the app started with it when it goes, the host among them,
+// which an app started from the system's menu never sees.
+let nextPort = 9400 + Math.floor(Math.random() * 400)
+const launchKeeping = async () => {
+  const port = nextPort++
+  const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+    env: { ...env, OYAKATA_USER_DATA: keptData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' },
+    stdio: 'ignore',
+  })
+  let browser = null
+  await until(async () => {
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)
+    return !!browser
+  }, 30_000)
+  let page = null
+  await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
+  return { proc, browser, page }
+}
+/** Quits an app started by launchKeeping (its window closed, as a person closes it), and waits for its main process to end. */
+const quitKeeping = async ({ proc, browser, page }) => {
+  const mainProcess =
+    process.platform === 'win32'
+      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${keptInfo()}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
+      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(keptInfo())], { encoding: 'utf8' }).stdout.trim())
+  await page.evaluate(() => window.close()).catch(() => {})
+  await until(() => !alive(mainProcess) && !alive(proc.pid), 20_000)
+  await browser.close().catch(() => {})
+  await sleep(1000)
+}
 let keptHost = 0
 let keptShell = 0
 let goneShell = 0
 {
-  const first = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: keptData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
+  const first = await launchKeeping()
   try {
-    const page = await first.firstWindow({ timeout: 20_000 })
+    const page = first.page
     await page.locator('.pane .xterm').nth(1).waitFor({ timeout: 20_000 })
     const kept = inPane(page, 0)
     const gone = inPane(page, 1)
@@ -288,16 +318,7 @@ let goneShell = 0
     await until(async () => (goneShell = Number(/GONE=(\d+)=END/.exec(await gone.text())?.[1] ?? 0)) > 0)
     keptHost = keptInfo()
   } finally {
-    // The host, started by the app, holds what the app was given for its output (a child holds
-    // its parent's handles on Windows), so Playwright, which waits for that to close, would wait
-    // for as long as the host runs: the app is let go once its own process has ended.
-    const mainProcess =
-      process.platform === 'win32'
-        ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${keptHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
-        : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(keptHost)], { encoding: 'utf8' }).stdout.trim())
-    void first.close().catch(() => {})
-    await until(() => !alive(mainProcess), 15_000)
-    await sleep(1000)
+    await quitKeeping(first)
   }
   check(
     'asked to, the host and its terminals stay when the app goes',
@@ -309,18 +330,11 @@ let goneShell = 0
 // sessions, so nothing the host runs is ended. (Left running again, for what follows.)
 writeFileSync(join(keptData, 'state.json'), '{ not json')
 {
-  const broken = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: keptData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
-  const page = await broken.firstWindow({ timeout: 20_000 })
-  await page.locator('.sidebar').waitFor({ timeout: 20_000 })
-  await page.waitForTimeout(3000)
+  const broken = await launchKeeping()
+  await broken.page.locator('.sidebar').waitFor({ timeout: 20_000 })
+  await broken.page.waitForTimeout(3000)
   check('a state that cannot be read ends none of the terminals left running', alive(keptShell) && alive(goneShell), `${keptShell} (${alive(keptShell)}) ${goneShell} (${alive(goneShell)})`)
-  const mainProcess =
-    process.platform === 'win32'
-      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${keptHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
-      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(keptHost)], { encoding: 'utf8' }).stdout.trim())
-  void broken.close().catch(() => {})
-  await until(() => !alive(mainProcess), 15_000)
-  await sleep(1000)
+  await quitKeeping(broken)
 }
 // One session is no more when the app starts again.
 writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])))
@@ -335,6 +349,14 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     await page.waitForTimeout(1000)
     await kept.run(process.platform === 'win32' ? 'Write-Output ("AGAIN=" + $PID + " " + $kept + "=END")' : 'echo "AGAIN=$$ $kept=END"')
     check('the same shell runs on, what was set in it kept', await until(async () => new RegExp(`AGAIN=${keptShell} kept-7=END`).test(await kept.text())), (await kept.text()).slice(-200))
+    // Its `oyakata` command posts to the host's endpoint, at the address the app that went gave
+    // it: the host passes it on to the app started again.
+    await kept.run('oyakata session rename Reached')
+    check(
+      'the session’s oyakata command, at the address it was given before, reaches the app started again',
+      await until(async () => (await page.locator('.pane .tab', { hasText: 'Reached' }).count()) > 0),
+      (await kept.text()).slice(-200),
+    )
     check('the terminal of a session the app has no more ends', await until(() => !alive(goneShell), 10_000), String(goneShell))
   } finally {
     await again.close()

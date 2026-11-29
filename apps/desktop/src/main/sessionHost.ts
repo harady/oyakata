@@ -10,6 +10,10 @@
 // A host left running when the app went (it was asked to stay: see `leaveSessionHost`) is found
 // again when the app starts, from the note it keeps in the app's data folder, and its terminals
 // are taken up (`adoptTerminal`) rather than started again.
+//
+// The host also runs the endpoint the agents' hooks post to (src/host/hookServer.ts): the app
+// gives each session its addresses from the keys the host gives it (`hostHookKeys`), and what
+// comes there reaches the app's handlers (`setHostHookHandlers`) as if its own endpoint had it.
 
 import { spawn as spawnProcess, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -18,6 +22,9 @@ import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as pty from 'node-pty'
+import type { CliReply } from '@oyakata/core'
+import type { AgentEvent } from '../shared/api'
+import type { PermissionHolder } from '../host/hookServer'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -27,6 +34,7 @@ import {
   messageLine,
   readMessages,
   type FromHost,
+  type HostHooks,
   type HostInfo,
   type HostSpawn,
   type HostTerminal,
@@ -41,6 +49,21 @@ export interface Terminal {
   kill(): void
   onData(listener: (data: string) => void): void
   onExit(listener: (e: { exitCode: number }) => void): void
+}
+
+/** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
+export interface HookHandlers {
+  event: (event: AgentEvent) => void
+  permission: PermissionHolder
+  statusLine: (payload: unknown, sessionId: string) => void
+  cli: (payload: unknown, sessionId: string) => Promise<CliReply>
+}
+
+let hookHandlers: HookHandlers | null = null
+
+/** Where what comes to the host's hooks' endpoint goes. */
+export function setHostHookHandlers(handlers: HookHandlers): void {
+  hookHandlers = handlers
 }
 
 /** How long the host has to start and answer before the terminals run in this process instead. */
@@ -154,11 +177,15 @@ class HostConnection {
   private readonly running = new Map<string, HostedTerminal>()
   /** The terminals the host ran before this app came, until each is taken up. */
   readonly found = new Map<string, HostTerminal>()
+  /** Permission prompts the host holds for the app, and what to do if the agent hangs up. */
+  private readonly prompts = new Map<number, () => void>()
   closed = false
 
   constructor(
     private readonly socket: Socket,
     found: HostTerminal[],
+    /** The host's hooks' endpoint, if it runs one. */
+    readonly hooks: HostHooks | null,
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
@@ -231,6 +258,40 @@ class HostConnection {
         terminal?.end(m.exitCode)
         return
       }
+      case 'hook-event':
+        if (m.event && typeof m.event === 'object') hookHandlers?.event(m.event)
+        return
+      case 'status-line':
+        hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '')
+        return
+      case 'hook-permission': {
+        const rid = m.rid
+        const answer = (reply: string | null) => {
+          if (this.prompts.delete(rid)) this.send({ t: 'hook-answer', rid, reply })
+        }
+        this.prompts.set(rid, () => {})
+        const held =
+          typeof m.sessionId === 'string' &&
+          !!hookHandlers?.permission(m.sessionId, m.body, answer, (gone) => {
+            if (this.prompts.has(rid)) this.prompts.set(rid, gone)
+          })
+        if (!held) answer(null)
+        return
+      }
+      case 'hook-gone': {
+        const gone = this.prompts.get(m.rid)
+        this.prompts.delete(m.rid)
+        gone?.()
+        return
+      }
+      case 'cli': {
+        const rid = m.rid
+        const asked = hookHandlers && typeof m.sessionId === 'string' ? hookHandlers.cli(m.payload, m.sessionId) : Promise.resolve<CliReply>({ ok: false, message: 'oyakata: the app cannot take this request' })
+        void asked
+          .catch((err: unknown): CliReply => ({ ok: false, message: `oyakata: ${err instanceof Error ? err.message : String(err)}` }))
+          .then((reply) => this.send({ t: 'cli-answer', rid, reply }))
+        return
+      }
       default:
       // A kind of message this app does not know: left alone.
     }
@@ -248,6 +309,9 @@ class HostConnection {
     for (const terminal of this.running.values()) terminal.end(-1)
     this.running.clear()
     this.found.clear()
+    // The prompts it held are let go with it: the agents ask in their own screens.
+    for (const gone of this.prompts.values()) gone()
+    this.prompts.clear()
     this.onClose()
   }
 
@@ -343,8 +407,9 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
   })
 }
 
-function connectionOn(socket: Socket, terminals: HostTerminal[]): HostConnection {
-  const c = new HostConnection(socket, terminals, () => {
+function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
+  const hooks = hello.hooks && typeof hello.hooks.port === 'number' && typeof hello.hooks.secret === 'string' && typeof hello.hooks.sharedKey === 'string' ? hello.hooks : null
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, () => {
     if (connection === c) connection = null
   })
   return c
@@ -381,7 +446,7 @@ async function findHost(): Promise<HostConnection | null> {
   if (answer.hello.protocol === HOST_PROTOCOL) {
     hostProcess = found
     lastHost = found
-    return connectionOn(answer.socket, answer.hello.terminals ?? [])
+    return connectionOn(answer.socket, answer.hello)
   }
   answer.socket.write(messageLine({ t: 'stop' }))
   await found.ended(HOST_FIND_MS)
@@ -410,11 +475,15 @@ function startHost(): Promise<HostConnection | null> {
     }
     const timer = setTimeout(() => done(null), HOST_START_MS)
     // Its output is read only until it says it listens; nothing of it is held open after that, so
-    // the app never waits on it.
+    // the app never waits on it. Started detached: on Windows, a child started otherwise is ended
+    // by the system when the app's process ends (Node puts it in a job made to), which would end
+    // a host the app asked to stay. It ends itself when the app goes without asking (see
+    // src/host/index.ts), and the app stops it when it quits.
     const child = spawnProcess(process.execPath, [hostScript, dataDir], {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe },
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
+      detached: true,
     })
     // Held at once, so an app that quits while the host starts stops it too.
     const started = startedProcess(child)
@@ -434,7 +503,7 @@ function startHost(): Promise<HostConnection | null> {
         }
         child.stdout?.destroy()
         child.unref()
-        done(connectionOn(socket, answer.terminals ?? []))
+        done(connectionOn(socket, answer))
       })
     })
   })
@@ -464,6 +533,14 @@ export async function prepareSessionHost(): Promise<string[]> {
 export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Terminal> {
   const c = await host()
   return c ? c.spawn(id, spawn) : inProcess(spawn)
+}
+
+/**
+ * The host's hooks' endpoint, if the app is connected to a host that runs one: the sessions'
+ * addresses are made from it (see hookEndpoints in hookServer.ts).
+ */
+export function hostHookKeys(): HostHooks | null {
+  return connection && !connection.closed ? connection.hooks : null
 }
 
 /** Whether a host left running runs this session's terminal still, to be taken up. */
