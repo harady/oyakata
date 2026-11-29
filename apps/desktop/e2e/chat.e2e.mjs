@@ -102,9 +102,13 @@ process.stdin.setEncoding('utf8')
 let busyTimer = null
 function endBusy(how) {
   clearTimeout(busyTimer)
+  // Esc stops the turn, which Claude Code records as interrupted, with the time.
+  if (how === 'Steered in') {
+    appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'i' + ++n, timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }) + '\\n')
+  }
   for (const q of held) {
     const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
-    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, isSidechain: false, attachment }) + '\\n')
+    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, timestamp: new Date().toISOString(), isSidechain: false, attachment }) + '\\n')
   }
   say(how + ': ' + held.join(', '))
   held = []
@@ -453,6 +457,12 @@ try {
   const steered = await chat.getByText(/^Steered in: /).waitFor({ timeout: 6_000 }).then(() => true, () => false)
   const steeredText = steered ? await chat.getByText(/^Steered in: /).last().innerText() : ''
   check('Send now stops the step, and the agent takes the message at once', steeredText === 'Steered in: Change of plan', steeredText)
+  // The interruption Send now caused is not shown: the message shows as sent now instead.
+  const interruptions = () => chat.locator('.chat-notice', { hasText: 'Interrupted' }).count()
+  check('Send now’s interruption is not shown', (await interruptions()) === 0, String(await interruptions()))
+  const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
+  check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
+  await shot('chat-26-sent-now.png')
 
   // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
   await box.fill('busy')
@@ -464,6 +474,7 @@ try {
     .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
     .then(() => true, () => false)
   check('Esc in the chat stops the agent while it works', stopped)
+  check('the user’s own Esc still shows as an interruption', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')
@@ -665,6 +676,46 @@ try {
   await linksReply.locator('.file-link').nth(1).click()
   const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
+
+  // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
+  // One too large to show opens in the program the system picks, as any other file.
+  const shotPng = join(userData, 'shot.png')
+  const hugePng = join(userData, 'huge.png')
+  writeFileSync(shotPng, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC', 'base64'))
+  writeFileSync(hugePng, Buffer.alloc(9 * 1024 * 1024))
+  await app.evaluate(() => {
+    globalThis.oyakataTestOpened = undefined
+  })
+  await box.fill(`Images: ${shotPng.replace(/\\/g, '/')} and ${hugePng.replace(/\\/g, '/')}`)
+  await box.press('Enter')
+  const imagesReply = chat.locator('.md', { hasText: 'Echo: Images' }).last()
+  await imagesReply.waitFor({ timeout: 10_000 })
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 }).catch(() => {})
+  await imagesReply.locator('.file-link').first().click()
+  const viewer = page.getByRole('dialog', { name: 'shot.png' })
+  check('an image path opens in the app', await viewer.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('and says how large the image is', await viewer.getByText('10 × 10').waitFor({ timeout: 3_000 }).then(() => true, () => false))
+  check('nothing is opened outside the app', (await app.evaluate(() => globalThis.oyakataTestOpened)) === undefined)
+  // The keyboard moves into the viewer and goes round its buttons; it never reaches the app behind.
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
+  check('the keyboard moves into the viewer', (await focused()) === 'Close', await focused())
+  await page.keyboard.press('Tab')
+  check('Tab goes round to its first button', (await focused()) === 'Actual size', await focused())
+  await page.keyboard.press('Shift+Tab')
+  check('and Shift+Tab back round to the last', (await focused()) === 'Close', await focused())
+  await viewer.getByRole('button', { name: 'Actual size' }).click()
+  check('it can be seen at its actual size', await viewer.locator('.image-viewer-body.actual').count() === 1)
+  await shot('chat-26-image.png')
+  await page.keyboard.press('Escape')
+  check('Esc closes the image', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  check('and the keyboard goes back to the link that opened it', await page.evaluate(() => document.activeElement?.classList.contains('file-link') && document.activeElement.textContent.includes('shot.png')))
+  await imagesReply.locator('.file-link').first().click()
+  await viewer.getByRole('button', { name: 'Open in another app' }).click()
+  const openedImage = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('Open in another app opens it as any other file', openedImage?.how === 'opened' && /shot\.png$/.test(openedImage.path), JSON.stringify(openedImage))
+  await imagesReply.locator('.file-link').nth(1).click()
+  const openedHuge = await page.waitForTimeout(800).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('an image too large to show opens in another app', openedHuge?.how === 'opened' && /huge\.png$/.test(openedHuge.path) && (await page.getByRole('dialog', { name: 'huge.png' }).count()) === 0, JSON.stringify(openedHuge))
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')

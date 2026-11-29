@@ -136,6 +136,8 @@ export interface OyakataApi {
   imagePreview(path: string): Promise<string | null>
   /** Opens a file (relative paths from the folder given). Resolves to why it could not, or '' when it did. */
   openFile(path: string, cwd?: string): Promise<string>
+  /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
+  imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
   /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */

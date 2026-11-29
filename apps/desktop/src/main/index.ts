@@ -513,10 +513,12 @@ function registerIpc(): void {
       return false
     }
   })
-  // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
-  // system has for it. A file that would run when opened (a program, a script, a shortcut) is
-  // only shown in its folder: a link in a program's output must never start a program.
-  // Returns why it could not, or '' when it did.
+  // An image the chat names, to show in the app: a data URL, or null when it is not there,
+  // not an image the app shows, or too large (it is then opened as any other file).
+  ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
+    const full = sessionPath(path, cwd)
+    return full ? imagePreview(full) : null
+  })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
   ipcMain.handle('worktree:create', (_e, folder: unknown) =>
@@ -544,6 +546,10 @@ function registerIpc(): void {
     const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
     return removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true })
   })
+  // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
+  // system has for it. A file that would run when opened (a program, a script, a shortcut) is
+  // only shown in its folder: a link in a program's output must never start a program.
+  // Returns why it could not, or '' when it did.
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -750,12 +756,14 @@ function runMenuAction(action: unknown): void {
  */
 function loadPage(win: BrowserWindow): void {
   const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  // A test run's page asks its questions without windows of the system's (see main.tsx).
+  const query: Record<string, string> = hiddenWindow ? { theme, test: '1' } : { theme }
   if (process.env.ELECTRON_RENDERER_URL) {
     const url = new URL(process.env.ELECTRON_RENDERER_URL)
-    url.searchParams.set('theme', theme)
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
     void win.loadURL(url.toString())
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), { query: { theme } })
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
   }
 }
 

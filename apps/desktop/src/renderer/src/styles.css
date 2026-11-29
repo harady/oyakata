@@ -210,6 +210,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Settings */
 .settings-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
 .modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 100; }
+/* An image the chat names, shown over the app (imageViewer.tsx). */
+.image-viewer-backdrop { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; padding: 32px; background: var(--backdrop); }
+.image-viewer { display: flex; flex-direction: column; max-width: 100%; max-height: 100%; min-width: 320px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 40px var(--shadow); overflow: hidden; }
+.image-viewer-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.image-viewer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Cascadia Mono', Consolas, monospace; }
+.image-viewer-size { color: var(--muted); }
+.image-viewer-body { display: flex; min-height: 120px; overflow: auto; background: repeating-conic-gradient(var(--off-soft) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+/* Centred by its margins, so an image larger than the view still scrolls to every edge. */
+.image-viewer-body img { display: block; margin: auto; flex: none; max-width: calc(100vw - 80px); max-height: calc(100vh - 120px); object-fit: contain; cursor: zoom-in; }
+.image-viewer-body.actual { max-width: calc(100vw - 66px); max-height: calc(100vh - 106px); }
+.image-viewer-body.actual img { max-width: none; max-height: none; cursor: zoom-out; }
 .modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
 .modal h1 { font-size: 16px; margin: 0; }
@@ -269,6 +280,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-list > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+/* A message Send now brought into the agent's turn. */
+.chat-sent-now-label { font-size: 11px; color: var(--muted); }
 .chat-user-text { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
 /* Text pasted beside typed words: a card with its first lines, opened in full on a click. */
 .chat-pasted { display: flex; flex-direction: column; gap: 4px; width: min(85%, 420px); padding: 7px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; }
