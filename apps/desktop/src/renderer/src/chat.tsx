@@ -320,6 +320,15 @@ const ChatFolder = createContext('')
 
 /** The user's messages Send now brought into a turn, marked as such. */
 const SentNow = createContext<ReadonlySet<string>>(new Set())
+/** Brings the conversation back to its latest and follows it again (answering the agent does). */
+const FollowLatest = createContext<() => void>(() => {})
+
+/**
+ * Blocks of the conversation kept on the page while it follows its end. A long conversation
+ * has thousands, and the browser lays out every one of them on each key typed in the box; the
+ * older ones come in as the person scrolls up to them.
+ */
+const CHAT_WINDOW = 80
 
 /** A path as short as it can be: from the session's folder when it is inside it. */
 function shortPath(path: string, folder: string): string {
@@ -814,7 +823,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
   const listRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
+  // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
+  // it is (see `reading`), and a button brings it back.
   const stick = useRef(true)
+  const [atEnd, setAtEnd] = useState(true)
+  // Older blocks put on the page beyond the last CHAT_WINDOW, as the person scrolled up to them.
+  const [older, setOlder] = useState(0)
+  // While reading above: the block at the top of the view and how far down it starts, so the
+  // view keeps to it when blocks above change (older ones come in, a turn folds up).
+  const reading = useRef<{ el: HTMLElement; top: number } | null>(null)
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
   const quote = (text: string) => {
@@ -826,9 +843,18 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // Messages sent from the box that the conversation does not show yet.
   const [sent, setSent] = useState<SentMessage[]>([])
   const nextSent = useRef(1)
+  const followLatest = () => {
+    stick.current = true
+    reading.current = null
+    setAtEnd(true)
+    setOlder(0)
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }
   const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
-    stick.current = true
+    // A message of the person's own brings the view back to the latest, wherever they were reading.
+    followLatest()
     setSent((list) => [...list, { id: nextSent.current++, text, files, before }])
   }
   const waiting = unshownMessages(sent, items)
@@ -854,15 +880,39 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     else draftAttachments.delete(session.id)
   }, [session.id, attachments])
 
-  // Keep the newest message in view, unless the user has scrolled up to read.
+  const blocks = useMemo(() => foldFinishedTurns(groupToolRuns(shownItems), busy), [shownItems, busy])
+  const start = Math.max(0, blocks.length - CHAT_WINDOW - older)
+  const onPage = start ? blocks.slice(start) : blocks
+
+  // After each change: the newest in view while following the end; else the block being read
+  // where it was.
   useLayoutEffect(() => {
     const el = listRef.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [items])
+    if (!el) return
+    if (stick.current) {
+      el.scrollTop = el.scrollHeight
+      return
+    }
+    const at = reading.current
+    if (at?.el.isConnected) {
+      const want = at.el.offsetTop - at.top
+      if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want
+    }
+  })
+  const noteReading = (el: HTMLElement) => {
+    for (const child of el.children) {
+      const c = child as HTMLElement
+      if (c.offsetTop + c.offsetHeight > el.scrollTop) {
+        reading.current = { el: c, top: c.offsetTop - el.scrollTop }
+        return
+      }
+    }
+  }
 
   return (
     <ChatFolder.Provider value={session.cwd}>
     <SentNow.Provider value={steered.messages}>
+    <FollowLatest.Provider value={followLatest}>
     <div
       ref={chatRef}
       className={`chat${dropping ? ' dropping' : ''}`}
@@ -878,14 +928,32 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onScroll={(e) => {
           const el = e.currentTarget
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          setAtEnd(stick.current)
+          if (stick.current) {
+            // Back at the end: the older blocks leave the page again.
+            reading.current = null
+            if (older) setOlder(0)
+            return
+          }
+          noteReading(el)
+          // Near the top of what is on the page: the blocks before come in.
+          if (start > 0 && el.scrollTop < el.clientHeight) setOlder((n) => n + CHAT_WINDOW)
         }}
       >
         {items.length === 0 ? (
           <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
-          foldFinishedTurns(groupToolRuns(shownItems), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
+          onPage.map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
       </div>
+      {!atEnd && (
+        <div className="chat-latest-dock">
+          {/* Never takes the keyboard from the message box. */}
+          <button className="chat-latest" aria-label={t('Jump to the latest')} title={t('Jump to the latest')} onMouseDown={(e) => e.preventDefault()} onClick={followLatest}>
+            ↓
+          </button>
+        </div>
+      )}
       <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
       {dropping && (
         <div className="chat-drop" aria-hidden="true">
@@ -908,6 +976,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         addQuote={addQuote}
       />
     </div>
+    </FollowLatest.Provider>
     </SentNow.Provider>
     </ChatFolder.Provider>
   )
@@ -1255,7 +1324,9 @@ function QuestionCard(props: { sessionId: string; questions: readonly AskQuestio
       }),
     )
   const setOther = (qi: number, other: string) => setSelections((now) => now.map((sel, i) => (i === qi ? { ...sel, other } : sel)))
+  const followLatest = useContext(FollowLatest)
   const submit = () => {
+    followLatest()
     if (terminals.typeKeys(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
     else setFailed(true)
   }
@@ -1323,7 +1394,9 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
     }, 200)
     return () => clearInterval(timer)
   }, [props.sessionId])
+  const followLatest = useContext(FollowLatest)
   const press = (steps: KeyStep[]) => {
+    followLatest()
     if (terminals.typeKeys(props.sessionId, steps)) setSent(true)
   }
   return (
@@ -1379,7 +1452,9 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
 function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
+  const followLatest = useContext(FollowLatest)
   const reply = (a: Parameters<typeof approvals.answer>[1]) => {
+    followLatest()
     setBusy(true)
     void approvals.answer(request, a).finally(() => setBusy(false))
   }

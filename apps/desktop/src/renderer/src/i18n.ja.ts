@@ -214,6 +214,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file in the folder': 'フォルダのファイルを指定する',
   'Copy message name': '宛名をコピー',
   'Copy branch name': 'ブランチ名をコピー',
+  'Jump to the latest': '最新へ',
   'Show changes': '変更を見る',
   'Show the changes of the session (its branch)': 'セッションの変更を見る（ブランチの変更）',
   '{files} files changed: {added} lines added, {removed} removed': '{files} 個のファイルを変更：{added} 行足して {removed} 行消した',
