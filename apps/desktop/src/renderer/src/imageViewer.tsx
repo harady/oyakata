@@ -71,15 +71,18 @@ export function ImageViewer() {
           <button className="mini" onClick={() => setActual((a) => !a)}>
             {actual ? t('Fit to window') : t('Actual size')}
           </button>
-          <button
-            className="mini"
-            onClick={() => {
-              void window.oyakata.openFile(image.path, image.cwd)
-              setImage(null)
-            }}
-          >
-            {t('Open in another app')}
-          </button>
+          {/* A pasted image has no file of its own to open; one a tool gave has (the app keeps it). */}
+          {(!image.inChat || image.url.startsWith('oyakata-image:')) && (
+            <button
+              className="mini"
+              onClick={() => {
+                void (image.inChat ? window.oyakata.openChatImage(image.url) : window.oyakata.openFile(image.path, image.cwd))
+                setImage(null)
+              }}
+            >
+              {t('Open in another app')}
+            </button>
+          )}
           <button ref={closeButton} className="mini" aria-label={t('Close')} onClick={() => setImage(null)}>
             ×
           </button>

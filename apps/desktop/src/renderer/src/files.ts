@@ -25,14 +25,22 @@ export async function droppedFile(file: File): Promise<DroppedFile | null> {
 
 /** An image shown in the app's own viewer (see imageViewer.tsx). */
 export interface ShownImage {
+  /** The file, or for an image in the chat itself, what to call it. */
   path: string
   cwd?: string
   url: string
+  /** An image in the chat (pasted, or a tool gave it) rather than a file the chat names. */
+  inChat?: true
 }
 export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
 
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
+
+/** Shows an image of the chat itself over the app, as a file the chat names is shown. */
+export function showChatImage(url: string, name: string): void {
+  window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path: name, url, inChat: true } }))
+}
 
 /**
  * Opens a file the chat names: an edited file, or a path in a message. This is the one

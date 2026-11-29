@@ -333,6 +333,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-pasted.open .chat-pasted-text { display: block; color: var(--ink); font-size: inherit; }
 .chat-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .chat-images img { max-width: 220px; max-height: 160px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
+/* Images of the chat open over the app when clicked. */
+.chat-image { display: inline-block; padding: 0; border: 0; background: none; line-height: 0; cursor: zoom-in; max-width: 100%; }
+/* Screenshots and image files a tool read: small, under its row, seen without opening it. */
+.chat-tool-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; margin-bottom: 6px; padding-left: 22px; box-sizing: border-box; }
+.chat-tool-images img { width: 80px; height: 80px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: var(--field); }
+/* Images the agent made: what the turn is for, large enough to see. */
+.chat-made-images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; margin-bottom: 8px; }
+.chat-made-images img { max-width: 100%; max-height: 384px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
 .chat-notice { color: var(--muted); font-size: 12px; text-align: center; margin: 0; }
 /* What a command such as /rename printed: a small fixed-width line, not a reply. */
 .chat-command-output { margin-top: 0; margin-bottom: 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }

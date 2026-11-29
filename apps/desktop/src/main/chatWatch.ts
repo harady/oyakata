@@ -11,6 +11,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } fro
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
+import { withImageAddresses } from './chatImages'
 
 const POLL_MS = 600
 /** Read at most this much per poll, so a huge file is shown in steps instead of freezing the app. */
@@ -82,7 +83,9 @@ function findConversation(vendor: ChatVendor, vendorSessionId: string): string |
 function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
   if (!line.trim()) return []
   // A Codex item without an ID of its own is named by where its line starts in the file.
-  return vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
+  const entries = vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
+  // The images a tool gave go to the page as addresses, not as their data.
+  return withImageAddresses(entries)
 }
 
 /** Reads what was added since the last read. `reset` is true when the file was replaced or shortened. */

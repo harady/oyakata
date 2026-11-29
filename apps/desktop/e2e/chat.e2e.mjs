@@ -34,7 +34,7 @@ const history = [
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The requirements |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
-  { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: '# Roadmap' }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
+  { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
@@ -444,6 +444,9 @@ try {
   const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a run of calls is one row saying what they did', runText === '✕ Read 1 file · Searched once · Ran 1 command · 1 failed', runText)
   check('it starts folded', !(await run.evaluate((el) => el.open)))
+  // An image a call gave (a screenshot, an image file read) is a thumbnail under the row, seen without opening it.
+  const thumb = chat.locator('.chat-tool-run + .chat-tool-images img')
+  check('an image a call gave shows under its folded row', (await thumb.count()) === 1 && /^oyakata-image:\/\/chat\//.test(await thumb.getAttribute('src')), await thumb.getAttribute('src'))
   await run.locator('summary').first().click()
   check('and opens to list each call', await soon(async () => (await run.locator('.tool-run-calls .chat-tool').count()) === 3))
   await shot('chat-13-tool-run.png')

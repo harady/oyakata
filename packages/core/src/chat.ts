@@ -49,6 +49,8 @@ export interface ChatTool {
   todos?: ChatTodo[]
   /** The files the call changes, when it is an edit. */
   edits?: FileEdit[]
+  /** Images its result holds: one made (image generation), a screenshot, an image file read. */
+  images?: string[]
 }
 /** One item of an agent's task list. */
 export interface ChatTodo {
@@ -91,6 +93,13 @@ export interface ChatToolResult {
   isError: boolean
   /** An edit's lines with their numbers in the file, as Claude Code recorded the change. */
   patch?: RecordedPatch
+  /**
+   * Images it holds, as data URLs when read (the app keeps each in a file of its own and passes
+   * its address instead, see chatImages.ts in the app).
+   */
+  images?: string[]
+  /** For each image, the file the agent saved it to, when it says (Codex's generated images); '' when none. */
+  imageFiles?: string[]
 }
 export type ChatEntry = ChatItem | ChatToolResult
 
@@ -221,10 +230,19 @@ function resultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content
-    .map((b: Block) => (b?.type === 'text' ? str(b.text) : b?.type === 'image' ? '[image]' : ''))
+    .map((b: Block) => (b?.type === 'text' ? str(b.text) : b?.type === 'image' && !imageUrl(b) ? '[image]' : ''))
     .filter(Boolean)
     .join('\n')
 }
+
+/** The images a tool result holds (a screenshot, an image file read), as data URLs; an odd one is left out. */
+function resultImages(content: unknown): string[] {
+  if (!Array.isArray(content)) return []
+  return content.flatMap((b: Block) => (b?.type === 'image' ? [imageUrl(b)].filter((u): u is string => u !== null) : [])).slice(0, MAX_RESULT_IMAGES)
+}
+
+/** A tool result shows at most this many images. */
+export const MAX_RESULT_IMAGES = 8
 
 /** The one line shown for a tool call: the file, command, pattern or address it works on. */
 export function toolSummary(name: string, input: unknown): string {
@@ -276,11 +294,13 @@ function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
       const url = imageUrl(block)
       if (url) images.push(url)
     } else if (block?.type === 'tool_result') {
+      const images = resultImages(block.content)
       out.push({
         kind: 'tool-result',
         toolId: str(block.tool_use_id),
         text: truncate(resultText(block.content), TOOL_RESULT_LIMIT),
         isError: block.is_error === true,
+        ...(images.length ? { images } : {}),
       })
     }
   }
@@ -495,7 +515,7 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
         const tool = next[at] as ChatTool
         // A single edit is shown with its line numbers once its result says where it went.
         const edits = e.patch && tool.edits?.length === 1 ? [{ ...tool.edits[0]!, ...e.patch }] : tool.edits
-        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}) }
+        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images } : {}) }
       }
       continue
     }

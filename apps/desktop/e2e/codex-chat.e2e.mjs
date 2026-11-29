@@ -9,7 +9,8 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { deflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,6 +35,35 @@ writeFileSync(
 
 const item = (payload) => ({ timestamp: '2026-01-02T03:04:05Z', type: 'response_item', payload })
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
+/** A PNG of one color, `w` by `h`, as a data URL: an image made, large enough to tell from a thumbnail. */
+function solidPng(w, h, [r, g, b]) {
+  const crc = (buf) => {
+    let c = ~0
+    for (const byte of buf) {
+      c ^= byte
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
+    }
+    return ~c >>> 0
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const out = Buffer.alloc(12 + data.length)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc(body), 8 + data.length)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(w, 0)
+  head.writeUInt32BE(h, 4)
+  head[8] = 8
+  head[9] = 2
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())])
+  const pixels = deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
+  return `data:image/png;base64,${png.toString('base64')}`
+}
+const MADE = solidPng(320, 200, [230, 120, 40])
 const history = [
   { type: 'session_meta', payload: { id: ID, cwd: repo } },
   item({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '<permissions instructions>secret</permissions instructions>' }] }),
@@ -46,6 +76,11 @@ const history = [
   item({ type: 'custom_tool_call_output', call_id: 'call_2', output: 'Exit code: 1\nOutput:\npatch did not apply' }),
   item({ type: 'message', id: 'a1', role: 'assistant', content: [{ type: 'output_text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The requirements |\n| roadmap.md | What is next |\n\nSee **roadmap.md**.' }] }),
   { type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 't1', reason: 'interrupted' } },
+  // A turn that made an image: its output holds the image's data, as Codex records it.
+  item({ type: 'message', id: 'u2', role: 'user', content: [{ type: 'input_text', text: 'Draw a girl jumping' }] }),
+  item({ type: 'custom_tool_call', name: 'exec', input: 'generatedImage(await tools.image_gen__imagegen({prompt: "a girl jumping"}))', call_id: 'call_3' }),
+  item({ type: 'custom_tool_call_output', call_id: 'call_3', output: [{ type: 'input_text', text: 'Script completed' }, { type: 'input_image', image_url: MADE, detail: 'original' }] }),
+  item({ type: 'message', id: 'a2', role: 'assistant', content: [{ type: 'output_text', text: 'Here she is, mid-jump.' }] }),
 ]
 writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 
@@ -206,7 +241,7 @@ try {
   const chat = page.locator('.chat')
   await chat.locator('.md table').waitFor({ timeout: 15_000 })
   const users = await chat.locator('.chat-user-text').allInnerTexts()
-  check('only what the user wrote is shown as their message', users.join(' | ') === 'What does the docs folder hold?', users.join(' | '))
+  check('only what the user wrote is shown as their message', users.join(' | ') === 'What does the docs folder hold? | Draw a girl jumping', users.join(' | '))
   check('the pasted image is shown', (await chat.locator('.chat-images img').count()) === 1)
   const all = await chat.innerText()
   check('instructions, the environment and other conversations are left out', !/AGENTS\.md|environment_context|permissions instructions|another conversation/.test(all))
@@ -223,6 +258,27 @@ try {
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('an interruption is noted', (await chat.locator('.chat-notice').innerText()).includes('Interrupted'))
   await shot('codex-chat-1-history.png')
+
+  // The image a turn made: under its folded steps, above its answer, from the app's own folder.
+  const made = chat.locator('.turn-steps + .chat-made-images img')
+  check('an image made is shown without opening the turn', (await made.count()) === 1)
+  await made.scrollIntoViewIfNeeded()
+  const loaded = await page.waitForFunction(() => document.querySelector('.chat-made-images img')?.naturalWidth === 320, null, { timeout: 10_000 }).then(() => true, () => false)
+  check('read from the app’s copy, not passed as its data', loaded && /^oyakata-image:\/\/chat\/[0-9a-f]{64}\.png$/.test(await made.getAttribute('src')), await made.getAttribute('src'))
+  check('the copy is kept in the app’s data folder', readdirSync(join(userData, 'chat-images')).some((n) => n.endsWith('.png')))
+  const next = await chat.evaluate((el) => {
+    const img = el.querySelector('.chat-made-images')
+    return img?.nextElementSibling?.textContent ?? ''
+  })
+  check('above the turn’s answer', next.includes('Here she is'), next)
+  check('its data is not in the tool’s output', !(await chat.innerText()).includes('iVBORw0K'))
+  await shot('codex-chat-1b-made-image.png')
+  await made.click()
+  const viewer = page.locator('.image-viewer')
+  check('clicked, it opens large over the app', await viewer.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('and can be opened in another app', (await viewer.getByRole('button', { name: 'Open in another app' }).count()) === 1)
+  await page.keyboard.press('Escape')
+  check('Esc closes it', await viewer.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
   const box = chat.getByRole('textbox')
   await box.fill('Please summarize the roadmap')
