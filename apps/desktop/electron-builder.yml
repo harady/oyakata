@@ -17,6 +17,12 @@ files:
 npmRebuild: false
 asarUnpack:
   - node_modules/node-pty/**
+# The session host's own runtime, Node named as the app's (scripts/host-runtime.cjs, run before
+# packing). The app copies it out of the installation folder to run it (src/main/hostFiles.ts).
+beforePack: scripts/host-runtime.cjs
+extraResources:
+  - from: host-runtime
+    to: host-runtime
 win:
   target: nsis
   artifactName: Oyakata-Setup-${version}.${ext}

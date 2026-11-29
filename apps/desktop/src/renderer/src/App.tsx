@@ -1172,7 +1172,7 @@ function Brand() {
         <button
           className="update-ready"
           title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
-          onClick={() => terminals.agreeToStopWork(true) && window.oyakata.restartToUpdate()}
+          onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
         </button>

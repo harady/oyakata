@@ -1,8 +1,11 @@
 // What the sessions run, run by the session host (src/host/index.ts) when it can be started:
 // their terminals for now, else in this process as before.
 //
-// The host is started with Electron's own runtime as plain Node, on a pipe of a random name
-// with a token of its own, and connected to once it says it listens. Each terminal is handed
+// The host runs on the Node runtime the app ships for it, from a copy of its files outside the
+// app's installation folder (see hostFiles.ts), so an update can be installed while it runs on;
+// without that runtime (a development build without it, a system it is not made for), on
+// Electron's own runtime as plain Node, from the app's files. It is started on a pipe of a random
+// name with a token of its own, and connected to once it says it listens. Each terminal is handed
 // out as a `Terminal`, which works the same either way. If the host goes away, every terminal
 // it ran is reported ended (its session shows so, as when its process ends), and the next
 // terminal starts a new host.
@@ -20,12 +23,13 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import * as pty from 'node-pty'
 import type { CliReply } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
-import { hostFingerprint, ptyVersion } from '../shared/hostFingerprint'
+import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
+import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -351,6 +355,15 @@ function inProcess(spawn: HostSpawn): Terminal {
 
 let dataDir = ''
 let hostScript = ''
+/** The runtime the app ships for the host, where the host's copies go, and the terminal library's folder. */
+let runtime: HostRuntime | null = null
+let hostHome = ''
+let ptyDir = ''
+let linkRuntime = false
+/** The program the host the app talks to runs on (see sessionHostOutlivesUpdate). */
+let hostExe = ''
+/** The mark of the host found running when the app started: its copy is kept. */
+let foundFingerprint = ''
 let connecting: Promise<HostConnection | null> | null = null
 let connection: HostConnection | null = null
 /** The host's process, from the moment it is started (or found). */
@@ -363,18 +376,57 @@ let hostUnavailable = false
 let hostOfOtherCode = false
 let ownFingerprint: string | null = null
 function fingerprint(): string {
-  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion())
+  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion(), runtimeLabel(runtime ? { node: runtime.node } : process.versions))
   return ownFingerprint
 }
 
 /**
- * Where the host's script is and where it writes what it is (the app's data folder). With
- * `OYAKATA_SESSION_HOST=0`, every terminal runs in this process.
+ * Where the host's script is and where it writes what it is (the app's data folder); the runtime
+ * the app ships for it (or null), the folder its copies go in (`home`), and the terminal library's
+ * folder. With `OYAKATA_SESSION_HOST=0`, every terminal runs in this process.
  */
-export function initSessionHost(options: { dataDir: string; script: string }): void {
+export function initSessionHost(options: { dataDir: string; script: string; runtime: HostRuntime | null; home: string; ptyDir: string; linkRuntime: boolean }): void {
   dataDir = options.dataDir
   hostScript = options.script
+  runtime = options.runtime
+  hostHome = options.home
+  ptyDir = options.ptyDir
+  linkRuntime = options.linkRuntime
   if (process.env.OYAKATA_SESSION_HOST === '0') hostUnavailable = true
+}
+
+/** How the host is started: on what, from where, and whether apart from the app's files. */
+interface HostLaunch {
+  exe: string
+  script: string
+  cwd?: string
+  asNode: boolean
+}
+let launching: Promise<HostLaunch> | null = null
+
+/** The host's copy, made once; or, without the runtime or when the copy cannot be made, the app's own files. */
+function hostLaunch(): Promise<HostLaunch> {
+  launching ??= (async () => {
+    if (runtime && fingerprint()) {
+      try {
+        const files = await copyHostFiles({ home: hostHome, runtime, script: hostScript, ptyDir, fingerprint: fingerprint(), linkRuntime })
+        return { exe: files.exe, script: files.script, cwd: files.dir, asNode: false }
+      } catch (err) {
+        console.warn('The session host runs from the app\'s own files: its copy could not be made:', err)
+      }
+    }
+    return { exe: process.execPath, script: hostScript, asNode: true }
+  })()
+  return launching
+}
+
+/** Once the host is found or started: the copies no host uses any more go. */
+let pruned = false
+function pruneOnce(): void {
+  if (pruned || !runtime || !hostHome) return
+  pruned = true
+  const keep = [runtimeFolder(runtime), fingerprint(), foundFingerprint].filter(Boolean)
+  void pruneHostFiles(hostHome, keep)
 }
 
 const infoFile = (): string => join(dataDir, HOST_INFO_FILE)
@@ -454,6 +506,8 @@ async function findHost(): Promise<HostConnection | null> {
   if (answer.hello.protocol === HOST_PROTOCOL) {
     hostProcess = found
     lastHost = found
+    hostExe = typeof answer.hello.execPath === 'string' ? answer.hello.execPath : ''
+    foundFingerprint = typeof answer.hello.fingerprint === 'string' && /^[0-9a-f]{16}$/.test(answer.hello.fingerprint) ? answer.hello.fingerprint : ''
     // Another version's host speaks these messages too: its sessions run on there, until the
     // person chooses to start them again on a new one (see renewSessionHost).
     hostOfOtherCode = !!answer.hello.fingerprint && !!fingerprint() && answer.hello.fingerprint !== fingerprint()
@@ -466,7 +520,10 @@ async function findHost(): Promise<HostConnection | null> {
   return null
 }
 
-function startHost(): Promise<HostConnection | null> {
+async function startHost(): Promise<HostConnection | null> {
+  const how = await hostLaunch()
+  // The app began to quit meanwhile.
+  if (hostUnavailable) return null
   const token = randomBytes(32).toString('hex')
   const name = `oyakata-host-${randomBytes(8).toString('hex')}`
   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`)
@@ -490,12 +547,18 @@ function startHost(): Promise<HostConnection | null> {
     // by the system when the app's process ends (Node puts it in a job made to), which would end
     // a host the app asked to stay. It ends itself when the app goes without asking (see
     // src/host/index.ts), and the app stops it when it quits.
-    const child = spawnProcess(process.execPath, [hostScript, dataDir], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe },
+    // In its own folder, so it holds none of the app's open (not even as its working folder).
+    const env: NodeJS.ProcessEnv = { ...process.env, [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe }
+    if (how.asNode) env.ELECTRON_RUN_AS_NODE = '1'
+    else delete env.ELECTRON_RUN_AS_NODE
+    const child = spawnProcess(how.exe, [how.script, dataDir], {
+      env,
+      ...(how.cwd ? { cwd: how.cwd } : {}),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
       detached: true,
     })
+    hostExe = how.exe
     // Held at once, so an app that quits while the host starts stops it too.
     const started = startedProcess(child)
     hostProcess = started
@@ -526,6 +589,7 @@ async function host(): Promise<HostConnection | null> {
   connecting ??= (async () => (await findHost()) ?? (await startHost()))().then((c) => {
     connection = c
     connecting = null
+    if (c) pruneOnce()
     return c
   })
   return connecting
@@ -598,6 +662,26 @@ export async function renewSessionHost(): Promise<void> {
   await stopSessionHostAndWait(5000)
   hostOfOtherCode = false
   hostUnavailable = process.env.OYAKATA_SESSION_HOST === '0'
+}
+
+/**
+ * Whether an update can be installed while the host runs on, with its sessions: it runs on a
+ * program apart from the app's files (its copy of the runtime the app ships). True too with no
+ * host yet (no session would be cut off); false when the terminals run in this process.
+ */
+export function sessionHostOutlivesUpdate(): boolean {
+  if (hostUnavailable) return false
+  if (!connection || connection.closed) return !hostProcess
+  return outsideApp(hostExe)
+}
+
+/** Whether a program is apart from the app's files (the folder its own program is in). */
+function outsideApp(exe: string): boolean {
+  if (!exe || exe === process.execPath) return false
+  const appFolder = dirname(process.execPath) + sep
+  const a = process.platform === 'win32' ? exe.toLowerCase() : exe
+  const b = process.platform === 'win32' ? appFolder.toLowerCase() : appFolder
+  return !a.startsWith(b)
 }
 
 /** Whether the host's process is still there (asked to stop, it takes a moment to end). */

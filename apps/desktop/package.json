@@ -8,7 +8,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "electron-vite build && node scripts/host-runtime.cjs",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "dist": "electron-vite build && electron-builder --win --publish never",
@@ -39,6 +39,7 @@
     "react-dom": "19.1.10",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
+    "resedit": "1.7.2",
     "typescript": "6.0.3",
     "vite": "8.3.7"
   }

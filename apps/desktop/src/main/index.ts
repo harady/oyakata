@@ -83,6 +83,7 @@ import {
   prepareSessionHost,
   renewSessionHost,
   sessionHostOfOtherCode,
+  sessionHostOutlivesUpdate,
   sessionHostRunning,
   setHostHookHandlers,
   spawnTerminal,
@@ -90,6 +91,7 @@ import {
   type HookHandlers,
   type Terminal,
 } from './sessionHost'
+import { shippedRuntime } from './hostFiles'
 
 const ptys = new Map<string, Terminal>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
@@ -123,6 +125,7 @@ let cliBinDir: string | null = null
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
 //   OYAKATA_KEEP_SESSIONS=1  quitting leaves the session host and its terminals running, to be found again
+//   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as where the app ships no runtime for it)
 //   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
 //                        no icon is put in the notification area (globalThis.oyakataTestTray stands in for it)
@@ -477,11 +480,19 @@ function registerIpc(): void {
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
   // The page asked first whether to stop working agents (see askToQuit).
+  // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
+  ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
-    // The installer starts before the app quits: the session host, which runs from the app's
-    // files, has ended by then.
+    // The session host runs apart from the app's files: it stays, with its sessions, and the
+    // new version takes them up. Otherwise it runs from the app's files, and ends before the
+    // installer starts.
+    if (sessionHostOutlivesUpdate()) {
+      hostLeft = true
+      void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+      return
+    }
     void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
   })
   ipcMain.on('update:check', () => void checkForUpdates())
@@ -1134,6 +1145,24 @@ function createWindow(): void {
   })
 }
 
+/**
+ * Where the session host's copies go (see hostFiles.ts): for the installed app, beside its other
+ * folders in the user's local app data, outside the installation folder; else (a development
+ * build, a test run) in the app's data folder.
+ */
+function hostHome(): string {
+  const local = process.env.LOCALAPPDATA
+  if (app.isPackaged && !process.env.OYAKATA_USER_DATA && process.platform === 'win32' && local) return join(local, productName, 'host')
+  return join(app.getPath('userData'), 'host')
+}
+
+/** The terminal library's folder, as it is on disk (an installed app keeps it beside its archive, unpacked). */
+function ptyFolder(): string {
+  const dir = dirname(require.resolve('node-pty/package.json'))
+  const unpacked = dir.replace(/\.asar([\\/])/, '.asar.unpacked$1')
+  return unpacked !== dir && existsSync(unpacked) ? unpacked : dir
+}
+
 /** Brings the window back: from the notification area, a notification, or the app started again. */
 function showWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
@@ -1235,7 +1264,14 @@ app.whenReady().then(async () => {
     request: (request) => send('approval:request', request),
     cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
   })
-  initSessionHost({ dataDir: app.getPath('userData'), script: join(__dirname, 'host.js') })
+  initSessionHost({
+    dataDir: app.getPath('userData'),
+    script: join(__dirname, 'host.js'),
+    runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : shippedRuntime(app.isPackaged ? join(process.resourcesPath, 'host-runtime') : join(app.getAppPath(), 'host-runtime')),
+    home: hostHome(),
+    ptyDir: ptyFolder(),
+    linkRuntime: !app.isPackaged,
+  })
   oldSettingsCleared = prepareSessionHost().then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
@@ -1321,9 +1357,14 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 const HOST_END_WAIT_MS = 5_000
+/**
+ * Restarting to update leaves the session host running (see update:restart) for this long, for the
+ * new version to take its sessions up; if none comes (the update failed), it ends with them.
+ */
+const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** Tests: quitting leaves the session host and its terminals running, to be found again. */
 const keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
-/** The session host has been told it stays (see keepSessionsOnQuit). */
+/** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
 let hostLeft = false
 
 app.on('before-quit', (e) => {
@@ -1341,7 +1382,7 @@ app.on('before-quit', (e) => {
     void leaveSessionHost(null).then(() => app.quit())
     return
   }
-  if (keepSessionsOnQuit) {
+  if (hostLeft) {
     // The host's endpoint stays with it: the Grok relay's note of it too.
     stopTray()
     ptys.clear()
