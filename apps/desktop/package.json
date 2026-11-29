@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.32",
+  "version": "0.0.33",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
