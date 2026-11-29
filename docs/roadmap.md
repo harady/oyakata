@@ -247,6 +247,18 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The tab menu can close the other tabs, the tabs to the left or right, and the pane.
 - One list of shortcuts in `packages/core/src/keyboardShortcuts.ts` is read by both the key handling and the sheet, so they never disagree. `e2e/keys.e2e.mjs` checks the keys, the sheet, the palette and the tab menu; `e2e/chat.e2e.mjs` that Esc in the chat stops the agent.
 
+## Done (the terminal's search and links, the shell, and chips that follow the agent)
+
+- **Find in a terminal**: Ctrl+F opens a box over the terminal's top right. It finds as you type and marks every match, says which of how many is current, and can match case or take a regular expression; Enter and Shift+Enter go to the next and previous match, Esc closes it. In a chat, Ctrl+F is left alone.
+- **Links in a terminal**: web addresses (and links a program marks with OSC 8) and file paths are links. A file path is one when it is absolute or names a folder and a file with an extension (`src/app.ts`, `src/app.ts:12:5`), and only when the file is there. Ctrl+click opens it: a web address in the browser, a file the way the app opens files. A right-click on a link offers to open or copy it. The check that a file is there is the main process's `fileExists(path, cwd)` (`file:exists`), next to `openFile`.
+- **The shell**: Settings → Agents has a line for the shell Shell sessions start, with its arguments (`pwsh -NoLogo`, `"C:\Program Files\Git\bin\bash.exe" --login -i`). New Shell sessions use it; agents keep starting in the default shell, whose syntax their commands are written for.
+- **Chips that follow the agent**: a model, effort, permission mode or fast mode the agent changes itself (Claude Code's `/model`, `/effort`, `/fast`, Shift+Tab; Codex's `/model`) shows on the chips and becomes the session's launch option, so a restart starts it the same way. Claude Code reports through its status line, which the app's relay now forwards with the session's name; its permission mode is read from the line under its input box. Codex is read from its conversation file at the end of each turn. Only a change counts: the first reading is what the agent started with.
+- **Context**: a small ring before the chips shows how full the context window is, as the agent last reported it, turning amber at 70% and red at 90%. Its menu gives the tokens used and offers the agent's `/compact` (and Claude Code's `/context`, shown in the terminal).
+- **Fast mode**: a switch in Claude Code's model menu. It is passed in the session's own settings file (`fastMode`), so the user's settings are not changed; turning it on or off restarts the agent with its conversation, as the other chips do.
+- **Menus by number**: in the chips' menus, 1 to 9 pick the numbered item; the right arrow opens the effort list and the left arrow goes back. A menu opened with the mouse takes the keyboard too, so keys never reach the terminal behind it.
+- A pane no longer moves its terminal when the session changes (its last activity, its options): that took the keyboard away from the terminal while an agent worked.
+- `e2e/terminal.e2e.mjs` checks the shell setting, the search box, file and web links and their menu, the chips following a stand-in Claude Code (status line and permission line), the context chip, fast mode and picking menu items by number; `e2e/codex-chat.e2e.mjs` the chips following Codex.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
@@ -260,7 +272,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 - With the Dark theme, the window shows the light background for a moment while it opens, before the saved settings are read.
 
-- Session options: a model or permission mode changed inside the agent (its own `/model`, or Shift+Tab in Claude Code) is not seen by the chips, and lasts until the next restart, when the stored choice is passed again.
+- Session options: Claude Code's model, effort, fast mode and context come from its status line, which needs a POSIX shell (Git Bash on Windows, which Claude Code needs too); without one the chips show what the session started with. A Codex session's chips catch up at the end of each turn, when its conversation file has the turn's settings.
 - Launch options: a configured command that is a path with spaces needs PowerShell's call operator on Windows, for example `& 'C:\Tools\my agent\claude.exe'`.
 - The sign-in check starts the user's shell with its profile, like the sessions do, so a slow profile makes it slow (it gives up after 20 seconds).
 

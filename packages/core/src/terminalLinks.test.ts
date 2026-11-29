@@ -1,0 +1,23 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { findPathsInLine } from './index.ts'
+
+const paths = (text: string) => findPathsInLine(text).map((p) => [text.slice(p.start, p.end), p.path, p.line, p.column])
+
+test('paths in terminal output are found with their line and column', () => {
+  assert.deepEqual(paths('Edited src/app.ts and docs/a.md.'), [
+    ['src/app.ts', 'src/app.ts', undefined, undefined],
+    ['docs/a.md', 'docs/a.md', undefined, undefined],
+  ])
+  assert.deepEqual(paths('  at C:\\work\\app\\main.ts:12:5'), [['C:\\work\\app\\main.ts:12:5', 'C:\\work\\app\\main.ts', 12, 5]])
+  assert.deepEqual(paths('error in ./lib/x.js:7'), [['./lib/x.js:7', './lib/x.js', 7, undefined]])
+  assert.deepEqual(paths('cat /home/me/notes.txt'), [['/home/me/notes.txt', '/home/me/notes.txt', undefined, undefined]])
+  assert.deepEqual(paths('see ..\\README.md'), [['..\\README.md', '..\\README.md', undefined, undefined]])
+})
+
+test('commands, web addresses and words with a slash are not paths', () => {
+  assert.deepEqual(paths('Run /compact to make room'), [])
+  assert.deepEqual(paths('open https://example.com/docs/a.html now'), [])
+  assert.deepEqual(paths('either and/or works'), [])
+  assert.deepEqual(paths('x=abc/def.ts'), [])
+})

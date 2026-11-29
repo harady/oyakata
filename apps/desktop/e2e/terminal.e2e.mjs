@@ -1,0 +1,231 @@
+// End-to-end check of the terminal tools and the chips that follow the agent:
+// finding text in a terminal (Ctrl+F), links in it (files and web addresses),
+// the shell Shell sessions start, the chips taking up what the agent changes
+// itself (model, effort, fast mode, permission mode), its context usage, and
+// picking menu items by number.
+//
+//   pnpm build && node e2e/terminal.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs. The Claude Code session runs a stand-in
+// that reports like Claude Code's status line (posting to the relay's address
+// in the settings file it is given) and draws its permission mode line.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const claudeHome = join(userData, 'claude-home')
+mkdirSync(claudeHome, { recursive: true })
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+// The sign-in and version checks get an answer at once.
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+// The relay's address is in the status line script the app wrote for this session.
+const script = /'([^']+)'/.exec(settings.statusLine?.command ?? '')?.[1]
+const endpoint = script ? /'(http:[^']+)'/.exec(readFileSync(script, 'utf8'))?.[1] : undefined
+const report = (model, name, effort, fast, used) =>
+  endpoint &&
+  fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      session_id: 'stand-in',
+      model: { id: model, display_name: name },
+      effort: { level: effort },
+      fast_mode: fast,
+      context_window: { context_window_size: 200000, current_usage: { input_tokens: used, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: Math.round(used / 2000) },
+    }),
+  }).catch(() => {})
+const MODES = { manual: '⏸ manual mode on', acceptEdits: '⏵⏵ accept edits on (shift+tab to cycle)', plan: '⏸ plan mode on (shift+tab to cycle)' }
+process.stdout.write('stand-in agent ready\\r\\n  ' + (MODES[arg('--permission-mode') ?? 'manual'] ?? '') + '\\r\\n')
+void report(arg('--model') ?? 'claude-opus-5-5', 'Opus 5.5', arg('--effort') ?? 'medium', settings.fastMode ?? false, 8000)
+process.stdin.setRawMode?.(true)
+process.stdin.setEncoding('utf8')
+let line = ''
+process.stdin.on('data', (d) => {
+  line += d
+  if (!line.includes('\\r')) return
+  // 'switch' stands for /model, /effort and /fast run inside the agent.
+  if (line.trim() === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
+  // 'shift-tab' stands for Shift+Tab: the next permission mode, as Claude Code draws it under its input box.
+  if (line.trim() === 'shift-tab') process.stdout.write('  ' + MODES.acceptEdits + '\\r\\n')
+  line = ''
+})
+`,
+)
+const shellCommand = process.platform === 'win32' ? 'cmd.exe /k echo custom-shell-ready' : `sh -c "echo custom-shell-ready; exec sh"`
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 1, lastActiveAt: 101 },
+      { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 2, lastActiveAt: 102 },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell', tabs: ['s_shell', 's_claude'] } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${agent}'` }, shell: shellCommand },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const launchOf = (id) => saved().sessions.find((s) => s.id === id)?.launch ?? {}
+const settle = (page, ms = 700) => page.waitForTimeout(ms)
+const until = async (page, fn, timeout = 8000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+  return false
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome },
+})
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+const rows = () => page.locator('.pane .pane-body:not(.hidden) .xterm-rows').innerText()
+
+try {
+  // The shell Shell sessions start comes from the settings.
+  await page.waitForSelector('.pane .xterm')
+  check('a Shell session starts the shell chosen in the settings', await until(page, async () => (await rows()).includes('custom-shell-ready')), (await rows()).slice(0, 120))
+  await page.locator('.pane .xterm').first().click()
+
+  // Ctrl+F finds in the terminal.
+  await page.keyboard.press('Control+KeyF')
+  const search = page.locator('.terminal-search')
+  check('Ctrl+F opens a search box over the terminal', await search.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  check('with the keyboard in it', await page.evaluate(() => document.activeElement?.closest('.terminal-search') !== null))
+  await page.keyboard.type('custom-shell')
+  check('typing finds and counts the matches', await until(page, async () => /^\d+ \/ \d+$/.test(await search.locator('.ts-count').innerText())), await search.locator('.ts-count').innerText())
+  await page.keyboard.type('-nowhere')
+  check('and says when there are none', await until(page, async () => (await search.locator('.ts-count').innerText()) === 'No results'))
+  await shot('terminal-1-search.png')
+  await page.keyboard.press('Escape')
+  check('Esc closes it', (await search.count()) === 0)
+  check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
+
+  // Links in the output: a file that is there, and a web address. Right-click offers a copy.
+  const echoedLine = 'apps/desktop/package.json https://example.com/docs'
+  await page.keyboard.type(`echo ${echoedLine}\r`)
+  // Where a piece of the echoed line is drawn on the screen.
+  const pointAt = (needle) =>
+    page.evaluate(
+      ([line, needle]) => {
+        const row = [...document.querySelectorAll('.pane .pane-body:not(.hidden) .xterm-rows > div')].find((d) => d.textContent.startsWith(line))
+        if (!row) return null
+        let offset = row.textContent.indexOf(needle) + 2
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (offset < n.textContent.length) {
+            const range = document.createRange()
+            range.setStart(n, offset)
+            range.setEnd(n, offset + 1)
+            const b = range.getBoundingClientRect()
+            return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+          }
+          offset -= n.textContent.length
+        }
+        return null
+      },
+      [echoedLine, needle],
+    )
+  await until(page, async () => (await pointAt('apps')) !== null)
+  const filePoint = await pointAt('apps')
+  const host = page.locator('.pane .term-host').first()
+  await page.mouse.move(filePoint.x, filePoint.y)
+  check('a file the output names is a link', await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000))
+  await page.mouse.click(filePoint.x, filePoint.y, { button: 'right' })
+  const linkMenu = page.locator('.link-menu')
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
+  check('right-click on it offers to open or copy it', fileItems.join(',') === 'Open file,Copy path', fileItems.join(','))
+  await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
+  check('Copy path copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'apps/desktop/package.json')
+  const urlPoint = await pointAt('https')
+  await page.mouse.move(urlPoint.x, urlPoint.y)
+  await settle(page, 400)
+  await page.mouse.click(urlPoint.x, urlPoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
+  check('a web address too', urlItems.join(',') === 'Open link,Copy link', urlItems.join(','))
+  await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
+  check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
+
+  // The agent's chips follow what it reports about itself.
+  await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
+  const contextChip = page.locator('.context-chip')
+  check('the context in use shows next to the chips', await until(page, async () => (await contextChip.count()) > 0 && (await contextChip.innerText()).trim() === '4%'))
+  await contextChip.click()
+  const contextNote = await page.locator('.options-menu .menu-note').innerText()
+  check('its menu says how many tokens, and offers to compact', contextNote === '8,000 of 200k tokens of context used' && (await page.locator('.options-menu .menu-item', { hasText: 'Compact the conversation' }).count()) === 1, contextNote)
+  await page.keyboard.press('Escape')
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('switch\r')
+  const modelChip = page.locator('.model-chip')
+  check('a model, effort and fast mode changed in the agent show on the chip', await until(page, async () => (await modelChip.innerText()) === 'Sonnet 5 · high · Fast'), await modelChip.innerText())
+  check(
+    'and become the session’s launch options',
+    await until(page, async () => JSON.stringify(launchOf('s_claude')) === '{"model":"claude-sonnet-5","effort":"high","fast":true}'),
+    JSON.stringify(launchOf('s_claude')),
+  )
+  check('the terminal keeps the keyboard meanwhile', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
+  await page.keyboard.type('shift-tab\r')
+  const permissionChip = page.locator('.permission-chip')
+  check('a permission mode changed in the agent (Shift+Tab) moves the permission chip', await until(page, async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
+  check('and the launch option', await until(page, async () => launchOf('s_claude').permission === 'acceptEdits'))
+  await shot('terminal-2-chips.png')
+
+  // Menus pick an item by its number.
+  await page.keyboard.press('Control+Shift+KeyM')
+  await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5000 })
+  await page.keyboard.press('3')
+  check('3 in the permission menu picks the third mode', await until(page, async () => launchOf('s_claude').permission === 'plan'), JSON.stringify(launchOf('s_claude')))
+  await page.keyboard.press('Control+Shift+KeyI')
+  const modelMenu = page.locator('.options-menu[aria-label="Model and effort"]')
+  await modelMenu.waitFor({ timeout: 5000 })
+  check('the fast mode switch is in the model menu, on', (await modelMenu.locator('.menu-item[role="menuitemcheckbox"][aria-checked="true"]', { hasText: 'Fast mode' }).count()) === 1)
+  await modelMenu.locator('.menu-item', { hasText: 'Fast mode' }).click()
+  check('switching it off restarts the agent without it', await until(page, async () => launchOf('s_claude').fast === false && !(await modelChip.innerText()).includes('Fast')), await modelChip.innerText())
+  await page.keyboard.press('Control+Shift+KeyI')
+  await modelMenu.waitFor({ timeout: 5000 })
+  await page.keyboard.press('2')
+  check('2 in the model menu picks the second model', await until(page, async () => launchOf('s_claude').model === 'opus'), JSON.stringify(launchOf('s_claude')))
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
