@@ -217,6 +217,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file in the folder': 'フォルダのファイルを指定する',
   'Copy message name': '宛名をコピー',
   'Copy branch name': 'ブランチ名をコピー',
+  'Jump to the latest': '最新へ',
   '{caller} started {title}': '「{caller}」が「{title}」を始めました',
   'Started by {name}': '「{name}」が始めたセッション',
   'Next start: {mode}': '次の起動は {mode}',
