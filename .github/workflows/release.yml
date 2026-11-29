@@ -1,34 +1,95 @@
-# Builds the Windows installer and publishes it as a GitHub Release when a
-# version tag (v0.0.2, ...) is pushed. Installed copies update from these releases.
-# The tag must match apps/desktop/package.json "version".
+# Builds the installers and publishes them as a GitHub Release when a version tag (v0.0.2, ...)
+# is pushed. Installed copies update from these releases. The tag must match
+# apps/desktop/package.json "version".
+#
+# Run by hand (Actions > Release > Run workflow), it only builds, for the systems chosen, and
+# keeps the files as the run's artifacts: a way to check the macOS and Linux builds.
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: 'Systems to build (windows, macos, linux; comma-separated)'
+        default: 'macos,linux'
 
 permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      # One at a time, so that only the first one creates the release and the others add to it.
+      max-parallel: 1
+      matrix:
+        include:
+          - system: windows
+            runner: windows-latest
+            script: release
+          - system: macos
+            runner: macos-latest
+            script: release:mac
+          - system: linux
+            runner: ubuntu-latest
+            script: release:linux
+    runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - name: Skip a system not chosen
+        id: chosen
+        shell: bash
+        run: |
+          systems="${{ github.event.inputs.systems }}"
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [[ ",${systems// /}," != *",${{ matrix.system }},"* ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.chosen.outputs.run == 'true'
+        uses: actions/checkout@v4
+      - if: steps.chosen.outputs.run == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.chosen.outputs.run == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: steps.chosen.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
       - name: Check the tag matches the app version
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push'
         shell: bash
         run: |
           version=$(node -p "require('./apps/desktop/package.json').version")
           test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
-      - run: pnpm typecheck
-      - run: pnpm test
+      - if: steps.chosen.outputs.run == 'true'
+        run: pnpm typecheck
+      - if: steps.chosen.outputs.run == 'true'
+        run: pnpm test
+      # node-pty has no prebuilt binary for Linux. It uses Node-API, so one built against this
+      # Node also loads in Electron.
+      - name: Build the terminal library for Linux
+        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        working-directory: apps/desktop/node_modules/node-pty
+        run: npx --yes node-gyp@11 rebuild
       - name: Build and publish
-        run: pnpm --filter @oyakata/desktop release
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push'
+        run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build only
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
+        run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}
+      - if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: oyakata-${{ matrix.system }}
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.zip
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.yml
+          if-no-files-found: error
