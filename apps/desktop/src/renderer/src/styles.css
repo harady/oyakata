@@ -143,6 +143,8 @@ button { cursor: pointer; }
 .st-needs-approval { background: var(--ask); color: var(--on-accent); }
 .st-waiting, .st-quiet { background: var(--done-soft); color: var(--done); }
 .st-exited, .st-not-started { background: var(--off-soft); color: var(--off); }
+/* A session whose worktree was taken away outside the app. */
+.st-gone { background: var(--off-soft); color: var(--off); }
 
 .wb-badge { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
 .wb-badge.approval { background: var(--ask); color: var(--on-accent); }
@@ -515,6 +517,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .link-button:hover:not(:disabled) { color: var(--ink); background: var(--off-soft); }
 .link-button:disabled { opacity: .5; cursor: default; }
 .pane-empty .empty-new { margin-top: 10px; }
+/* In a pane: the session's worktree was taken away outside the app, so it does not start. */
+.pane-gone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; color: var(--muted); }
+.pane-gone h3 { margin: 0; font-size: 14px; color: var(--ink); }
+.pane-gone p { margin: 0; max-width: 520px; overflow-wrap: anywhere; }
+.pane-gone .mini { margin-top: 8px; }
 .pane-empty { flex-direction: column; }
 
 /* Tabs even for one session: the agent's mark, the title, then ＋ for a new session in this pane */
