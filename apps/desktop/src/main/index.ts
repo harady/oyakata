@@ -614,7 +614,7 @@ function runMenuAction(action: unknown): void {
     case 'zoomOut': return wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3))
     case 'resetZoom': return wc.setZoomLevel(0)
     case 'fullScreen': return w.setFullScreen(!w.isFullScreen())
-    case 'reload': return wc.reload()
+    case 'reload': return loadPage(w)
     case 'devTools': return wc.toggleDevTools()
     case 'minimize': return w.minimize()
     case 'maximize': return w.isMaximized() ? w.unmaximize() : w.maximize()
@@ -631,6 +631,22 @@ function runMenuAction(action: unknown): void {
             : 'A desktop workbench for running coding agents from any vendor, side by side.',
       })
       return
+  }
+}
+
+/**
+ * Loads the app's page, telling it the theme in use now, so its first paint matches the
+ * window's background before it has read the saved state. Reloading goes through here too,
+ * so a reload after the theme was changed paints in the new one.
+ */
+function loadPage(win: BrowserWindow): void {
+  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  if (process.env.ELECTRON_RENDERER_URL) {
+    const url = new URL(process.env.ELECTRON_RENDERER_URL)
+    url.searchParams.set('theme', theme)
+    void win.loadURL(url.toString())
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query: { theme } })
   }
 }
 
@@ -689,16 +705,7 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  // The page is told the theme the window was made in, so its first paint matches the
-  // window's background before it has read the saved state.
-  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
-  if (process.env.ELECTRON_RENDERER_URL) {
-    const url = new URL(process.env.ELECTRON_RENDERER_URL)
-    url.searchParams.set('theme', theme)
-    void mainWindow.loadURL(url.toString())
-  } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { query: { theme } })
-  }
+  loadPage(mainWindow)
   const shotPath = process.env.OYAKATA_SCREENSHOT
   if (shotPath) {
     mainWindow.webContents.once('did-finish-load', () => {

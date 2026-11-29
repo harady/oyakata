@@ -218,12 +218,25 @@ try {
   closed = true
   const again = await electron.launch(launchOptions)
   try {
+    // electron.launch does not wait for the window; this does.
+    const first = await again.firstWindow()
     const made = await again.evaluate(({ BrowserWindow, nativeTheme }) => ({ background: BrowserWindow.getAllWindows()[0]?.getBackgroundColor(), source: nativeTheme.themeSource }))
     check('started with the dark theme saved, the window is made dark', made.background?.toLowerCase() === '#141414' && made.source === 'dark', JSON.stringify(made))
-    const first = await again.firstWindow()
+    // The page is told the theme in its address, so it has it before anything is read or drawn;
+    // when its document has loaded (before the saved state is read) it is dark already.
     await first.waitForLoadState('domcontentloaded')
-    const firstTheme = await first.evaluate(() => document.documentElement.dataset.theme ?? '(none)')
-    check('and the page draws dark from the start', firstTheme === 'dark', firstTheme)
+    const start = await first.evaluate(() => ({ asked: new URLSearchParams(location.search).get('theme'), theme: document.documentElement.dataset.theme ?? '(none)', background: getComputedStyle(document.body).backgroundColor }))
+    const brightness = (c) => c.match(/\d+/g).slice(0, 3).map(Number).reduce((a, b) => a + b, 0) / 3
+    check('and the page is given the theme and draws dark from the start', start.asked === 'dark' && start.theme === 'dark' && brightness(start.background) < 48, JSON.stringify(start))
+    // Reloading from the ☰ menu tells the page the theme in use then, not the one it started with.
+    await first.getByRole('button', { name: 'Settings' }).click()
+    await first.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' }).click()
+    await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+    await first.keyboard.press('Escape')
+    await first.waitForTimeout(500)
+    await first.evaluate(() => window.oyakata.menuAction('reload'))
+    await first.waitForURL(/theme=light/, { timeout: 10_000 }).catch(() => {})
+    check('a reload is told the theme in use then', new URL(first.url()).searchParams.get('theme') === 'light', first.url())
   } finally {
     await again.close()
   }
