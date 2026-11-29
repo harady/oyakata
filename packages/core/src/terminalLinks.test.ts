@@ -1,6 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { findPathsInLine } from './index.ts'
+import { findPathsInLine, runsWhenOpened } from './index.ts'
+
+test('files that run when opened are told apart from those that are only shown', () => {
+  for (const p of ['scripts/setup.cmd', 'C:\\tools\\a.EXE', 'x/run.ps1', 'a.lnk', 'b.url', 'c.hta', 'install.sh', 'App.app/']) assert.equal(runsWhenOpened(p), true, p)
+  for (const p of ['src/app.ts', 'README.md', 'notes.txt', 'Makefile', '.bashrc', 'data.json']) assert.equal(runsWhenOpened(p), false, p)
+})
 
 const paths = (text: string) => findPathsInLine(text).map((p) => [text.slice(p.start, p.end), p.path, p.line, p.column])
 

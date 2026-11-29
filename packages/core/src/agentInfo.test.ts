@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudePermissionOnScreen, cleanLaunchOptions, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions } from './index.ts'
+import { claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, loosensPermission, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions } from './index.ts'
 
 // Claude Code 2.1's status line input, trimmed.
 const statusLine = {
@@ -31,15 +31,29 @@ test('the status line names the model, effort, fast mode and how full the contex
 })
 
 test('the permission mode is read off the line under Claude Code’s input box', () => {
-  const screen = (bottom: string) => ['● Done.', '', '────', '❯ ', '────', bottom]
+  const rule = '─'.repeat(40)
+  const screen = (bottom: string) => ['● Done.', '', rule, '❯ ', rule, '  [Opus 5.5]', bottom]
   assert.equal(claudePermissionOnScreen(screen('  ⏵⏵ accept edits on (shift+tab to cycle)')), 'acceptEdits')
   assert.equal(claudePermissionOnScreen(screen('  ⏸ plan mode on (shift+tab to cycle)')), 'plan')
   assert.equal(claudePermissionOnScreen(screen('  ⏵⏵ bypass permissions on (shift+tab to cycle)')), 'bypassPermissions')
   assert.equal(claudePermissionOnScreen(screen('  ⏵⏵ auto mode on (shift+tab to cycle)')), 'auto')
   assert.equal(claudePermissionOnScreen(screen('  ⏸ manual mode on')), 'manual')
   assert.equal(claudePermissionOnScreen(screen('  ? for shortcuts')), null)
-  // Words in the conversation, far above the input box, do not count.
+  // Words in the conversation, above the input box, do not count; nor do they on a line that only holds them.
   assert.equal(claudePermissionOnScreen(['⏸ plan mode on', ...Array(10).fill('text'), '? for shortcuts']), null)
+  assert.equal(claudePermissionOnScreen(['+ ⏵⏵ bypass permissions on', rule, '❯ ', rule, '  ⏸ manual mode on']), 'manual')
+  assert.equal(claudePermissionOnScreen(['text', '  ⏵⏵ bypass permissions on']), null)
+  assert.equal(claudePermissionOnScreen([rule, '❯ ', rule, '- ⏵⏵ bypass permissions on (a quoted line)']), null)
+})
+
+test('the screen may only tighten a permission mode; the hooks name the mode as it is', () => {
+  assert.equal(loosensPermission('manual', 'acceptEdits'), true)
+  assert.equal(loosensPermission('acceptEdits', 'bypassPermissions'), true)
+  assert.equal(loosensPermission('bypassPermissions', 'plan'), false)
+  assert.equal(loosensPermission('auto', 'manual'), false)
+  assert.equal(claudePermissionFromHook('default'), 'manual')
+  assert.equal(claudePermissionFromHook('acceptEdits'), 'acceptEdits')
+  assert.equal(claudePermissionFromHook('something'), undefined)
 })
 
 test('a Codex conversation file gives the latest turn’s model, effort, preset and context', () => {

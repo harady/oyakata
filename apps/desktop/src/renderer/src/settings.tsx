@@ -353,7 +353,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
   return (
     <li className="agent-row shell-row">
       <label>
-        <span className="agent-name">{vendorById('shell').label}</span>
+        <span className="agent-name">{t(vendorById('shell').label)}</span>
         <input
           value={draft}
           placeholder={window.oyakata.platform === 'win32' ? 'powershell.exe -NoLogo' : '$SHELL -l'}

@@ -479,6 +479,8 @@ function ChipMenu(props: {
  */
 export function menuKeys(e: KeyboardEvent): void {
   if (e.ctrlKey || e.altKey || e.metaKey) return
+  // Typing in a box of the menu (a model ID) is typing: its digits pick nothing.
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
   const list = current?.closest('[role="menu"]')
   if (!list) return

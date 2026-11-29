@@ -6,6 +6,25 @@
 // those that are there on disk, so words that merely look like paths stay plain text.
 // Web addresses are left to the URL links.
 
+/**
+ * Kinds of file that run, or open something else, when opened: these are shown in their
+ * folder instead of opened. A link in a program's output must not start a program.
+ */
+const RUNS_WHEN_OPENED = new Set(
+  (
+    'exe com bat cmd ps1 psm1 psd1 ps1xml psc1 vbs vbe js jse wsf wsh wsc hta msi msp mst msc cpl scr pif lnk url ' +
+    'reg inf scf sct shb shs jar application appref-ms gadget settingcontent-ms library-ms search-ms website xll chm ' +
+    'sh bash zsh fish csh ksh command tool app pkg dmg desktop appimage run deb rpm workflow terminal'
+  ).split(' '),
+)
+
+/** Whether opening a file may run it (an executable, a script, a shortcut): such a file is only shown in its folder. */
+export function runsWhenOpened(path: string): boolean {
+  const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && RUNS_WHEN_OPENED.has(name.slice(dot + 1).toLowerCase())
+}
+
 export interface PathInLine {
   /** Where the link starts and ends in the line (end exclusive), the line number included. */
   start: number

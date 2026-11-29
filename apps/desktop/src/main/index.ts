@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { IPty } from 'node-pty'
@@ -25,6 +25,7 @@ import {
   installsUpdatesOnQuit,
   parseSettings,
   parseClaudeStatusLineInfo,
+  runsWhenOpened,
   type AppSettings,
   hasLaunchOptions,
   parseClaudePeer,
@@ -97,6 +98,16 @@ function savedSettings(): AppSettings {
   } catch {
     return {}
   }
+}
+
+/**
+ * A path a session names, made whole: `~/` from the home folder, a relative one from the
+ * session's folder. Null for anything that is not a usable path.
+ */
+function sessionPath(path: unknown, cwd: unknown): string | null {
+  if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path)) return null
+  const home = path.startsWith('~/') || path.startsWith('~\\') ? join(homedir(), path.slice(2)) : path
+  return isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
 }
 
 /**
@@ -418,24 +429,40 @@ function registerIpc(): void {
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
-  // Opens a file the chat names, for now in the app the system has for it. A path relative to
-  // the session's folder is taken from there. Returns why it could not, or '' when it did.
-  // Whether a file a terminal names is there, so only real files get a link. A relative path
-  // is taken from the session's folder; folders do not count.
+  // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', (_e, path: unknown, cwd: unknown) => {
-    if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path)) return false
-    const home = path.startsWith('~/') || path.startsWith('~\\') ? join(homedir(), path.slice(2)) : path
-    const full = isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
+    const full = sessionPath(path, cwd)
+    if (!full) return false
     try {
       return statSync(full).isFile()
     } catch {
       return false
     }
   })
+  // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
+  // system has for it. A file that would run when opened (a program, a script, a shortcut) is
+  // only shown in its folder: a link in a program's output must never start a program.
+  // Returns why it could not, or '' when it did.
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
-    if (typeof path !== 'string' || !path) return 'No file'
-    const full = isAbsolute(path) || typeof cwd !== 'string' ? path : join(cwd, path)
-    if (!existsSync(full)) return 'The file is not there'
+    const full = sessionPath(path, cwd)
+    if (!full) return 'No file'
+    let stat: Stats
+    try {
+      stat = statSync(full)
+    } catch {
+      return 'The file is not there'
+    }
+    const executable = process.platform !== 'win32' && (stat.mode & 0o111) !== 0
+    const onlyShow = stat.isFile() && (runsWhenOpened(full) || executable)
+    // A test run opens nothing on the computer; it notes what it would have done.
+    if (hiddenWindow) {
+      ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
+      return ''
+    }
+    if (onlyShow) {
+      shell.showItemInFolder(full)
+      return ''
+    }
     return shell.openPath(full)
   })
   ipcMain.handle('dialog:pickFiles', async () => {

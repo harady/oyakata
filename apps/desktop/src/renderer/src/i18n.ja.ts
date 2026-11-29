@@ -133,7 +133,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{command}, in the terminal': '{command}（ターミナルで）',
   'Shell and its arguments': 'シェルとその引数',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':
-    'Shell のセッションで起動するシェルと、その引数です。空白を含むパスは引用符で囲みます。新しい Shell のセッションから使われます（エージェントは既定のシェルで起動します）。',
+    'シェルのセッションで起動するシェルと、その引数です。空白を含むパスは引用符で囲みます。新しいシェルのセッションから使われます（エージェントは既定のシェルで起動します）。',
   'Find in the terminal': 'ターミナルの中を検索',
   Find: '検索',
   'No results': '0 件',

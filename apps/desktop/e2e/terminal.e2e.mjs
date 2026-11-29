@@ -55,22 +55,46 @@ const report = (model, name, effort, fast, used) =>
     }),
   }).catch(() => {})
 const MODES = { manual: '⏸ manual mode on', acceptEdits: '⏵⏵ accept edits on (shift+tab to cycle)', plan: '⏸ plan mode on (shift+tab to cycle)' }
-process.stdout.write('stand-in agent ready\\r\\n  ' + (MODES[arg('--permission-mode') ?? 'manual'] ?? '') + '\\r\\n')
+// As Claude Code draws it: the input box between two rules, then the status line, then the mode, last.
+const rule = '─'.repeat(40)
+const drawBox = (mode) => process.stdout.write([rule, '❯ ', rule, '  [Opus 5.5]', '  ' + MODES[mode]].join('\\r\\n') + '\\r\\n')
+let mode = arg('--permission-mode') ?? 'manual'
+process.stdout.write('stand-in agent ready\\r\\n')
+drawBox(mode)
 void report(arg('--model') ?? 'claude-opus-5-5', 'Opus 5.5', arg('--effort') ?? 'medium', settings.fastMode ?? false, 8000)
+// The app's hooks, from the settings file it passes; each names the permission mode, as Claude Code's do.
+const hook = (name) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', permission_mode: mode }) }).catch(() => {})
+}
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 let line = ''
 process.stdin.on('data', (d) => {
   line += d
   if (!line.includes('\\r')) return
-  // 'switch' stands for /model, /effort and /fast run inside the agent.
-  if (line.trim() === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
-  // 'shift-tab' stands for Shift+Tab: the next permission mode, as Claude Code draws it under its input box.
-  if (line.trim() === 'shift-tab') process.stdout.write('  ' + MODES.acceptEdits + '\\r\\n')
+  const said = line.trim()
   line = ''
+  // 'switch' stands for /model, /effort and /fast run inside the agent.
+  if (said === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
+  // 'shift-tab' and 'plan-mode' stand for Shift+Tab: the next mode, drawn under the input box.
+  if (said === 'shift-tab' || said === 'plan-mode') drawBox((mode = said === 'shift-tab' ? 'acceptEdits' : 'plan'))
+  // A line of the conversation that holds a mode's words, above the box.
+  if (said === 'quote') {
+    process.stdout.write('+  ⏵⏵ bypass permissions on\\r\\n')
+    drawBox(mode)
+  }
+  // A prompt: a whole turn, with the hooks around it.
+  if (said === 'prompt') {
+    void hook('UserPromptSubmit')
+    setTimeout(() => void hook('Stop'), 300)
+  }
 })
 `,
 )
+// A script a program's output might name: a link to it must not run it.
+const runnable = join(userData, process.platform === 'win32' ? 'setup.cmd' : 'setup.sh')
+writeFileSync(runnable, process.platform === 'win32' ? '@echo should never run\r\n' : 'echo should never run\n')
 const shellCommand = process.platform === 'win32' ? 'cmd.exe /k echo custom-shell-ready' : `sh -c "echo custom-shell-ready; exec sh"`
 writeFileSync(
   join(userData, 'state.json'),
@@ -102,7 +126,7 @@ const until = async (page, fn, timeout = 8000) => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: join(userData, 'codex-home') },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -140,7 +164,7 @@ try {
   const echoedLine = 'apps/desktop/package.json https://example.com/docs'
   await page.keyboard.type(`echo ${echoedLine}\r`)
   // Where a piece of the echoed line is drawn on the screen.
-  const pointAt = (needle) =>
+  const pointAt = (needle, line = echoedLine) =>
     page.evaluate(
       ([line, needle]) => {
         const row = [...document.querySelectorAll('.pane .pane-body:not(.hidden) .xterm-rows > div')].find((d) => d.textContent.startsWith(line))
@@ -159,7 +183,7 @@ try {
         }
         return null
       },
-      [echoedLine, needle],
+      [line, needle],
     )
   await until(page, async () => (await pointAt('apps')) !== null)
   const filePoint = await pointAt('apps')
@@ -182,6 +206,25 @@ try {
   check('a web address too', urlItems.join(',') === 'Open link,Copy link', urlItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
   check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
+  // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.
+  const ctrlClick = async (point) => {
+    // The link is known once the pointer is on it (whether the file is there is asked first).
+    await page.mouse.move(point.x, point.y - 3)
+    await page.mouse.move(point.x, point.y)
+    await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000)
+    await page.keyboard.down('Control')
+    await page.mouse.click(point.x, point.y)
+    await page.keyboard.up('Control')
+    await settle(page, 500)
+    return app.evaluate(() => globalThis.oyakataTestOpened)
+  }
+  const opened = await ctrlClick(await pointAt('apps'))
+  check('Ctrl+click opens a file', opened?.how === 'opened' && opened.path.endsWith('package.json'), JSON.stringify(opened))
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${runnable}\r`)
+  await until(page, async () => (await pointAt('setup', runnable)) !== null)
+  const shown = await ctrlClick(await pointAt('setup', runnable))
+  check('a script is only shown in its folder, never run', shown?.how === 'shown in its folder' && shown.path === runnable, JSON.stringify(shown))
 
   // The agent's chips follow what it reports about itself.
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
@@ -201,17 +244,38 @@ try {
     JSON.stringify(launchOf('s_claude')),
   )
   check('the terminal keeps the keyboard meanwhile', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
+  // A looser mode drawn on the screen (Shift+Tab to Accept edits) waits for the agent's own word.
   await page.keyboard.type('shift-tab\r')
   const permissionChip = page.locator('.permission-chip')
-  check('a permission mode changed in the agent (Shift+Tab) moves the permission chip', await until(page, async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
+  await settle(page, 1200)
+  check('a looser permission mode on the screen alone does not move the chip', (await permissionChip.innerText()) === 'Default permissions' && launchOf('s_claude').permission === undefined, await permissionChip.innerText())
+  await page.keyboard.type('prompt\r')
+  check('the agent’s hooks naming it move the chip', await until(page, async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
   check('and the launch option', await until(page, async () => launchOf('s_claude').permission === 'acceptEdits'))
+  // The same words in the conversation, above the input box, are not the mode.
+  await page.keyboard.type('quote\r')
+  await settle(page, 1200)
+  check('a line of the conversation naming a mode changes nothing', launchOf('s_claude').permission === 'acceptEdits', JSON.stringify(launchOf('s_claude')))
+  // A stricter mode on the screen is taken at once.
+  await page.keyboard.type('plan-mode\r')
+  check('a stricter mode on the screen moves the chip at once', await until(page, async () => (await permissionChip.innerText()) === 'Plan mode'), await permissionChip.innerText())
   await shot('terminal-2-chips.png')
 
   // Menus pick an item by its number.
   await page.keyboard.press('Control+Shift+KeyM')
   await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5000 })
-  await page.keyboard.press('3')
-  check('3 in the permission menu picks the third mode', await until(page, async () => launchOf('s_claude').permission === 'plan'), JSON.stringify(launchOf('s_claude')))
+  await page.keyboard.press('2')
+  check('2 in the permission menu picks the second mode', await until(page, async () => launchOf('s_claude').permission === 'acceptEdits'), JSON.stringify(launchOf('s_claude')))
+  // Typing a model ID: its digits are typing, not picks.
+  await page.keyboard.press('Control+Shift+KeyI')
+  await page.locator('.options-menu[aria-label="Model and effort"]').waitFor({ timeout: 5000 })
+  await page.locator('.options-menu .menu-item', { hasText: 'Other model' }).click()
+  const modelBox = page.locator('.options-menu input')
+  await modelBox.waitFor({ timeout: 5000 })
+  await modelBox.type('opus[1m]')
+  await settle(page, 600)
+  check('digits typed into the model ID box are typing', (await modelBox.inputValue()) === 'opus[1m]' && launchOf('s_claude').model === 'claude-sonnet-5', `${await modelBox.inputValue()} ${JSON.stringify(launchOf('s_claude'))}`)
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Control+Shift+KeyI')
   const modelMenu = page.locator('.options-menu[aria-label="Model and effort"]')
   await modelMenu.waitFor({ timeout: 5000 })

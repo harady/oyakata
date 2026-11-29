@@ -64,24 +64,51 @@ export function parseClaudeStatusLineInfo(payload: unknown): AgentInfo | null {
   return Object.keys(info).length ? info : null
 }
 
-/** Claude Code's permission modes as its bottom line names them, newest wording first. */
+/** Claude Code's permission modes as its bottom line names them, at the start of the line. */
 const CLAUDE_MODES: readonly [RegExp, string][] = [
-  [/⏵⏵ bypass permissions on\b/, 'bypassPermissions'],
-  [/⏵⏵ auto mode on\b/, 'auto'],
-  [/⏵⏵ accept edits on\b/, 'acceptEdits'],
-  [/⏸ plan mode on\b/, 'plan'],
-  [/⏸ manual mode on\b/, 'manual'],
+  [/^\s*⏵⏵ bypass permissions on\b/, 'bypassPermissions'],
+  [/^\s*⏵⏵ auto mode on\b/, 'auto'],
+  [/^\s*⏵⏵ accept edits on\b/, 'acceptEdits'],
+  [/^\s*⏸ plan mode on\b/, 'plan'],
+  [/^\s*⏸ manual mode on\b/, 'manual'],
 ]
 
+/** The rule Claude Code draws above and below its input box. */
+const INPUT_RULE = /^─{8,}\s*$/
+
 /**
- * The permission mode Claude Code's screen shows, read from its last lines (where its
- * input box and the line under it are), or null when they do not name one.
+ * The permission mode Claude Code's screen shows, or null. Claude Code draws it as the last
+ * line of its screen, under its input box (below the box come its notices, the status line,
+ * then this line). Only that line counts, and only under the box: the conversation, above the
+ * box, may hold the same words (a diff, a quote).
  */
 export function claudePermissionOnScreen(lines: readonly string[]): string | null {
-  for (const line of lines.slice(-8).reverse()) {
-    for (const [pattern, mode] of CLAUDE_MODES) if (pattern.test(line)) return mode
-  }
+  let last = lines.length - 1
+  while (last >= 0 && !lines[last]!.trim()) last--
+  if (last < 1) return null
+  const ruleAbove = lines.slice(Math.max(0, last - 8), last).some((l) => INPUT_RULE.test(l))
+  if (!ruleAbove) return null
+  for (const [pattern, mode] of CLAUDE_MODES) if (pattern.test(lines[last]!)) return mode
   return null
+}
+
+/** Claude Code's permission modes from the strictest to the loosest. */
+const LOOSENESS: Readonly<Record<string, number>> = { plan: 0, manual: 1, default: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 }
+
+/**
+ * Whether going from one permission mode to another asks less of the user (Plan → Manual →
+ * Accept edits → Auto → Bypass). What is read off the screen may only tighten a mode; a
+ * looser one waits for the agent's own word (its hooks name the mode with each prompt).
+ */
+export function loosensPermission(from: string, to: string): boolean {
+  return (LOOSENESS[to] ?? 0) > (LOOSENESS[from] ?? 0)
+}
+
+/** A permission mode as Claude Code's hooks name it, as one of its permission choices (`default` is Manual). */
+export function claudePermissionFromHook(mode: string | undefined): string | undefined {
+  if (!mode) return undefined
+  if (mode === 'default') return 'manual'
+  return mode in LOOSENESS ? mode : undefined
 }
 
 /** Codex's approval and sandbox policies, as one of its presets (`permissionChoices`). */

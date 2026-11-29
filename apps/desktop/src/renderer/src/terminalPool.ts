@@ -12,7 +12,9 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
 import {
   chatPastes,
+  claudePermissionFromHook,
   claudePermissionOnScreen,
+  loosensPermission,
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
@@ -141,6 +143,9 @@ function wireIpc(): void {
       clearQuietTimer(e)
     }
     apply(id, { kind: 'hook', hook: event })
+    // Claude Code's hooks name its permission mode as it is (after Shift+Tab, say).
+    const mode = e.vendor === 'claude' ? claudePermissionFromHook(event.permissionMode) : undefined
+    if (mode) mergeInfo(id, { permission: mode })
     // The conversation ID, once a prompt has created it (and again after /clear).
     const conversationId = conversationIdFromHook(event)
     if (conversationId) emitVendorSession(id, conversationId)
@@ -188,8 +193,13 @@ function readScreenSoon(id: string, e: Entry): void {
   if (e.screenTimer) clearTimeout(e.screenTimer)
   e.screenTimer = setTimeout(() => {
     e.screenTimer = null
-    const mode = claudePermissionOnScreen(bottomLines(e, 8))
-    if (mode) mergeInfo(id, { permission: mode })
+    const mode = claudePermissionOnScreen(bottomLines(e, 12))
+    if (!mode) return
+    // The screen may only tighten the mode. A looser one (Bypass, say) waits for the agent's
+    // own word, its hooks, so words drawn on the screen can never loosen the next start.
+    const known = infos.get(id)?.permission
+    if (known && loosensPermission(known, mode)) return
+    mergeInfo(id, { permission: mode })
   }, SCREEN_SETTLE_MS)
 }
 
