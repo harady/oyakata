@@ -26,7 +26,10 @@ Guiding principle: **don't invent new interaction patterns.** Start from interac
   - Claude Code passes `rate_limits` (5-hour and 7-day usage percentage plus reset time) to the status line script, for Pro, Max and Ultra subscribers.
   - Codex exposes `account/rateLimits/read` and `account/rateLimits/updated` through `codex app-server`.
   - For Grok Build and Antigravity, no programmatic way has been found yet. Link to their own usage pages until there is one.
-- **Claude and the Agent SDK.** The chat view for Claude reads the conversation file that the interactive, unmodified `claude` writes, and sends messages to its terminal. It does not use `claude -p` or pass a subscription login through the Agent SDK: Anthropic's terms allow end users to run the unmodified binary with their own subscription, and route products built on its programmatic interfaces to API keys. Re-check the terms before changing this.
+- **Claude and the Agent SDK.** Claude Code runs in one of two ways, both using the unmodified `claude` the user installed, signed in with the user's own account. Oyakata never handles the sign-in, never reads or passes its tokens, and never asks for an API key.
+  - In a terminal: the interactive `claude`. The chat view reads the conversation file it writes and sends messages to its terminal.
+  - Chat only: `claude -p` in its stream-json mode, the way the Agent SDK drives it. Claude Code still writes the same conversation file and runs the same hooks, so the chat view and the status work as for a terminal session. The stream adds the reply as it is written, the questions the user has to answer, and the end of each turn.
+  - The terminal way stays, as a fallback should the vendor's terms for the stream mode change. Re-check the terms (and the Agent SDK's branding guidelines: the product keeps its own name and look, and does not present itself as Claude Code) before changing how Claude Code is run.
 
 ## Planned structure
 
