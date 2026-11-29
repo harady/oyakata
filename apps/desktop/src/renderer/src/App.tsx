@@ -66,6 +66,13 @@ import {
   renameSession,
   cleanName,
   applyCliRequest,
+  addStartedSession,
+  isFolderIn,
+  permissionChoices,
+  sessionNewPermission,
+  sessionNewRefusal,
+  type CliReply,
+  type SessionNewRequest,
   applyChosenNames,
   type ClaudeNames,
   resizeSplit,
@@ -379,10 +386,13 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // Started no looser than chosen: its options say what it started with.
+  useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
   useEffect(() => startAgentRenames(() => stateRef.current, () => claudeNamesRef.current.current), [])
   // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
-  // session's launch option: the chips show it, and a restart starts the agent the same way.
+  // session's launch option: the chips show it, and a restart starts the agent the same way, its
+  // permission mode no looser than a person chose (see startLaunchOptions).
   useEffect(
     () =>
       terminals.onInfo((id, info, before) => {
@@ -397,6 +407,13 @@ export function App() {
   useEffect(
     () =>
       window.oyakata.onCliRequest((id, sessionId, request) => {
+        if (request.kind === 'session-new') {
+          void startFromCliRef.current(request, sessionId).then(
+            (reply) => window.oyakata.answerCli(id, reply),
+            (e: unknown) => window.oyakata.answerCli(id, { ok: false, message: `oyakata: the session could not be started (${e instanceof Error ? e.message : String(e)})` }),
+          )
+          return
+        }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
         const now = Date.now()
@@ -406,6 +423,84 @@ export function App() {
       }),
     [update],
   )
+  // `oyakata session new`: who started a session lately (for the limit on how many), and the handler.
+  const recentStarts = useRef<{ at: number; by: string }[]>([]).current
+  const startFromCliRef = useRef<(request: SessionNewRequest, callerId: string) => Promise<CliReply>>(async () => ({ ok: false, message: 'oyakata: the app is still loading' }))
+  /**
+   * A session started from another (`oyakata session new`): checked against the rules (how many
+   * lately, how loose), made in its folder (in a new worktree, or one there already), added as a
+   * tab beside its caller without changing what is shown, unread, and started at once.
+   */
+  startFromCliRef.current = async (request, callerId) => {
+    const current = stateRef.current
+    if (!current) return { ok: false, message: 'oyakata: the app is still loading' }
+    const caller = current.sessions.find((s) => s.id === callerId)
+    if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+    const at = Date.now()
+    const refusal = sessionNewRefusal(recentStarts, callerId, at)
+    if (refusal) return { ok: false, message: refusal }
+    // Counted at once, before anything is waited for, so requests sent together each see the
+    // others; taken back when no session comes of it.
+    const mark = { at, by: callerId }
+    recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), mark)
+    let started = false
+    try {
+      // An agent read as ended leaves the shell it ran in: whatever runs the command there now
+      // is not the agent (the shell itself also says so; see CLI_AGENT_ENDED_VAR).
+      const asked = terminals.statusOf(callerId) === 'exited' ? { ...request, callerEnded: true as const } : request
+      const reply = await startFromCli(asked, caller, current)
+      started = reply.ok
+      return reply
+    } finally {
+      const counted = recentStarts.indexOf(mark)
+      if (!started && counted >= 0) recentStarts.splice(counted, 1)
+    }
+  }
+  /** Makes and starts the session `oyakata session new` asked for, once it may (see startFromCliRef). */
+  const startFromCli = async (request: SessionNewRequest, caller: Session, current: AppState): Promise<CliReply> => {
+    const callerId = caller.id
+    const vendor = request.agent
+    const defaults = newSessionDefaults(current.settings, vendor)
+    const permission = sessionNewPermission(caller, request, defaults)
+    if ('error' in permission) return { ok: false, message: permission.error }
+    let cwd = request.cwd ?? caller.cwd
+    // One given with --cwd was found there already; the caller's own may have gone since.
+    if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
+    let worktree: SessionWorktree | undefined
+    if (request.worktree === 'new') {
+      const made = await window.oyakata.createWorktree(cwd)
+      if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
+      worktree = { root: made.root, path: made.path, branch: made.branch }
+      cwd = made.cwd
+    } else if (request.worktree) {
+      const want = request.worktree
+      const list = await window.oyakata.listWorktrees(cwd)
+      const found = list?.worktrees.find((w) => folderName(w.path) === want || (isFolderIn(want, w.path) && isFolderIn(w.path, want)))
+      if (!list || !found) {
+        const there = list?.worktrees.map((w) => folderName(w.path)).join(', ')
+        return { ok: false, message: `oyakata: no worktree "${want}" in the repository of ${cwd}${there ? ` (there are: ${there})` : ''}` }
+      }
+      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true }
+      cwd = found.path
+    } else {
+      // A folder in a worktree there already: kept as such, never deleted with the session.
+      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+    }
+    const launch = vendor === 'shell' ? undefined : { ...defaults, ...(permission.permission ? { permission: permission.permission } : {}) }
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now() }
+    const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
+    update((s) => addStartedSession(s, callerId, input).state)
+    terminals.startHidden(session)
+    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
+    // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
+    if (!document.hasFocus()) {
+      window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })
+    }
+    const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
+    const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
+    const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}` }
+  }
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
   const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })
   const claudeNamesRef = useRef(claudeNames)
@@ -594,10 +689,10 @@ export function App() {
     },
     // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
-    onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => {
-      update((s) => setLaunchOptions(s, session.id, launch))
+    onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
+      update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
       // The stored conversation is kept, so the restart resumes it with the new options.
-      if (restart) terminals.restart(setLaunchOptions(state, session.id, launch).sessions.find((s) => s.id === session.id)!)
+      if (restart) terminals.restart(setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!)
     },
     search,
     onCloseSearch: () => setSearch(null),
@@ -833,7 +928,7 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
-  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
+  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
@@ -1365,7 +1460,7 @@ function Sidebar(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
                               }}
-                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
+                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -1881,7 +1976,7 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
-  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
+  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -2209,7 +2304,7 @@ function Pane(props: {
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}
-                onApply={(launch, restart) => props.onApplyOptions(session, launch, restart)}
+                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
               />
             </footer>
           )}

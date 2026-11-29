@@ -12,7 +12,7 @@
 
 import type { AppState, Session, VendorId } from './index.ts'
 import { vendorById } from './index.ts'
-import { launchOptionArgs } from './launch.ts'
+import { launchOptionArgs, startLaunchOptions } from './launch.ts'
 import type { AgentHookEvent } from './status.ts'
 
 /** Vendor IDs end up in a shell command, so only plain UUID-like IDs are accepted. */
@@ -46,8 +46,9 @@ export function planLaunch(
 ): LaunchPlan {
   const plan = planResume(session, newId, env.command ?? vendorById(session.vendor).command)
   if (!plan.command) return plan
-  // Options go after `resume <id>` too: Codex takes them there as well.
-  const options = launchOptionArgs(session.vendor, session.launch, env.platform ?? 'linux')
+  // Options go after `resume <id>` too: Codex takes them there as well. Its permission mode is
+  // never looser than a person chose (see startLaunchOptions).
+  const options = launchOptionArgs(session.vendor, startLaunchOptions(session), env.platform ?? 'linux')
   return options.length ? { ...plan, command: [plan.command, ...options].join(' ') } : plan
 }
 

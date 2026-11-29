@@ -161,6 +161,53 @@ export function permissionChoices(vendor: VendorId): PermissionChoice[] {
   return LAUNCH_SPECS[vendor]?.permissions ?? []
 }
 
+/**
+ * How much a permission choice lets an agent do without asking: 0 changes nothing, 1 asks
+ * before edits and commands, 2 edits unasked, 3 decides itself what to ask, 4 never asks.
+ */
+export const PERMISSION_LEVELS: Readonly<Record<string, number>> = {
+  plan: 0,
+  manual: 1,
+  default: 1,
+  'read-only': 1,
+  acceptEdits: 2,
+  // Edits and runs commands in its folder unasked.
+  'workspace-write': 3,
+  auto: 3,
+  bypassPermissions: 4,
+  'full-access': 4,
+}
+
+/** What an agent does with no permission choice given: its own default. */
+export const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: 'manual', grok: 'default', codex: 'workspace-write' }
+
+/**
+ * Whether a permission mode (undefined: the agent's own default) lets the session do no more
+ * than the one a person chose for it (`chosenPermission`; none chosen is the agent's default).
+ * A mode not known is taken as more.
+ */
+export function withinChosenPermission(session: Pick<Session, 'vendor' | 'chosenPermission'>, permission: string | undefined): boolean {
+  if (session.vendor === 'shell') return true
+  const own = VENDOR_DEFAULT_PERMISSION[session.vendor]
+  const mode = permission ?? own
+  const ceiling = session.chosenPermission ?? own
+  if (mode === ceiling) return true
+  const level = mode === undefined ? undefined : PERMISSION_LEVELS[mode]
+  const most = ceiling === undefined ? undefined : PERMISSION_LEVELS[ceiling]
+  return level !== undefined && most !== undefined && level <= most
+}
+
+/**
+ * The options a session starts with: its own, with a permission mode no looser than a person
+ * chose. The options follow the mode the agent runs in (its chip shows it), however it got
+ * there; one that lets the agent do more than the chosen one is never started with: the
+ * chosen one is.
+ */
+export function startLaunchOptions(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): LaunchOptions | undefined {
+  if (withinChosenPermission(session, session.launch?.permission)) return session.launch
+  return cleanLaunchOptions({ ...session.launch, permission: session.chosenPermission })
+}
+
 /** The permission choice a session starts with, or undefined for the vendor's default. */
 export function permissionChoice(vendor: VendorId, options: LaunchOptions | undefined): PermissionChoice | undefined {
   const id = options?.permission
@@ -235,8 +282,13 @@ export function hasFastMode(vendor: VendorId): boolean {
   return vendor === 'claude'
 }
 
-/** Changes the model, effort and permission mode a session starts with. Takes effect at its next start. */
-export function setLaunchOptions(state: AppState, sessionId: string, options: LaunchOptions): AppState {
+/**
+ * Changes the model, effort and permission mode a session starts with. Takes effect at its next
+ * start. The permission mode is kept as the one a person chose (`chosenPermission`) only when a
+ * person picked it (`permissionChosen`): options applied for another reason (a new model, or
+ * following what the agent reports of itself) carry the mode as it is, never as chosen.
+ */
+export function setLaunchOptions(state: AppState, sessionId: string, options: LaunchOptions, permissionChosen = false): AppState {
   const clean = cleanLaunchOptions(options)
   return {
     ...state,
@@ -245,6 +297,10 @@ export function setLaunchOptions(state: AppState, sessionId: string, options: La
       const next: Session = { ...s }
       if (clean) next.launch = clean
       else delete next.launch
+      if (permissionChosen) {
+        if (clean?.permission) next.chosenPermission = clean.permission
+        else delete next.chosenPermission
+      }
       return next
     }),
   }

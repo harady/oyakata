@@ -294,6 +294,75 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
   )
 })
 
+/**
+ * At the end of the conversation while the agent works: how long its turn has run, and what it
+ * is doing now (the call still running, or thinking). Counted from when the app saw the turn
+ * start; the count moves once a second, and only while the turn goes on.
+ */
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
+  // From the message that started the turn, when its time is recorded; else from now.
+  const [shownAt] = useState(() => Date.now())
+  // Looked for again only when the conversation changes, from its end.
+  const startedAt = useMemo(() => {
+    for (let i = props.items.length - 1; i >= 0; i--) {
+      const item = props.items[i]!
+      if (item.kind === 'user' || (item.kind === 'notice' && item.startsTurn)) return 'at' in item && typeof item.at === 'number' ? item.at : undefined
+    }
+    return undefined
+  }, [props.items])
+  const since = startedAt && startedAt <= shownAt ? startedAt : shownAt
+  // The count moves only while the row can be seen: not in a pane in the back (another tab or
+  // workbench) or with the window hidden. Seen again, it shows the time from the start.
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let onScreen = false
+    let timer: ReturnType<typeof setInterval> | null = null
+    const update = () => {
+      const run = onScreen && !document.hidden
+      if (run && !timer) {
+        tick()
+        timer = setInterval(tick, 1000)
+      } else if (!run && timer) {
+        clearInterval(timer)
+        timer = null
+      }
+    }
+    const seen = new IntersectionObserver((entries) => {
+      onScreen = entries.some((e) => e.isIntersecting)
+      update()
+    })
+    seen.observe(el)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      seen.disconnect()
+      document.removeEventListener('visibilitychange', update)
+      if (timer) clearInterval(timer)
+    }
+  }, [])
+  const last = props.items[props.items.length - 1]
+  const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
+  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  return (
+    <p className="chat-working" role="status" ref={ref}>
+      <span className="chat-working-mark" aria-hidden="true">
+        ◐
+      </span>
+      <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span>
+    </p>
+  )
+}
+
+/** 7s, 1m 05s, 1h 02m: short, as the turn's time is shown while it runs. */
+function elapsedText(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  const m = Math.floor(seconds / 60)
+  if (m < 60) return `${m}m ${String(seconds % 60).padStart(2, '0')}s`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
 function ToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
@@ -983,6 +1052,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         ) : (
           onPage.map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
+        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -1214,14 +1284,6 @@ function Composer(props: {
           </button>
         </div>
       )}
-      {status === 'working' && !approval && !choosing && (
-        <div className="composer-note work" role="status">
-          <span>◐ {t('Working…')}</span>
-          <button className="mini" title={t('Press Esc in the agent: stops the current turn')} onClick={() => terminals.sendEscape(session.id)}>
-            {t('Stop')}
-          </button>
-        </div>
-      )}
       {!running && status !== 'not-started' && (
         <div className="composer-note" role="status">
           ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
@@ -1271,7 +1333,7 @@ function Composer(props: {
           ref={ref}
           rows={1}
           value={text}
-          placeholder={running ? t('Message {agent}…', { agent: label }) : t('{agent} is not running', { agent: label })}
+          placeholder={!running ? t('{agent} is not running', { agent: label }) : working ? t('Add a message to the queue…') : t('Message {agent}…', { agent: label })}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
@@ -1282,9 +1344,16 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
-          ↑
-        </button>
+        {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
+        {working && !hasMessage ? (
+          <button className="primary send stop" onClick={() => terminals.sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
+            ■
+          </button>
+        ) : (
+          <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
+            ↑
+          </button>
+        )}
       </div>
     </div>
   )
