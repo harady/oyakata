@@ -55,6 +55,7 @@ import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -539,6 +540,15 @@ function registerIpc(): void {
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
+  })
+  // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
+  // one the app looked up itself, never an address from the page.
+  ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
+  ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
+    const page = pullRequestPage(root, branch)
+    if (!page) return false
+    void shell.openExternal(page)
+    return true
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
