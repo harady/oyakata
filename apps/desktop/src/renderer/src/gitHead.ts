@@ -1,41 +1,36 @@
-// What a session's folder has checked out now, for the pane header: read when the pane shows,
-// again every few seconds while the window is in front (an agent may switch branches), and
-// whenever the window comes back to the front.
+// What a session's folder has checked out now, for the pane header. Read when the pane shows,
+// when the session's status changes (an agent switches branches during its turn, so its end
+// shows the new one) and when the window comes back to the front; nothing runs on a timer.
 
 import { useEffect, useState } from 'react'
 import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
 
-const EVERY_MS = 10_000
-
-export function useGitHead(folder: string | undefined): GitHead | null {
+export function useGitHead(folder: string | undefined, status: string): GitHead | null {
   const [head, setHead] = useState<GitHead | null>(null)
+  // A new folder starts over.
+  useEffect(() => setHead(null), [folder])
   useEffect(() => {
-    setHead(null)
     if (!folder) return
     let gone = false
-    let last = ''
     const read = () => {
       if (document.hidden) return
       void window.oyakata.gitHead(folder).then(
         (next) => {
-          const key = JSON.stringify(next)
-          if (gone || key === last) return
-          last = key
-          setHead(next)
+          if (!gone) setHead((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
         },
         () => {},
       )
     }
     read()
-    const timer = setInterval(read, EVERY_MS)
     window.addEventListener('focus', read)
+    document.addEventListener('visibilitychange', read)
     return () => {
       gone = true
-      clearInterval(timer)
       window.removeEventListener('focus', read)
+      document.removeEventListener('visibilitychange', read)
     }
-  }, [folder])
+  }, [folder, status])
   return head
 }
 
