@@ -259,6 +259,15 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - A pane no longer moves its terminal when the session changes (its last activity, its options): that took the keyboard away from the terminal while an agent worked.
 - `e2e/terminal.e2e.mjs` checks the shell setting, the search box, file and web links and their menu, the chips following a stand-in Claude Code (status line and permission line), the context chip, fast mode and picking menu items by number; `e2e/codex-chat.e2e.mjs` the chips following Codex.
 
+## Done (notifications, unread sessions, pins and the archive)
+
+- **Notifications**: when an agent finishes its turn (Working → Done) or needs the user (an approval, a question), the computer's own notification says so: `<session> - Claude Code finished` (or `needs you`), with the folder. Not for the session the user is looking at while Oyakata is in front, and at most once in five seconds per session. Clicking one, on screen or later in the notification center, brings the window to the front and shows the session, switching workbench if needed (and bringing it back from the archive first). Settings → General can turn off either kind; both are on to begin with. On Windows the app names itself with its ID (`io.github.harady.oyakata`), which the installer's shortcut carries.
+- **Unread**: a session that finished or asked while the user was not looking is unread: its title is bold in the sidebar and on its tab, and the number of unread sessions is on the taskbar button (a red disc on Windows, the Dock's badge on macOS). Showing it, with the window in front, reads it. The sidebar's menu can mark a session read or unread. Unread is kept across restarts.
+- **The sidebar's menu** (right-click a session): Rename… (in place, as a workbench is renamed), Mark as read / unread, Pin to the top / Unpin, Archive / Unarchive, Remove….
+- **Pins**: a pinned session stays at the top of its group, whatever the order, with a pin by its title.
+- **Archive**: puts a session away. It stops (and is no longer working: it is not continued at the next start, nor keeps the computer awake), leaves the list and every workbench, and is no longer counted; its conversation is kept. Archived sessions are folded under **Archived (N)** at the end of the list; clicking one brings it back and shows it, resuming its conversation. The jump palette leaves them out.
+- `e2e/attention.e2e.mjs` runs stand-in agents that finish and ask out of sight, and checks the notifications (kept in the app under `OYAKATA_HIDDEN`, never shown on the computer), bold and the taskbar count, reading by looking, the settings, a notification's click, and the menu's rename, pin, unread and archive.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

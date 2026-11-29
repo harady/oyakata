@@ -42,7 +42,7 @@ for (const dir of ['claude-home', 'codex-home', 'grok-home']) mkdirSync(join(use
 const env = { ...process.env }
 for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL']) delete env[key]
 
-const app = await electron.launch({
+const launchOptions = {
   executablePath: electronPath,
   args: [appDir],
   env: {
@@ -54,7 +54,9 @@ const app = await electron.launch({
     CODEX_HOME: join(userData, 'codex-home'),
     GROK_HOME: join(userData, 'grok-home'),
   },
-})
+}
+const app = await electron.launch(launchOptions)
+let closed = false
 const page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -207,8 +209,39 @@ try {
   await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
   await page.waitForTimeout(500)
   check('back to the system language stores nothing, and shows English here', !('language' in saved().settings) && (await page.locator('.side-new').innerText()).includes('New session'))
-} finally {
+
+  // Started again with the dark theme saved: the window is made dark before the page has
+  // read anything, so it does not show white first.
+  await page.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click()
+  await page.waitForTimeout(500)
   await app.close()
+  closed = true
+  const again = await electron.launch(launchOptions)
+  try {
+    // electron.launch does not wait for the window; this does.
+    const first = await again.firstWindow()
+    const made = await again.evaluate(({ BrowserWindow, nativeTheme }) => ({ background: BrowserWindow.getAllWindows()[0]?.getBackgroundColor(), source: nativeTheme.themeSource }))
+    check('started with the dark theme saved, the window is made dark', made.background?.toLowerCase() === '#141414' && made.source === 'dark', JSON.stringify(made))
+    // The page is told the theme in its address, so it has it before anything is read or drawn;
+    // when its document has loaded (before the saved state is read) it is dark already.
+    await first.waitForLoadState('domcontentloaded')
+    const start = await first.evaluate(() => ({ asked: new URLSearchParams(location.search).get('theme'), theme: document.documentElement.dataset.theme ?? '(none)', background: getComputedStyle(document.body).backgroundColor }))
+    const brightness = (c) => c.match(/\d+/g).slice(0, 3).map(Number).reduce((a, b) => a + b, 0) / 3
+    check('and the page is given the theme and draws dark from the start', start.asked === 'dark' && start.theme === 'dark' && brightness(start.background) < 48, JSON.stringify(start))
+    // Reloading from the ☰ menu tells the page the theme in use then, not the one it started with.
+    await first.getByRole('button', { name: 'Settings' }).click()
+    await first.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' }).click()
+    await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+    await first.keyboard.press('Escape')
+    await first.waitForTimeout(500)
+    await first.evaluate(() => window.oyakata.menuAction('reload'))
+    await first.waitForURL(/theme=light/, { timeout: 10_000 }).catch(() => {})
+    check('a reload is told the theme in use then', new URL(first.url()).searchParams.get('theme') === 'light', first.url())
+  } finally {
+    await again.close()
+  }
+} finally {
+  if (!closed) await app.close()
   rmSync(userData, { recursive: true, force: true })
 }
 

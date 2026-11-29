@@ -14,7 +14,16 @@ import {
   activateTab,
   closeOtherTabs,
   closeTab,
+  archiveSession,
+  attentionFrom,
   closeTabsBeside,
+  listedSessions,
+  setSessionPinned,
+  unarchiveSession,
+  notifies,
+  setSessionUnread,
+  unreadCount,
+  type Attention,
   followAgentChange,
   cycleTab,
   moveTab,
@@ -92,6 +101,7 @@ import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
+import { startAgentRenames } from './agentRename'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -109,7 +119,10 @@ function useSystemDark(): boolean {
 function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
   const systemDark = useSystemDark()
   const setting = themeSetting(settings)
-  const theme = resolvedTheme(settings, systemDark)
+  // Until the saved state is read, the theme the window was made in (see main.tsx), not the
+  // system's: the two differ when the app is set apart from the system.
+  const [startTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
+  const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)
@@ -136,6 +149,29 @@ interface DragSource {
 
 const DRAG_TYPE = 'application/x-oyakata-session'
 
+/** A session's changes notify at most once in this long (Claude Code may finish and ask again at once). */
+const NOTIFY_AGAIN_AFTER_MS = 5000
+
+/** The unread count as a picture for the taskbar button: a red disc with the number (9+ above nine). */
+function countBadge(count: number): string | null {
+  const size = 32
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const g = canvas.getContext('2d')
+  if (!g) return null
+  g.fillStyle = '#d92d20'
+  g.beginPath()
+  g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
+  g.fill()
+  const text = count > 9 ? '9+' : String(count)
+  g.fillStyle = '#ffffff'
+  g.font = `bold ${text.length > 1 ? 17 : 21}px "Segoe UI", system-ui, sans-serif`
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillText(text, size / 2, size / 2 + 1)
+  return canvas.toDataURL('image/png')
+}
+
 /** Statuses that mean the session just did something. */
 const ACTIVE_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
 
@@ -147,6 +183,11 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const [showSettings, setShowSettings] = useState(false)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
+  // When each session was last notified, so a burst of changes notifies once.
+  const lastNotified = useRef(new Map<string, number>()).current
+  // A notification was clicked: show its session (set below, once the state is loaded).
+  const showSessionRef = useRef<(id: string) => void>(() => {})
+  useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
@@ -171,9 +212,16 @@ export function App() {
   }, [state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // Each session's last status, to tell what a change calls for (finished, needs you).
+  const lastStatuses = useRef(new Map<string, SessionStatus>()).current
+  const attentionRef = useRef<(id: string, reason: Attention) => void>(() => {})
   useEffect(
     () =>
       terminals.onStatus((id, status) => {
+        const before = lastStatuses.get(id) ?? 'not-started'
+        lastStatuses.set(id, status)
+        const reason = attentionFrom(before, status)
+        if (reason) attentionRef.current(id, reason)
         setStatuses((prev) => ({ ...prev, [id]: status }))
         // A prompt, a reply or a request for approval counts as activity, for "Last updated".
         if (ACTIVE_STATUSES.includes(status)) update((s) => touchSession(s, id, Date.now()))
@@ -181,6 +229,31 @@ export function App() {
     [update],
   )
   useAppearance(state?.settings, state !== null)
+  // Whether the window is the one in front (a test run's hidden window counts as it).
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus() || window.oyakata.testRun)
+  useEffect(() => {
+    if (window.oyakata.testRun) return
+    const on = () => setWindowFocused(true)
+    const off = () => setWindowFocused(false)
+    window.addEventListener('focus', on)
+    window.addEventListener('blur', off)
+    return () => {
+      window.removeEventListener('focus', on)
+      window.removeEventListener('blur', off)
+    }
+  }, [])
+  // A session the user can see is read: shown in a pane of this workbench, with the window in front.
+  useEffect(() => {
+    if (!state || !windowFocused) return
+    const shown = new Set(panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))
+    const read = state.sessions.filter((s) => s.unread && shown.has(s.id))
+    if (read.length) update((s) => read.reduce((acc, x) => setSessionUnread(acc, x.id, false), s))
+  }, [state, windowFocused, update])
+  // The number of unread sessions on the taskbar button.
+  const unread = state ? unreadCount(state) : 0
+  useEffect(() => {
+    window.oyakata.setBadge(unread, unread ? countBadge(unread) : null, t('{n} unread', { n: unread }))
+  }, [unread])
 
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
@@ -194,6 +267,8 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // A name given in the app also goes to the Claude Code conversation, between turns.
+  useEffect(() => startAgentRenames(() => stateRef.current), [])
   // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
   // session's launch option: the chips show it, and a restart starts the agent the same way.
   useEffect(
@@ -396,6 +471,34 @@ export function App() {
     canClosePane: panesOf(wb.layout).length > 1,
   }
 
+  // What a session's change calls for, here and now: unread unless the user is looking at it, and
+  // the computer's notification as the settings say (each session at most once in a few seconds).
+  attentionRef.current = (id, reason) => {
+    const session = state.sessions.find((s) => s.id === id)
+    if (!session || session.draft || session.archived) return
+    const looking = windowFocused && panesOf(wb.layout).some((p) => p.sessionId === id)
+    if (looking) return
+    update((s) => setSessionUnread(s, id, true))
+    if (!notifies(state.settings, reason)) return
+    const now = Date.now()
+    if (now - (lastNotified.get(id) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
+    lastNotified.set(id, now)
+    const agent = vendorById(session.vendor).label
+    window.oyakata.notify({
+      sessionId: id,
+      title: `${session.title} - ${reason === 'finished' ? t('{agent} finished', { agent }) : t('{agent} needs you', { agent })}`,
+      body: t('In {folder}', { folder: folderName(session.cwd) }),
+    })
+  }
+  showSessionRef.current = (id) => {
+    // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
+    if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
+    const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
+    const session = state.sessions.find((s) => s.id === id)
+    if (!session) return
+    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' })
+  }
+
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem) => {
     const id = item.session.id
@@ -482,6 +585,14 @@ export function App() {
             terminals.dispose(id)
             update((s) => removeSession(s, id))
           }}
+          onArchive={(id) => {
+            const working = terminals.mayBeWorking(id)
+            const title = state.sessions.find((s) => s.id === id)?.title ?? ''
+            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title }))) return
+            terminals.dispose(id)
+            update((s) => archiveSession(s, id))
+          }}
+          onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -835,6 +946,9 @@ function Sidebar(props: {
   onNew: (cwd?: string) => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
+  /** Puts a session away (it stops), or brings it back to the list. */
+  onArchive: (id: string) => void
+  onUnarchive: (id: string) => void
   onDragStart: (id: string) => void
   onDragEnd: () => void
   update: (fn: (s: AppState) => AppState) => void
@@ -860,8 +974,12 @@ function Sidebar(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
-  // Drafts (New session pages) are listed once they start.
-  const listed = props.state.sessions.filter((s) => !s.draft)
+  // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
+  const { listed, archived } = listedSessions(props.state.sessions)
+  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
   const groups = groupSessions(listed, listView, {
     platform: window.oyakata.platform,
     statusOf,
@@ -1001,12 +1119,43 @@ function Sidebar(props: {
                       {g.sessions.map((s) => {
                         const status = statusOf(s.id)
                         const shownIn = workbenchesShowing(props.state, s.id)
+                        if (renaming === s.id) {
+                          return (
+                            <li key={s.id}>
+                              <input
+                                className="wb-edit session-edit"
+                                autoFocus
+                                defaultValue={s.title}
+                                aria-label={t('Session name')}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onBlur={(e) => {
+                                  const title = e.currentTarget.value.trim()
+                                  // Unchanged, nothing is saved (the name is not marked as chosen now).
+                                  if (title && title !== s.title) props.update((st) => renameSession(st, s.id, title, Date.now()))
+                                  setRenaming(null)
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                                  if (e.key === 'Enter') e.currentTarget.blur()
+                                  if (e.key === 'Escape') {
+                                    e.stopPropagation()
+                                    setRenaming(null)
+                                  }
+                                }}
+                              />
+                            </li>
+                          )
+                        }
                         return (
                           <li key={s.id}>
                             <button
-                              className="session"
+                              className={`session ${s.unread ? 'unread' : ''}`}
                               data-vendor={s.vendor}
                               onClick={() => props.onShow(s.id)}
+                              onContextMenu={(e) => {
+                                e.preventDefault()
+                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                              }}
                               title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
                               draggable
                               onDragStart={(e) => {
@@ -1018,6 +1167,12 @@ function Sidebar(props: {
                             >
                               <span className="s-mark" aria-hidden="true" />
                               <span className="s-title">{s.title}</span>
+                              {s.pinned && (
+                                <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
+                                  <title>{t('Pinned')}</title>
+                                  <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
+                                </svg>
+                              )}
                               <StatusBadge status={status} short />
                             </button>
                             <button
@@ -1038,10 +1193,119 @@ function Sidebar(props: {
                 </section>
               )
             })}
+            {archived.length > 0 && (
+              <section className="project archived" aria-label={t('Archived')}>
+                <div className="project-head">
+                  <button className="project-toggle" aria-expanded={isFolded('open:archived')} onClick={() => toggleFolded('open:archived')}>
+                    <span className="project-name">{t('Archived ({n})', { n: archived.length })}</span>
+                    <span className="chevron" aria-hidden="true">
+                      {isFolded('open:archived') ? '⌄' : '›'}
+                    </span>
+                  </button>
+                </div>
+                {isFolded('open:archived') && (
+                  <ul className="sessions">
+                    {archived.map((s) => (
+                      <li key={s.id}>
+                        <button
+                          className="session"
+                          data-vendor={s.vendor}
+                          title={t('Click to bring it back and show it')}
+                          onClick={() => {
+                            props.onUnarchive(s.id)
+                            props.onShow(s.id)
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                          }}
+                        >
+                          <span className="s-mark" aria-hidden="true" />
+                          <span className="s-title">{s.title}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
           </>
         )}
       </section>
+      {rowMenu && menuSession && (
+        <SessionRowMenu
+          at={rowMenu}
+          session={menuSession}
+          onRename={() => setRenaming(menuSession.id)}
+          onToggleRead={() => props.update((s) => setSessionUnread(s, menuSession.id, !menuSession.unread))}
+          onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
+          onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive(menuSession.id))}
+          onRemove={() => {
+            if (confirm(t('Stop and remove "{title}"?', { title: menuSession.title }))) props.onRemove(menuSession.id)
+          }}
+          onClose={closeRowMenu}
+        />
+      )}
     </aside>
+  )
+}
+
+/** A session's menu in the sidebar (right-click on its row). */
+function SessionRowMenu(props: {
+  at: { x: number; y: number }
+  session: Session
+  onRename: () => void
+  onToggleRead: () => void
+  onTogglePin: () => void
+  onArchive: () => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useEffect(() => {
+    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [onClose])
+  const pick = (fn: () => void) => () => {
+    onClose()
+    fn()
+  }
+  const { session } = props
+  return (
+    <div
+      ref={ref}
+      className="options-menu tab-menu session-menu"
+      role="menu"
+      aria-label={t('Session')}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 210) }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <MenuList>
+        {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
+        {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
+        {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        <MenuItem
+          label={session.archived ? t('Unarchive') : t('Archive')}
+          detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}
+          onPick={pick(props.onArchive)}
+        />
+        <hr />
+        <MenuItem label={t('Remove…')} detail={t('Stops it and forgets it')} onPick={pick(props.onRemove)} />
+      </MenuList>
+    </div>
   )
 }
 
@@ -1425,7 +1689,7 @@ function Pane(props: {
                       role="tab"
                       aria-selected={on}
                       tabIndex={on ? 0 : -1}
-                      className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
+                      className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
                       data-vendor={tab.vendor}
                       title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
                       onContextMenu={(e) => {

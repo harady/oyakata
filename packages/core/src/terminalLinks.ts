@@ -88,3 +88,68 @@ export function findPathsInLine(text: string): PathInLine[] {
   }
   return found
 }
+
+/**
+ * Whether a path names a place on another computer (`//host/share`, `\\host\share`,
+ * `\\?\UNC\…`). Looking at one makes Windows connect to that computer, and may hand it the
+ * user's sign-in; it can also hang for a long while when the computer does not answer.
+ */
+export function isNetworkPath(path: string): boolean {
+  return /^[\\/]{2}/.test(path.trim())
+}
+
+/** A Windows path from a drive letter (`C:\…` or `C:/…`), which looks like a web scheme. */
+export function isDrivePath(path: string): boolean {
+  return /^[a-z]:[\\/]/i.test(path)
+}
+
+/**
+ * The file a link in a chat message points to, or null when it points elsewhere (a web
+ * address, another scheme, a place in the same page, another computer). A line number or a
+ * place in the file (`a.ts:12`, `a.md#intro`) is left off.
+ */
+export function fileLinkTarget(href: string | undefined): string | null {
+  if (!href || href.startsWith('#')) return null
+  let decoded = href
+  try {
+    decoded = decodeURI(href)
+  } catch {
+    // Left as written.
+  }
+  if (!isDrivePath(decoded) && /^[a-z][a-z0-9+.-]*:/i.test(decoded)) return null
+  const path = decoded.replace(/#.*$/, '').replace(/:\d+(?::\d+)?$/, '')
+  return path && !isNetworkPath(path) ? path : null
+}
+
+/** A piece of a chat message's text: plain words, or a file path the user can open. */
+export interface TextPiece {
+  text: string
+  /** The file the piece names, without its line number. Unset for plain words. */
+  path?: string
+}
+
+/**
+ * A message's text cut into plain words and the file paths it names, in order, so the chat
+ * can make each path something to open. Each line is read as the terminal reads one; a path
+ * keeps its line number in its text (`src/app.ts:12`), while `path` is the file alone.
+ */
+export function pathPieces(text: string): TextPiece[] {
+  const pieces: TextPiece[] = []
+  const plain = (s: string) => {
+    if (!s) return
+    const last = pieces[pieces.length - 1]
+    if (last && last.path === undefined) last.text += s
+    else pieces.push({ text: s })
+  }
+  text.split('\n').forEach((line, i) => {
+    if (i > 0) plain('\n')
+    let at = 0
+    for (const found of findPathsInLine(line)) {
+      plain(line.slice(at, found.start))
+      pieces.push({ text: line.slice(found.start, found.end), path: found.path })
+      at = found.end
+    }
+    plain(line.slice(at))
+  })
+  return pieces
+}

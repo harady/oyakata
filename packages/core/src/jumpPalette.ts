@@ -47,7 +47,7 @@ export function jumpItems(
   const workbenches = [...state.workbenches].sort((a, b) => Number(b.id === state.activeWorkbenchId) - Number(a.id === state.activeWorkbenchId))
   for (const wb of workbenches) for (const id of sessionsInLayout(wb.layout)) if (!where.has(id)) where.set(id, { id: wb.id, name: wb.name })
   const items = state.sessions
-    .filter((s) => !s.draft)
+    .filter((s) => !s.draft && !s.archived)
     .map((session) => {
       const wb = where.get(session.id)
       return { session, status: statusOf(session.id), workbenchId: wb?.id ?? null, workbenchName: wb?.name ?? null }
