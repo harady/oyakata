@@ -379,8 +379,10 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
 function DiffView(props: { lines: readonly DiffLine[] }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
-  const [at, setAt] = useState(-1)
+  const [chosen, setAt] = useState(-1)
   const runs = changeRuns(props.lines)
+  // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
+  const at = chosen < runs.length ? chosen : -1
   const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
   const numbers = known && prefs.numbers
   if (!props.lines.length) return null
@@ -390,7 +392,8 @@ function DiffView(props: { lines: readonly DiffLine[] }) {
     setAt(next)
     const pre = ref.current
     const line = pre?.children[runs[next]!.start] as HTMLElement | undefined
-    if (pre && line) pre.scrollTop = line.offsetTop - pre.offsetTop - 6
+    // The diff is the lines' offset parent (position: relative), so offsetTop is from its top.
+    if (pre && line) pre.scrollTop = line.offsetTop - 6
   }
   const current = at >= 0 ? runs[at] : undefined
   return (
@@ -411,6 +414,7 @@ function DiffView(props: { lines: readonly DiffLine[] }) {
           className="mini"
           aria-pressed={numbers}
           disabled={!known}
+          aria-label={t('Line numbers')}
           title={known ? t('Line numbers') : t('Line numbers are not known for this change')}
           onClick={() => setDiffPrefs({ ...prefs, numbers: !prefs.numbers })}
         >
