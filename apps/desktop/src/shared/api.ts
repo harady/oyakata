@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -170,6 +170,14 @@ export interface OyakataApi {
   missingFolders(folders: string[]): Promise<string[]>
   /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
   branchChanges(folder: string): Promise<BranchChanges>
+  /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
+  folderEntries(folder: string, sub: string): Promise<FolderListing | null>
+  /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
+  folderStatus(folder: string): Promise<{ out: string; under: string } | null>
+  /** Tells onFolderChanged when something in a session's folder changes, until unwatchFolder. False when it cannot be watched. */
+  watchFolder(folder: string): Promise<boolean>
+  unwatchFolder(folder: string): void
+  onFolderChanged(listener: (folder: string) => void): () => void
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */

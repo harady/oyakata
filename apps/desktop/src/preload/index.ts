@@ -69,6 +69,15 @@ const api: OyakataApi = {
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
+  folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
+  folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
+  unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
+  onFolderChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, folder: string) => listener(folder)
+    ipcRenderer.on('files:changed', handler)
+    return () => ipcRenderer.removeListener('files:changed', handler)
+  },
   changeDiff: (folder, group, path, oldPath) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
