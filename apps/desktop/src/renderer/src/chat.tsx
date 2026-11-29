@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -24,7 +24,6 @@ import {
   type AskQuestion,
   type AskSelection,
   type KeyStep,
-  isImageFile,
   latestTodos,
   type ChatTodo,
   summarizeToolRun,
@@ -45,7 +44,8 @@ import {
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
-import { droppedFile, openFile } from './files'
+import { openFile } from './files'
+import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
 type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
@@ -594,24 +594,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const [attachments, setAttachments] = useState<PendingAttachment[]>(() => draftAttachments.get(session.id) ?? [])
-  const [dropping, setDropping] = useState(false)
-  const addFiles = (files: readonly File[]) => {
-    void Promise.all(files.map(pendingAttachment)).then((list) => {
-      const added = list.filter((a): a is PendingAttachment => a !== null)
-      if (added.length) setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))])
-    })
-  }
-  // Files chosen in the ＋ menu's dialog: they have paths already; images get a small picture.
-  const addPaths = (paths: readonly string[]) => {
-    void Promise.all(
-      paths.map(async (path): Promise<PendingAttachment> => {
-        const image = isImageFile(path)
-        const preview = image ? ((await window.oyakata.imagePreview(path)) ?? undefined) : undefined
-        return { id: nextAttachmentId++, path, image, name: path.split(/[\\/]/).pop() || path, preview }
-      }),
-    ).then((added) => setAttachments((now) => [...now, ...added.filter((a) => !now.some((n) => n.path === a.path))]))
-  }
+  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
+  const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
     else draftAttachments.delete(session.id)
@@ -623,7 +607,6 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [items])
 
-  const hasFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes('Files')
   return (
     <ChatFolder.Provider value={session.cwd}>
     <div
@@ -631,21 +614,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       className={`chat${dropping ? ' dropping' : ''}`}
       // Esc here stops this session's agent, and a key that shows this session puts the keyboard in its box.
       data-session-id={session.id}
-      onDragOver={(e) => {
-        if (!hasFiles(e)) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'copy'
-        setDropping(true)
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
-      }}
-      onDrop={(e) => {
-        if (!hasFiles(e)) return
-        e.preventDefault()
-        setDropping(false)
-        addFiles(Array.from(e.dataTransfer.files))
-      }}
+      {...dropHandlers}
     >
       <div
         className="chat-list"
@@ -678,21 +647,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onAddFiles={addFiles}
         onAddPaths={addPaths}
         todos={latestTodos(items)}
-        onRemoveAttachment={(id) => setAttachments((now) => now.filter((a) => a.id !== id))}
-        onClearAttachments={() => setAttachments([])}
+        onRemoveAttachment={remove}
+        onClearAttachments={clear}
+        attachmentsLoading={attachmentsLoading}
         onShowTerminal={props.onShowTerminal}
         addQuote={addQuote}
       />
     </div>
     </ChatFolder.Provider>
   )
-}
-
-/** A file in the message box: where it is, and a small picture of it when it is an image. */
-interface PendingAttachment extends ChatAttachment {
-  id: number
-  name: string
-  preview?: string
 }
 
 // Drafts: what was typed but not sent stays with its session, across switching tabs or views
@@ -726,31 +689,6 @@ function saveDraftText(sessionId: string, text: string): void {
   }
 }
 
-let nextAttachmentId = 1
-/** Images larger than this are attached without a picture in the box. */
-const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
-
-function readDataUrl(file: File): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)
-    reader.onerror = () => resolve(undefined)
-    reader.readAsDataURL(file)
-  })
-}
-
-/**
- * A dropped or pasted file, ready to send. A file on disk is sent by its path;
- * a pasted image with no file (a screenshot on the clipboard) is saved first.
- * Null for something that is neither (a pasted folder that could not be read).
- */
-async function pendingAttachment(file: File): Promise<PendingAttachment | null> {
-  const found = await droppedFile(file)
-  if (!found) return null
-  const preview = found.image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
-  return { ...found, id: nextAttachmentId++, preview }
-}
-
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 function Composer(props: {
   session: Session
@@ -764,6 +702,8 @@ function Composer(props: {
   todos: readonly ChatTodo[] | null
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
+  /** Files dropped or pasted that are still being read; sending waits for them. */
+  attachmentsLoading: boolean
   onShowTerminal: () => void
   /** Set by the box: adds a quote at the end of the draft and puts the cursor there, without sending. */
   addQuote: MutableRefObject<((quote: string) => void) | null>
@@ -800,10 +740,25 @@ function Composer(props: {
   const choosing = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
 
   const attachments = props.attachments
-  const canSend = (Boolean(text.trim()) || attachments.length > 0) && !choosing
-  /** Sends the box. True when it went to the agent. */
-  const send = (): boolean => {
-    if (!canSend) return false
+  const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
+  const canSend = hasMessage && !choosing
+  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
+  const [sendQueued, setSendQueued] = useState(false)
+  useEffect(() => {
+    if (!sendQueued || props.attachmentsLoading) return
+    setSendQueued(false)
+    send(true)
+  })
+  /**
+   * Sends the box. True when it went to the agent. `anyway` sends it although a selector
+   * seems to be waiting in the terminal, for when the screen was misread.
+   */
+  const send = (anyway = false): boolean => {
+    if (!hasMessage || (choosing && !anyway)) return false
+    if (props.attachmentsLoading) {
+      setSendQueued(true)
+      return false
+    }
     if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
       props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
@@ -864,9 +819,12 @@ function Composer(props: {
       )}
       {choosing && (
         <div className="composer-note ask" role="status">
-          <span>! {t('{agent} is waiting for you to choose in the terminal. Messages are held until you answer there.', { agent: label })}</span>
+          <span>! {t('Waiting for a choice in the terminal. Messages are not sent until you answer there.')}</span>
           <button className="mini" onClick={props.onShowTerminal}>
             {t('Show terminal')}
+          </button>
+          <button className="mini" disabled={!hasMessage} title={t('Sends the message although the terminal seems to be waiting')} onClick={() => send(true)}>
+            {t('Send anyway')}
           </button>
         </div>
       )}
@@ -907,23 +865,7 @@ function Composer(props: {
       )}
       <div className="composer-box">
         <PickerList picker={picker} />
-        {attachments.length > 0 && (
-          <ul className="composer-attachments" aria-label={t('Attached files')}>
-            {attachments.map((a) => (
-              <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.path}>
-                {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
-                <button
-                  type="button"
-                  className="attachment-remove"
-                  aria-label={t('Remove {name}', { name: a.name })}
-                  onClick={() => props.onRemoveAttachment(a.id)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
         <PlusMenu
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
@@ -952,7 +894,7 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <button className="primary send" disabled={!running || !canSend} onClick={send} aria-label={t('Send')}>
+        <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
           ↑
         </button>
       </div>
