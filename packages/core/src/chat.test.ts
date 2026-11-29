@@ -12,6 +12,7 @@ import {
   parseClaudeTranscriptLine,
   parseState,
   reduceChat,
+  steeredIn,
   sessionEnv,
   setSessionView,
   toolSummary,
@@ -70,6 +71,63 @@ test('slash commands and interruptions read as what happened', () => {
     { kind: 'user', id: 'c', text: '/model opus', images: [] },
     { kind: 'notice', id: 'i', text: 'Interrupted' },
   ])
+})
+
+test('an interruption the app caused to send a message now is told apart from the user’s', () => {
+  // As Claude Code records Send now: the interruption, then the queued message as a user turn.
+  const t0 = Date.parse('2026-11-29T10:00:00.000Z')
+  const at = (ms: number) => new Date(t0 + ms).toISOString()
+  const items = read(
+    { type: 'user', uuid: 'q', timestamp: at(0), message: { content: 'Fix the build' } },
+    { type: 'assistant', uuid: 'a', timestamp: at(1000), message: { content: [{ type: 'text', text: 'Looking.' }] } },
+    { type: 'user', uuid: 'i1', timestamp: at(5200), message: { content: '[Request interrupted by user]' } },
+    { type: 'queue-operation', operation: 'dequeue', timestamp: at(5201) },
+    { type: 'user', uuid: 's', timestamp: at(5202), origin: { kind: 'human' }, message: { content: 'Use the other script' } },
+    { type: 'assistant', uuid: 'b', timestamp: at(9000), message: { content: [{ type: 'text', text: 'Done.' }] } },
+    // Later the user presses Esc themselves.
+    { type: 'user', uuid: 'i2', timestamp: at(60_000), message: { content: '[Request interrupted by user]' } },
+    { type: 'user', uuid: 'n', timestamp: at(70_000), message: { content: 'Try again' } },
+  )
+  assert.equal(items.find((i) => i.id === 'i1')?.kind === 'notice' && (items.find((i) => i.id === 'i1') as { at?: number }).at, t0 + 5200)
+  const { interruptions, messages } = steeredIn(items, [t0 + 5000])
+  assert.deepEqual([...interruptions], ['i1'])
+  assert.deepEqual([...messages], ['s'])
+  // Without the app's own Esc, every interruption is the user's.
+  assert.equal(steeredIn(items, []).interruptions.size, 0)
+  // An Esc long before is not this one, nor is the user's own Esc a few seconds after the app's.
+  assert.equal(steeredIn(items, [t0 - 60_000]).interruptions.size, 0)
+  assert.deepEqual([...steeredIn(items, [t0 + 5000, t0 + 55_000]).interruptions], ['i1'])
+  // The app's Esc that brought nothing in leaves its interruption shown, and a message typed
+  // minutes later is not marked.
+  const nothingIn = read(
+    { type: 'user', uuid: 'e1', timestamp: at(200), message: { content: '[Request interrupted by user]' } },
+    { type: 'user', uuid: 'later', timestamp: at(180_000), message: { content: 'Next thing' } },
+  )
+  assert.deepEqual(steeredIn(nothingIn, [t0]), { interruptions: new Set(), messages: new Set() })
+  // An answer between the interruption and the message: not what Send now does.
+  const answered = read(
+    { type: 'user', uuid: 'e2', timestamp: at(200), message: { content: '[Request interrupted by user]' } },
+    { type: 'assistant', uuid: 'r', timestamp: at(1000), message: { content: [{ type: 'text', text: 'Stopped.' }] } },
+    { type: 'user', uuid: 'm', timestamp: at(2000), message: { content: 'Go on' } },
+  )
+  assert.equal(steeredIn(answered, [t0]).interruptions.size, 0)
+  // The app's Esc stopped nothing; the user's own Esc two seconds later still shows.
+  const own = read({ type: 'user', uuid: 'e3', timestamp: at(2000), message: { content: '[Request interrupted by user]' } }, { type: 'assistant', uuid: 'r2', timestamp: at(3000), message: { content: [{ type: 'text', text: 'Ok.' }] } })
+  assert.equal(steeredIn(own, [t0]).interruptions.size, 0)
+  // A second press stopping the turn the message started: that interruption shows.
+  const twicePressed = read(
+    { type: 'user', uuid: 'f1', timestamp: at(100), message: { content: '[Request interrupted by user]' } },
+    { type: 'user', uuid: 'f2', timestamp: at(150), message: { content: 'Use the other script' } },
+    { type: 'user', uuid: 'f3', timestamp: at(600), message: { content: '[Request interrupted by user]' } },
+  )
+  assert.deepEqual(steeredIn(twicePressed, [t0, t0 + 500]), { interruptions: new Set(['f1']), messages: new Set(['f2']) })
+  // One Esc of the app's accounts for one interruption only.
+  const twice = read(
+    { type: 'user', uuid: 'x1', timestamp: at(100), message: { content: '[Request interrupted by user]' } },
+    { type: 'user', uuid: 'x2', timestamp: at(900), message: { content: '[Request interrupted by user]' } },
+  )
+  // (with no message brought in, neither counts as the app's)
+  assert.deepEqual([...steeredIn(twice, [t0]).interruptions], [])
 })
 
 test('a command the agent runs itself shows as sent; only a reporting command’s result is shown', () => {
