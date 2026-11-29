@@ -36,6 +36,8 @@ export interface ChatText {
   kind: 'text'
   id: string
   text: string
+  /** The vendor's ID for the reply it is part of, when the file says (Claude Code's `msg_…`). */
+  messageId?: string
 }
 export interface ChatTool {
   kind: 'tool'
@@ -412,10 +414,11 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   }
 
   if (!Array.isArray(content)) return []
+  const messageId = str((message as { id?: unknown } | undefined)?.id)
   ;(content as Block[]).forEach((block, index) => {
     if (block?.type === 'text') {
       const text = str(block.text)
-      if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text })
+      if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text, ...(messageId ? { messageId } : {}) })
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
       const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined
