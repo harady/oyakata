@@ -48,6 +48,7 @@ import {
 } from '@oyakata/core'
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
+import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
@@ -1062,15 +1063,23 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   useEffect(() => {
     if (waiting.length !== sent.length) setSent(waiting)
   }, [waiting, sent])
+  // The first message of a session just started waits for its agent to be ready (see
+  // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
+  // has it.
+  const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
   // A message the agent will not take in (it was cleared, or the agent stopped) is not held
-  // forever: once the agent is no longer busy for a few seconds, the waiting cards go.
+  // forever: once the agent is no longer busy for a few seconds, the waiting cards go. Not while
+  // the first message still waits for the agent to start.
   const busy = status === 'working' || status === 'needs-approval'
   useEffect(() => {
-    if (busy || !sent.length) return
+    if (busy || firstWaiting || !sent.length) return
     const timer = setTimeout(() => setSent([]), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, sent.length])
-  useEffect(() => setSent([]), [session.id])
+  }, [busy, firstWaiting, sent.length])
+  useEffect(() => {
+    const first = waitingFirstMessage(session.id)
+    setSent(first ? [{ id: nextSent.current++, text: first.text, files: first.files, before: [] }] : [])
+  }, [session.id])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -1182,7 +1191,10 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         }}
       >
         {items.length === 0 ? (
-          <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
+          // The first message on its way: the agent is starting, not waiting to be written to.
+          <p className="chat-empty">
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
+          </p>
         ) : (
           onPage.map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
