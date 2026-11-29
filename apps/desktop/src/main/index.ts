@@ -4,8 +4,6 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { readFile, stat } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
-import type { IPty } from 'node-pty'
-import * as pty from 'node-pty'
 import {
   claudeHookSettings,
   claudeStatusLineRelay,
@@ -53,6 +51,8 @@ import {
   REPOSITORY_URL,
 } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
+
+type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent } from './agentCheck'
@@ -69,8 +69,12 @@ import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from '.
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
+import { initSessionHost, prepareSessionHost, spawnTerminal, stopSessionHost, type Terminal } from './sessionHost'
 
-const ptys = new Map<string, IPty>()
+const ptys = new Map<string, Terminal>()
+/** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
+const starting = new Map<string, Promise<SpawnReply>>()
+const stops = new Map<string, number>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
 const statusSources = new Map<string, StatusSource>()
 let mainWindow: BrowserWindow | null = null
@@ -691,22 +695,39 @@ function registerIpc(): void {
     return checkAgent(vendor, cleanCommand(command) ?? '', force, folder)
   })
 
-  ipcMain.handle('pty:spawn', (_e, req: SpawnRequest) => {
+  ipcMain.handle('pty:spawn', (_e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
     if (ptys.has(req.sessionId)) return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
+    // Asked again while it starts: the same start.
+    const pending = starting.get(req.sessionId)
+    if (pending) return pending
+    const started = startTerminal(req).finally(() => starting.delete(req.sessionId))
+    starting.set(req.sessionId, started)
+    return started
+  })
+
+  /** Starts a session's terminal (see sessionHost.ts). */
+  async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
     // A session runs in its folder or not at all: never in another one (the home folder), where
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
     const { command, statusSource } = withStatusHooks(req)
     const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+    const stopped = stops.get(req.sessionId) ?? 0
     try {
-      const p = pty.spawn(file, args, {
-        name: 'xterm-256color',
+      const p = await spawnTerminal(req.sessionId, {
+        file,
+        args,
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
         cwd,
         env: { ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
       })
+      // Stopped while it started: it does not run.
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
       endedAgents.delete(req.sessionId)
@@ -750,7 +771,7 @@ function registerIpc(): void {
       removeHookSettings(req.sessionId)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
-  })
+  }
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
@@ -795,6 +816,7 @@ const markTails = new Map<string, string>()
 
 /** Stops a session's process and forgets what was kept for it. */
 function killSession(sessionId: string): void {
+  stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
   ptys.delete(sessionId)
   statusSources.delete(sessionId)
@@ -1028,6 +1050,9 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   // Settings files left behind by a crash point at a port that no longer exists.
   removeQuietly(hooksDir())
+  // What the sessions run runs in a process of its own, started now so the first session need not wait.
+  initSessionHost({ dataDir: app.getPath('userData'), script: join(__dirname, 'host.js') })
+  prepareSessionHost()
   try {
     hookServer = await startHookServer((event: AgentEvent) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
@@ -1130,6 +1155,7 @@ app.on('before-quit', (e) => {
   }
   for (const p of ptys.values()) p.kill()
   ptys.clear()
+  stopSessionHost()
   releaseAll()
   hookServer?.close()
   stopAllCodexWatches()
