@@ -18,10 +18,21 @@ export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
 /** The app's executable, which the launchers run as Node. Passed this way so no path is written into them. */
 export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
 /**
- * Set to 1 in the shell an agent leaves when it ends (the app runs each agent in a shell that
- * stays open): a command run there afterwards is no longer the agent's, and counts as a shell's.
+ * What the shell an agent runs in prints once the agent ends (the app runs each agent in a shell
+ * that stays open): an escape sequence terminals ignore. From then until the app starts the agent
+ * again, a command run there is no longer the agent's. The app keeps it, so nothing run in the
+ * shell can take it back; printed by anything else, it only ever lowers what the session may.
  */
-export const CLI_AGENT_ENDED_VAR = 'OYAKATA_AGENT_ENDED'
+export const AGENT_ENDED_MARK = '\x1b]52741;agent-ended\x07'
+
+/**
+ * Whether a terminal's output holds the mark, with the end of what came before it (`tail`), so a
+ * mark split across two pieces is still seen; and the end to keep for the next piece.
+ */
+export function readAgentEndedMark(tail: string, data: string): { seen: boolean; tail: string } {
+  const joined = tail + data
+  return { seen: joined.includes(AGENT_ENDED_MARK), tail: joined.slice(1 - AGENT_ENDED_MARK.length) }
+}
 
 /** The agents `oyakata session new` starts. */
 export const SESSION_NEW_AGENTS = ['claude', 'codex', 'grok', 'shell'] as const
@@ -42,7 +53,7 @@ export interface SessionNewRequest {
   permission?: string
   /**
    * Run where the caller's agent has ended (its shell, left open; or the session read as exited).
-   * Set by the app, never from the command's words; it only lowers what the caller may.
+   * Set by the app (see AGENT_ENDED_MARK), never from the request; it only lowers what the caller may.
    */
   callerEnded?: true
 }
@@ -319,7 +330,7 @@ const fail = (message) => {
   process.exit(1)
 }
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
-const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd(), agentEnded: process.env.${CLI_AGENT_ENDED_VAR} === '1' })
+const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd() })
 const req = http.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 150000 }, (res) => {
   let text = ''
   res.setEncoding('utf8')

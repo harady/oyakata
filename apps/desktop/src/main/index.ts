@@ -40,7 +40,8 @@ import {
   CLI_SESSION_VAR,
   CLI_URL_VAR,
   CLI_RUNTIME_VAR,
-  CLI_AGENT_ENDED_VAR,
+  AGENT_ENDED_MARK,
+  readAgentEndedMark,
   type ClaudePeer,
   type ApprovalAnswer,
   type VendorId,
@@ -138,14 +139,16 @@ function sessionPath(path: unknown, cwd: unknown): string | null {
  */
 function shellFor(command: string, chosen?: { file: string; args: string[] }): { file: string; args: string[] } {
   if (!command && chosen?.file) return { file: chosen.file, args: chosen.args }
-  // The shell stays open when the agent ends, marked as no longer the agent's (CLI_AGENT_ENDED_VAR).
+  // The shell stays open when the agent ends, and prints that it has (AGENT_ENDED_MARK), however
+  // it ends (Ctrl+C included).
+  const mark = AGENT_ENDED_MARK.slice(1, -1)
   if (process.platform === 'win32') {
     const args = ['-NoLogo']
-    if (command) args.push('-NoExit', '-Command', `${command}; $env:${CLI_AGENT_ENDED_VAR} = '1'`)
+    if (command) args.push('-NoExit', '-Command', `try { ${command} } finally { [Console]::Write([char]27 + '${mark}' + [char]7) }`)
     return { file: 'powershell.exe', args }
   }
   const sh = process.env.SHELL || '/bin/bash'
-  return command ? { file: sh, args: ['-l', '-c', `${command}; export ${CLI_AGENT_ENDED_VAR}=1; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+  return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
 }
 
 /** Per-session settings files for agent hooks. Recreated on every launch. */
@@ -647,7 +650,19 @@ function registerIpc(): void {
       })
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
-      p.onData((data) => send('pty:data', req.sessionId, data))
+      endedAgents.delete(req.sessionId)
+      markTails.delete(req.sessionId)
+      p.onData((data) => {
+        // The agent's shell says it has ended: kept here until the agent is started again.
+        if (req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
+          const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
+          if (read.seen) {
+            endedAgents.add(req.sessionId)
+            markTails.delete(req.sessionId)
+          } else markTails.set(req.sessionId, read.tail)
+        }
+        send('pty:data', req.sessionId, data)
+      })
       if (req.vendor === 'codex' && req.findVendorSession) {
         watchCodexSession(
           req.sessionId,
@@ -660,6 +675,8 @@ function registerIpc(): void {
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
         statusSources.delete(req.sessionId)
+        endedAgents.delete(req.sessionId)
+        markTails.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
         lastAgentInfo.delete(req.sessionId)
         codexSessions.delete(req.sessionId)
@@ -710,11 +727,20 @@ function registerIpc(): void {
   })
 }
 
+/**
+ * Sessions whose agent has ended, its shell left open (see AGENT_ENDED_MARK), and the end of each
+ * agent's last output, where a mark may have been cut in two.
+ */
+const endedAgents = new Set<string>()
+const markTails = new Map<string, string>()
+
 /** Stops a session's process and forgets what was kept for it. */
 function killSession(sessionId: string): void {
   ptys.get(sessionId)?.kill()
   ptys.delete(sessionId)
   statusSources.delete(sessionId)
+  endedAgents.delete(sessionId)
+  markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
   codexSessions.delete(sessionId)
   releaseSession(sessionId)
@@ -906,11 +932,17 @@ app.whenReady().then(async () => {
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
     }, onStatusLine, (payload, caller) =>
-      handleCli(payload, caller, (id) => ptys.has(id), (id, sessionId, request) => {
-        if (!mainWindow || mainWindow.isDestroyed()) return false
-        send('cli:request', id, sessionId, request)
-        return true
-      }),
+      handleCli(
+        payload,
+        caller,
+        (id) => ptys.has(id),
+        (id, sessionId, request) => {
+          if (!mainWindow || mainWindow.isDestroyed()) return false
+          send('cli:request', id, sessionId, request)
+          return true
+        },
+        (id) => endedAgents.has(id),
+      ),
     )
     cliBinDir = installCli(app.getPath('userData'), process.platform)
     onApprovals({

@@ -257,9 +257,11 @@ try {
   mkdirSync(trustDir)
   await run(`oyakata session new --agent claude --cwd "${trustDir}" --name Asking --message "Should wait"`)
   await waitForText(/Started "Asking"/)
+  // Shown at once: a terminal fitted to its pane is redrawn by the system's console, which knows
+  // nothing of what the app wrote in it before.
+  await page.locator('.pane .tab', { hasText: 'Asking' }).click()
   await page.waitForTimeout(8000)
   check('a first message waits while the agent asks to trust its folder', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
-  await page.locator('.pane .tab', { hasText: 'Asking' }).click()
   check('and its terminal says it waits for the answer', await waitForText(/sends the first message once this is answered/), (await terminalText()).slice(-300))
   // Answered, and then typed in by the person: the session is theirs, the message is dropped.
   await page.locator('.pane .xterm').click()
@@ -280,9 +282,15 @@ try {
   await waitForText(/sends the first message once this is answered/)
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
+  const answered = await waitForText(/Trusted\./)
   const answeredDeadline = Date.now() + 20_000
   while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(300)
-  check('answered and left alone, the first message goes', receivedIn(trustDir2)().includes('Now it goes'), JSON.stringify(receivedIn(trustDir2)()))
+  const answeredStatus = await page.locator('.sidebar .session', { hasText: 'Answered' }).locator('.status').getAttribute('class').catch(() => '')
+  check(
+    'answered and left alone, the first message goes',
+    receivedIn(trustDir2)().includes('Now it goes'),
+    `${JSON.stringify(receivedIn(trustDir2)())} answered=${answered} status=${answeredStatus} ${JSON.stringify((await terminalText()).slice(-200))}`,
+  )
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // A folder that is not there is refused (and not counted).
   await run('oyakata session new --agent shell --cwd ./no-such-folder')
@@ -300,10 +308,15 @@ try {
   // there starts nothing looser than asking, though a person let the agent never ask.
   await page.locator('.sidebar .session', { hasText: 'Ended agent' }).click()
   check('the agent ends, and its shell stays', await waitForText(/codex stand-in done[\s\S]*>\s*$/), (await terminalText()).slice(-300))
-  await run('Write-Output ("ended=" + $env:OYAKATA_AGENT_ENDED)')
-  check('the shell is marked as the agent’s no longer', await waitForText(/ended=1/), (await terminalText()).slice(-300))
-  await run(`oyakata session new --agent codex --cwd "${helperDir}" --permission workspace-write`)
+  check('the mark it prints is not shown', !/agent-ended|52741/.test(await terminalText()), (await terminalText()).slice(-300))
+  // The app keeps it: what the shell sets or clears in itself changes nothing.
+  await run(`$env:OYAKATA_AGENT_ENDED = ''; oyakata session new --agent codex --cwd "${helperDir}" --permission workspace-write`)
   check('from there, nothing looser than asking starts', await waitForText(/cannot start a looser session/), (await terminalText()).slice(-300))
+  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await waitForText(/URL=http\S+?=END/)
+  const endedUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
+  const direct = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['session', 'new', '--agent', 'codex', '--cwd', helperDir, '--permission', 'workspace-write'] }).then((r) => r.json())
+  check('nor when the address is asked directly', direct.ok === false && /cannot start a looser session/.test(direct.message), JSON.stringify(direct))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

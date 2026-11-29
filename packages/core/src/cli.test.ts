@@ -14,6 +14,8 @@ import {
   parseCliArgs,
   parseState,
   sessionNewPermission,
+  readAgentEndedMark,
+  AGENT_ENDED_MARK,
   sessionNewRefusal,
   sessionPermissionLevel,
   setActiveWorkbench,
@@ -150,6 +152,11 @@ test('a session never starts one looser than itself', () => {
   assert.ok('permission' in down && down.permission === 'acceptEdits' && down.note?.includes('Bypass permissions'), JSON.stringify(down))
   const codex = sessionNewPermission(claude('manual'), { agent: 'codex' }, {})
   assert.ok('permission' in codex && codex.permission === 'read-only', JSON.stringify(codex))
+  // The shell's mark that the agent ended is seen, also when cut in two.
+  assert.equal(readAgentEndedMark('', `done\r\n${AGENT_ENDED_MARK}PS> `).seen, true)
+  const half = readAgentEndedMark('', `done${AGENT_ENDED_MARK.slice(0, 9)}`)
+  assert.deepEqual([half.seen, readAgentEndedMark(half.tail, `${AGENT_ENDED_MARK.slice(9)}PS> `).seen], [false, true])
+  assert.equal(readAgentEndedMark('', '\x1b]52741;agent\x07').seen, false)
   // Where the agent has ended (its shell), no more than asking first, nor than the agent might.
   assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', permission: 'acceptEdits', callerEnded: true }, {}))
   assert.deepEqual(sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', callerEnded: true }, {}), { permission: 'manual' })
