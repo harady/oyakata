@@ -99,7 +99,8 @@ export type FromHost =
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
   | { t: 'data'; id: string; pid: number; data: string }
-  | { t: 'exit'; id: string; pid: number; exitCode: number }
+  /** `error`: for a pipe that failed, the end of what it wrote to its error output. */
+  | { t: 'exit'; id: string; pid: number; exitCode: number; error?: string }
   /** What a terminal printed lately, for a client that takes it up (see `attach`). */
   | { t: 'replay'; id: string; pid: number; data: string }
   // What the agents report to the host's endpoint (see hookServer.ts), passed on as it comes. The

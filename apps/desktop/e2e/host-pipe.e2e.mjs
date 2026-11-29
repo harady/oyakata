@@ -125,6 +125,12 @@ try {
 
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
+
+  // One that fails says why, from the end of its error output.
+  const failing = ['-e', "process.stderr.write('x'.repeat(9000) + '\\nNot signed in\\n'); process.exit(3)"]
+  app.send({ t: 'spawn', rid: 3, id: 's_fails', kind: 'pipe', spawn: { file: process.execPath, args: failing, cwd: dataDir, env, cols: 0, rows: 0 } })
+  const failed = await app.until((m) => m.t === 'exit' && m.id === 's_fails', 'the failing one’s end')
+  check('a pipe that fails says why, from the end of its error output', failed?.exitCode === 3 && failed.error?.endsWith('Not signed in') && failed.error.length <= 4096, JSON.stringify(failed)?.slice(0, 200))
   app.send({ t: 'spawn', rid: 2, id: 's_chat', kind: 'pipe', spawn: { file: process.execPath, args: [agent], cwd: dataDir, env, cols: 0, rows: 0, statusSource: 'hooks' } })
   const spawned = await app.until((m) => m.t === 'spawned' && m.rid === 2, 'spawned')
   check('a pipe starts', spawned?.ok === true && spawned.pid > 0, JSON.stringify(spawned))

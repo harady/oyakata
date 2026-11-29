@@ -54,6 +54,8 @@ if (!token || !pipe || !dataDir) process.exit(2)
 /** The app has this long to come, and to say who it is once it has. */
 const FIRST_CLIENT_MS = 15_000
 const HELLO_MS = 5_000
+/** How much of a pipe's error output is kept, to tell why it ended. */
+const PIPE_ERROR_CHARS = 4096
 /** How long a session's `oyakata` command waits for the app's answer (its own wait is shorter). */
 const CLI_ANSWER_MS = 170_000
 
@@ -264,7 +266,8 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
  * such as `claude -p --input-format stream-json`). What it prints goes to the client as a
  * terminal's does, and is kept the same way. Its status comes from its agent's hooks, and from
  * the stream what the hooks leave out (the end of a turn, an interruption, a question).
- * What it writes to its error output is not passed on: it would cut into its lines.
+ * What it writes to its error output is not passed on as it comes (it would cut into its lines):
+ * the end of it is kept, and told with its end when it fails, to say why.
  */
 function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
   let child: ReturnType<typeof spawnChild>
@@ -272,7 +275,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
     child = spawnChild(spawn.file, spawn.args, {
       cwd: spawn.cwd,
       env: spawn.env,
-      stdio: ['pipe', 'pipe', 'ignore'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       // Elsewhere it leads a group of its own, so that ending it ends what it started (endTrees).
       detached: process.platform !== 'win32',
@@ -304,6 +307,11 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
     lastStatusLines.delete(id)
     terminals.set(id, r)
     const lines = new JsonLineSplitter()
+    let errors = ''
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (d: string) => {
+      errors = (errors + d).slice(-PIPE_ERROR_CHARS)
+    })
     child.stdin?.on('error', () => {})
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (data: string) => {
@@ -324,7 +332,8 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
         lastEvents.delete(id)
         lastStatusLines.delete(id)
       }
-      send({ t: 'exit', id, pid, exitCode: code ?? 1 })
+      const exitCode = code ?? 1
+      send({ t: 'exit', id, pid, exitCode, ...(exitCode !== 0 && errors.trim() ? { error: errors.trim() } : {}) })
       endIfAlone()
     })
     send({ t: 'spawned', rid, ok: true, pid })
