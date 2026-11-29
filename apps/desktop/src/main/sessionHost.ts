@@ -6,8 +6,12 @@
 // out as a `Terminal`, which works the same either way. If the host goes away, every terminal
 // it ran is reported ended (its session shows so, as when its process ends), and the next
 // terminal starts a new host.
+//
+// A host left running when the app went (it was asked to stay: see `leaveSessionHost`) is found
+// again when the app starts, from the note it keeps in the app's data folder, and its terminals
+// are taken up (`adoptTerminal`) rather than started again.
 
-import { spawn as spawnProcess, type ChildProcess } from 'node:child_process'
+import { spawn as spawnProcess, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
@@ -25,6 +29,7 @@ import {
   type FromHost,
   type HostInfo,
   type HostSpawn,
+  type HostTerminal,
   type ToHost,
 } from '../shared/hostProtocol'
 
@@ -40,6 +45,8 @@ export interface Terminal {
 
 /** How long the host has to start and answer before the terminals run in this process instead. */
 const HOST_START_MS = 10_000
+/** How long a host left running has to answer when the app comes back. */
+const HOST_FIND_MS = 3_000
 /** A terminal the host was asked for and never answered about. */
 const SPAWN_MS = 15_000
 
@@ -85,18 +92,76 @@ class HostedTerminal implements Terminal {
   }
 }
 
+/** The host's process: one this app started, or one it found running. */
+interface HostProcess {
+  readonly pid: number
+  running(): boolean
+  kill(): void
+  /** Resolves once it has ended, or after `ms`. */
+  ended(ms: number): Promise<void>
+}
+
+function startedProcess(child: ChildProcess): HostProcess {
+  return {
+    pid: child.pid ?? 0,
+    running: () => child.exitCode === null && child.signalCode === null,
+    kill: () => void child.kill(),
+    ended: (ms) =>
+      child.exitCode !== null || child.signalCode !== null
+        ? Promise.resolve()
+        : new Promise((done) => {
+            const timer = setTimeout(done, ms)
+            child.once('exit', () => {
+              clearTimeout(timer)
+              done()
+            })
+          }),
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function foundProcess(pid: number): HostProcess {
+  return {
+    pid,
+    running: () => alive(pid),
+    kill: () => {
+      try {
+        process.kill(pid)
+      } catch {
+        // Ended already.
+      }
+    },
+    ended: async (ms) => {
+      const until = Date.now() + ms
+      while (alive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
+    },
+  }
+}
+
 class HostConnection {
   private rest = ''
   private nextRid = 1
   private readonly asked = new Map<number, { id: string; done: (t: HostedTerminal | Error) => void; timer: ReturnType<typeof setTimeout> }>()
   /** Each terminal by its session and process. */
   private readonly running = new Map<string, HostedTerminal>()
+  /** The terminals the host ran before this app came, until each is taken up. */
+  readonly found = new Map<string, HostTerminal>()
   closed = false
 
   constructor(
     private readonly socket: Socket,
+    found: HostTerminal[],
     private readonly onClose: () => void,
   ) {
+    for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     socket.setEncoding('utf8')
     socket.on('data', (piece: string) => {
       const read = readMessages(this.rest, piece)
@@ -125,6 +190,18 @@ class HostConnection {
     })
   }
 
+  /** Takes up a terminal the host ran before this app came; what it printed lately comes first. */
+  adopt(id: string): { terminal: HostedTerminal; agentEnded: boolean } | null {
+    const t = this.found.get(id)
+    if (!t || this.closed) return null
+    this.found.delete(id)
+    const terminal = new HostedTerminal(this, id, t.pid)
+    this.running.set(`${id}\n${t.pid}`, terminal)
+    // Asked once its listeners are on (the reply comes back no sooner than the next turn).
+    queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
+    return { terminal, agentEnded: t.agentEnded === true }
+  }
+
   private handle(m: FromHost): void {
     if (!m || typeof m !== 'object') return
     switch (m.t) {
@@ -143,12 +220,14 @@ class HostConnection {
         return
       }
       case 'data':
+      case 'replay':
         this.running.get(`${m.id}\n${m.pid}`)?.data.emit(m.data)
         return
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
         const terminal = this.running.get(key)
         this.running.delete(key)
+        this.found.delete(m.id)
         terminal?.end(m.exitCode)
         return
       }
@@ -168,11 +247,27 @@ class HostConnection {
     this.asked.clear()
     for (const terminal of this.running.values()) terminal.end(-1)
     this.running.clear()
+    this.found.clear()
     this.onClose()
   }
 
   stop(): void {
     this.socket.destroy()
+  }
+
+  /** Sends a last message and closes the pipe once it has gone out (or after `ms`). */
+  leave(message: ToHost, ms: number): Promise<void> {
+    if (this.closed) return Promise.resolve()
+    return new Promise((done) => {
+      const timer = setTimeout(() => {
+        this.socket.destroy()
+        done()
+      }, ms)
+      this.socket.end(messageLine(message), () => {
+        clearTimeout(timer)
+        done()
+      })
+    })
   }
 }
 
@@ -193,10 +288,10 @@ let dataDir = ''
 let hostScript = ''
 let connecting: Promise<HostConnection | null> | null = null
 let connection: HostConnection | null = null
-/** The host's process, from the moment it is started. */
-let hostProcess: ChildProcess | null = null
-/** The host's process last started, kept after it is stopped, to wait for it to end. */
-let lastHost: ChildProcess | null = null
+/** The host's process, from the moment it is started (or found). */
+let hostProcess: HostProcess | null = null
+/** The host's process last started or found, kept after it is stopped, to wait for it to end. */
+let lastHost: HostProcess | null = null
 /** After the host could not be started, the terminals run in this process. */
 let hostUnavailable = false
 
@@ -208,6 +303,82 @@ export function initSessionHost(options: { dataDir: string; script: string }): v
   dataDir = options.dataDir
   hostScript = options.script
   if (process.env.OYAKATA_SESSION_HOST === '0') hostUnavailable = true
+}
+
+const infoFile = (): string => join(dataDir, HOST_INFO_FILE)
+
+/** Removes the host's note, if it is the one of the host with this process ID. */
+function removeNote(pid: number): void {
+  try {
+    const info = JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo>
+    if (info.pid === pid) rmSync(infoFile(), { force: true })
+  } catch {
+    // Not there, or not readable: nothing of its to remove.
+  }
+}
+
+/** Says hello on a socket to the host and resolves with its answer, or null. */
+function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
+  return new Promise((resolve) => {
+    let rest = ''
+    const timer = setTimeout(() => finish(null), ms)
+    const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
+      clearTimeout(timer)
+      socket.off('data', onData)
+      resolve(answer)
+    }
+    // The host says nothing more until it is asked, so nothing comes after its answer.
+    const onData = (piece: string) => {
+      const read = readMessages(rest, piece)
+      rest = read.rest
+      const answer = read.messages[0] as FromHost | undefined
+      if (!answer) return
+      finish(answer.t === 'hello' && answer.protocol === HOST_PROTOCOL ? answer : null)
+    }
+    socket.setEncoding('utf8')
+    socket.on('data', onData)
+    socket.on('error', () => finish(null))
+    socket.on('close', () => finish(null))
+    socket.on('connect', () => socket.write(messageLine({ t: 'hello', token, protocol: HOST_PROTOCOL })))
+  })
+}
+
+function connectionOn(socket: Socket, terminals: HostTerminal[]): HostConnection {
+  const c = new HostConnection(socket, terminals, () => {
+    if (connection === c) connection = null
+  })
+  return c
+}
+
+/**
+ * A host left running when the app last went, if there is one that answers. One that is there but
+ * does not answer as this app expects (another version's) is ended, with all its terminals: its
+ * sessions start again, resuming their conversations.
+ */
+async function findHost(): Promise<HostConnection | null> {
+  let info: Partial<HostInfo>
+  try {
+    info = JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo>
+  } catch {
+    return null
+  }
+  const pid = typeof info.pid === 'number' ? info.pid : 0
+  if (!pid || !alive(pid)) return null
+  const found = foundProcess(pid)
+  if (typeof info.pipe === 'string' && typeof info.token === 'string' && info.protocol === HOST_PROTOCOL) {
+    const socket = connect(info.pipe)
+    const answer = await greet(socket, info.token, HOST_FIND_MS)
+    if (answer && answer.pid === pid) {
+      hostProcess = found
+      lastHost = found
+      return connectionOn(socket, answer.terminals ?? [])
+    }
+    socket.destroy()
+  }
+  if (process.platform === 'win32') spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 10_000 })
+  else found.kill()
+  removeNote(pid)
+  return null
 }
 
 function startHost(): Promise<HostConnection | null> {
@@ -224,7 +395,7 @@ function startHost(): Promise<HostConnection | null> {
         console.warn('The session host could not be started; terminals run in the app.')
         hostUnavailable = true
         child.kill()
-        if (hostProcess === child) hostProcess = null
+        if (hostProcess === started) hostProcess = null
       }
       resolve(c)
     }
@@ -237,38 +408,25 @@ function startHost(): Promise<HostConnection | null> {
       windowsHide: true,
     })
     // Held at once, so an app that quits while the host starts stops it too.
-    hostProcess = child
-    lastHost = child
+    const started = startedProcess(child)
+    hostProcess = started
+    lastHost = started
     child.on('error', () => done(null))
     child.on('exit', () => done(null))
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (text: string) => {
       if (!text.includes('ready')) return
       const socket = connect(pipe)
-      socket.on('error', () => done(null))
-      let rest = ''
-      const hello = (piece: string) => {
-        const read = readMessages(rest, piece)
-        rest = read.rest
-        const answer = read.messages[0] as FromHost | undefined
-        if (!answer) return
-        socket.off('data', hello)
-        if (answer.t !== 'hello' || answer.protocol !== HOST_PROTOCOL) {
+      void greet(socket, token, HOST_START_MS).then((answer) => {
+        if (!answer) {
           socket.destroy()
           done(null)
           return
         }
-        // The host says nothing more until it is asked, so nothing came after its answer.
-        const c = new HostConnection(socket, () => {
-          if (connection === c) connection = null
-        })
         child.stdout?.destroy()
         child.unref()
-        done(c)
-      }
-      socket.setEncoding('utf8')
-      socket.on('data', hello)
-      socket.on('connect', () => socket.write(messageLine({ t: 'hello', token, protocol: HOST_PROTOCOL })))
+        done(connectionOn(socket, answer.terminals ?? []))
+      })
     })
   })
 }
@@ -276,7 +434,7 @@ function startHost(): Promise<HostConnection | null> {
 async function host(): Promise<HostConnection | null> {
   if (hostUnavailable) return null
   if (connection && !connection.closed) return connection
-  connecting ??= startHost().then((c) => {
+  connecting ??= (async () => (await findHost()) ?? (await startHost()))().then((c) => {
     connection = c
     connecting = null
     return c
@@ -284,9 +442,13 @@ async function host(): Promise<HostConnection | null> {
   return connecting
 }
 
-/** Starts the host now, so the first terminal need not wait for it. */
-export function prepareSessionHost(): void {
-  void host()
+/**
+ * Finds a host left running, or starts one, now, so the first terminal need not wait for it.
+ * Resolves with the sessions whose terminals a host left running has.
+ */
+export async function prepareSessionHost(): Promise<string[]> {
+  const c = await host()
+  return c ? [...c.found.keys()] : []
 }
 
 /** Starts a terminal: in the host, or in this process when the host cannot be started. */
@@ -295,9 +457,43 @@ export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Termi
   return c ? c.spawn(id, spawn) : inProcess(spawn)
 }
 
+/** Whether a host left running runs this session's terminal still, to be taken up. */
+export async function adoptable(id: string): Promise<boolean> {
+  const c = await host()
+  return !!c?.found.has(id)
+}
+
+/** Takes up the session's terminal a host left running runs, if it does. */
+export async function adoptTerminal(id: string): Promise<{ terminal: Terminal; agentEnded: boolean } | null> {
+  const c = await host()
+  return c?.adopt(id) ?? null
+}
+
+/** The sessions the app has: the terminals a host left running runs for any other end. */
+export async function keepOnlySessions(ids: string[]): Promise<void> {
+  const c = await host()
+  if (!c) return
+  const wanted = new Set(ids)
+  for (const id of [...c.found.keys()]) if (!wanted.has(id)) c.found.delete(id)
+  c.send({ t: 'keep-only', ids })
+}
+
 /** Whether the host's process is still there (asked to stop, it takes a moment to end). */
 export function sessionHostRunning(): boolean {
-  return !!lastHost && lastHost.exitCode === null && lastHost.signalCode === null
+  return !!lastHost && lastHost.running()
+}
+
+/**
+ * The app goes and leaves the host running, its terminals with it, for `forMs` (null: while any
+ * runs), to be found again when the app starts. Resolves once the host has been told.
+ */
+export function leaveSessionHost(forMs: number | null): Promise<void> {
+  const c = connection && !connection.closed ? connection : null
+  connection = null
+  hostProcess = null
+  lastHost = null
+  hostUnavailable = true
+  return c ? c.leave({ t: 'keep', forMs }, 2000) : Promise.resolve()
 }
 
 /**
@@ -307,39 +503,21 @@ export function sessionHostRunning(): boolean {
  * or has not connected yet, is ended outright after `ms` (or at once). Its note goes too.
  */
 export function stopSessionHostAndWait(ms: number): Promise<void> {
-  const child = hostProcess ?? lastHost
+  const proc = hostProcess ?? lastHost
   const asked = connection && !connection.closed ? connection : null
   connection = null
   hostProcess = null
   // Whatever was still starting is not used after this.
   hostUnavailable = true
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
+  if (!proc || !proc.running()) {
     asked?.stop()
     return Promise.resolve()
   }
-  const removeNote = () => {
-    try {
-      const file = join(dataDir, HOST_INFO_FILE)
-      const info = JSON.parse(readFileSync(file, 'utf8')) as Partial<HostInfo>
-      if (info.pid === child.pid) rmSync(file, { force: true })
-    } catch {
-      // Not there, or not readable: nothing of its to remove.
-    }
-  }
   if (asked) asked.send({ t: 'stop' })
-  else child.kill()
-  return new Promise((done) => {
-    const timer = setTimeout(() => {
-      child.kill()
-      asked?.stop()
-      removeNote()
-      done()
-    }, asked ? ms : Math.min(ms, 2000))
-    child.once('exit', () => {
-      clearTimeout(timer)
-      asked?.stop()
-      removeNote()
-      done()
-    })
+  else proc.kill()
+  return proc.ended(asked ? ms : Math.min(ms, 2000)).then(() => {
+    if (proc.running()) proc.kill()
+    asked?.stop()
+    removeNote(proc.pid)
   })
 }

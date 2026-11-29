@@ -433,6 +433,16 @@ async function start(session: Session, e: Entry): Promise<void> {
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
   if (infos.has(session.id)) setInfo(session.id, undefined)
+  // Running still in the session host the app left running when it last went: taken up as it
+  // runs, drawn again from what it printed lately, not started again.
+  if (await window.oyakata.adoptable(session.id)) {
+    const res = await window.oyakata.spawn({ sessionId: session.id, vendor: session.vendor, cwd: session.cwd, command: '', cols: e.term.cols, rows: e.term.rows, adopt: true })
+    if (res.ok) {
+      e.statusSource = res.statusSource
+      refusedForFolder.delete(session.id)
+      return
+    }
+  }
   // Started no looser than chosen: what it really starts with becomes its options (and its chip).
   const options = startLaunchOptions(session)
   if (!sameLaunchOptions(options, session.launch)) for (const l of startOptionsListeners) l(session.id, options)

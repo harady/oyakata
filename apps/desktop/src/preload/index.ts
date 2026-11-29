@@ -99,6 +99,8 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('approval:cleared', handler)
   },
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
+  adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
+  keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),

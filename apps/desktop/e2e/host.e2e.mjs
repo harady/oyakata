@@ -2,7 +2,8 @@
 // (src/host/index.ts), which says where it is in the data folder, goes when the app goes, and,
 // if it stops, takes its terminals with it (they show as ended) and is started again for the
 // next one; and when the app's main process is killed outright, the host and its terminals go
-// too. Drives a build of the app with Playwright.
+// too. Left running when the app goes (as tests ask for now), it is found again by the app started
+// again, which takes its terminals up as they run. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/host.e2e.mjs
 //
@@ -81,7 +82,7 @@ try {
     await page.keyboard.press('Enter')
   }
 
-  check('the host says where it is, in the data folder', await until(() => hostInfo()?.pid > 0), JSON.stringify(hostInfo()))
+  check('the host says where it is, in the data folder', await until(() => hostInfo()?.pid > 0), String(hostInfo()?.pid))
   firstHost = hostInfo()?.pid
   check('and runs', !!firstHost && alive(firstHost))
 
@@ -104,7 +105,7 @@ try {
 
   // The next session starts a new host.
   await page.locator('.pane .tab', { hasText: 'Two' }).click()
-  check('the next session starts a new host', await until(() => hostInfo()?.pid > 0 && hostInfo().pid !== firstHost), JSON.stringify(hostInfo()))
+  check('the next session starts a new host', await until(() => hostInfo()?.pid > 0 && hostInfo().pid !== firstHost), String(hostInfo()?.pid))
   secondHost = hostInfo()?.pid
   await waitForText(/\S/)
   await page.waitForTimeout(1500)
@@ -229,6 +230,107 @@ try {
   }
   await sleep(800)
   rmSync(crashData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+// Left running when the app goes (OYAKATA_KEEP_SESSIONS=1), the host is found again by the app
+// started again, which takes its terminals up as they run: the same shell, what it printed drawn
+// again, what was set in it kept. A terminal of a session the app has no more ends.
+const keptData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(join(keptData, 'work'))
+const keptState = (ids) => ({
+  version: 2,
+  chosenPermissions: true,
+  sessions: ids.map((id, i) => ({ id, vendor: 'shell', cwd: join(keptData, 'work'), title: id, createdAt: i })),
+  workbenches: [
+    {
+      id: 'wb_main',
+      name: 'Main',
+      layout:
+        ids.length === 1
+          ? { kind: 'pane', id: 'p_0', sessionId: ids[0] }
+          : { kind: 'split', id: 'sp', direction: 'row', sizes: ids.map(() => 1), children: ids.map((id, i) => ({ kind: 'pane', id: `p_${i}`, sessionId: id })) },
+    },
+  ],
+  activeWorkbenchId: 'wb_main',
+})
+writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept', 's_gone'])))
+const keptInfo = () => {
+  try {
+    return JSON.parse(readFileSync(join(keptData, 'session-host.json'), 'utf8')).pid
+  } catch {
+    return 0
+  }
+}
+const inPane = (page, n) => ({
+  text: () => page.evaluate((i) => document.querySelectorAll('.pane .xterm-rows')[i]?.textContent ?? '', n),
+  run: async (command) => {
+    await page.locator('.pane .xterm').nth(n).click()
+    await page.keyboard.type(command)
+    await page.keyboard.press('Enter')
+  },
+})
+const selfLine = process.platform === 'win32' ? (tag) => `Write-Output ("${tag}=" + $PID + "=END")` : (tag) => `echo "${tag}=$$=END"`
+let keptHost = 0
+let keptShell = 0
+let goneShell = 0
+{
+  const first = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: keptData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
+  try {
+    const page = await first.firstWindow({ timeout: 20_000 })
+    await page.locator('.pane .xterm').nth(1).waitFor({ timeout: 20_000 })
+    const kept = inPane(page, 0)
+    const gone = inPane(page, 1)
+    await until(async () => /\S/.test(await kept.text()) && /\S/.test(await gone.text()))
+    await page.waitForTimeout(1500)
+    await kept.run(process.platform === 'win32' ? "$kept = 'kept-7'; " + selfLine('SELF') : 'kept=kept-7; ' + selfLine('SELF'))
+    await until(async () => (keptShell = Number(/SELF=(\d+)=END/.exec(await kept.text())?.[1] ?? 0)) > 0)
+    await gone.run(selfLine('GONE'))
+    await until(async () => (goneShell = Number(/GONE=(\d+)=END/.exec(await gone.text())?.[1] ?? 0)) > 0)
+    keptHost = keptInfo()
+  } finally {
+    // The host, started by the app, holds what the app was given for its output (a child holds
+    // its parent's handles on Windows), so Playwright, which waits for that to close, would wait
+    // for as long as the host runs: the app is let go once its own process has ended.
+    const mainProcess =
+      process.platform === 'win32'
+        ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${keptHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
+        : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(keptHost)], { encoding: 'utf8' }).stdout.trim())
+    void first.close().catch(() => {})
+    await until(() => !alive(mainProcess), 15_000)
+    await sleep(1000)
+  }
+  check(
+    'asked to, the host and its terminals stay when the app goes',
+    keptHost > 0 && alive(keptHost) && alive(keptShell) && alive(goneShell),
+    `host ${keptHost} (${alive(keptHost)}) shells ${keptShell} (${alive(keptShell)}) ${goneShell} (${alive(goneShell)})`,
+  )
+}
+// One session is no more when the app starts again.
+writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])))
+{
+  const again = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: keptData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+  try {
+    const page = await again.firstWindow({ timeout: 20_000 })
+    await page.locator('.pane .xterm').first().waitFor({ timeout: 20_000 })
+    const kept = inPane(page, 0)
+    check('the app started again finds the host it left', await until(() => keptInfo() === keptHost), `${keptInfo()} ${keptHost}`)
+    check('and draws the terminal again from what it printed', await until(async () => new RegExp(`SELF=${keptShell}=END`).test(await kept.text())), (await kept.text()).slice(-200))
+    await page.waitForTimeout(1000)
+    await kept.run(process.platform === 'win32' ? 'Write-Output ("AGAIN=" + $PID + " " + $kept + "=END")' : 'echo "AGAIN=$$ $kept=END"')
+    check('the same shell runs on, what was set in it kept', await until(async () => new RegExp(`AGAIN=${keptShell} kept-7=END`).test(await kept.text())), (await kept.text()).slice(-200))
+    check('the terminal of a session the app has no more ends', await until(() => !alive(goneShell), 10_000), String(goneShell))
+  } finally {
+    await again.close()
+  }
+  check('quit as usual, the host and its terminals go', await until(() => !alive(keptHost) && !alive(keptShell), 10_000), `host ${keptHost} (${alive(keptHost)}) shell ${keptShell} (${alive(keptShell)})`)
+  for (const pid of [keptHost, keptShell, goneShell]) {
+    if (pid && alive(pid)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+      else process.kill(pid, 'SIGKILL')
+    }
+  }
+  await sleep(800)
+  rmSync(keptData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
