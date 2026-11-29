@@ -67,8 +67,14 @@ writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_long', vendor: 'claude', cwd: work, title: 'Long', createdAt: 1, vendorSessionId: ID, view: 'chat' }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_long' } }],
+    sessions: [
+      { id: 's_long', vendor: 'claude', cwd: work, title: 'Long', createdAt: 1, vendorSessionId: ID, view: 'chat' },
+      { id: 's_other', vendor: 'shell', cwd: work, title: 'Other', createdAt: 2 },
+    ],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_long' } },
+      { id: 'wb_other', name: 'Elsewhere', layout: { kind: 'pane', id: 'p_other', sessionId: 's_other' } },
+    ],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${fake}'` } },
   }),
@@ -255,6 +261,40 @@ With a second paragraph about it.` }] } })
   check('read above meanwhile', !(await atEnd()))
   await yes.click()
   check('answering it brings the view back to the latest', await until(page, atEnd))
+
+  // To another workbench and back, again and again: the view stays where it was read, and at
+  // the end when it was there.
+  const fromEnd = () => page.evaluate(() => {
+    const el = document.querySelector('.chat-list')
+    return el ? Math.round(el.scrollHeight - el.scrollTop - el.clientHeight) : null
+  })
+  const roundTrip = async () => {
+    await page.locator('.workbench-list .workbench', { hasText: 'Elsewhere' }).click()
+    await page.waitForTimeout(400)
+    await page.locator('.workbench-list .workbench', { hasText: 'Main' }).click()
+    await page.locator('.chat-list').waitFor()
+    await page.waitForTimeout(600)
+  }
+  await scroll(-700)
+  await page.waitForTimeout(300)
+  const readAt = await topBlock()
+  for (let i = 0; i < 5; i++) await roundTrip()
+  const backAt = await topBlock()
+  check('to another workbench and back five times, the view stays where it was read', backAt?.text === readAt?.text && Math.abs(backAt.top - readAt.top) <= 2, `${JSON.stringify(readAt)} → ${JSON.stringify(backAt)}`)
+  check('with the button to the latest still there', await button.isVisible())
+  await button.click()
+  await until(page, atEnd)
+  await roundTrip()
+  check('and at the end when it was there', await until(page, atEnd), String(await fromEnd()))
+
+  // At the end, a block that grows after it is drawn (a picture loading, a row opened) keeps the
+  // view at the end.
+  await page.evaluate(() => {
+    const blocks = document.querySelector('.chat-list').children
+    const last = blocks[blocks.length - 1]
+    last.style.paddingBottom = '400px'
+  })
+  check('a block growing at the end keeps the view at the end', await until(page, atEnd), String(await fromEnd()))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
