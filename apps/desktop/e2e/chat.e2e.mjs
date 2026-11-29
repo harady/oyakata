@@ -735,6 +735,7 @@ try {
   const got = chat.getByText(/^Echo: .*attachments[\\/]pasted-.*\.png.*What is in this picture\?$/)
   const reachedImage = await got.waitFor({ timeout: 15_000 }).then(() => true, () => false)
   check('the image goes to the agent by its saved path, before the text', reachedImage, (await chat.locator('.md p').allInnerTexts()).slice(-2).join(' | '))
+  check('and only the one left in the box', reachedImage && ((await got.innerText()).match(/pasted-/g) ?? []).length === 1, reachedImage ? await got.innerText() : '')
   check('the box is empty again', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
   check('and the queued card goes once the conversation shows the message', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
@@ -782,6 +783,91 @@ try {
   await page.waitForTimeout(4000)
   const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
   check('an agent that had finished is not asked again', asks === 1, String(asks))
+
+  // The New session page takes files too: dropped on the page or pasted into its box, shown
+  // as in the chat, and given to the agent with the first message.
+  const draft = page.locator('.new-page')
+  const openDraft = async () => {
+    await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+    await draft.waitFor()
+    await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+  }
+  const dropOnDraft = () =>
+    page.evaluate((b64) => {
+      const drop = new DataTransfer()
+      drop.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'first.png', { type: 'image/png' }))
+      const target = document.querySelector('.new-page .new-scroll')
+      target.dispatchEvent(new DragEvent('dragover', { dataTransfer: drop, bubbles: true, cancelable: true }))
+      target.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }))
+    }, PNG)
+  const pasteOnDraft = () =>
+    page.evaluate((b64) => {
+      const paste = new DataTransfer()
+      paste.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], '', { type: 'image/png' }))
+      document.querySelector('.new-page textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: paste, bubbles: true, cancelable: true }))
+    }, PNG)
+  // What the stand-in agent printed it got, in the terminal shown: each "got:" up to its line's end.
+  const gotLines = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
+        .map((r) => r.textContent)
+        .join('\n')
+        .split('got: ')
+        .slice(1)
+        .map((s) => s.split('\n')[0]),
+    )
+
+  // A shell takes no files, and says so.
+  await openDraft()
+  await draft.getByRole('radio', { name: /Shell/ }).click()
+  await dropOnDraft()
+  const shellNote = draft.locator('.composer-note', { hasText: 'Files cannot be attached to a shell.' })
+  check('a shell refuses dropped files, and says so', (await shellNote.waitFor({ timeout: 3_000 }).then(() => true, () => false)) && (await draft.locator('.composer-attachments').count()) === 0)
+  await draft.getByRole('radio', { name: /Claude Code/ }).click()
+  check('and the note goes with another agent', (await shellNote.count()) === 0)
+  await page.locator('.pane', { has: draft }).getByRole('button', { name: 'Cancel' }).click()
+
+  await openDraft()
+  await dropOnDraft()
+  await pasteOnDraft()
+  const draftThumbs = draft.locator('.composer-attachments .attachment')
+  const bothShown = await page
+    .waitForFunction(() => document.querySelectorAll('.new-page .composer-attachments .attachment img').length === 2, null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  check('on the New session page, a dropped and a pasted image show as small pictures', bothShown)
+  await shot('chat-23-new-session-attachments.png')
+  await draftThumbs.nth(1).getByRole('button').click()
+  check('× takes one out', (await draftThumbs.count()) === 1)
+  await draft.getByRole('textbox').fill('Look at this')
+  await draft.getByRole('button', { name: /Start chat/ }).click()
+  // The stand-in agent prints what it got; a new session's chat waits for the agent to name its
+  // conversation, which the stand-in does not, so its terminal is read.
+  await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
+  await showAs('Terminal')
+  const firstWithImage = await page
+    .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })
+    .then(() => true, () => false)
+  check('the image goes to the agent with the first message, by its path', firstWithImage)
+  const firstGot = (await gotLines()).find((l) => l.includes('Look at this')) ?? ''
+  check('and only the one left on the page', (firstGot.match(/pasted-/g) ?? []).length === 1, firstGot)
+
+  // Started in the terminal with a file and no words, and right after pasting it, while it
+  // is still being saved: it starts once the file is in, and the agent gets the file alone.
+  await openDraft()
+  await pasteOnDraft()
+  await draft.getByRole('textbox').press('Control+Enter')
+  await page.locator('.pane .tab.on', { hasText: 'New session' }).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
+  const alone = await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
+          .map((r) => r.textContent)
+          .some((t) => /got: .*attachments[\\/]pasted-[^ ]*\.png\s*$/.test(t)),
+      null,
+      { timeout: 30_000 },
+    )
+    .then(() => true, () => false)
+  check('a file alone, pasted and started in the terminal at once, still reaches the agent', alone, JSON.stringify(await gotLines()))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
