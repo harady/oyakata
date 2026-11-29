@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { questionsOf } from './dialogs.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -116,14 +117,8 @@ const launch = () =>
   })
 let app = await launch()
 let page = await app.firstWindow()
-// Questions the app asks (confirm), answered yes and kept to check their words.
-const dialogs = []
-const answerDialogs = (p) =>
-  p.on('dialog', (d) => {
-    dialogs.push(d.message())
-    void d.accept()
-  })
-answerDialogs(page)
+// Questions the app asks (confirm), answered yes in the page and kept to check their words.
+const questions = questionsOf(() => page)
 const workingSessions = () => {
   try {
     return JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
@@ -248,17 +243,16 @@ try {
   await tab('Other work').click()
   cue('s_other', 'busy')
   check('a working session is noted as working', await until(page, async () => workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
-  dialogs.length = 0
+  await questions.clear()
   menu = await openMenu('Other work')
   await menu.locator('.menu-item', { hasText: 'Archive' }).click()
-  check('archiving it asks first', await until(page, async () => dialogs.some((m) => m.includes('is working'))), dialogs.join(' | '))
+  check('archiving it asks first', await until(page, async () => (await questions.asked()).some((m) => m.includes('is working'))), (await questions.asked()).join(' | '))
   check('archived, it is no longer noted as working', await until(page, async () => sessionOf('s_other').archived === true && !workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
   // A real restart: closed and started again on the same data.
   await page.waitForTimeout(800)
   await app.close()
   app = await launch()
   page = await app.firstWindow()
-  answerDialogs(page)
   await page.waitForSelector('.pane')
   // The archive group remembers whether it was open.
   await page.locator('.project.archived').waitFor({ timeout: 5000 })

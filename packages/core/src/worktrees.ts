@@ -5,8 +5,10 @@
 // The worktree goes in the same place, and gets the same kind of name and
 // branch, as the Claude Code CLI's own (`claude --worktree`):
 // `<repository>/.claude/worktrees/<name>`, on the branch `worktree-<name>`.
-// The git work itself is the main process's; this is what it is named and
-// how a session keeps it.
+// A session can also start in a worktree that is there already (made with
+// git or by another tool, or another session's); that one is never deleted
+// with the session. The git work itself is the main process's; this is what
+// it is named and how a session keeps it.
 
 import type { Session } from './index.ts'
 
@@ -19,8 +21,10 @@ export interface SessionWorktree {
   root: string
   /** The worktree's own folder (the session runs in it, or in a folder of it). */
   path: string
-  /** The branch made for it. */
+  /** Its branch: the one made for it, or the one it was on; '' when on none (a detached HEAD). */
   branch: string
+  /** It was there already, not made for this session: the session never deletes it. */
+  existing?: true
 }
 
 // Three words for a name, as `claude --worktree` names one it is not given a name for.
@@ -60,11 +64,15 @@ export function isWorktreeName(name: string): boolean {
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { root, path, branch } = raw as { root?: unknown; path?: unknown; branch?: unknown }
+  const { root, path, branch, existing } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown }
   const folder = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/[\0\r\n]/.test(v)
   if (!folder(root) || !folder(path)) return undefined
-  if (typeof branch !== 'string' || !/^[\w./-]{1,200}$/.test(branch)) return undefined
-  return { root, path, branch }
+  // A branch the app made (and may delete) has a plain name. An existing worktree's is only shown:
+  // any name git allows, or none.
+  if (typeof branch !== 'string') return undefined
+  const named = existing === true ? branch.length <= 200 && !/[\u0000-\u001f]/.test(branch) : /^[\w./-]{1,200}$/.test(branch)
+  if (!named) return undefined
+  return existing === true ? { root, path, branch, existing: true } : { root, path, branch }
 }
 
 /**
@@ -85,16 +93,27 @@ export function isFolderIn(folder: string, parent: string): boolean {
 
 /**
  * The worktree that removing `session` deletes with it: the one made for it, unless another
- * session (handed off from it, or started in its folder) still works in it. Null when none.
+ * session (handed off from it, or started in its folder) still works in it. Null when none,
+ * and for a worktree that was there already.
  */
 export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>): SessionWorktree | null {
   const tree = session.worktree
-  if (!tree) return null
+  if (!tree || tree.existing) return null
   const shared = sessions.some((s) => s.id !== session.id && isFolderIn(s.cwd, tree.path))
   return shared ? null : tree
 }
 
-/** The folder a session belongs to as a project: its repository for one in a worktree, else its own. */
+/**
+ * The folder a session belongs to as a project: for one in a worktree, the same folder in the
+ * repository's main folder (its root, or the folder of it the session is in), so it is listed
+ * with the sessions there; else its own.
+ */
 export function projectFolder(session: Pick<Session, 'cwd' | 'worktree'>): string {
-  return session.worktree?.root ?? session.cwd
+  const tree = session.worktree
+  if (!tree) return session.cwd
+  if (!isFolderIn(session.cwd, tree.path)) return tree.root
+  const inside = session.cwd.slice(tree.path.replace(/[\\/]+$/, '').length).replace(/^[\\/]+|[\\/]+$/g, '')
+  if (!inside) return tree.root
+  const sep = tree.root.includes('\\') ? '\\' : '/'
+  return `${tree.root.replace(/[\\/]+$/, '')}${sep}${inside.replace(/[\\/]+/g, sep)}`
 }

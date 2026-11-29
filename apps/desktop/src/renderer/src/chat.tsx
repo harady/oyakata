@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -34,6 +34,7 @@ import {
   type ChatToolRun,
   type ToolKind,
   reduceChat,
+  steeredIn,
   unshownMessages,
   vendorById,
   type ApprovalRequest,
@@ -49,6 +50,8 @@ import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
 import { fileExists, openFile } from './files'
+import { Diagram } from './diagram'
+import { recordSteer, useSteerTimes } from './steers'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
@@ -147,7 +150,8 @@ function CodeBlock(props: { children?: ReactNode }) {
           </div>
         )
       )}
-      <pre>{props.children}</pre>
+      {/* A diagram's code is drawn as the diagram; the copy button above still copies the code. */}
+      {language === 'mermaid' && text ? <Diagram code={text} fallback={<pre>{props.children}</pre>} /> : <pre>{props.children}</pre>}
     </div>
   )
 }
@@ -308,6 +312,9 @@ function ToolRow(props: { tool: ChatTool }) {
 /** The session's folder, so the chat can show and open the files it names. */
 const ChatFolder = createContext('')
 
+/** The user's messages Send now brought into a turn, marked as such. */
+const SentNow = createContext<ReadonlySet<string>>(new Set())
+
 /** A path as short as it can be: from the session's folder when it is inside it. */
 function shortPath(path: string, folder: string): string {
   const norm = (p: string) => p.replace(/\\/g, '/')
@@ -325,18 +332,136 @@ function LineCounts(props: { added: number; removed: number }) {
   )
 }
 
-/** Changed lines, marked as added (+), removed (−) or kept. */
+// How diffs are shown, the same for every diff and kept for this viewer: line numbers and wrapping.
+interface DiffPrefs {
+  numbers: boolean
+  wrap: boolean
+}
+const DIFF_PREFS_KEY = 'oyakata.diffView'
+let diffPrefs: DiffPrefs = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DIFF_PREFS_KEY) ?? '{}') as Partial<DiffPrefs>
+    return { numbers: saved.numbers !== false, wrap: saved.wrap !== false }
+  } catch {
+    return { numbers: true, wrap: true }
+  }
+})()
+const diffPrefListeners = new Set<() => void>()
+function setDiffPrefs(next: DiffPrefs): void {
+  diffPrefs = next
+  try {
+    localStorage.setItem(DIFF_PREFS_KEY, JSON.stringify(next))
+  } catch {
+    // Kept for this window only.
+  }
+  for (const l of diffPrefListeners) l()
+}
+function useDiffPrefs(): DiffPrefs {
+  return useSyncExternalStore(
+    (l) => {
+      diffPrefListeners.add(l)
+      return () => diffPrefListeners.delete(l)
+    },
+    () => diffPrefs,
+  )
+}
+
+/** Where each change (a run of added and removed lines) starts, and the line after it ends. */
+function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[] {
+  const runs: { start: number; end: number }[] = []
+  lines.forEach((l, i) => {
+    const changed = l.kind === 'add' || l.kind === 'del'
+    const last = runs[runs.length - 1]
+    if (changed && last && last.end === i) last.end = i + 1
+    else if (changed) runs.push({ start: i, end: i + 1 })
+  })
+  return runs
+}
+
+/**
+ * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
+ * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
+ * and turns line numbers and wrapping on and off.
+ */
 function DiffView(props: { lines: readonly DiffLine[] }) {
+  const prefs = useDiffPrefs()
+  const ref = useRef<HTMLPreElement>(null)
+  const [chosen, setAt] = useState(-1)
+  const runs = changeRuns(props.lines)
+  // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
+  const at = chosen < runs.length ? chosen : -1
+  const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
+  const numbers = known && prefs.numbers
   if (!props.lines.length) return null
+  const go = (step: 1 | -1) => {
+    if (!runs.length) return
+    const next = at < 0 ? (step > 0 ? 0 : runs.length - 1) : (at + step + runs.length) % runs.length
+    setAt(next)
+    const pre = ref.current
+    const line = pre?.children[runs[next]!.start] as HTMLElement | undefined
+    // The diff is the lines' offset parent (position: relative), so offsetTop is from its top.
+    if (pre && line) pre.scrollTop = line.offsetTop - 6
+  }
+  const current = at >= 0 ? runs[at] : undefined
   return (
-    <pre className="diff">
-      {props.lines.map((l, i) => (
-        <span key={i} className={`diff-line ${l.kind}`}>
-          {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
-          {'\n'}
-        </span>
-      ))}
-    </pre>
+    <div className="diff-box">
+      <div className="diff-tools" role="toolbar" aria-label={t('Diff')}>
+        {runs.length > 0 && (
+          <span className="diff-count" aria-live="polite">
+            {at >= 0 ? t('{n} of {total}', { n: at + 1, total: runs.length }) : t(runs.length === 1 ? '1 change' : '{n} changes', { n: runs.length })}
+          </span>
+        )}
+        <button className="mini" disabled={runs.length === 0} title={t('Previous change (Shift+F7)')} aria-label={t('Previous change')} onClick={() => go(-1)}>
+          ↑
+        </button>
+        <button className="mini" disabled={runs.length === 0} title={t('Next change (F7)')} aria-label={t('Next change')} onClick={() => go(1)}>
+          ↓
+        </button>
+        <button
+          className="mini"
+          aria-pressed={numbers}
+          disabled={!known}
+          aria-label={t('Line numbers')}
+          title={known ? t('Line numbers') : t('Line numbers are not known for this change')}
+          onClick={() => setDiffPrefs({ ...prefs, numbers: !prefs.numbers })}
+        >
+          #
+        </button>
+        <button className="mini" aria-pressed={prefs.wrap} title={t('Wrap long lines')} aria-label={t('Wrap long lines')} onClick={() => setDiffPrefs({ ...prefs, wrap: !prefs.wrap })}>
+          ↩
+        </button>
+      </div>
+      <pre
+        ref={ref}
+        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''}`}
+        tabIndex={0}
+        aria-label={t('Changes')}
+        onKeyDown={(e) => {
+          if (e.key !== 'F7') return
+          e.preventDefault()
+          go(e.shiftKey ? -1 : 1)
+        }}
+      >
+        {props.lines.map((l, i) =>
+          l.kind === 'gap' ? (
+            <span key={i} className="diff-line gap">
+              {'⋯\n'}
+            </span>
+          ) : (
+            <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {numbers && (
+                <>
+                  <span className="diff-no">{l.oldNo ?? ''}</span>
+                  <span className="diff-no">{l.newNo ?? ''}</span>
+                </>
+              )}
+              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
+              {'\n'}
+            </span>
+          ),
+        )}
+      </pre>
+    </div>
   )
 }
 
@@ -481,10 +606,12 @@ function PastedText(props: { text: string }) {
 
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
+  const sentNow = useContext(SentNow)
   switch (item.kind) {
     case 'user':
       return (
-        <div className="chat-user">
+        <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`}>
+          {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
           {item.images.length > 0 && (
             <div className="chat-images">
               {item.images.map((src, i) => (
@@ -666,6 +793,11 @@ const STEER_AFTER_MS = 1500
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
   const { items, loaded } = useConversation(session)
+  // Interruptions the app caused with Send now are not shown; the messages they brought in
+  // are marked as sent now. The user's own Esc still shows as an interruption.
+  const steerTimes = useSteerTimes(session.id)
+  const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
+  const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
   const listRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -716,6 +848,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   return (
     <ChatFolder.Provider value={session.cwd}>
+    <SentNow.Provider value={steered.messages}>
     <div
       ref={chatRef}
       className={`chat${dropping ? ' dropping' : ''}`}
@@ -736,7 +869,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         {items.length === 0 ? (
           <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
-          foldFinishedTurns(groupToolRuns(items), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
+          foldFinishedTurns(groupToolRuns(shownItems), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
       </div>
       <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
@@ -761,6 +894,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         addQuote={addQuote}
       />
     </div>
+    </SentNow.Provider>
     </ChatFolder.Provider>
   )
 }
@@ -852,6 +986,8 @@ function Composer(props: {
   const canSend = hasMessage && !choosing
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
+  // When steering last started, so a quick second press does not steer twice.
+  const steeringSince = useRef(0)
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   useEffect(() => {
@@ -896,9 +1032,20 @@ function Composer(props: {
   // step with nothing to take in, and the message would wait for the turn after all. Steering
   // waits until a fresh message has had time to arrive.
   const steer = () => {
+    // One press for a quick second click: a second Esc would stop the turn the first brought in.
+    if (Date.now() - steeringSince.current < STEER_AFTER_MS) return
+    steeringSince.current = Date.now()
+    const press = () => {
+      // Pressed late (the message had to arrive first): only while the agent still works. If the
+      // turn ended meanwhile, the agent takes the message in its next turn, and an Esc would stop that.
+      if (terminals.statusOf(session.id) !== 'working') return
+      // The time is noted, so the interruption this causes shows as the message sent now.
+      recordSteer(session.id)
+      terminals.sendEscape(session.id)
+    }
     const wait = lastSentAt.current + STEER_AFTER_MS - Date.now()
-    if (wait > 0) setTimeout(() => terminals.sendEscape(session.id), wait)
-    else terminals.sendEscape(session.id)
+    if (wait > 0) setTimeout(press, wait)
+    else press()
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return

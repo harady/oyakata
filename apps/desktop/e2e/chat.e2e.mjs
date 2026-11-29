@@ -114,9 +114,13 @@ process.stdin.setEncoding('utf8')
 let busyTimer = null
 function endBusy(how) {
   clearTimeout(busyTimer)
+  // Esc stops the turn, which Claude Code records as interrupted, with the time.
+  if (how === 'Steered in') {
+    appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'i' + ++n, timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }) + '\\n')
+  }
   for (const q of held) {
     const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
-    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, isSidechain: false, attachment }) + '\\n')
+    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, timestamp: new Date().toISOString(), isSidechain: false, attachment }) + '\\n')
   }
   say(how + ': ' + held.join(', '))
   held = []
@@ -229,7 +233,7 @@ process.stdin.on('data', (d) => {
       line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-read-' + (n - 1), content: '# Readme' }] } })
       // An edit of a file that is not there, so Open is checked without opening anything.
       line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-edit-' + n, name: 'Edit', input: { file_path: join(process.cwd(), 'docs', 'e2e-missing.md'), old_string: 'old line', new_string: 'new line\\nsecond line' } }] } })
-      line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-edit-' + (n - 1), content: 'The file has been updated.' }] } })
+      line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-edit-' + (n - 1), content: 'The file has been updated.' }] }, toolUseResult: { structuredPatch: [{ oldStart: 12, oldLines: 2, newStart: 12, newLines: 2, lines: [' keep', '-old line', '+new line'] }, { oldStart: 40, oldLines: 25, newStart: 40, newLines: 26, lines: [...Array.from({ length: 25 }, (_, i) => ' context ' + i), '+second line'] }] } })
       say('Looked at the readme; now the tests.')
       line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-run-' + n, name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } })
       line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-run-' + (n - 1), content: 'all passed' }] } })
@@ -268,6 +272,17 @@ process.stdin.on('data', (d) => {
     if (text === '/pick-color') {
       selector = 'menu'
       process.stdout.write('\\r\\n Pick a color\\r\\n\\r\\n ❯ 1. Red\\r\\n   2. Blue\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
+      continue
+    }
+    // 'diagram': an answer with a diagram, and one that cannot be drawn.
+    if (text === 'diagram') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('The flow:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A[Start] --> B[Done]\\n\`\`\`\\n\\nNot finished:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A -->\\n\`\`\`' +
+        '\\n\\nOther kinds:\\n\\n\`\`\`mermaid\\nsequenceDiagram\\n  Alice->>Bob: Hello\\n  Bob-->>Alice: Hi\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\nclassDiagram\\n  class Pane\\n  class Session\\n  Pane --> Session\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\nstateDiagram-v2\\n  [*] --> Working\\n  Working --> Done\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\ngantt\\n  dateFormat YYYY-MM-DD\\n  section Work\\n  Build :a1, 2026-11-01, 3d\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
       continue
     }
     if (text === 'ask color' || text === 'make a plan') {
@@ -466,6 +481,12 @@ try {
   const steered = await chat.getByText(/^Steered in: /).waitFor({ timeout: 6_000 }).then(() => true, () => false)
   const steeredText = steered ? await chat.getByText(/^Steered in: /).last().innerText() : ''
   check('Send now stops the step, and the agent takes the message at once', steeredText === 'Steered in: Change of plan', steeredText)
+  // The interruption Send now caused is not shown: the message shows as sent now instead.
+  const interruptions = () => chat.locator('.chat-notice', { hasText: 'Interrupted' }).count()
+  check('Send now’s interruption is not shown', (await interruptions()) === 0, String(await interruptions()))
+  const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
+  check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
+  await shot('chat-26-sent-now.png')
 
   // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
   await box.fill('busy')
@@ -477,6 +498,7 @@ try {
     .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
     .then(() => true, () => false)
   check('Esc in the chat stops the agent while it works', stopped)
+  check('the user’s own Esc still shows as an interruption', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')
@@ -679,6 +701,46 @@ try {
   const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
 
+  // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
+  // One too large to show opens in the program the system picks, as any other file.
+  const shotPng = join(userData, 'shot.png')
+  const hugePng = join(userData, 'huge.png')
+  writeFileSync(shotPng, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC', 'base64'))
+  writeFileSync(hugePng, Buffer.alloc(9 * 1024 * 1024))
+  await app.evaluate(() => {
+    globalThis.oyakataTestOpened = undefined
+  })
+  await box.fill(`Images: ${shotPng.replace(/\\/g, '/')} and ${hugePng.replace(/\\/g, '/')}`)
+  await box.press('Enter')
+  const imagesReply = chat.locator('.md', { hasText: 'Echo: Images' }).last()
+  await imagesReply.waitFor({ timeout: 10_000 })
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 }).catch(() => {})
+  await imagesReply.locator('.file-link').first().click()
+  const viewer = page.getByRole('dialog', { name: 'shot.png' })
+  check('an image path opens in the app', await viewer.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('and says how large the image is', await viewer.getByText('10 × 10').waitFor({ timeout: 3_000 }).then(() => true, () => false))
+  check('nothing is opened outside the app', (await app.evaluate(() => globalThis.oyakataTestOpened)) === undefined)
+  // The keyboard moves into the viewer and goes round its buttons; it never reaches the app behind.
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
+  check('the keyboard moves into the viewer', (await focused()) === 'Close', await focused())
+  await page.keyboard.press('Tab')
+  check('Tab goes round to its first button', (await focused()) === 'Actual size', await focused())
+  await page.keyboard.press('Shift+Tab')
+  check('and Shift+Tab back round to the last', (await focused()) === 'Close', await focused())
+  await viewer.getByRole('button', { name: 'Actual size' }).click()
+  check('it can be seen at its actual size', await viewer.locator('.image-viewer-body.actual').count() === 1)
+  await shot('chat-26-image.png')
+  await page.keyboard.press('Escape')
+  check('Esc closes the image', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  check('and the keyboard goes back to the link that opened it', await page.evaluate(() => document.activeElement?.classList.contains('file-link') && document.activeElement.textContent.includes('shot.png')))
+  await imagesReply.locator('.file-link').first().click()
+  await viewer.getByRole('button', { name: 'Open in another app' }).click()
+  const openedImage = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('Open in another app opens it as any other file', openedImage?.how === 'opened' && /shot\.png$/.test(openedImage.path), JSON.stringify(openedImage))
+  await imagesReply.locator('.file-link').nth(1).click()
+  const openedHuge = await page.waitForTimeout(800).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('an image too large to show opens in another app', openedHuge?.how === 'opened' && /huge\.png$/.test(openedHuge.path) && (await page.getByRole('dialog', { name: 'huge.png' }).count()) === 0, JSON.stringify(openedHuge))
+
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')
   const picker = chat.locator('.picker')
@@ -826,9 +888,57 @@ try {
   check('a finished turn says which files it changed', changesHead === 'Changed 1 file +2 −1', changesHead)
   await changes.locator('summary').click()
   await changes.getByRole('button', { name: 'docs/e2e-missing.md' }).click()
-  const diffText = (await changes.locator('.diff').innerText()).split('\n').map((s) => s.trim()).filter(Boolean)
-  check('a file opens to its changes', diffText.join(' | ') === '− old line | + new line | + second line', diffText.join(' | '))
+  // Each line as [old number, new number, text], the numbers as Claude Code recorded them with the edit's result.
+  const diffRows = () =>
+    changes.locator('.diff .diff-line').evaluateAll((rows) =>
+      rows.map((r) => {
+        const nos = [...r.querySelectorAll('.diff-no')].map((n) => n.textContent || '·')
+        const text = [...r.childNodes].filter((n) => !(n instanceof Element && n.classList.contains('diff-no'))).map((n) => n.textContent).join('').trim()
+        return [...nos, text].join(' ')
+      }),
+    )
+  // Two parts of the file, 25 lines apart: a gap between them.
+  const rows = await diffRows()
+  const diffShown = [...rows.slice(0, 5), rows.at(-1)].join(' | ')
+  check(
+    'a file opens to its changes, with their line numbers in the file',
+    diffShown === '12 12 keep | 13 · − old line | · 13 + new line | ⋯ | 40 40 context 0 | · 65 + second line' && rows.length === 30,
+    `${diffShown} (${rows.length} rows)`,
+  )
+  check('its counts come from what changed', (await changes.locator('.changed-file .line-counts').innerText()).replace(/\s+/g, ' ') === '+2 −1')
   await shot('chat-18-changes.png')
+  // The diff's bar: the changes counted, stepped through, and line numbers and wrapping turned off and on.
+  const bar = changes.locator('.diff-tools')
+  const count = () => bar.locator('.diff-count').innerText()
+  const scrolled = () => changes.locator('.diff').evaluate((el) => el.scrollTop)
+  check('the bar counts the changes', (await count()) === '2 changes', await count())
+  await bar.getByRole('button', { name: 'Next change' }).click()
+  check('Next marks the first change', (await count()) === '1 of 2' && (await changes.locator('.diff-line.current').count()) === 2, await count())
+  await bar.getByRole('button', { name: 'Next change' }).click()
+  check('then the second, and the diff scrolls down to it', (await count()) === '2 of 2' && (await scrolled()) > 100, `${await count()} at ${await scrolled()}`)
+  await changes.locator('.diff').scrollIntoViewIfNeeded()
+  await shot('chat-18b-diff.png')
+  await bar.getByRole('button', { name: 'Next change' }).click()
+  check('past the last it comes round to the first, and scrolls back up', (await count()) === '1 of 2' && (await scrolled()) < 100, `${await count()} at ${await scrolled()}`)
+  await changes.locator('.diff').focus()
+  await page.keyboard.press('Shift+F7')
+  check('Shift+F7 in the diff steps back, round to the last', (await count()) === '2 of 2', await count())
+  await page.keyboard.press('F7')
+  check('and F7 forward', (await count()) === '1 of 2', await count())
+  await bar.getByRole('button', { name: 'Line numbers' }).click()
+  check('line numbers turn off', (await changes.locator('.diff .diff-no').count()) === 0)
+  await bar.getByRole('button', { name: 'Line numbers' }).click()
+  check('and on again', (await changes.locator('.diff .diff-no').count()) === 58)
+  await bar.getByRole('button', { name: 'Wrap long lines' }).click()
+  check('wrapping turns off', await changes.locator('.diff').evaluate((el) => el.classList.contains('nowrap')))
+  await page.reload()
+  await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
+  const kept = await page.evaluate(() => localStorage.getItem('oyakata.diffView'))
+  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false }), String(kept))
+  await page.evaluate(() => localStorage.removeItem('oyakata.diffView'))
+  await page.reload()
+  await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
+  await chat.locator('.turn-changes').last().locator('summary').click()
   await changes.getByRole('button', { name: 'Open', exact: true }).click()
   check('Open says when the file is not there', await changes.getByText('docs/e2e-missing.md: The file is not there').waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
@@ -913,6 +1023,32 @@ try {
   await page.getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
 
+  // A diagram in a reply is drawn; one that cannot be drawn shows as its code.
+  await showAs('Chat')
+  await box.fill('diagram')
+  await box.press('Enter')
+  const diagramReply = chat.locator('.md', { hasText: 'The flow:' }).last()
+  await diagramReply.waitFor({ timeout: 10_000 })
+  const drawn = await diagramReply.locator('.diagram svg').first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  check('a mermaid block in a reply is drawn as a diagram', drawn && (await diagramReply.locator('.diagram').first().innerText()).includes('Start'))
+  // Other kinds draw too, under the app's content rules (no eval).
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat .md')].find((m) => m.textContent.includes('The flow:'))?.querySelectorAll('.diagram svg').length === 6, null, { timeout: 20_000 }).catch(() => {})
+  const kinds = await diagramReply.locator('.diagram svg').evaluateAll((svgs) => svgs.map((s) => s.getAttribute('aria-roledescription')))
+  check('sequence, class, state, gantt and pie diagrams are drawn as well', ['sequence', 'class', 'state', 'gantt', 'pie'].every((k) => kinds.some((r) => r?.startsWith(k))), kinds.join(', '))
+  check('one that cannot be drawn shows as its code', (await diagramReply.locator('pre', { hasText: 'A -->' }).count()) === 1)
+  await diagramReply.locator('.code-block').first().getByRole('button', { name: 'Copy code' }).click()
+  check('the copy button copies the diagram’s code, not the picture', (await copiedText()).replace(/\r\n/g, '\n') === 'graph TD\n  A[Start] --> B[Done]', JSON.stringify(await copiedText()))
+  await shot('chat-27-diagram.png')
+  // The color a box of the first diagram is drawn with, to see the theme change it.
+  const boxColor = () =>
+    page.evaluate(() => {
+      const d = [...document.querySelectorAll('.chat .md')].find((m) => m.textContent.includes('The flow:'))?.querySelector('.diagram .node rect, .diagram .node polygon')
+      if (!d) return null
+      const s = getComputedStyle(d)
+      return `${s.fill} ${s.stroke}`
+    })
+  const lightBox = await boxColor()
+
   // Dark theme, for the report.
   await showAs('Chat')
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -920,6 +1056,14 @@ try {
   await page.keyboard.press('Escape')
   await chat.locator('.md table').waitFor()
   await shot('chat-3-dark.png')
+  let darkBox = null
+  for (let i = 0; i < 40 && (darkBox === null || darkBox === lightBox); i++) {
+    await page.waitForTimeout(250)
+    darkBox = await boxColor()
+  }
+  check('the diagram is drawn again in the dark theme, in its colors', lightBox !== null && darkBox !== null && darkBox !== lightBox, `${lightBox} → ${darkBox}`)
+  await diagramReply.scrollIntoViewIfNeeded()
+  await shot('chat-28-diagram-dark.png')
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.

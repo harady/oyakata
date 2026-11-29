@@ -1,10 +1,16 @@
 // The files an agent changed, read from its own edit calls: which file, how
 // many lines went in and out, and the lines themselves, to show as a diff in
-// the chat. Nothing is read from disk; the edit's input says it all.
+// the chat. Nothing is read from disk; the edit's input says it all, and
+// Claude Code's record of the edit adds where in the file it was.
 
 export interface DiffLine {
-  kind: 'add' | 'del' | 'ctx'
+  /** `gap`: lines left out between two parts of the change. */
+  kind: 'add' | 'del' | 'ctx' | 'gap'
   text: string
+  /** The line's number in the file before the change, when known (kept and removed lines). */
+  oldNo?: number
+  /** The line's number in the file after the change, when known (kept and added lines). */
+  newNo?: number
 }
 
 /** One edit of one file. */
@@ -112,6 +118,52 @@ export function patchEdits(patch: string): FileEdit[] {
   }
   close()
   return out
+}
+
+/** An edit as Claude Code recorded it once done: its lines with their numbers, and how many went in and out. */
+export interface RecordedPatch {
+  lines: DiffLine[]
+  added: number
+  removed: number
+}
+
+/**
+ * An edit from Claude Code's record of it (`toolUseResult.structuredPatch`: parts of
+ * `oldStart`, `newStart` and lines marked " ", "-" or "+"), with each line's numbers in the
+ * file. Parts apart in the file are parted by a `gap` line. The counts are of the whole
+ * change, which can differ from the call's input (a file written over, `replace_all`); the
+ * lines are cut short for a very large change. Null when the record holds no such parts.
+ */
+export function recordedPatch(patch: unknown): RecordedPatch | null {
+  if (!Array.isArray(patch) || !patch.length) return null
+  const lines: DiffLine[] = []
+  let added = 0
+  let removed = 0
+  for (const part of patch) {
+    if (!isRecord(part) || !Array.isArray(part.lines)) return null
+    let oldNo = typeof part.oldStart === 'number' ? part.oldStart : NaN
+    let newNo = typeof part.newStart === 'number' ? part.newStart : NaN
+    if (!Number.isFinite(oldNo) || !Number.isFinite(newNo)) return null
+    const keep = lines.length < SHOW_LIMIT
+    if (keep && lines.length) lines.push({ kind: 'gap', text: '' })
+    for (const raw of part.lines) {
+      if (typeof raw !== 'string') continue
+      const mark = raw[0]
+      // A file with Windows line ends keeps them in its lines.
+      const text = raw.slice(1).replace(/\r$/, '')
+      let line: DiffLine | null = null
+      if (mark === '+') {
+        added++
+        line = { kind: 'add', text, newNo: newNo++ }
+      } else if (mark === '-') {
+        removed++
+        line = { kind: 'del', text, oldNo: oldNo++ }
+      } else if (mark === ' ') line = { kind: 'ctx', text, oldNo: oldNo++, newNo: newNo++ }
+      // "\ No newline at end of file" and the like say nothing about the lines.
+      if (line && keep && lines.length < SHOW_LIMIT) lines.push(line)
+    }
+  }
+  return lines.length ? { lines, added, removed } : null
 }
 
 /** The files a turn changed, each with its lines added and removed and its edits in order. */

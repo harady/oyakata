@@ -407,6 +407,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
+    needsFolder: Boolean(session.worktree),
     shell: session.vendor === 'shell' ? shellLaunch(settingsSource()) : undefined,
   })
   if (res.ok) {

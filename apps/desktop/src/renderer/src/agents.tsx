@@ -385,6 +385,8 @@ export function ChipMenu(props: {
   className: string
   label: ReactNode
   title: string
+  /** Shown, but there is nothing to choose yet. */
+  disabled?: boolean
   onOpen?: () => void
   /** Opens the menu each time it changes (a shortcut asked for it); 0 does nothing. */
   openRequest?: number
@@ -451,6 +453,7 @@ export function ChipMenu(props: {
         title={props.title}
         aria-haspopup="menu"
         aria-expanded={at !== null}
+        disabled={props.disabled}
         onClick={() => (at ? close() : open(false))}
         // A click must not move the keyboard to the chip: the menu takes it, then gives it back.
         onMouseDown={(e) => e.preventDefault()}
