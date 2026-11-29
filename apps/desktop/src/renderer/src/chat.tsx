@@ -917,10 +917,12 @@ function Composer(props: {
           onInsert={(sigil) => {
             const value = text && !/\s$/.test(text) ? `${text} ${sigil}` : `${text}${sigil}`
             setText(value)
+            // The picker learns where the caret will be now, not on the next frame: a frame
+            // can be held back for long (a window the system sees as hidden gets none).
+            picker.caretAt(value.length)
             requestAnimationFrame(() => {
               ref.current?.focus()
               ref.current?.setSelectionRange(value.length, value.length)
-              picker.onCaret()
             })
           }}
         />
