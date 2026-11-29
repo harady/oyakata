@@ -67,6 +67,31 @@ async function runProbe(vendor: VendorId, command: string): Promise<Probe> {
   return { installed: true, signIn: parseSignIn(vendor, output), output }
 }
 
+/** Programs found so far, by the list asked for, until the user asks to look again. */
+const found = new Map<string, Promise<string[]>>()
+
+/**
+ * Which of these programs can be started here (each command's first word), looked for all at
+ * once in the shell the sessions use: one shell, not one for each. A name that is not a plain
+ * program name is not looked for.
+ */
+export function findCommands(commands: readonly unknown[], force = false): Promise<string[]> {
+  const names = [...new Set(commands.flatMap((c) => (typeof c === 'string' ? [c.trim().split(/\s+/)[0] ?? ''] : [])))].filter((n) => /^[\w.-]{1,64}$/.test(n)).sort()
+  if (!names.length) return Promise.resolve([])
+  const key = names.join('\n')
+  if (force) found.delete(key)
+  let result = found.get(key)
+  if (!result) {
+    const line =
+      process.platform === 'win32'
+        ? `@(${names.map((n) => `'${n}'`).join(',')}) | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | ForEach-Object { "found:$_" }`
+        : `for c in ${names.join(' ')}; do command -v "$c" >/dev/null 2>&1 && echo "found:$c"; done`
+    result = runInShell(line).then(({ output }) => names.filter((n) => output.split(/\r?\n/).includes(`found:${n}`)))
+    found.set(key, result)
+  }
+  return result
+}
+
 /** PowerShell and POSIX shells word this differently. */
 function looksNotFound(output: string, code: number | null): boolean {
   return code === 127 || /is not recognized as (the )?name of a cmdlet|is not recognized as an internal or external command|command not found|CommandNotFoundException/i.test(output)

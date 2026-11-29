@@ -12,6 +12,7 @@ import {
   setNewSessionDefaults,
   setShellCommand,
   setVendorCommand,
+  setVendorEnv,
   CHAT_TEXT_CHOICES,
   chatTextSize,
   terminalFontSize,
@@ -369,7 +370,84 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
         ))}
         <ShellRow settings={props.settings} update={props.update} />
       </ul>
+      <OtherAgentRows settings={props.settings} update={props.update} />
     </>
+  )
+}
+
+/**
+ * The other well-known agents, folded away: the command each starts with (a program installed
+ * elsewhere, or arguments to add), and whether it is found here, looked for all at once.
+ */
+function OtherAgentRows(props: { settings: AppSettings | undefined; update: Update }) {
+  const extras = VENDORS.filter((v) => v.extra)
+  const commands = extras.map((v) => vendorCommand(props.settings, v.id))
+  const key = commands.join('\n')
+  const [found, setFound] = useState<readonly string[] | null>(null)
+  const look = (force: boolean) => {
+    setFound(null)
+    void window.oyakata.findAgents(key.split('\n'), force).then(setFound)
+  }
+  useEffect(() => look(false), [key])
+  return (
+    <details className="other-agents">
+      <summary>{t('Other agents')}</summary>
+      <p className="hint">{t('Started in a terminal; their status is told from it. They show in the New session page once found.')}</p>
+      <ul className="agent-rows">
+        {extras.map((v, i) => (
+          <ExtraAgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} found={found === null ? null : found.includes(commands[i]!.trim().split(/\s+/)[0] ?? '')} />
+        ))}
+      </ul>
+      <button className="mini" onClick={() => look(true)} disabled={found === null}>
+        {t('Check again')}
+      </button>
+    </details>
+  )
+}
+
+/** The environment variables an agent starts with, folded away until some are set. */
+function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  const saved = props.settings?.agentEnv?.[props.vendor] ?? ''
+  const [draft, setDraft] = useState(saved)
+  return (
+    <details className="agent-env" open={saved !== '' || undefined}>
+      <summary>{t('Environment variables')}</summary>
+      <textarea
+        value={draft}
+        rows={2}
+        placeholder="NAME=value"
+        spellCheck={false}
+        aria-label={t('Environment variables for {agent}', { agent: vendorById(props.vendor).label })}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => props.update((s) => setVendorEnv(s, props.vendor, draft))}
+      />
+      <p className="hint">{t('One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
+    </details>
+  )
+}
+
+function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null }) {
+  const { vendor } = props
+  const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
+  const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
+  return (
+    <li className="agent-row">
+      <label>
+        <span className="agent-name">{vendorById(vendor).label}</span>
+        <input
+          value={draft}
+          placeholder={vendorById(vendor).command}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      </label>
+      <div className="agent-status">
+        <span className="hint">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</span>
+      </div>
+      <EnvField vendor={vendor} settings={props.settings} update={props.update} />
+    </li>
   )
 }
 
@@ -424,6 +502,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
           {t('Check again')}
         </button>
       </div>
+      <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
   )
 }

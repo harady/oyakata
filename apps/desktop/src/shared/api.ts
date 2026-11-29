@@ -68,6 +68,8 @@ export interface SpawnRequest {
   takenVendorSessionIds?: string[]
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
   fastMode?: boolean
+  /** Environment variables the user set for this agent (settings). */
+  env?: Record<string, string>
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
   shell?: { file: string; args: string[] }
 }
@@ -184,6 +186,8 @@ export interface OyakataApi {
    * settings are read again each time. `cwd` adds that folder's own settings.
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string): Promise<AgentCheck>
+  /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
+  findAgents(commands: string[], force?: boolean): Promise<string[]>
   /**
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.

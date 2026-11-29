@@ -96,6 +96,8 @@ export interface AppSettings {
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
   commands?: Partial<Record<VendorId, string>>
+  /** Environment variables an agent's sessions start with, as `NAME=value` lines. */
+  agentEnv?: Partial<Record<VendorId, string>>
   /**
    * The shell a Shell session starts, with its arguments, as one command line (`pwsh -NoLogo`,
    * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
@@ -313,6 +315,44 @@ export function setShellCommand(state: AppState, command: string): AppState {
   return { ...state, settings }
 }
 
+/** A name an environment variable may have. The app's own (OYAKATA_…) are not the user's to set. */
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
+
+/**
+ * `NAME=value` lines, one variable each, as written in settings: blank lines and `#` comments
+ * are skipped, and so are lines that are not a usable name and a value.
+ */
+export function parseEnvLines(text: unknown): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (typeof text !== 'string') return out
+  for (const raw of text.split(/\r?\n/).slice(0, 64)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const at = line.indexOf('=')
+    const name = at > 0 ? line.slice(0, at).trim() : ''
+    const value = at > 0 ? line.slice(at + 1).trim() : ''
+    if (ENV_NAME.test(name) && !/^OYAKATA_/i.test(name) && value.length <= 4096 && !/\0/.test(value)) out[name] = value
+  }
+  return out
+}
+
+/** The environment variables a vendor's sessions start with, from settings. */
+export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId): Record<string, string> {
+  return vendor === 'shell' ? {} : parseEnvLines(settings?.agentEnv?.[vendor])
+}
+
+/** Sets (or with nothing usable, resets) the environment variables for a vendor, kept as written. */
+export function setVendorEnv(state: AppState, vendor: VendorId, text: string): AppState {
+  if (vendor === 'shell') return state
+  const agentEnv = { ...state.settings?.agentEnv }
+  const clean = text.replace(/\r\n/g, '\n').trim().slice(0, 8192)
+  if (clean && Object.keys(parseEnvLines(clean)).length) agentEnv[vendor] = clean
+  else delete agentEnv[vendor]
+  const settings: AppSettings = { ...state.settings, agentEnv }
+  if (!Object.keys(agentEnv).length) delete settings.agentEnv
+  return { ...state, settings }
+}
+
 /** Sets (or with an empty value, resets) the command for a vendor. */
 export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
   if (vendor === 'shell') return state
@@ -354,10 +394,18 @@ export function parseSettings(raw: unknown): AppSettings {
     if (Object.keys(defaults).length) settings.newSessionDefaults = defaults
   }
 
+  if (r.agentEnv && typeof r.agentEnv === 'object') {
+    const agentEnv: Partial<Record<VendorId, string>> = {}
+    for (const [vendor, value] of Object.entries(r.agentEnv as Record<string, unknown>)) {
+      if (typeof value === 'string' && isVendorId(vendor) && vendor !== 'shell' && Object.keys(parseEnvLines(value)).length) agentEnv[vendor] = value.slice(0, 8192)
+    }
+    if (Object.keys(agentEnv).length) settings.agentEnv = agentEnv
+  }
+
   if (r.commands && typeof r.commands === 'object') {
     for (const [vendor, value] of Object.entries(r.commands as Record<string, unknown>)) {
       const clean = cleanCommand(value)
-      if (clean && isVendorId(vendor) && hasLaunchOptions(vendor)) settings.commands![vendor] = clean
+      if (clean && isVendorId(vendor) && vendor !== 'shell') settings.commands![vendor] = clean
     }
   }
   return settings

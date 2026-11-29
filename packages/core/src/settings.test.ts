@@ -18,7 +18,33 @@ import {
   keepAwakeMode,
   shouldKeepAwake,
   keepAwakeBlocker,
+  parseEnvLines,
+  setVendorEnv,
+  vendorEnv,
 } from './index.ts'
+
+test('environment variables are read one NAME=value a line', () => {
+  assert.deepEqual(parseEnvLines('# proxy\nHTTPS_PROXY = http://proxy:8080\n\nEMPTY=\nA=b=c'), { HTTPS_PROXY: 'http://proxy:8080', EMPTY: '', A: 'b=c' })
+  // Not a name, no "=", or the app's own: skipped.
+  assert.deepEqual(parseEnvLines('1BAD=x\nno equals\n=x\nOYAKATA_SESSION=x\noyakata_url=y'), {})
+  assert.deepEqual(parseEnvLines(42), {})
+})
+
+test("each agent's environment variables are kept as written, and none for a shell", () => {
+  let s = setVendorEnv(createInitialState(), 'copilot', 'GH_HOST=example.com\r\n# note')
+  assert.equal(s.settings?.agentEnv?.copilot, 'GH_HOST=example.com\n# note')
+  assert.deepEqual(vendorEnv(s.settings, 'copilot'), { GH_HOST: 'example.com' })
+  assert.deepEqual(vendorEnv(s.settings, 'shell'), {})
+  assert.equal(setVendorEnv(s, 'shell', 'A=b'), s)
+  s = setVendorEnv(s, 'copilot', '  ')
+  assert.equal(s.settings?.agentEnv, undefined)
+})
+
+test('the other agents keep their own command and variables when loaded', () => {
+  const settings = parseSettings({ commands: { copilot: 'copilot --banner', shell: 'x' }, agentEnv: { kimi: 'A=b', shell: 'A=b', nobody: 'A=b', goose: 'not a variable' } })
+  assert.deepEqual(settings.commands, { copilot: 'copilot --banner' })
+  assert.deepEqual(settings.agentEnv, { kimi: 'A=b' })
+})
 
 test('keep awake: off by default, stored only when changed, and read back', () => {
   const fresh = createInitialState()

@@ -472,6 +472,12 @@ export const ja: Readonly<Record<string, string>> = {
   Shell: 'シェル',
   'Checking…': '確認中…',
   'Not installed': '未インストール',
+  'Other agents': 'ほかのエージェント',
+  'Environment variables': '環境変数',
+  'Environment variables for {agent}': '{agent} の環境変数',
+  'One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.': '1 行に 1 つ、名前=値 で。新しいセッションから効きます。そのまま保存されるので、API キーなどの秘密は入れないでください。',
+  Found: 'あり',
+  'Started in a terminal; their status is told from it. They show in the New session page once found.': 'ターミナルで動かし、状態は画面の動きから見ます。入っていると分かれば、新しいセッションの画面に出ます。',
   'Not signed in': '未サインイン',
   'Runs {command}': '{command} を実行します',
 

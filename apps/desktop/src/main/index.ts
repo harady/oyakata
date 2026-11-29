@@ -6,6 +6,8 @@ import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   claudeHookSettings,
+  VENDORS,
+  parseEnvLines,
   claudeStatusLineRelay,
   pickClaudeStatusLine,
   codexHookArgs,
@@ -55,7 +57,7 @@ import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
-import { checkAgent } from './agentCheck'
+import { checkAgent, findCommands } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
@@ -274,7 +276,8 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
 }
 
 /** Vendors whose status is estimated from terminal activity when there are no hooks. */
-const AGENT_VENDORS = new Set(['claude', 'codex', 'grok', 'antigravity'])
+// Every agent but a plain shell: the ones known well get hooks, the others are told from the terminal.
+const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) => v.id as string))
 
 /**
  * Adds status hooks to a vendor command and says where the status will come
@@ -407,6 +410,13 @@ async function describeSubagent(sessionId: string, agentId: string, transcriptPa
       // Not written yet.
     }
   }
+}
+
+/** The variables the user set for an agent, checked again here: the page could send anything. */
+function userEnv(env: unknown): Record<string, string> {
+  if (!env || typeof env !== 'object') return {}
+  const lines = Object.entries(env as Record<string, unknown>).flatMap(([k, v]) => (typeof v === 'string' && !/[\r\n]/.test(v) ? [`${k}=${v}`] : []))
+  return parseEnvLines(lines.join('\n'))
 }
 
 /** The environment a session starts with: the app's own, plus the `oyakata` command when it is ready. */
@@ -694,6 +704,8 @@ function registerIpc(): void {
     return readUsage(clean, force === true)
   })
 
+  // Which of the other agents' programs are here, all looked for at once.
+  ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
@@ -726,7 +738,8 @@ function registerIpc(): void {
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
         cwd,
-        env: { ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        // The user's own variables for this agent, under the app's (its command, the terminal's).
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
       })
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
