@@ -357,7 +357,6 @@ export const ja: Readonly<Record<string, string>> = {
   '(no output)': '（出力なし）',
   'Pasted image {n}': '貼り付けた画像 {n}',
   'Image {n}': '画像 {n}',
-  'Generated image {n}': '生成した画像 {n}',
   'Click to enlarge': 'クリックで拡大',
   'Conversation with {agent}': '{agent} との会話',
   'No messages yet. Write to {agent} below.': 'まだメッセージはありません。下の欄から {agent} に書いてください。',

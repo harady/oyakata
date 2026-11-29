@@ -538,9 +538,9 @@ function registerIpc(): void {
   })
 
   // The chat view follows the vendor's own conversation file, read only.
-  ipcMain.handle('chat:watch', (_e, sessionId: string, vendor: unknown, vendorSessionId: unknown) =>
+  ipcMain.handle('chat:watch', (_e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) =>
     typeof sessionId === 'string' && (vendor === 'claude' || vendor === 'codex') && typeof vendorSessionId === 'string'
-      ? watchChat(sessionId, vendor, vendorSessionId, (entries, reset) => send('chat:entries', sessionId, entries, reset))
+      ? watchChat(sessionId, vendor, vendorSessionId, (entries, reset, at) => send('chat:entries', sessionId, entries, reset, at), typeof from === 'number' ? from : 0)
       : false,
   )
   ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))
@@ -1200,7 +1200,7 @@ function ptyFolder(): string {
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
-protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
 /** Brings the window back: from the notification area, a notification, or the app started again. */
 function showWindow(): void {
@@ -1256,7 +1256,7 @@ app.whenReady().then(async () => {
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
-  protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url))
+  protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
   // What the sessions run runs in a process of its own: a host left running when the app last went

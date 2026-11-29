@@ -357,16 +357,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-pasted-tag { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; text-transform: uppercase; letter-spacing: .04em; }
 .chat-pasted-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; color: var(--muted); }
 .chat-pasted.open .chat-pasted-text { display: block; color: var(--ink); font-size: inherit; }
+/* Images the user attached, above their message: large, side by side at one height when several. */
 .chat-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.chat-images img { max-width: 220px; max-height: 160px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
+.chat-images img { max-width: min(480px, 100%); max-height: 480px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
+.chat-images.many img { height: 200px; width: auto; max-width: 480px; }
 /* Images of the chat open over the app when clicked. */
 .chat-image { display: inline-block; padding: 0; border: 0; background: none; line-height: 0; cursor: zoom-in; max-width: 100%; }
-/* Screenshots and image files a tool read: small, under its row, seen without opening it. */
-.chat-tool-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; margin-bottom: 6px; padding-left: 22px; box-sizing: border-box; }
-.chat-tool-images img { width: 80px; height: 80px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: var(--field); }
-/* Images the agent made: what the turn is for, large enough to see. */
-.chat-made-images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; margin-bottom: 8px; }
-.chat-made-images img { max-width: 100%; max-height: 384px; border-radius: 8px; border: 1px solid var(--line); object-fit: contain; background: var(--field); }
+/* Images a tool gave, small at the end of its row: seen without opening it. */
+.row-images { display: inline-flex; align-items: center; align-self: center; gap: 4px; margin-left: auto; padding-left: 8px; flex-shrink: 0; }
+.row-image { display: inline-flex; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--field); cursor: zoom-in; line-height: 0; overflow: hidden; }
+.row-image canvas { display: block; max-width: 80px; object-fit: cover; }
+.row-images-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
 .chat-notice { color: var(--muted); font-size: 12px; text-align: center; margin: 0; }
 /* What a command such as /rename printed: a small fixed-width line, not a reply. */
 .chat-command-output { margin-top: 0; margin-bottom: 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
