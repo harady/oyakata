@@ -4,10 +4,12 @@ import {
   addSession,
   cleanCommand,
   cleanLaunchOptions,
+  continuesConversation,
   createInitialState,
   effortChoices,
   launchOptionArgs,
   launchOptionsLabel,
+  parseAgyModels,
   parseCodexModelsCache,
   parseGrokModelsCache,
   parseSignIn,
@@ -17,7 +19,10 @@ import {
   sameLaunchOptions,
   setLaunchOptions,
   setVendorCommand,
+  signInCheckArgs,
   startLaunchOptions,
+  PERMISSION_LEVELS,
+  withinChosenPermission,
   vendorCommand,
   type Session,
 } from './index.ts'
@@ -52,6 +57,26 @@ test('option values that could break the command line are dropped', () => {
   assert.deepEqual(cleanLaunchOptions({ model: ' gpt-6.2-sol ' }), { model: 'gpt-6.2-sol' })
 })
 
+test('Antigravity continues its folder’s conversation once the session has worked', () => {
+  const fresh = session('antigravity', { launch: { model: 'gemini-3.8-flash-low' } })
+  assert.deepEqual(planLaunch(fresh, NEW), { command: `agy --model 'gemini-3.8-flash-low'`, resumed: false })
+  assert.equal(continuesConversation(fresh), false)
+  const worked = session('antigravity', { lastActiveAt: 5, launch: { effort: 'high' } })
+  assert.deepEqual(planLaunch(worked, NEW), { command: `agy --continue --effort 'high'`, resumed: true })
+  assert.equal(continuesConversation(worked), true)
+  // Of Antigravity sessions in one folder, only the one that worked last continues: the folder's
+  // latest conversation is its own.
+  const later = session('antigravity', { id: 's_2', cwd: '/W/', lastActiveAt: 9 })
+  const elsewhere = session('antigravity', { id: 's_3', cwd: '/other', lastActiveAt: 20 })
+  assert.equal(continuesConversation(worked, [worked, later, elsewhere]), false)
+  assert.equal(planLaunch(worked, NEW, { sessions: [worked, later] }).resumed, false)
+  assert.equal(continuesConversation(later, [worked, later, elsewhere]), true)
+  assert.equal(continuesConversation(worked, [worked, elsewhere]), true)
+  // The others continue by their conversation's ID.
+  assert.equal(continuesConversation(session('claude', { lastActiveAt: 5 })), false)
+  assert.equal(continuesConversation(session('claude', { vendorSessionId: ID })), true)
+})
+
 test('a session starts no looser than a person chose, whatever the agent says of itself', () => {
   // A person chose asking first; the agent said it runs without asking: it starts asking again.
   const said = session('claude', { vendorSessionId: ID, launch: { model: 'opus', permission: 'bypassPermissions' }, chosenPermission: 'manual' })
@@ -82,6 +107,16 @@ test('state saved before the chosen mode was kept takes the mode it starts with 
   const since = parseState({ ...old, chosenPermissions: true })!
   assert.equal(since.sessions[0]!.chosenPermission, undefined)
   assert.equal(createInitialState().chosenPermissions, true)
+})
+
+test("Antigravity's modes sit on the same steps as the others, its default being auto", () => {
+  for (const p of permissionChoices('antigravity')) assert.equal(typeof PERMISSION_LEVELS[p.id], 'number', p.id)
+  // None chosen is its own default (auto): plan is within it, asking for nothing is not.
+  assert.equal(withinChosenPermission({ vendor: 'antigravity' }, 'plan'), true)
+  assert.equal(withinChosenPermission({ vendor: 'antigravity' }, 'auto'), true)
+  assert.equal(withinChosenPermission({ vendor: 'antigravity' }, 'bypassPermissions'), false)
+  assert.deepEqual(startLaunchOptions(session('antigravity', { launch: { permission: 'plan' } })), { permission: 'plan' })
+  assert.deepEqual(startLaunchOptions(session('antigravity', { launch: { permission: 'bypassPermissions' }, chosenPermission: 'acceptEdits' })), { permission: 'acceptEdits' })
 })
 
 test('launch options are added after the resume part', () => {
@@ -158,10 +193,43 @@ test('permission modes become each vendor’s own flags', () => {
     '-a',
     "'never'",
   ])
-  // An ID the vendor does not know, or a vendor without modes, passes nothing.
+  // An ID the vendor does not know passes nothing.
   assert.deepEqual(launchOptionArgs('codex', { permission: 'acceptEdits' }, 'linux'), [])
-  assert.deepEqual(launchOptionArgs('antigravity', { permission: 'plan' }, 'linux'), [])
-  assert.equal(permissionChoices('antigravity').length, 0)
+  assert.deepEqual(launchOptionArgs('antigravity', { permission: 'default' }, 'linux'), [])
+})
+
+test("Antigravity's agent modes, and its switch that asks for nothing", () => {
+  assert.deepEqual(permissionChoices('antigravity').map((p) => p.id), ['acceptEdits', 'auto', 'plan', 'bypassPermissions'])
+  assert.deepEqual(launchOptionArgs('antigravity', { permission: 'plan' }, 'linux'), ['--mode', "'plan'"])
+  assert.deepEqual(launchOptionArgs('antigravity', { permission: 'acceptEdits' }, 'linux'), ['--mode', "'accept-edits'"])
+  assert.deepEqual(launchOptionArgs('antigravity', { permission: 'bypassPermissions' }, 'linux'), ['--dangerously-skip-permissions'])
+  assert.deepEqual(effortChoices('antigravity'), ['low', 'medium', 'high', 'xhigh'])
+})
+
+test("Antigravity's models come from `agy models`, which also says it is signed in", () => {
+  const out = [
+    'Fetching available models...',
+    'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)',
+    'gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)',
+    'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)',
+    'gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)',
+    'gemini-3.8-flash-low\tGemini 3.8 Flash (Low)',
+    'claude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)',
+    'gpt-oss-120b-medium\tGPT-OSS 120B (Medium)',
+    '',
+  ].join('\n')
+  // Once a model, without its effort (an ID with one is refused with another effort), with the efforts it listed.
+  assert.deepEqual(parseAgyModels(out), [
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: ['low', 'high', 'xhigh'] },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', efforts: ['low', 'medium'] },
+    { id: 'claude-opus-4-6-thinking', label: 'Claude Opus 4.6 (Thinking)' },
+    { id: 'gpt-oss-120b', label: 'GPT-OSS 120B', efforts: ['medium'] },
+  ])
+  assert.deepEqual(signInCheckArgs('antigravity'), ['models'])
+  assert.equal(parseSignIn('antigravity', out), 'signed-in')
+  assert.equal(parseSignIn('antigravity', 'Fetching available models...\nError: not logged in. Run agy to sign in.'), 'signed-out')
+  assert.equal(parseSignIn('antigravity', 'something else'), 'unknown')
+  assert.deepEqual(parseAgyModels('Usage: agy models\n  --help\tShow help with a long line\n'), [])
 })
 
 test('the options chip names the permission mode', () => {
@@ -187,7 +255,6 @@ test('sign-in state is read from each vendor’s status output', () => {
   assert.equal(parseSignIn('grok', 'You are logged in with grok.com.\n\nDefault model: grok-4.7'), 'signed-in')
   assert.equal(parseSignIn('grok', 'You are not logged in. Run grok login.'), 'signed-out')
   assert.equal(parseSignIn('grok', 'something else'), 'unknown')
-  assert.equal(parseSignIn('antigravity', 'Logged in using Google'), 'unknown')
 })
 
 test('Codex’s model cache gives its listed models in its own order', () => {

@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -253,7 +253,7 @@ export interface OyakataApi {
   /** The same, read from the end of a Codex conversation file. */
   readCodexInfo(vendorSessionId: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
-  onCliRequest(listener: (id: string, sessionId: string, request: CliRequest) => void): () => void
+  onCliRequest(listener: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => void): () => void
   answerCli(id: string, reply: CliReply): void
   /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
   claudeNames(): Promise<ClaudeNames>

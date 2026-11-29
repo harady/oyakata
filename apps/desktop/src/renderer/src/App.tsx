@@ -7,6 +7,7 @@ import {
   canResume,
   addWorkbench,
   closePane,
+  evenLayout,
   createInitialState,
   dropSession,
   findPane,
@@ -384,6 +385,7 @@ export function App() {
       ),
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
+    terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
   // Started no looser than chosen: its options say what it started with.
@@ -699,6 +701,7 @@ export function App() {
     onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
     onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
+    onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
   // What a session's change calls for, here and now: unread unless the user is looking at it, and
@@ -812,6 +815,9 @@ export function App() {
     },
     splitRight: () => paneProps.onSplit(focusedId, 'right'),
     splitDown: () => paneProps.onSplit(focusedId, 'bottom'),
+    evenPanes: () => {
+      if (paneProps.canClosePane) paneProps.onEvenPanes()
+    },
     nextTab: () => cycle(1),
     previousTab: () => cycle(-1),
     recentTab: () => {
@@ -938,6 +944,8 @@ type PaneProps = {
   onCloseSearch: () => void
   onCloseOtherTabs: (paneId: string, sessionId: string) => void
   onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => void
+  /** Gives every pane the same size, once. */
+  onEvenPanes: () => void
   /** Whether a pane can be closed (it is not the only one). */
   canClosePane: boolean
   onTabDrop: (paneId: string, index: number) => void
@@ -973,6 +981,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
         onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
         canClosePane={props.canClosePane}
+        onEvenPanes={props.onEvenPanes}
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onNewHere={() => props.onNewHere(node.id)}
@@ -1741,6 +1750,8 @@ function TabMenu(props: {
   onCloseRight?: () => void
   /** Closes the pane; unset when it is the only one. */
   onClosePane?: () => void
+  /** Shown with more than one pane. */
+  onEvenPanes?: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -1818,6 +1829,7 @@ function TabMenu(props: {
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
         {props.onCloseRight && <MenuItem label={t('Close tabs to the right')} onPick={pick(props.onCloseRight)} />}
+        {props.onEvenPanes && <MenuItem label={t('Make the panes the same size')} detail="Ctrl+Shift+B" onPick={pick(props.onEvenPanes)} />}
         {props.onClosePane && <MenuItem label={t('Close pane')} detail="Ctrl+Shift+W" onPick={pick(props.onClosePane)} />}
       </MenuList>
     </div>
@@ -1967,6 +1979,7 @@ function Pane(props: {
   onCloseSearch: () => void
   onCloseOtherTabs: (sessionId: string) => void
   onCloseTabsBeside: (sessionId: string, side: 'left' | 'right') => void
+  onEvenPanes: () => void
   canClosePane: boolean
   onSplit: (side: 'right' | 'bottom') => void
   onClose: () => void
@@ -2236,6 +2249,7 @@ function Pane(props: {
                 onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
                 onCloseRight={menuIndex >= 0 && menuIndex < props.tabs.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
                 onClosePane={props.canClosePane ? props.onClose : undefined}
+                onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
                 onClose={closeTabMenu}
               />
             )}

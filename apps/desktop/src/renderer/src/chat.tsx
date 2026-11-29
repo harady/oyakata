@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type SyntheticEvent, type RefObject } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -367,8 +367,9 @@ function ToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const remembered = useRememberedOpen(`tool:${tool.id}`)
   return (
-    <details className={`chat-tool ${state}`}>
+    <details className={`chat-tool ${state}`} {...remembered}>
       <summary>
         <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
           {icon}
@@ -389,6 +390,36 @@ const ChatFolder = createContext('')
 
 /** The user's messages Send now brought into a turn, marked as such. */
 const SentNow = createContext<ReadonlySet<string>>(new Set())
+/**
+ * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
+ * that leaves the page as the person reads elsewhere comes back as it was.
+ */
+const openRows = new Map<string, boolean>()
+function useRememberedOpen(key: string): { open: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void } {
+  const [open, setOpen] = useState(() => openRows.get(key) ?? false)
+  return {
+    open,
+    onToggle: (e) => {
+      const now = e.currentTarget.open
+      if (now === open) return
+      setOpen(now)
+      openRows.delete(key)
+      openRows.set(key, now)
+      // Kept for the rows opened most recently.
+      if (openRows.size > 2000) openRows.delete(openRows.keys().next().value!)
+    },
+  }
+}
+
+/** Brings the conversation back to its latest and follows it again (answering the agent does). */
+const FollowLatest = createContext<() => void>(() => {})
+
+/**
+ * Blocks of the conversation kept on the page while it follows its end. A long conversation
+ * has thousands, and the browser lays out every one of them on each key typed in the box; the
+ * older ones come in as the person scrolls up to them.
+ */
+const CHAT_WINDOW = 80
 
 /** A path as short as it can be: from the session's folder when it is inside it. */
 function shortPath(path: string, folder: string): string {
@@ -544,15 +575,16 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
  * The files a finished turn changed, after its answer: how many and how many lines. It opens
  * to list them; a file opens to its changes, and Open opens the file itself.
  */
-function TurnChangesCard(props: { files: readonly ChangedFile[] }) {
+function TurnChangesCard(props: { id: string; files: readonly ChangedFile[] }) {
   const folder = useContext(ChatFolder)
   const [shown, setShown] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   const added = props.files.reduce((n, f) => n + f.added, 0)
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
   const open = (path: string) => void openFile(path, folder).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  const remembered = useRememberedOpen(`turn-changes:${props.id}`)
   return (
-    <details className="turn-changes">
+    <details className="turn-changes" {...remembered}>
       <summary>
         <span>{t(props.files.length === 1 ? 'Changed 1 file' : 'Changed {n} files', { n: props.files.length })}</span>
         <LineCounts added={added} removed={removed} />
@@ -600,7 +632,7 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
 function ShownBlock(props: { block: ChatShown }) {
   const { block } = props
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
-  if (block.kind === 'turn-changes') return <TurnChangesCard files={block.files} />
+  if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />
   return <ChatMessage item={block} />
 }
@@ -614,8 +646,9 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const tools = toolsIn(blocks)
   const { kinds, failed } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
+  const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
   return (
-    <details className="turn-steps">
+    <details className="turn-steps" {...remembered}>
       <summary>
         <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
         {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
@@ -635,8 +668,9 @@ function ToolRunRow(props: { run: ChatToolRun }) {
   const { kinds, failed, running } = summarizeToolRun(tools)
   const state = running ? 'running' : failed ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const remembered = useRememberedOpen(`tool-run:${props.run.id}`)
   return (
-    <details className={`chat-tool chat-tool-run ${state}`}>
+    <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
       <summary>
         <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
           {icon}
@@ -883,7 +917,16 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
   const listRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
+  // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
+  // it is (see `reading`), and a button brings it back.
   const stick = useRef(true)
+  const [atEnd, setAtEnd] = useState(true)
+  // While reading above, the first block on the page: it stays put (blocks above only come in as
+  // the person scrolls up to them), so what was opened there stays as it was. Null at the end.
+  const [from, setFrom] = useState<number | null>(null)
+  // While reading above: the blocks in view and how far down each starts, so the view keeps to
+  // them when blocks above change (older ones come in, a turn's steps fold up into one row).
+  const reading = useRef<{ el: HTMLElement; top: number }[]>([])
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
   const quote = (text: string) => {
@@ -895,9 +938,18 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // Messages sent from the box that the conversation does not show yet.
   const [sent, setSent] = useState<SentMessage[]>([])
   const nextSent = useRef(1)
+  const followLatest = () => {
+    stick.current = true
+    reading.current = []
+    setAtEnd(true)
+    setFrom(null)
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }
   const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
-    stick.current = true
+    // A message of the person's own brings the view back to the latest, wherever they were reading.
+    followLatest()
     setSent((list) => [...list, { id: nextSent.current++, text, files, before }])
   }
   const waiting = unshownMessages(sent, items)
@@ -923,15 +975,50 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     else draftAttachments.delete(session.id)
   }, [session.id, attachments])
 
-  // Keep the newest message in view, unless the user has scrolled up to read.
+  const blocks = useMemo(() => foldFinishedTurns(groupToolRuns(shownItems), busy), [shownItems, busy])
+  const end = Math.max(0, blocks.length - CHAT_WINDOW)
+  const start = from === null ? end : Math.min(from, end)
+  const onPage = start ? blocks.slice(start) : blocks
+
+  // After each change: the newest in view while following the end; else the block being read
+  // where it was.
   useLayoutEffect(() => {
     const el = listRef.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [items])
+    if (!el) return
+    if (stick.current) {
+      el.scrollTop = el.scrollHeight
+      return
+    }
+    // The first block read that is still on the page: one folded away gives way to the next.
+    const at = reading.current.find((r) => r.el.isConnected)
+    if (at) {
+      const want = at.el.offsetTop - at.top
+      if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want
+    }
+  })
+  const noteReading = (el: HTMLElement) => {
+    const seen: { el: HTMLElement; top: number }[] = []
+    const above: { el: HTMLElement; top: number }[] = []
+    for (const child of el.children) {
+      const c = child as HTMLElement
+      const at = { el: c, top: c.offsetTop - el.scrollTop }
+      if (c.offsetTop + c.offsetHeight <= el.scrollTop) {
+        above.push(at)
+        continue
+      }
+      seen.push(at)
+      // Those in view, and a few below them.
+      if (c.offsetTop > el.scrollTop + el.clientHeight && seen.length >= 10) break
+    }
+    // Then those above, nearest first: when all in view fold up into one row (the turn's
+    // steps), its question above keeps the view where it was.
+    reading.current = [...seen, ...above.slice(-40).reverse()]
+  }
 
   return (
     <ChatFolder.Provider value={session.cwd}>
     <SentNow.Provider value={steered.messages}>
+    <FollowLatest.Provider value={followLatest}>
     <div
       ref={chatRef}
       className={`chat${dropping ? ' dropping' : ''}`}
@@ -947,15 +1034,34 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onScroll={(e) => {
           const el = e.currentTarget
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          setAtEnd(stick.current)
+          if (stick.current) {
+            // Back at the end: the older blocks leave the page again.
+            reading.current = []
+            if (from !== null) setFrom(null)
+            return
+          }
+          noteReading(el)
+          // Near the top of what is on the page: the blocks before come in. Else the first stays.
+          if (start > 0 && el.scrollTop < el.clientHeight) setFrom(Math.max(0, start - CHAT_WINDOW))
+          else if (from === null) setFrom(start)
         }}
       >
         {items.length === 0 ? (
           <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
-          foldFinishedTurns(groupToolRuns(shownItems), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
+          onPage.map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
         {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
       </div>
+      {!atEnd && (
+        <div className="chat-latest-dock">
+          {/* Never takes the keyboard from the message box. */}
+          <button className="chat-latest" aria-label={t('Jump to the latest')} title={t('Jump to the latest')} onMouseDown={(e) => e.preventDefault()} onClick={followLatest}>
+            ↓
+          </button>
+        </div>
+      )}
       <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
       {dropping && (
         <div className="chat-drop" aria-hidden="true">
@@ -978,6 +1084,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         addQuote={addQuote}
       />
     </div>
+    </FollowLatest.Provider>
     </SentNow.Provider>
     </ChatFolder.Provider>
   )
@@ -1053,7 +1160,8 @@ function Composer(props: {
       setText(value)
       requestAnimationFrame(() => {
         const box = ref.current
-        if (!box) return
+        // Changed since (the frame can come late): what was done in the box is left as it is.
+        if (!box || box.value !== value) return
         box.focus()
         box.setSelectionRange(value.length, value.length)
         box.scrollTop = box.scrollHeight
@@ -1217,8 +1325,10 @@ function Composer(props: {
             // can be held back for long (a window the system sees as hidden gets none).
             picker.caretAt(value.length)
             requestAnimationFrame(() => {
-              ref.current?.focus()
-              ref.current?.setSelectionRange(value.length, value.length)
+              // Changed since (the frame can come late): what was done in the box is left as it is.
+              if (ref.current?.value !== value) return
+              ref.current.focus()
+              ref.current.setSelectionRange(value.length, value.length)
             })
           }}
         />
@@ -1324,7 +1434,9 @@ function QuestionCard(props: { sessionId: string; questions: readonly AskQuestio
       }),
     )
   const setOther = (qi: number, other: string) => setSelections((now) => now.map((sel, i) => (i === qi ? { ...sel, other } : sel)))
+  const followLatest = useContext(FollowLatest)
   const submit = () => {
+    followLatest()
     if (terminals.typeKeys(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
     else setFailed(true)
   }
@@ -1392,7 +1504,9 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
     }, 200)
     return () => clearInterval(timer)
   }, [props.sessionId])
+  const followLatest = useContext(FollowLatest)
   const press = (steps: KeyStep[]) => {
+    followLatest()
     if (terminals.typeKeys(props.sessionId, steps)) setSent(true)
   }
   return (
@@ -1448,7 +1562,9 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
 function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
+  const followLatest = useContext(FollowLatest)
   const reply = (a: Parameters<typeof approvals.answer>[1]) => {
+    followLatest()
     setBusy(true)
     void approvals.answer(request, a).finally(() => setBusy(false))
   }

@@ -12,6 +12,7 @@ import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } fr
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
+import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -58,7 +59,7 @@ export interface SessionNewRequest {
   callerEnded?: true
 }
 
-export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest
+export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest | AskRequest
 
 /** The longest first message `oyakata session new` takes. */
 export const SESSION_NEW_MESSAGE_MAX = 20000
@@ -83,6 +84,7 @@ export const CLI_HELP = [
   '      --message <text>      Its first message (for a shell, a command it runs)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
+  ...ASK_HELP,
   '  help                      Show this help',
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
@@ -96,6 +98,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   const [target, action, ...rest] = words
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
+  if (target === 'ask') return parseAsk(words.slice(1))
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
   }
@@ -285,7 +288,7 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<CliRequest, SessionNewRequest>, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<CliRequest, SessionNewRequest | AskRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {
@@ -311,7 +314,7 @@ const fail = (message) => {
 }
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
 const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd() })
-const req = http.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 150000 }, (res) => {
+const req = http.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 1900000 }, (res) => {
   let text = ''
   res.setEncoding('utf8')
   res.on('data', (chunk) => (text += chunk))
