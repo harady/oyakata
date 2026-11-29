@@ -3,7 +3,7 @@
 // of a session's folder. Only read; nothing here is ever written.
 
 import { execFile } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
 import { readFrontMatter, type CommandItem } from '@oyakata/core'
@@ -113,13 +113,20 @@ export function folderFiles(cwd: string): Promise<string[]> {
 
 /** A small picture of an image file for the message box, as a data URL; null when it is not one or too large. */
 export function imagePreview(path: string): string | null {
-  const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+  // SVG too: it is shown in an <img>, where its scripts do not run.
+  const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
   const type = types[basename(path).split('.').pop()?.toLowerCase() ?? '']
   if (!type) return null
   try {
-    const data = readFileSync(path)
-    return data.byteLength <= 8 * 1024 * 1024 ? `data:${type};base64,${data.toString('base64')}` : null
+    // Looked at before it is read: a huge file, or a pipe or device named like an image,
+    // would otherwise hold up the app while it is read.
+    const found = statSync(path)
+    if (!found.isFile() || found.size > IMAGE_PREVIEW_MAX) return null
+    return `data:${type};base64,${readFileSync(path).toString('base64')}`
   } catch {
     return null
   }
 }
+
+/** Largest image shown in the app (a message box thumbnail, the image viewer); a larger one opens elsewhere. */
+const IMAGE_PREVIEW_MAX = 8 * 1024 * 1024

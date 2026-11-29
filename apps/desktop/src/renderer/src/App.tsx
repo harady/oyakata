@@ -104,6 +104,7 @@ import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { startAgentRenames } from './agentRename'
+import { ImageViewer } from './imageViewer'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -340,7 +341,7 @@ export function App() {
       if (e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return
       const id = e.target instanceof Element ? e.target.closest<HTMLElement>('.chat[data-session-id]')?.dataset.sessionId : undefined
       if (!id || terminals.statusOf(id) !== 'working') return
-      if (document.querySelector('.options-menu, .tab-menu, .picker, .plus-menu, .app-menu-pop, .palette-overlay, .modal-backdrop, .quote-selection')) return
+      if (document.querySelector('.options-menu, .tab-menu, .picker, .plus-menu, .app-menu-pop, .palette-overlay, .modal-backdrop, .image-viewer-backdrop, .quote-selection')) return
       e.preventDefault()
       terminals.sendEscape(id)
     }
@@ -683,6 +684,7 @@ export function App() {
         </main>
       </div>
       <UsageBar state={state} update={update} />
+      <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu {...linkMenu} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
