@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
 
 test('a slash at the start, or after a space, opens the command picker; an @ opens the file picker', () => {
   assert.deepEqual(pickerTrigger('/'), { kind: 'command', query: '', start: 0 })
@@ -42,4 +42,26 @@ test('front matter gives a skill its name and description; each agent has its ow
   assert.ok(builtInCommands('claude').some((c) => c.name === 'compact'))
   assert.ok(builtInCommands('codex').some((c) => c.name === 'new'))
   assert.deepEqual(builtInCommands('shell'), [])
+})
+
+test('Claude Code’s commands include the everyday ones, and none that would confuse the app', () => {
+  const names = builtInCommands('claude').map((c) => c.name)
+  for (const name of ['rename', 'clear', 'compact', 'resume', 'model', 'effort', 'permissions', 'config', 'recap', 'btw', 'plan', 'code-review']) assert.ok(names.includes(name), name)
+  for (const name of ['cd', 'exit', 'login', 'logout']) assert.ok(!names.includes(name), name)
+  assert.equal(new Set(names).size, names.length)
+})
+
+test('the name typed comes first, and Enter picks only a command whose name starts with it', () => {
+  const claude = builtInCommands('claude')
+  // "/re": the commands starting with it, the very name first when typed in full.
+  assert.deepEqual(rankCommands(claude, 're').slice(0, 5).map((c) => c.name), ['recap', 'release-notes', 'rename', 'resume', 'rewind'])
+  assert.equal(rankCommands(claude, 'rename')[0]?.name, 'rename')
+  assert.equal(rankCommands([{ name: 'plan-x', kind: 'skill' }, { name: 'plan', kind: 'command' }], 'plan')[0]?.name, 'plan')
+  // "/review" finds code-review by the word inside it, but Enter does not turn one into the other.
+  assert.equal(rankCommands(claude, 'review')[0]?.name, 'code-review')
+  assert.equal(enterPicksCommand('code-review', 'review'), false)
+  assert.equal(enterPicksCommand('recap', 're'), true)
+  assert.equal(enterPicksCommand('Rename', 'ren'), true)
+  // A name typed in full is sent as it is, as the agent runs it.
+  assert.equal(enterPicksCommand('recap', 'recap'), false)
 })

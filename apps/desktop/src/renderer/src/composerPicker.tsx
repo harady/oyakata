@@ -4,7 +4,7 @@
 // picker. The lists come from the main process and are kept while the box is shown.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, pickerTrigger, rankCommands, rankFiles, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { applyPick, builtInCommands, enterPicksCommand, pickerTrigger, rankCommands, rankFiles, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 
 /** A folder's file list is read again when the picker opens after this long. */
@@ -99,8 +99,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
         return true
       }
       if ((e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') {
-        e.preventDefault()
         const item = items[at]
+        // Enter does not turn what was typed into a command of another name: it sends it as typed.
+        if (e.key === 'Enter' && item && trigger?.kind === 'command' && !enterPicksCommand(item.token.slice(1), trigger.query)) return false
+        e.preventDefault()
         if (item) pick(item)
         return true
       }

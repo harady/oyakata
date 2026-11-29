@@ -741,6 +741,21 @@ try {
   check('typing narrows the list', (await picker.locator('.picker-label').first().innerText()) === '/compact')
   await input.press('Enter')
   check('Enter puts the command in the box instead of sending', (await input.inputValue()) === '/compact ' && (await picker.count()) === 0, await input.inputValue())
+  // /rename is offered; part of it typed, Enter completes it in the box.
+  await input.fill('')
+  await input.type('/rena')
+  await picker.waitFor({ timeout: 5_000 })
+  check('/rename is offered', (await picker.locator('.picker-label').first().innerText()) === '/rename')
+  await input.press('Enter')
+  check('and Enter completes it in the box', (await input.inputValue()) === '/rename ', await input.inputValue())
+  // A command found only by a word inside its name is not what Enter picks: what was typed is sent.
+  await input.fill('')
+  await input.type('/review')
+  await picker.waitFor({ timeout: 5_000 })
+  const reviewFirst = await picker.locator('.picker-label').first().innerText()
+  await input.press('Enter')
+  check('Enter does not turn /review into another command; it sends what was typed', reviewFirst === '/code-review' && (await input.inputValue()) === '', `${reviewFirst} → ${JSON.stringify(await input.inputValue())}`)
+  await chat.getByText('Echo: /review').waitFor({ timeout: 10_000 }).catch(() => {})
   // A skill can follow other words; a command cannot.
   await input.fill('')
   await input.type('please use /voi')
