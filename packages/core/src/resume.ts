@@ -8,7 +8,8 @@
 //   Codex        `codex resume <id>`     (ID from the session file Codex writes)
 //   Grok Build   `grok --resume <id>`    (ID assigned by the app with `--session-id`)
 //   Antigravity  `agy --continue`        (the latest conversation in the session's folder,
-//                                         once the session has worked: no ID to know)
+//                                         once the session has worked: no ID to know; of
+//                                         sessions in one folder, only the latest to work)
 //
 // Vendors without a resume command always start fresh.
 
@@ -44,16 +45,16 @@ export interface LaunchPlan {
 export function planLaunch(
   session: Session,
   newId: string,
-  env: { command?: string; platform?: string } = {},
+  env: { command?: string; platform?: string; sessions?: readonly Session[] } = {},
 ): LaunchPlan {
-  const plan = planResume(session, newId, env.command ?? vendorById(session.vendor).command)
+  const plan = planResume(session, newId, env.command ?? vendorById(session.vendor).command, env.sessions ?? [])
   if (!plan.command) return plan
   // Options go after `resume <id>` too: Codex takes them there as well.
   const options = launchOptionArgs(session.vendor, session.launch, env.platform ?? 'linux')
   return options.length ? { ...plan, command: [plan.command, ...options].join(' ') } : plan
 }
 
-function planResume(session: Session, newId: string, base: string): LaunchPlan {
+function planResume(session: Session, newId: string, base: string, sessions: readonly Session[]): LaunchPlan {
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   switch (session.vendor) {
     case 'claude':
@@ -67,15 +68,26 @@ function planResume(session: Session, newId: string, base: string): LaunchPlan {
     case 'antigravity':
       // Antigravity continues the latest conversation of the folder it runs in (checked with
       // Antigravity CLI 1.5.20), and starts one when there is none.
-      return session.lastActiveAt ? { command: `${base} --continue`, resumed: true } : { command: base, resumed: false }
+      return continuesConversation(session, sessions) ? { command: `${base} --continue`, resumed: true } : { command: base, resumed: false }
     default:
       return { command: base, resumed: false }
   }
 }
 
-/** Whether starting the session again continues its conversation rather than a new one. */
-export function continuesConversation(session: Session): boolean {
-  if (session.vendor === 'antigravity') return Boolean(session.lastActiveAt)
+const folderKey = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+/**
+ * Whether starting the session again continues its conversation rather than a new one. An
+ * Antigravity session continues the latest conversation of its folder, which is its own only if
+ * it worked last of the Antigravity sessions there (`sessions`, the app's others); the rest start
+ * anew, rather than all going into one conversation.
+ */
+export function continuesConversation(session: Session, sessions: readonly Session[] = []): boolean {
+  if (session.vendor === 'antigravity') {
+    const at = session.lastActiveAt
+    if (!at) return false
+    return !sessions.some((o) => o.id !== session.id && o.vendor === 'antigravity' && folderKey(o.cwd) === folderKey(session.cwd) && (o.lastActiveAt ?? 0) > at)
+  }
   return Boolean(session.vendorSessionId) && canResume(session.vendor)
 }
 

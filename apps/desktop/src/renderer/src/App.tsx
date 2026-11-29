@@ -377,6 +377,7 @@ export function App() {
       ),
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
+    terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.

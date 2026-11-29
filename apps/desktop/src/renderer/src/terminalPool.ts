@@ -431,6 +431,7 @@ async function start(session: Session, e: Entry): Promise<void> {
   // A new process: what it says about itself starts over.
   if (infos.has(session.id)) setInfo(session.id, undefined)
   const plan = planLaunch(session, crypto.randomUUID(), {
+    sessions: sessionsSource(),
     command: vendorCommand(settingsSource(), session.vendor),
     platform: window.oyakata.platform,
   })
@@ -724,6 +725,11 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
 }
 
 let settingsSource: () => AppSettings | undefined = () => undefined
+/** The app's sessions, for what one's start depends on (see planLaunch). */
+let sessionsSource: () => readonly Session[] = () => []
+export function setSessionsSource(source: () => readonly Session[]): void {
+  sessionsSource = source
+}
 
 /** Tells the pool where the app settings are (the command each vendor starts with). */
 export function setSettingsSource(source: () => AppSettings | undefined): void {

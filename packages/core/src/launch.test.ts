@@ -61,6 +61,14 @@ test('Antigravity continues its folder’s conversation once the session has wor
   const worked = session('antigravity', { lastActiveAt: 5, launch: { effort: 'high' } })
   assert.deepEqual(planLaunch(worked, NEW), { command: `agy --continue --effort 'high'`, resumed: true })
   assert.equal(continuesConversation(worked), true)
+  // Of Antigravity sessions in one folder, only the one that worked last continues: the folder's
+  // latest conversation is its own.
+  const later = session('antigravity', { id: 's_2', cwd: '/W/', lastActiveAt: 9 })
+  const elsewhere = session('antigravity', { id: 's_3', cwd: '/other', lastActiveAt: 20 })
+  assert.equal(continuesConversation(worked, [worked, later, elsewhere]), false)
+  assert.equal(planLaunch(worked, NEW, { sessions: [worked, later] }).resumed, false)
+  assert.equal(continuesConversation(later, [worked, later, elsewhere]), true)
+  assert.equal(continuesConversation(worked, [worked, elsewhere]), true)
   // The others continue by their conversation's ID.
   assert.equal(continuesConversation(session('claude', { lastActiveAt: 5 })), false)
   assert.equal(continuesConversation(session('claude', { vendorSessionId: ID })), true)
