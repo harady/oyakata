@@ -1,5 +1,5 @@
-// The session host: runs what the sessions run for the app, in a process of its own. For now,
-// their terminals.
+// The session host: runs what the sessions run for the app, in a process of its own: their
+// terminals, and agents spoken to in JSON lines with no screen (`pipe`, see spawnPipe).
 //
 // Started by the app's main process (see src/main/sessionHost.ts), with Electron's own
 // runtime as plain Node. It listens on a pipe only this user can open, answers only a client
@@ -16,14 +16,14 @@
 // comes. With no app, a permission prompt is left to the agent's own screen and a command is told
 // the app is not open; the last status of each session is kept, for the app when it comes back.
 
-import { spawnSync } from 'node:child_process'
+import { spawn as spawnChild, spawnSync } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
-import { readAgentEndedMark, type CliReply } from '@oyakata/core'
+import { JsonLineSplitter, claudeStreamStatusEvent, parseClaudeStreamLine, readAgentEndedMark, type CliReply } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
@@ -54,11 +54,22 @@ if (!token || !pipe || !dataDir) process.exit(2)
 /** The app has this long to come, and to say who it is once it has. */
 const FIRST_CLIENT_MS = 15_000
 const HELLO_MS = 5_000
+/** How much of a pipe's error output is kept, to tell why it ended. */
+const PIPE_ERROR_CHARS = 4096
 /** How long a session's `oyakata` command waits for the app's answer (its own wait is shorter). */
 const CLI_ANSWER_MS = 170_000
 
+/** What the host needs of a session's process, a terminal or a pipe. */
+interface Proc {
+  pid: number
+  write(data: string): void
+  resize(cols: number, rows: number): void
+  kill(): void
+}
+
 interface Running {
-  p: IPty
+  p: Proc
+  kind: 'terminal' | 'pipe'
   cols: number
   rows: number
   /** The end of what it printed, to send again to a client that takes it up. */
@@ -220,7 +231,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   const pid = p.pid
   // Told to the client, unless it has not taken the terminal up yet: it is told then (see attach).
   const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && !notTakenUp.has(id) && send({ t: 'status', id, pid, ...s }))
-  const r: Running = { p, cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
+  const r: Running = { p: { pid, write: (d) => p.write(d), resize: (c, w) => p.resize(c, w), kill: () => p.kill() }, kind: 'terminal', cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
   // A new process: what the last one reported is not its.
   lastEvents.delete(id)
   lastStatusLines.delete(id)
@@ -250,12 +261,97 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   status.started()
 }
 
+/**
+ * A process spoken to in JSON lines over its standard input and output (an agent's stream mode,
+ * such as `claude -p --input-format stream-json`). What it prints goes to the client as a
+ * terminal's does, and is kept the same way. Its status comes from its agent's hooks, and from
+ * the stream what the hooks leave out (the end of a turn, an interruption, a question).
+ * What it writes to its error output is not passed on as it comes (it would cut into its lines):
+ * the end of it is kept, and told with its end when it fails, to say why.
+ */
+function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
+  let child: ReturnType<typeof spawnChild>
+  try {
+    child = spawnChild(spawn.file, spawn.args, {
+      cwd: spawn.cwd,
+      env: spawn.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      // Elsewhere it leads a group of its own, so that ending it ends what it started (endTrees).
+      detached: process.platform !== 'win32',
+    })
+  } catch (err) {
+    send({ t: 'spawned', rid, ok: false, error: err instanceof Error ? err.message : String(err) })
+    return
+  }
+  const started = new Promise<number | null>((resolve) => {
+    child.once('spawn', () => resolve(child.pid ?? null))
+    child.once('error', () => resolve(null))
+  })
+  void started.then((pid) => {
+    if (pid === null) {
+      send({ t: 'spawned', rid, ok: false, error: `Could not start ${spawn.file}` })
+      return
+    }
+    const status = new StatusTracker(spawn.statusSource ?? 'hooks', (s) => keepsStatus && !notTakenUp.has(id) && send({ t: 'status', id, pid, ...s }))
+    const proc: Proc = {
+      pid,
+      write: (d) => {
+        if (child.stdin && !child.stdin.destroyed) child.stdin.write(d)
+      },
+      resize: () => {},
+      kill: () => endTrees([pid]),
+    }
+    const r: Running = { p: proc, kind: 'pipe', cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
+    lastEvents.delete(id)
+    lastStatusLines.delete(id)
+    terminals.set(id, r)
+    const lines = new JsonLineSplitter()
+    let errors = ''
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (d: string) => {
+      errors = (errors + d).slice(-PIPE_ERROR_CHARS)
+    })
+    child.stdin?.on('error', () => {})
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (data: string) => {
+      r.kept.add(data)
+      for (const line of lines.push(data)) {
+        for (const event of parseClaudeStreamLine(line)) {
+          const hook = claudeStreamStatusEvent(event)
+          if (hook) status.hook({ ...hook, sessionId: id })
+        }
+      }
+      if (!notTakenUp.has(id)) send({ t: 'data', id, pid, data })
+    })
+    child.once('exit', (code) => {
+      status.exited()
+      status.dispose()
+      if (terminals.get(id) === r) {
+        terminals.delete(id)
+        lastEvents.delete(id)
+        lastStatusLines.delete(id)
+      }
+      const exitCode = code ?? 1
+      send({ t: 'exit', id, pid, exitCode, ...(exitCode !== 0 && errors.trim() ? { error: errors.trim() } : {}) })
+      endIfAlone()
+    })
+    send({ t: 'spawned', rid, ok: true, pid })
+    status.started()
+  })
+}
+
 /** A client takes a terminal up: what it printed lately, then a repaint of its screen as it is. */
 function attach(id: string, pid: number): void {
   const r = terminals.get(id)
   if (!r || r.p.pid !== pid) return
   notTakenUp.delete(id)
   send({ t: 'replay', id, pid, data: r.kept.text() })
+  // A pipe has no screen to draw again; it is told of as it was (status and what it reported).
+  if (r.kind === 'pipe') {
+    if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })
+    return
+  }
   // Its status, and the last it reported of itself, so its chips are as they are.
   if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })
   const event = lastEvents.get(id)
@@ -307,15 +403,17 @@ function handle(socket: Socket, raw: unknown): void {
   switch (m.t) {
     case 'spawn':
       if (typeof m.id !== 'string' || typeof m.rid !== 'number' || !m.spawn) return
-      // Only terminals so far; any other kind is said to be one this host cannot start.
-      if (m.kind !== 'terminal') send({ t: 'spawned', rid: m.rid, ok: false, error: `This host cannot start a process of the kind "${String(m.kind)}"` })
-      else spawnTerminal(m.id, m.rid, m.spawn)
+      // A kind this host does not know is said to be one it cannot start.
+      if (m.kind === 'terminal') spawnTerminal(m.id, m.rid, m.spawn)
+      else if (m.kind === 'pipe') spawnPipe(m.id, m.rid, m.spawn)
+      else send({ t: 'spawned', rid: m.rid, ok: false, error: `This host cannot start a process of the kind "${String(m.kind)}"` })
       return
     case 'write': {
       const r = typeof m.data === 'string' ? terminals.get(m.id) : undefined
       if (!r) return
       r.p.write(m.data)
-      r.status.input(m.data)
+      // Keys typed into a terminal say something of its status; JSON written to a pipe does not.
+      if (r.kind === 'terminal') r.status.input(m.data)
       return
     }
     case 'resize': {

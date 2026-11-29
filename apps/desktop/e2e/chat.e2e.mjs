@@ -409,7 +409,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers Chat, Terminal, Rename and its message name on right-click', menuItems.join(',') === 'Chat,Terminal,Rename…,Copy message name,Close tab', menuItems.join(','))
+  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name and its changes on right-click', menuItems.join(',') === 'Chat,Terminal,Rename…,Copy message name,Show changes,Close tab', menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -444,9 +444,9 @@ try {
   const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a run of calls is one row saying what they did', runText === '✕ Read 1 file · Searched once · Ran 1 command · 1 failed', runText)
   check('it starts folded', !(await run.evaluate((el) => el.open)))
-  // An image a call gave (a screenshot, an image file read) is a thumbnail under the row, seen without opening it.
-  const thumb = chat.locator('.chat-tool-run + .chat-tool-images img')
-  check('an image a call gave shows under its folded row', (await thumb.count()) === 1 && /^oyakata-image:\/\/chat\//.test(await thumb.getAttribute('src')), await thumb.getAttribute('src'))
+  // An image a call gave (a screenshot, an image file read) is small at the end of the row, seen without opening it.
+  const thumb = chat.locator('.chat-tool-run > summary .row-images canvas')
+  check('an image a call gave shows at the end of its folded row', (await thumb.count()) === 1 && (await page.waitForFunction(() => (document.querySelector('.chat-tool-run > summary .row-images canvas')?.width ?? 0) > 1, null, { timeout: 10_000 }).then(() => true, () => false)))
   await run.locator('summary').first().click()
   check('and opens to list each call', await soon(async () => (await run.locator('.tool-run-calls .chat-tool').count()) === 3))
   await shot('chat-13-tool-run.png')

@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type SyntheticEvent, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type SyntheticEvent, type RefObject } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -57,37 +57,105 @@ import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } f
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 
-type ChatAction = { kind: 'entries'; entries: ChatEntry[]; reset: boolean }
+/**
+ * A session's conversation as read so far, and where in its file the reading got to. Kept while
+ * its chat is hidden (another tab in front, another workbench); its file is not followed then.
+ * Brought back, the chat is there at once, as it was, and only what was written since is read,
+ * rather than the whole file again, which for a long conversation (or one holding images, a few
+ * megabytes a line) takes a poll or more of the file per few megabytes. One chat shown in two
+ * panes shares it. The ones hidden longest are let go beyond KEEP_HIDDEN.
+ */
+interface Conversation {
+  /** The session, its agent and its conversation's ID: a new conversation is read anew. */
+  key: string
+  sessionId: string
+  vendor: Session['vendor']
+  vendorSessionId: string | undefined
+  view: { items: ChatItem[]; loaded: boolean }
+  /** Where in the file the reading got to (the end of the last whole line read). */
+  at: number
+  listeners: Set<() => void>
+  /** Chats showing it now. */
+  shown: number
+  hiddenSince: number
+  /** Stops following the file, while shown; null when it is not followed. */
+  stop: (() => void) | null
+}
+const conversations = new Map<string, Conversation>()
+/** Conversations kept while no chat shows them. */
+const KEEP_HIDDEN = 8
 
-function chatReducer(items: ChatItem[], action: ChatAction): ChatItem[] {
-  return reduceChat(action.reset ? [] : items, action.entries)
+function conversationFor(session: Session): Conversation {
+  const vendorSessionId = session.vendorSessionId
+  const key = `${session.id}\n${session.vendor}\n${vendorSessionId ?? ''}`
+  const old = conversations.get(session.id)
+  if (old?.key === key) return old
+  old?.stop?.()
+  // A new session has no conversation until its first message; its ID comes with that.
+  const c: Conversation = {
+    key,
+    sessionId: session.id,
+    vendor: session.vendor,
+    vendorSessionId,
+    view: { items: [], loaded: !vendorSessionId },
+    at: 0,
+    listeners: new Set(),
+    shown: 0,
+    hiddenSince: 0,
+    stop: null,
+  }
+  conversations.set(session.id, c)
+  return c
 }
 
-/** Follows the session's conversation file while the chat is shown. */
+/** Follows the conversation's file from where its reading got to (from its start, the first time). */
+function follow(c: Conversation): void {
+  if (c.stop || !c.vendorSessionId) return
+  const off = window.oyakata.onChatEntries((id, entries, reset, at) => {
+    if (id !== c.sessionId) return
+    c.at = at
+    c.view = { items: reduceChat(reset ? [] : c.view.items, entries), loaded: true }
+    for (const l of c.listeners) l()
+  })
+  void window.oyakata.watchChat(c.sessionId, c.vendor, c.vendorSessionId, c.at)
+  c.stop = () => {
+    off()
+    window.oyakata.unwatchChat(c.sessionId)
+    c.stop = null
+  }
+}
+
+/** Lets go of the conversations hidden longest, beyond the ones kept. */
+function trimConversations(): void {
+  const hidden = [...conversations.values()].filter((c) => c.shown === 0).sort((a, b) => b.hiddenSince - a.hiddenSince)
+  for (const c of hidden.slice(KEEP_HIDDEN)) conversations.delete(c.sessionId)
+}
+
+/** Follows the session's conversation file while the chat is shown; kept a while after (see Conversation). */
 function useConversation(session: Session): { items: ChatItem[]; loaded: boolean } {
-  const [items, dispatch] = useReducer(chatReducer, [])
-  const [loaded, setLoaded] = useState(false)
-  const vendorSessionId = session.vendorSessionId
+  const c = conversationFor(session)
   useEffect(() => {
-    dispatch({ kind: 'entries', entries: [], reset: true })
-    setLoaded(false)
-    // A new session has no conversation until its first message; its ID comes with that.
-    if (!vendorSessionId) {
-      setLoaded(true)
-      return
-    }
-    const off = window.oyakata.onChatEntries((id, entries, reset) => {
-      if (id !== session.id) return
-      dispatch({ kind: 'entries', entries, reset })
-      setLoaded(true)
-    })
-    void window.oyakata.watchChat(session.id, session.vendor, vendorSessionId)
+    c.shown++
+    follow(c)
     return () => {
-      off()
-      window.oyakata.unwatchChat(session.id)
+      c.shown--
+      if (c.shown > 0) return
+      // Hidden: its file is no longer read, until it is shown again.
+      c.stop?.()
+      c.hiddenSince = Date.now()
+      trimConversations()
     }
-  }, [session.id, session.vendor, vendorSessionId])
-  return { items, loaded }
+  }, [c])
+  return useSyncExternalStore(
+    useCallback(
+      (on: () => void) => {
+        c.listeners.add(on)
+        return () => c.listeners.delete(on)
+      },
+      [c],
+    ),
+    () => c.view,
+  )
 }
 
 const SAFE_IMAGE = /^(https?:|data:image\/(png|jpeg|gif|webp);base64,)/
@@ -381,54 +449,110 @@ function elapsedText(seconds: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
+/** A row shows at most this many images at its end; more, and the last place counts the rest ("+N"). */
+const ROW_IMAGES = 4
+/** The height of an image at the end of a row, in CSS pixels. */
+const THUMB_HEIGHT = 25
+
 /**
- * Images a tool gave, shown without opening its row: an image made, as the turn's outcome
- * (large, see MadeImages); a screenshot or an image file read, as small thumbnails. Either
- * opens over the app when clicked. They load once they come near the screen.
+ * Images a tool gave (an image made, a screenshot, an image file read), small at the end of its
+ * row, seen without opening it. Clicked, one opens over the app; "+N" opens the row, where each
+ * call shows its own.
  */
-function ToolImages(props: { tools: readonly ChatTool[] }) {
-  // In a finished turn's steps, what it made is shown above its answer already.
-  const made = useContext(MadeShownAbove) ? [] : props.tools.filter(madeImage).flatMap((t) => t.images ?? [])
-  const seen = props.tools.filter((t) => !madeImage(t)).flatMap((t) => t.images ?? [])
+function RowImages(props: { tools: readonly ChatTool[] }) {
+  const images = props.tools.flatMap((tool) => tool.images ?? []).filter((src) => SAFE_CHAT_IMAGE.test(src))
+  if (!images.length) return null
+  const shown = images.length > ROW_IMAGES ? images.slice(0, ROW_IMAGES - 1) : images
   return (
-    <>
-      {made.length > 0 && <MadeImages images={made} />}
-      {seen.length > 0 && (
-        <div className="chat-tool-images">
-          {seen.map((src, i) => (
-            <ChatImage key={`${i}:${src}`} src={src} name={t('Image {n}', { n: i + 1 })} />
-          ))}
-        </div>
-      )}
-    </>
-  )
-}
-
-/** Set inside a finished turn's steps, whose images made are shown under its row. */
-const MadeShownAbove = createContext(false)
-
-/** A call that made an image (Codex's image generation): what it made is what the turn is for. */
-function madeImage(tool: ChatTool): boolean {
-  return tool.name === 'Image generation' && !!tool.images?.length
-}
-
-/** Images the agent made, large enough to see what they are. */
-function MadeImages(props: { images: readonly string[] }) {
-  return (
-    <div className="chat-made-images">
-      {props.images.map((src, i) => (
-        <ChatImage key={`${i}:${src}`} src={src} name={t('Generated image {n}', { n: i + 1 })} />
+    <span className="row-images">
+      {shown.map((src, i) => (
+        <Thumb key={`${i}:${src}`} src={src} name={t('Image {n}', { n: i + 1 })} />
       ))}
-    </div>
+      {images.length > shown.length && <span className="row-images-more">+{images.length - shown.length}</span>}
+    </span>
   )
 }
 
-/** One image of the chat, opened over the app when clicked. */
+/**
+ * Small images made at the size they are shown, once, and kept: a row that comes back (its tab
+ * brought forward, scrolled back to) draws at once, and a large image is not decoded at its full
+ * size for a 25-pixel picture. The ones used longest ago go beyond the limit.
+ */
+const thumbsLoading = new Map<string, Promise<ImageBitmap | null>>()
+const thumbsReady = new Map<string, ImageBitmap | null>()
+const KEEP_THUMBS = 300
+
+function loadThumb(src: string): Promise<ImageBitmap | null> {
+  const known = thumbsLoading.get(src)
+  if (known) return known
+  const loading = (async () => {
+    const img = new Image()
+    // Read by the app's own address, which allows it: the picture can be drawn on a canvas.
+    img.crossOrigin = 'anonymous'
+    img.src = src
+    await img.decode()
+    const height = Math.max(1, Math.round(THUMB_HEIGHT * window.devicePixelRatio))
+    const width = Math.max(1, Math.round((img.naturalWidth * height) / Math.max(1, img.naturalHeight)))
+    return createImageBitmap(img, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
+  })()
+    .catch(() => null)
+    .then((bitmap) => {
+      thumbsReady.set(src, bitmap)
+      return bitmap
+    })
+  thumbsLoading.set(src, loading)
+  for (const old of [...thumbsLoading.keys()].slice(0, Math.max(0, thumbsLoading.size - KEEP_THUMBS))) {
+    thumbsLoading.delete(old)
+    thumbsReady.get(old)?.close()
+    thumbsReady.delete(old)
+  }
+  return loading
+}
+
+function Thumb(props: { src: string; name: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [bitmap, setBitmap] = useState(() => thumbsReady.get(props.src))
+  useEffect(() => {
+    if (bitmap !== undefined) return
+    let live = true
+    void loadThumb(props.src).then((b) => live && setBitmap(b))
+    return () => {
+      live = false
+    }
+  }, [props.src, bitmap])
+  useLayoutEffect(() => {
+    const c = canvas.current
+    if (!c || !bitmap) return
+    c.width = bitmap.width
+    c.height = bitmap.height
+    c.getContext('2d')?.drawImage(bitmap, 0, 0)
+  }, [bitmap])
+  // One that cannot be read is left out.
+  if (bitmap === null) return null
+  const width = bitmap ? (bitmap.width / bitmap.height) * THUMB_HEIGHT : THUMB_HEIGHT
+  return (
+    <button
+      type="button"
+      className="row-image"
+      title={t('Click to enlarge')}
+      onClick={(e) => {
+        // In a row's heading: the row stays as it is.
+        e.preventDefault()
+        e.stopPropagation()
+        showChatImage(props.src, props.name)
+      }}
+    >
+      <canvas ref={canvas} role="img" aria-label={props.name} style={{ width, height: THUMB_HEIGHT }} />
+    </button>
+  )
+}
+
+/** One image the user attached, shown large above their message; opened over the app when clicked. */
 function ChatImage(props: { src: string; name: string }) {
   if (!SAFE_CHAT_IMAGE.test(props.src)) return null
   return (
     <button type="button" className="chat-image" title={t('Click to enlarge')} onClick={() => showChatImage(props.src, props.name)}>
-      <img src={props.src} alt={props.name} loading="lazy" decoding="async" draggable={false} />
+      <img src={props.src} alt={props.name} decoding="async" draggable={false} />
     </button>
   )
 }
@@ -436,8 +560,7 @@ function ChatImage(props: { src: string; name: string }) {
 /** An image of the chat: a pasted one as its data, or one a tool gave as the app's address for it. */
 const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex)\/)/
 
-/** In a run, a call's images are shown under the run's row instead. */
-function ToolRow(props: { tool: ChatTool; inRun?: boolean }) {
+function ToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const folder = useContext(ChatFolder)
   const file = toolFile(tool)
@@ -456,13 +579,13 @@ function ToolRow(props: { tool: ChatTool; inRun?: boolean }) {
             {tool.summary}
           </span>
           {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
+          <RowImages tools={[tool]} />
         </summary>
         {/* An edit shows what it changed; a failed one also says why. */}
         {tool.edits && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
         {tool.result !== undefined && (!tool.edits || tool.isError) && (tool.result || !tool.images?.length) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>}
       </details>
-      {!props.inRun && <ToolImages tools={[tool]} />}
-    </>
+      </>
   )
 }
 
@@ -742,8 +865,6 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const { kinds, failed } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
   const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
-  // What the turn made is its outcome: shown without opening the steps.
-  const made = tools.filter(madeImage).flatMap((tool) => tool.images ?? [])
   return (
     <>
       <details className="turn-steps" {...remembered}>
@@ -751,16 +872,14 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
           <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
           {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
           {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+          <RowImages tools={tools} />
         </summary>
         <div className="turn-steps-body">
-          <MadeShownAbove.Provider value={made.length > 0}>
-            {blocks.map((block) => (
-              <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
-            ))}
-          </MadeShownAbove.Provider>
+          {blocks.map((block) => (
+            <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
+          ))}
         </div>
       </details>
-      {made.length > 0 && <MadeImages images={made} />}
     </>
   )
 }
@@ -787,14 +906,14 @@ function ToolRunRow(props: { run: ChatToolRun }) {
             <span className="tool-run-sentence">{runSentence(kinds)}</span>
           )}
           {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+          <RowImages tools={tools} />
         </summary>
         <div className="tool-run-calls">
           {tools.map((tool) => (
-            <ToolRow key={tool.id} tool={tool} inRun />
+            <ToolRow key={tool.id} tool={tool} />
           ))}
         </div>
       </details>
-      <ToolImages tools={tools} />
     </>
   )
 }
@@ -827,7 +946,7 @@ function ChatMessage(props: { item: ChatItem }) {
         <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`}>
           {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
           {item.images.length > 0 && (
-            <div className="chat-images">
+            <div className={`chat-images${item.images.length > 1 ? ' many' : ''}`}>
               {item.images.map((src, i) => (
                 <ChatImage key={i} src={src} name={t('Pasted image {n}', { n: i + 1 })} />
               ))}

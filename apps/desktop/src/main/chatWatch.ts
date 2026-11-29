@@ -152,13 +152,17 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
 
 /**
  * Starts following a session's conversation and sends what is read through
- * `send`. The first send holds everything so far.
+ * `send`, with where the reading has got to (the end of the last whole line).
+ * The first send holds everything so far, or, given where an earlier reading
+ * stopped (`from`, for a chat shown again), what came after it: a file that is
+ * shorter than that now is read again from its start.
  */
 export function watchChat(
   sessionId: string,
   vendor: ChatVendor,
   vendorSessionId: string,
-  send: (entries: ChatEntry[], reset: boolean) => void,
+  send: (entries: ChatEntry[], reset: boolean, at: number) => void,
+  from = 0,
   folder?: () => string | undefined,
 ): boolean {
   unwatchChat(sessionId)
@@ -168,23 +172,24 @@ export function watchChat(
     vendorSessionId,
     path: null,
     lookedAt: 0,
-    offset: 0,
+    offset: Number.isSafeInteger(from) && from > 0 ? from : 0,
     partial: Buffer.alloc(0),
     timer: setInterval(() => tick(), POLL_MS),
     folder,
   }
+  const at = () => w.offset - w.partial.length
   const tick = () => {
     try {
       const { entries, reset } = readNew(w)
-      if (entries.length || reset) send(entries, reset)
+      if (entries.length || reset) send(entries, reset, at())
     } catch {
       // A file being written can fail to read for a moment; the next poll tries again.
     }
   }
   watches.set(sessionId, w)
-  // Everything so far, at once, marked as a fresh start.
+  // Everything so far (or since `from`), at once; from the start, it is marked as a fresh start.
   const first = readNew(w)
-  send(first.entries, true)
+  send(first.entries, w.offset === 0 || first.reset || from === 0, at())
   return true
 }
 

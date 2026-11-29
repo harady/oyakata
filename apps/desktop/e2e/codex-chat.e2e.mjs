@@ -234,7 +234,7 @@ try {
   await page.keyboard.press('Escape')
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
-  check('a Codex tab offers Chat, Terminal and Rename on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Rename…,Close tab')
+  check('a Codex tab offers Chat, Terminal, Rename and its changes on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Rename…,Show changes,Close tab')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
@@ -259,23 +259,26 @@ try {
   check('an interruption is noted', (await chat.locator('.chat-notice').innerText()).includes('Interrupted'))
   await shot('codex-chat-1-history.png')
 
-  // The image a turn made: under its folded steps, above its answer, from the app's own folder.
-  const made = chat.locator('.turn-steps + .chat-made-images img')
-  check('an image made is shown without opening the turn', (await made.count()) === 1)
-  await made.scrollIntoViewIfNeeded()
-  const loaded = await page.waitForFunction(() => document.querySelector('.chat-made-images img')?.naturalWidth === 320, null, { timeout: 10_000 }).then(() => true, () => false)
-  check('read from the app’s copy, not passed as its data', loaded && /^oyakata-image:\/\/chat\/[0-9a-f]{64}\.png$/.test(await made.getAttribute('src')), await made.getAttribute('src'))
+  // The image a turn made: small at the end of its folded row, seen without opening it, from the app's own folder.
+  const stepsRow = chat.locator('.turn-steps', { hasText: 'Generated 1 image' })
+  const made = stepsRow.locator('> summary .row-images canvas')
+  check('an image made is shown at the end of the folded row', (await made.count()) === 1 && !(await stepsRow.evaluate((el) => el.open)))
+  const madeDrawn = await page
+    .waitForFunction(() => {
+      const c = document.querySelector('.turn-steps > summary .row-images canvas')
+      return !!c && c.width > 1 && Math.round(c.getBoundingClientRect().height) === 25
+    }, null, { timeout: 10_000 })
+    .then(() => true, () => false)
+  // 320 by 200, drawn 25 pixels high: made at that size, not the whole image.
+  check('drawn small, at the size it is shown', madeDrawn && (await made.evaluate((c) => c.height)) === Math.round(25 * (await page.evaluate(() => window.devicePixelRatio))), String(await made.evaluate((c) => `${c.width}x${c.height}`)))
   check('the copy is kept in the app’s data folder', readdirSync(join(userData, 'chat-images')).some((n) => n.endsWith('.png')))
-  const next = await chat.evaluate((el) => {
-    const img = el.querySelector('.chat-made-images')
-    return img?.nextElementSibling?.textContent ?? ''
-  })
-  check('above the turn’s answer', next.includes('Here she is'), next)
   check('its data is not in the tool’s output', !(await chat.innerText()).includes('iVBORw0K'))
   await shot('codex-chat-1b-made-image.png')
   await made.click()
   const viewer = page.locator('.image-viewer')
-  check('clicked, it opens large over the app', await viewer.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('clicked, it opens large over the app, and the row stays folded', (await viewer.waitFor({ timeout: 5_000 }).then(() => true, () => false)) && !(await stepsRow.evaluate((el) => el.open)))
+  const full = viewer.locator('img')
+  check('read from the app’s copy, not passed as its data', /^oyakata-image:\/\/chat\/[0-9a-f]{64}\.png$/.test(await full.getAttribute('src')), await full.getAttribute('src'))
   check('and can be opened in another app', (await viewer.getByRole('button', { name: 'Open in another app' }).count()) === 1)
   await page.keyboard.press('Escape')
   check('Esc closes it', await viewer.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
