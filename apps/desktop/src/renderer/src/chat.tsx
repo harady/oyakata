@@ -226,18 +226,33 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
           if (e.detail > 1) return
           void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))
         }}
-        // Right-click: open, show in its folder, open in VS Code, or copy the path, as in a terminal.
-        onContextMenu={(e) => {
-          e.preventDefault()
-          const link: terminals.TerminalLink = { kind: 'file', target: props.path, sessionId: '', cwd: folder || undefined }
-          window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
-        }}
+        onContextMenu={(e) => showPathMenu(e, props.path, folder)}
       >
         {content}
       </button>
       {problem && <span className="file-link-problem"> ({problem})</span>}
     </>
   )
+}
+
+/**
+ * Right-click on a file the chat names (a path in a reply, a tool's file, a changed file): open
+ * it, open it in the editor, show it in its folder, or copy its path, as for a path in a terminal.
+ */
+function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
+  e.preventDefault()
+  e.stopPropagation()
+  const link: terminals.TerminalLink = { kind: 'file', target: path, sessionId: '', cwd: folder || undefined }
+  window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+}
+
+/** Tools whose one line is the file they work on. */
+const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookRead', 'NotebookEdit', 'View image'])
+
+/** The file a tool call works on, when it is one file: for the menu on its row. */
+function toolFile(tool: ChatTool): string | null {
+  if (tool.edits?.length === 1) return tool.edits[0]!.path
+  return FILE_TOOLS.has(tool.name) && tool.summary ? tool.summary : null
 }
 
 /** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
@@ -365,6 +380,8 @@ function elapsedText(seconds: number): string {
 
 function ToolRow(props: { tool: ChatTool }) {
   const { tool } = props
+  const folder = useContext(ChatFolder)
+  const file = toolFile(tool)
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
   const remembered = useRememberedOpen(`tool:${tool.id}`)
@@ -375,7 +392,9 @@ function ToolRow(props: { tool: ChatTool }) {
           {icon}
         </span>
         <span className="tool-name">{tool.name}</span>
-        <span className="tool-summary">{tool.summary}</span>
+        <span className="tool-summary" onContextMenu={file ? (e) => showPathMenu(e, file, folder) : undefined}>
+          {tool.summary}
+        </span>
         {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
       </summary>
       {/* An edit shows what it changed; a failed one also says why. */}
@@ -600,7 +619,13 @@ function TurnChangesCard(props: { id: string; files: readonly ChangedFile[] }) {
         {props.files.map((f) => (
           <li key={f.path} className={shown === f.path ? 'open' : ''}>
             <div className="changed-file">
-              <button type="button" className="changed-file-name" aria-expanded={shown === f.path} onClick={() => setShown(shown === f.path ? null : f.path)}>
+              <button
+                type="button"
+                className="changed-file-name"
+                aria-expanded={shown === f.path}
+                onClick={() => setShown(shown === f.path ? null : f.path)}
+                onContextMenu={(e) => showPathMenu(e, f.path, folder)}
+              >
                 {shortPath(f.path, folder)}
               </button>
               <LineCounts added={f.added} removed={f.removed} />
