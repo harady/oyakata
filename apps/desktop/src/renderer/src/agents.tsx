@@ -418,15 +418,13 @@ export function ChipMenu(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.openRequest])
   // The keyboard moves into the menu, onto the current choice, so keys (arrows, digits, Esc)
-  // go to the menu and never to a terminal behind it. A menu that opens while its choices are
-  // still being read (the agent just restarted) gets the keyboard once they are there: this
-  // runs on every draw while the menu is open and the keyboard is still outside it.
+  // go to the menu and never to a terminal behind it.
   useEffect(() => {
-    if (!at || (menu.current && menu.current.contains(document.activeElement))) return
+    if (!at) return
     const list = menu.current?.querySelector('.submenu') ?? menu.current
     const item = list?.querySelector<HTMLElement>('.menu-item[aria-checked="true"]') ?? list?.querySelector<HTMLElement>('.menu-item')
     item?.focus()
-  })
+  }, [at])
   useEffect(() => {
     if (!at) return
     // Capture phase, and kept from going further: Esc must close the menu, not reach a terminal and stop the agent.
