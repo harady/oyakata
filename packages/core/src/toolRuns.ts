@@ -60,15 +60,17 @@ export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
  */
 export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean): ChatShown[] {
   const out: ChatShown[] = []
-  // Turns start at each user message; anything before the first one is a turn of its own.
+  // Turns start at each user message, or at a notification the agent answers (a background
+  // task's report, a scheduled run); anything before the first one is a turn of its own.
+  const startsTurn = (b: ChatBlock | undefined) => b?.kind === 'user' || (b?.kind === 'notice' && b.startsTurn === true)
   const turns: ChatBlock[][] = []
   for (const block of blocks) {
-    if (block.kind === 'user' || !turns.length) turns.push([block])
+    if (startsTurn(block) || !turns.length) turns.push([block])
     else turns[turns.length - 1]!.push(block)
   }
   turns.forEach((turn, i) => {
     const active = lastTurnActive && i === turns.length - 1
-    const head = turn[0]?.kind === 'user' ? 1 : 0
+    const head = startsTurn(turn[0]) ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
     if (active || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)

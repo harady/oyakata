@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -28,6 +28,10 @@ export interface SpawnRequest {
   findVendorSession?: boolean
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
+  /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
+  fastMode?: boolean
+  /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
+  shell?: { file: string; args: string[] }
 }
 
 /**
@@ -42,6 +46,12 @@ export interface AgentEvent extends AgentHookEvent {
   sessionId: string
   /** The vendor's own session ID, when the event carries one. */
   vendorSessionId?: string
+}
+
+/** The keep-awake setting, and whether the app is holding the computer awake right now. */
+export interface KeepAwakeStatus {
+  mode: KeepAwakeMode
+  active: boolean
 }
 
 export interface AppInfo {
@@ -77,6 +87,10 @@ export interface OyakataApi {
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Keep the computer awake: always, while agents work, or never. */
+  setKeepAwake(mode: KeepAwakeMode): void
+  keepAwakeStatus(): Promise<KeepAwakeStatus>
+  onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>
@@ -86,6 +100,8 @@ export interface OyakataApi {
   imagePreview(path: string): Promise<string | null>
   /** Opens a file (relative paths from the folder given). Resolves to why it could not, or '' when it did. */
   openFile(path: string, cwd?: string): Promise<string>
+  /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
+  fileExists(path: string, cwd?: string): Promise<boolean>
   /** An agent's commands and skills on disk, for the user and for a folder. */
   composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */
@@ -114,6 +130,8 @@ export interface OyakataApi {
   workingAtStart(): Promise<string[]>
   /** Records the sessions in the middle of a turn now (written at once, so it outlives a crash). */
   setWorkingSessions(sessionIds: string[]): void
+  /** The sessions whose agent is working now (not waiting for an answer), for keeping the computer awake. */
+  setAgentsWorking(sessionIds: string[]): void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
@@ -145,6 +163,10 @@ export interface OyakataApi {
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** The vendor conversation ID of a session was found (Codex). */
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
+  /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
+  onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
+  /** The same, read from the end of a Codex conversation file. */
+  readCodexInfo(vendorSessionId: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
   onCliRequest(listener: (id: string, sessionId: string, request: CliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void

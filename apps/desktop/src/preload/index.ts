@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { ApprovalRequest, ChatEntry, ChosenName, CliRequest, VendorUsage } from '@oyakata/core'
-import type { AgentEvent, OyakataApi, UpdateStatus } from '../shared/api'
+import type { AgentInfo, ApprovalRequest, ChatEntry, ChosenName, CliRequest, VendorUsage } from '@oyakata/core'
+import type { AgentEvent, KeepAwakeStatus, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -17,6 +17,13 @@ const api: OyakataApi = {
   checkForUpdates: () => ipcRenderer.send('update:check'),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),
+  setKeepAwake: (mode) => ipcRenderer.send('awake:mode', mode),
+  keepAwakeStatus: () => ipcRenderer.invoke('awake:status'),
+  onKeepAwakeStatus: (listener) => {
+    const handler = (_e: IpcRendererEvent, status: KeepAwakeStatus) => listener(status)
+    ipcRenderer.on('awake:status', handler)
+    return () => ipcRenderer.removeListener('awake:status', handler)
+  },
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
@@ -33,6 +40,7 @@ const api: OyakataApi = {
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   setWorkingSessions: (ids) => ipcRenderer.send('working:set', ids),
+  setAgentsWorking: (ids) => ipcRenderer.send('awake:working', ids),
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file)
@@ -43,6 +51,7 @@ const api: OyakataApi = {
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd) => ipcRenderer.invoke('file:open', path, cwd),
+  fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
@@ -92,6 +101,12 @@ const api: OyakataApi = {
     ipcRenderer.on('agent:vendor-session', handler)
     return () => ipcRenderer.removeListener('agent:vendor-session', handler)
   },
+  onAgentInfo: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, info: AgentInfo) => listener(id, info)
+    ipcRenderer.on('agent:info', handler)
+    return () => ipcRenderer.removeListener('agent:info', handler)
+  },
+  readCodexInfo: (vendorSessionId) => ipcRenderer.invoke('agent:codex-info', vendorSessionId),
   onCliRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: CliRequest) => listener(id, sessionId, request)
     ipcRenderer.on('cli:request', handler)

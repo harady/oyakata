@@ -15,6 +15,7 @@ import {
   closeOtherTabs,
   closeTab,
   closeTabsBeside,
+  followAgentChange,
   cycleTab,
   moveTab,
   paneHolding,
@@ -49,6 +50,8 @@ import {
   removeSession,
   removeWorkbench,
   renameWorkbench,
+  renameSession,
+  cleanName,
   applyCliRequest,
   applyChosenNames,
   type ChosenName,
@@ -71,17 +74,19 @@ import {
   type AppState,
   type DropSide,
   type LayoutNode,
+  type ChatAttachment,
   type Session,
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, SHOW_TERMINAL_EVENT } from './agents'
 import { NewSessionPage } from './newSession'
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, ShortcutSheet } from './palettes'
+import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
@@ -145,6 +150,15 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const [showSettings, setShowSettings] = useState(false)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
+  // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
+  const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  useEffect(() => {
+    const onMenu = (e: Event) => setLinkMenu((e as CustomEvent<{ link: terminals.TerminalLink; x: number; y: number }>).detail)
+    window.addEventListener(terminals.LINK_MENU_EVENT, onMenu)
+    return () => window.removeEventListener(terminals.LINK_MENU_EVENT, onMenu)
+  }, [])
+  const closeLinkMenu = useCallback(() => setLinkMenu(null), [])
   // What each keyboard shortcut does now; filled in below once the state is loaded.
   const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
   useAppShortcuts(shortcutActions)
@@ -182,6 +196,27 @@ export function App() {
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
+  }, [update])
+  // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
+  // session's launch option: the chips show it, and a restart starts the agent the same way.
+  useEffect(
+    () =>
+      terminals.onInfo((id, info, before) => {
+        if (!info) return
+        const session = stateRef.current?.sessions.find((s) => s.id === id)
+        const next = session ? followAgentChange(session.launch, before, info) : null
+        if (next) update((s) => setLaunchOptions(s, id, next))
+      }),
+    [update],
+  )
+  // A chip's command answers in the agent's terminal (Claude Code's /context): show it there.
+  useEffect(() => {
+    const onShow = (e: Event) => {
+      const id = (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId
+      if (id) update((s) => setSessionView(s, id, 'terminal'))
+    }
+    window.addEventListener(SHOW_TERMINAL_EVENT, onShow)
+    return () => window.removeEventListener(SHOW_TERMINAL_EVENT, onShow)
   }, [update])
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
@@ -294,11 +329,11 @@ export function App() {
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
-    onDraftStart: (session: Session, message: string, view: SessionView) => {
+    onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => {
       if (!session.cwd) return
       update((s) => startDraft(s, session.id, { message, view }))
-      // The first message goes in once the agent has started and gone quiet.
-      if (message.trim()) terminals.sendWhenReady(session.id, message)
+      // The first message, with its attached files, goes in once the agent has started and gone quiet.
+      if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
     },
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
@@ -350,11 +385,15 @@ export function App() {
       update((s) => setSessionView(s, session.id, view))
       if (view === 'terminal') setTimeout(() => terminals.focusSession(session.id), 0)
     },
+    // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
+    onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch))
       // The stored conversation is kept, so the restart resumes it with the new options.
       if (restart) terminals.restart(setLaunchOptions(state, session.id, launch).sessions.find((s) => s.id === session.id)!)
     },
+    search,
+    onCloseSearch: () => setSearch(null),
     onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
     onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
@@ -406,6 +445,10 @@ export function App() {
         focusView(shownSession.id)
       }
     },
+    findInTerminal:
+      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor))
+        ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
+        : undefined,
     modelMenu: openChip('model'),
     effortMenu: openChip('effort'),
     permissionMenu: openChip('permission'),
@@ -451,8 +494,9 @@ export function App() {
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
       </div>
-      <UsageBar state={state} />
+      <UsageBar state={state} update={update} />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
+      {linkMenu && <TerminalLinkMenu {...linkMenu} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
         <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
       )}
@@ -467,7 +511,7 @@ type PaneProps = {
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
-  onDraftStart: (session: Session, message: string, view: SessionView) => void
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => void
   onDraftCancel: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
@@ -484,8 +528,12 @@ type PaneProps = {
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
+  onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
+  /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
+  search: { sessionId: string; n: number } | null
+  onCloseSearch: () => void
   onCloseOtherTabs: (paneId: string, sessionId: string) => void
   onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => void
   /** Whether a pane can be closed (it is not the only one). */
@@ -518,6 +566,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
+        searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
+        onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
         onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
         canClosePane={props.canClosePane}
@@ -530,6 +580,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         commandFor={props.commandFor}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
+        onRename={props.onRename}
       />
     )
   }
@@ -863,6 +914,8 @@ function Sidebar(props: {
                       setEditingWb(null)
                     }}
                     onKeyDown={(e) => {
+                      // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return
                       if (e.key === 'Enter') e.currentTarget.blur()
                       if (e.key === 'Escape') setEditingWb(null)
                     }}
@@ -1085,6 +1138,8 @@ function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
   onView: (view: SessionView) => void
+  /** Edits the session's name in place on its tab; unset for a new session not yet started. */
+  onRename?: () => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -1144,6 +1199,12 @@ function TabMenu(props: {
             <p className="menu-note">{t('Show as')}</p>
             <MenuItem label={t('Chat')} checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
             <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
+            <hr />
+          </>
+        )}
+        {props.onRename && (
+          <>
+            <MenuItem label={t('Rename…')} detail={t('Or double-click the tab')} onPick={pick(props.onRename)} />
             <hr />
           </>
         )}
@@ -1226,6 +1287,9 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
+  /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
+  searchRequest: number
+  onCloseSearch: () => void
   onCloseOtherTabs: (sessionId: string) => void
   onCloseTabsBeside: (sessionId: string, side: 'left' | 'right') => void
   canClosePane: boolean
@@ -1239,12 +1303,15 @@ function Pane(props: {
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
+  onRename: (session: Session, title: string) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  // The tab whose name is being edited in place, as a workbench's is.
+  const [renaming, setRenaming] = useState<string | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const menuIndex = menuSession ? props.tabs.indexOf(menuSession) : -1
@@ -1254,18 +1321,24 @@ function Pane(props: {
   // The New session page: nothing runs until it is started.
   const isDraft = session?.draft === true
 
-  // Move the session's terminal into this pane while it is shown.
+  // Move the session's terminal into this pane while it is shown. Only another session moves it:
+  // moving it takes the keyboard from it, and the session changes often while it runs (its last
+  // activity, its options following the agent).
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const shownId = session && !session.draft ? session.id : null
   useEffect(() => {
     const el = bodyRef.current
-    if (!session || session.draft || !el) return
-    terminals.attach(session, el)
-    const ro = new ResizeObserver(() => terminals.fitSession(session.id))
+    const shown = sessionRef.current
+    if (!shownId || !shown || !el) return
+    terminals.attach(shown, el)
+    const ro = new ResizeObserver(() => terminals.fitSession(shownId))
     ro.observe(el)
     return () => {
       ro.disconnect()
-      terminals.detach(session.id)
+      terminals.detach(shownId)
     }
-  }, [session])
+  }, [shownId])
 
   useEffect(() => {
     if (!props.drag) {
@@ -1357,15 +1430,21 @@ function Pane(props: {
                       tabIndex={on ? 0 : -1}
                       className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
                       data-vendor={tab.vendor}
-                      title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}`}
+                      title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
                       onContextMenu={(e) => {
                         e.preventDefault()
                         setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
                       }}
-                      draggable
+                      draggable={renaming !== tab.id}
                       onDragStart={(e) => startDrag(e, tab.id)}
                       onDragEnd={props.onDragEnd}
                       onClick={() => props.onActivate(tab.id)}
+                      onDoubleClick={(e) => {
+                        // Anywhere on the tab, as on a workbench; not on its close button or the box itself.
+                        if (tab.draft || renaming === tab.id || (e.target as HTMLElement).closest('.tab-x')) return
+                        // After the clicks' own move of focus to the terminal, which would close the box at once.
+                        setTimeout(() => setRenaming(tab.id), 0)
+                      }}
                       onMouseDown={(e) => {
                         // Middle click closes the tab.
                         if (e.button === 1) {
@@ -1375,7 +1454,36 @@ function Pane(props: {
                       }}
                     >
                       <AgentMark vendor={tab.vendor} />
-                      <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
+                      {renaming === tab.id ? (
+                        <input
+                          className="tab-edit"
+                          autoFocus
+                          defaultValue={tab.title}
+                          aria-label={t('Session name')}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onBlur={(e) => {
+                            // An unchanged name is not a new choice (it would outrank a later /rename).
+                            if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
+                            setRenaming(null)
+                          }}
+                          onKeyDown={(e) => {
+                            // Kept from the terminal behind it. The app's own shortcuts (Ctrl+W and
+                            // the like) still act first, as in every other box.
+                            e.stopPropagation()
+                            // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
+                            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                            if (e.key !== 'Enter' && e.key !== 'Escape') return
+                            if (e.key === 'Enter') e.currentTarget.blur()
+                            else setRenaming(null)
+                            // The keyboard goes back to the session, as after any click on its tab.
+                            setTimeout(() => terminals.focusSession(tab.id), 0)
+                          }}
+                        />
+                      ) : (
+                        <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
+                      )}
                       <TabStatus status={st} />
                       <button
                         className="tab-x"
@@ -1413,6 +1521,7 @@ function Pane(props: {
                   if (menuSession.id !== session.id) props.onActivate(menuSession.id)
                   props.onSetView(menuSession, view)
                 }}
+                onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
                 onCloseTab={() => props.onCloseTab(menuSession.id)}
                 onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
                 onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
@@ -1460,8 +1569,12 @@ function Pane(props: {
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
-              onStart={(message, view) => props.draft.onDraftStart(session, message, view)}
+              onStart={(message, view, attachments) => props.draft.onDraftStart(session, message, view, attachments)}
             />
+          )}
+          {/* Placed before the terminal, so it sits over its top right corner. */}
+          {!isDraft && !chat && props.searchRequest > 0 && (
+            <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}

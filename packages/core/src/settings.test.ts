@@ -15,7 +15,36 @@ import {
   languageSetting,
   parseSettings,
   resolvedLanguage,
+  keepAwakeMode,
+  shouldKeepAwake,
+  keepAwakeBlocker,
 } from './index.ts'
+
+test('keep awake: off by default, stored only when changed, and read back', () => {
+  const fresh = createInitialState()
+  assert.equal(keepAwakeMode(fresh.settings), 'off')
+  const on = updateSettings(fresh, { keepAwake: 'on' })
+  assert.equal(keepAwakeMode(on.settings), 'on')
+  assert.equal(keepAwakeMode(parseSettings(on.settings)), 'on')
+  const agent = updateSettings(on, { keepAwake: 'agent' })
+  assert.equal(keepAwakeMode(parseSettings(JSON.parse(JSON.stringify(agent.settings)))), 'agent')
+  const back = updateSettings(agent, { keepAwake: 'off' })
+  assert.equal('keepAwake' in back.settings!, false, 'the default is not stored')
+  assert.equal(keepAwakeMode(parseSettings({ keepAwake: 'always' })), 'off')
+})
+
+test('keep awake holds the computer always, only while agents work, or never', () => {
+  assert.equal(shouldKeepAwake('on', 0), true)
+  assert.equal(shouldKeepAwake('agent', 0), false)
+  assert.equal(shouldKeepAwake('agent', 2), true)
+  assert.equal(shouldKeepAwake('off', 3), false)
+})
+
+test('keep awake holds the display on Windows, where holding only the system does not stop Modern Standby', () => {
+  assert.equal(keepAwakeBlocker('win32'), 'prevent-display-sleep')
+  assert.equal(keepAwakeBlocker('darwin'), 'prevent-app-suspension')
+  assert.equal(keepAwakeBlocker('linux'), 'prevent-app-suspension')
+})
 
 test('a fresh install follows the system theme with the default text size', () => {
   const { settings } = createInitialState()
@@ -110,4 +139,18 @@ test('the chat text size is standard unless large is chosen, and only large is s
   state = updateSettings(state, { chatTextSize: 'standard' })
   assert.equal('chatTextSize' in state.settings!, false)
   assert.equal(chatTextSize(parseState(JSON.parse(JSON.stringify({ ...state, settings: { chatTextSize: "huge" } })))!.settings), 'standard')
+})
+
+test('the shell for Shell sessions is one command line, split into the program and its arguments', async () => {
+  const { parseSettings, setShellCommand, shellLaunch, splitCommandLine } = await import('./index.ts')
+  assert.deepEqual(splitCommandLine('pwsh -NoLogo'), ['pwsh', '-NoLogo'])
+  assert.deepEqual(splitCommandLine('"C:\\Program Files\\Git\\bin\\bash.exe"  --login -i'), ['C:\\Program Files\\Git\\bin\\bash.exe', '--login', '-i'])
+  assert.deepEqual(splitCommandLine("bash -c 'echo hi there' \"\""), ['bash', '-c', 'echo hi there', ''])
+  assert.deepEqual(shellLaunch({ shell: 'zsh -l' }), { file: 'zsh', args: ['-l'] })
+  assert.equal(shellLaunch({}), undefined)
+  assert.equal(parseSettings({ shell: '  fish  ' }).shell, 'fish')
+  assert.equal(parseSettings({ shell: 'a\nb' }).shell, undefined)
+  const state = createInitialState()
+  assert.equal(setShellCommand(state, 'pwsh').settings?.shell, 'pwsh')
+  assert.equal(setShellCommand(setShellCommand(state, 'pwsh'), '  ').settings?.shell, undefined)
 })

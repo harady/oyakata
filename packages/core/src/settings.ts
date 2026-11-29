@@ -17,6 +17,43 @@ export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
+/**
+ * Whether the app keeps the computer from sleeping: always, only while an
+ * agent is in the middle of a turn, or never. The display may still turn off.
+ */
+export type KeepAwakeMode = 'on' | 'agent' | 'off'
+
+export const KEEP_AWAKE_CHOICES: readonly { id: KeepAwakeMode; label: string }[] = [
+  { id: 'on', label: 'On' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'off', label: 'Off' },
+]
+
+/** Off until the user turns it on: holding a computer awake is the user's choice, as is usual for such a setting. */
+export const DEFAULT_KEEP_AWAKE: KeepAwakeMode = 'off'
+
+export function keepAwakeMode(settings: AppSettings | undefined): KeepAwakeMode {
+  return settings?.keepAwake ?? DEFAULT_KEEP_AWAKE
+}
+
+/** Whether to hold the computer awake now, with this many agents in the middle of a turn. */
+export function shouldKeepAwake(mode: KeepAwakeMode, workingAgents: number): boolean {
+  return mode === 'on' || (mode === 'agent' && workingAgents > 0)
+}
+
+/**
+ * How the app holds the computer awake (an Electron power save blocker type).
+ * On Windows, the request that keeps only the system running does not stop
+ * sleep on PCs with Modern Standby (S0 low power idle), where the system
+ * sleeps once the display is off; only keeping the display on holds them
+ * awake. Elsewhere system sleep is held off and the display may turn off.
+ */
+export function keepAwakeBlocker(platform: string): 'prevent-display-sleep' | 'prevent-app-suspension' {
+  return platform === 'win32' ? 'prevent-display-sleep' : 'prevent-app-suspension'
+}
+
+const isKeepAwakeMode =(v: unknown): v is KeepAwakeMode => v === 'on' || v === 'agent' || v === 'off'
+
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 
 /**
@@ -60,6 +97,11 @@ export interface AppSettings {
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
   commands?: Partial<Record<VendorId, string>>
   /**
+   * The shell a Shell session starts, with its arguments, as one command line (`pwsh -NoLogo`,
+   * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
+   */
+  shell?: string
+  /**
    * A folder holding electron-builder's output (`latest.yml` and the
    * installer) to update from instead of GitHub Releases. For builds made on
    * this computer, before they are released.
@@ -67,6 +109,8 @@ export interface AppSettings {
   updateFolder?: string
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
+  /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
+  keepAwake?: KeepAwakeMode
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -135,7 +179,7 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     installUpdatesOnQuit?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
@@ -172,6 +216,10 @@ export function updateSettings(
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
   }
+  if ('keepAwake' in patch) {
+    if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
+    else delete next.keepAwake
+  }
   return { ...state, settings: next }
 }
 
@@ -205,6 +253,50 @@ export function vendorCommand(settings: AppSettings | undefined, vendor: VendorI
   return cleanCommand(settings?.commands?.[vendor]) ?? vendorById(vendor).command
 }
 
+/**
+ * Splits a command line into words: spaces separate them, and double or single quotes keep
+ * spaces in one word. Backslashes are kept as they are, for Windows paths.
+ */
+export function splitCommandLine(line: string): string[] {
+  const words: string[] = []
+  let word = ''
+  let quote: '"' | "'" | null = null
+  let started = false
+  for (const ch of line) {
+    if (quote) {
+      if (ch === quote) quote = null
+      else word += ch
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+      started = true
+    } else if (/\s/.test(ch)) {
+      if (started) words.push(word)
+      word = ''
+      started = false
+    } else {
+      word += ch
+      started = true
+    }
+  }
+  if (started) words.push(word)
+  return words
+}
+
+/** The shell a Shell session starts and its arguments, from the settings; undefined for the default one. */
+export function shellLaunch(settings: AppSettings | undefined): { file: string; args: string[] } | undefined {
+  const [file, ...args] = splitCommandLine(settings?.shell ?? '')
+  return file ? { file, args } : undefined
+}
+
+/** Sets (or with an empty value, resets) the shell Shell sessions start. */
+export function setShellCommand(state: AppState, command: string): AppState {
+  const settings: AppSettings = { ...state.settings }
+  const clean = cleanCommand(command)
+  if (clean) settings.shell = clean
+  else delete settings.shell
+  return { ...state, settings }
+}
+
 /** Sets (or with an empty value, resets) the command for a vendor. */
 export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
   if (vendor === 'shell') return state
@@ -231,6 +323,9 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  const shell = cleanCommand(r.shell)
+  if (shell) settings.shell = shell
+  if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}

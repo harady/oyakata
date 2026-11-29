@@ -22,6 +22,8 @@ export interface Picker {
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean
   /** Follows the caret, so the picker knows what is being typed. */
   onCaret: () => void
+  /** Tells the picker where the caret is about to be, for text put in the box from outside it. */
+  caretAt: (at: number) => void
   /** Whether a lone command in this text opens the agent's own screen. */
   opensInTerminal: (text: string) => boolean
 }
@@ -88,6 +90,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     setIndex,
     pick,
     onCaret: () => setCaret(box.current?.selectionStart ?? text.length),
+    caretAt: setCaret,
     onKeyDown: (e) => {
       if (!open || e.nativeEvent.isComposing || e.keyCode === 229) return false
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

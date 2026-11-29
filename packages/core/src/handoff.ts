@@ -39,6 +39,9 @@ function itemLine(item: ChatItem, from: string): string | null {
     }
     case 'notice':
       return `  (${item.text})`
+    case 'command-output':
+      // What a command such as /rename printed is for the user, not for the next agent.
+      return null
   }
 }
 
