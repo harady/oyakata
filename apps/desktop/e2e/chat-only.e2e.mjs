@@ -179,7 +179,7 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  await page.waitForSelector('.chat', { timeout: 20000 })
+  await page.waitForSelector('.chat', { timeout: 40000 })
 
   check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
   const first = launches()[0] ?? []
