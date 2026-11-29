@@ -3,6 +3,7 @@
 
 import type { AppState, Session } from './index.ts'
 import type { SessionStatus } from './status.ts'
+import { projectFolder } from './worktrees.ts'
 
 export type GroupBy = 'folder' | 'status' | 'date' | 'none'
 export type SortBy = 'updated' | 'created' | 'name'
@@ -135,12 +136,13 @@ export function groupSessions(sessions: readonly Session[], view: ListView, ctx:
     return [...byKey.values()].sort((a, b) => (a.rank - b.rank) * dir).map(({ rank: _rank, ...g }) => g)
   }
 
-  // Folder: one group per project.
+  // Folder: one group per project. A session in a worktree belongs to its repository's group.
   const byKey = new Map<string, SessionGroup>()
   for (const s of sorted) {
-    const key = projectKey(s.cwd, ctx.platform)
+    const folder = projectFolder(s)
+    const key = projectKey(folder, ctx.platform)
     let group = byKey.get(key)
-    if (!group) byKey.set(key, (group = { key, label: lastParts(s.cwd, 1), detail: s.cwd, sessions: [] }))
+    if (!group) byKey.set(key, (group = { key, label: lastParts(folder, 1), detail: folder, sessions: [] }))
     group.sessions.push(s)
   }
   const groups = [...byKey.values()]

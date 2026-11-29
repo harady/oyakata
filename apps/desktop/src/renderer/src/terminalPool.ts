@@ -694,6 +694,12 @@ export function dispose(sessionId: string): void {
   for (const l of statusListeners) l(sessionId, 'not-started')
 }
 
+/** As dispose, once its process has ended: its folder is no longer in use (to delete it). */
+export async function disposeWhenStopped(sessionId: string): Promise<void> {
+  await window.oyakata.stopProcess(sessionId)
+  dispose(sessionId)
+}
+
 /**
  * A session taken away (removed, archived) is not working any more: it must not be asked to
  * continue at the next start, nor keep the computer awake. Its exit, which comes later, is

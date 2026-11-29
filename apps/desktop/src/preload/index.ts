@@ -53,6 +53,10 @@ const api: OyakataApi = {
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd) => ipcRenderer.invoke('file:open', path, cwd),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
+  repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
+  createWorktree: (folder) => ipcRenderer.invoke('worktree:create', folder),
+  worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
+  removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
@@ -84,6 +88,7 @@ const api: OyakataApi = {
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
+  stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string) => listener(id, data)
     ipcRenderer.on('pty:data', handler)

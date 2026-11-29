@@ -55,6 +55,10 @@ export interface Session {
    * are not listed in the sidebar and are not kept across restarts.
    */
   draft?: true
+  /** On the New session page: start in a new worktree of the folder's repository. */
+  useWorktree?: true
+  /** The worktree the session runs in (its folder is `cwd`), made for it when it started. */
+  worktree?: SessionWorktree
   /** Pinned to the top of its group in the sidebar. */
   pinned?: true
   /** It finished or asked for the user while they were not looking: bold, and counted on the taskbar. */
@@ -65,6 +69,8 @@ export interface Session {
 
 export type SessionView = 'terminal' | 'chat'
 
+import type { SessionWorktree } from './worktrees.ts'
+import { cleanWorktree } from './worktrees.ts'
 export * from './status.ts'
 export * from './chat.ts'
 export * from './codexChat.ts'
@@ -80,6 +86,7 @@ export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
 export * from './keyboardShortcuts.ts'
 export * from './jumpPalette.ts'
+export * from './worktrees.ts'
 export * from './sessionFlags.ts'
 export * from './chatQuote.ts'
 export * from './agentInfo.ts'
@@ -217,6 +224,8 @@ export function handOffSession(
     cwd: from.cwd,
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
+    // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
+    ...(from.worktree ? { worktree: from.worktree } : {}),
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
@@ -293,7 +302,7 @@ export function openDraft(
 }
 
 /** Changes what a draft will start with. Another agent starts from its own options (`launch`). */
-export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions }): AppState {
+export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean }): AppState {
   return {
     ...state,
     sessions: state.sessions.map((s): Session => {
@@ -301,6 +310,8 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       const next: Session = { ...s }
       if (patch.vendor) next.vendor = patch.vendor
       if (patch.cwd !== undefined) next.cwd = patch.cwd
+      if (patch.useWorktree === true) next.useWorktree = true
+      else if (patch.useWorktree === false) delete next.useWorktree
       if (patch.vendor || patch.launch) {
         const launch = next.vendor === 'shell' ? undefined : cleanLaunchOptions(patch.launch)
         if (launch) next.launch = launch
@@ -321,13 +332,23 @@ export function titleFromMessage(text: string, max = 60): string {
  * Starts a draft: it becomes an ordinary session that runs where it is shown.
  * The title comes from the first message, or else from the agent and folder.
  */
-export function startDraft(state: AppState, id: string, input: { message?: string; view?: SessionView } = {}): AppState {
+export function startDraft(
+  state: AppState,
+  id: string,
+  input: { message?: string; view?: SessionView; worktree?: SessionWorktree & { cwd: string } } = {},
+): AppState {
   return {
     ...state,
     sessions: state.sessions.map((s): Session => {
       if (s.id !== id || !s.draft || !s.cwd) return s
-      const { draft: _draft, view: _view, ...rest } = s
+      const { draft: _draft, view: _view, useWorktree: _useWorktree, ...rest } = s
       const next: Session = { ...rest, title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd), createdAt: Date.now() }
+      // Started in a worktree made for it: it runs there, and keeps which repository and branch it is.
+      if (input.worktree) {
+        const { cwd, ...worktree } = input.worktree
+        next.cwd = cwd
+        next.worktree = worktree
+      }
       if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
       return next
     }),
@@ -429,8 +450,10 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, pinned, unread, archived, ...rest } = x
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, pinned, unread, archived, ...rest } = x
     const out: Session = rest
+    const cleanTree = cleanWorktree(worktree)
+    if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
     if (archived === true) out.archived = true
     else {

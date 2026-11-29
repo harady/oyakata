@@ -16,6 +16,31 @@ export interface AgentCheck {
   detail?: string
 }
 
+/** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
+export type CreateWorktreeResult =
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[] }
+  | { ok: false; error: string }
+
+/**
+ * What removing a session's worktree would lose, to ask about first: files with changes not
+ * committed, files git ignores that are not as in the main folder (a changed `.env`), and
+ * whether its branch has commits that are in no other branch.
+ */
+export interface WorktreeState {
+  changes: string[]
+  ignored: string[]
+  /** Null when it could not be found out. */
+  unmerged: boolean | null
+}
+
+/**
+ * A session's worktree taken away: its branch deleted, kept (it has commits merged nowhere),
+ * or gone already. Not done when the worktree has changes not committed, unless asked.
+ */
+export type RemoveWorktreeResult =
+  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' }
+  | { ok: false; reason: 'changes' | 'error'; error?: string }
+
 export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
@@ -104,6 +129,14 @@ export interface OyakataApi {
   openFile(path: string, cwd?: string): Promise<string>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
+  /** The main folder of the git repository a folder is in, or null when it is in none. */
+  repositoryRoot(folder: string): Promise<string | null>
+  /** Makes a worktree for a new session started in a folder of a repository. */
+  createWorktree(folder: string): Promise<CreateWorktreeResult>
+  /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
+  /** What removing a session's worktree would lose (see WorktreeState). */
+  worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
   /** An agent's commands and skills on disk, for the user and for a folder. */
@@ -164,6 +197,8 @@ export interface OyakataApi {
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   kill(sessionId: string): void
+  /** Stops a session's process, resolving once it has ended (or after a few seconds). */
+  stopProcess(sessionId: string): Promise<void>
   onData(listener: (sessionId: string, data: string) => void): () => void
   onExit(listener: (sessionId: string, exitCode: number) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
