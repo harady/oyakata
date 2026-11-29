@@ -128,6 +128,8 @@ export interface OyakataApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
+  /** Whether restarting to update leaves the sessions running (their host stays), so nothing is cut off. */
+  updateKeepsSessions(): Promise<boolean>
   /** The app is about to quit (Quit completely): the page says whether it may. */
   onQuitAsked(listener: () => void): () => void
   /** The page is about to ask the user: the app waits, and the window (closed, maybe) is shown first. */

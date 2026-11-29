@@ -15,6 +15,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  updateKeepsSessions: () => ipcRenderer.invoke('update:keepsSessions'),
   onQuitAsked: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('app:quit-asked', handler)

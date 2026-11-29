@@ -885,6 +885,14 @@ export function workingByHooks(): string[] {
 }
 
 /**
+ * Before restarting to update: asks, as before quitting, unless the sessions run on through it
+ * (their host stays while the new version is installed). True to go on.
+ */
+export async function agreeToRestartForUpdate(): Promise<boolean> {
+  return (await window.oyakata.updateKeepsSessions().catch(() => false)) || agreeToStopWork(true)
+}
+
+/**
  * Before the app quits (or restarts to update), which stops every agent: asks once when some
  * are working. True to go on.
  */
