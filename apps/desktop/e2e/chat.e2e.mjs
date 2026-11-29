@@ -179,6 +179,27 @@ process.stdin.on('data', (d) => {
       setTimeout(() => void post('Stop', {}), 300)
       continue
     }
+    // '/rename <name>' and '/recap' run in the agent itself; newer Claude Code records the
+    // command and what it printed as two system lines, the second naming the command, and
+    // no turn starts.
+    if (text.startsWith('/rename ') || text === '/recap') {
+      const [command, args = ''] = [text.slice(1).split(' ')[0], text.split(' ').slice(1).join(' ')]
+      const printed = command === 'rename' ? 'Session renamed to: ' + args : 'So far: the roadmap was summarized.'
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
+      line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
+      continue
+    }
+    // A message with text pasted into it, recorded with Claude Code's paste tags, and then a
+    // background task's notification, which Claude Code records as a turn of its own.
+    if (text === 'Why does this paste fail?') {
+      const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      const pasted = '<pasted_content id="4a50">\\nError: x\\n  at one\\n  at two\\n  at three\\n</pasted_content id="4a50">\\n'
+      line({ type: 'user', uuid: 'u' + ++n, origin: { kind: 'human' }, message: { role: 'user', content: text + '\\n\\n' + pasted } })
+      line({ type: 'user', uuid: 'n' + ++n, origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\\n<task-id>b1</task-id>\\n<status>completed</status>\\n</task-notification>' } })
+      say('It fails at one.')
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -414,7 +435,7 @@ try {
   check('selecting the user’s own message offers no quote', ownText !== null && (await addToChat.count()) === 0)
   const replyText = await selectLast('.chat-list .md[data-quotable] p')
   check('selecting text in a reply offers Add to chat', replyText !== null && (await addToChat.waitFor({ timeout: 3_000 }).then(() => true, () => false)))
-  await shot('chat-17-quote.png')
+  await shot('chat-20-quote.png')
   await addToChat.click()
   const quoted = await chat.getByRole('textbox').inputValue()
   check('Add to chat puts the text in the box as a quote, after the draft', quoted === `a half-written thought\n\n> ${replyText}\n\n`, JSON.stringify(quoted))
@@ -424,6 +445,92 @@ try {
   check('without sending, and with the cursor at the end of the box', cursorAtEnd)
   check('and the offer goes', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').fill('')
+
+  // A triple click, whose range ends at the start of the next block, still offers the paragraph.
+  const lastReply = chat.locator('.chat-list .md[data-quotable] p').last()
+  await lastReply.click({ clickCount: 3 })
+  check('a triple click on a reply offers Add to chat', await addToChat.waitFor({ timeout: 3_000 }).then(() => true, () => false))
+  await addToChat.click()
+  const tripled = await chat.getByRole('textbox').inputValue()
+  check('and quotes that paragraph only', tripled === `> ${await lastReply.innerText()}\n\n`, JSON.stringify(tripled))
+  await chat.getByRole('textbox').fill('')
+  // A selection across a code block leaves out its language label.
+  const codeReply = chat.locator('.chat-list .md[data-quotable]', { has: page.locator('.code-lang') }).first()
+  await codeReply.scrollIntoViewIfNeeded()
+  await page.evaluate(() => {
+    const reply = [...document.querySelectorAll('.chat-list .md[data-quotable]')].find((el) => el.querySelector('.code-lang'))
+    const range = document.createRange()
+    range.selectNodeContents(reply)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    document.dispatchEvent(new MouseEvent('mouseup'))
+  })
+  await addToChat.waitFor({ timeout: 3_000 })
+  await addToChat.click()
+  const codeQuote = await chat.getByRole('textbox').inputValue()
+  check('a quote across a code block has the code but not its language label', codeQuote.includes('> const a = 1') && !/^> ts$/m.test(codeQuote), JSON.stringify(codeQuote))
+  await chat.getByRole('textbox').fill('')
+  // Across two replies, or on a tool call, nothing is offered.
+  const selectBetween = (from, to) =>
+    page.evaluate(
+      ([from, to]) => {
+        const first = document.querySelector(from)
+        const all = document.querySelectorAll(to)
+        const last = all[all.length - 1]
+        if (!first || !last) return false
+        const range = document.createRange()
+        range.setStart(first, 0)
+        range.setEnd(last, last.childNodes.length)
+        window.getSelection().removeAllRanges()
+        window.getSelection().addRange(range)
+        document.dispatchEvent(new MouseEvent('mouseup'))
+        return true
+      },
+      [from, to],
+    )
+  const across = await selectBetween('.chat-list .md[data-quotable]', '.chat-list .md[data-quotable]')
+  await page.waitForTimeout(300)
+  check('a selection across two replies offers no quote', across && (await addToChat.count()) === 0)
+  const onTool = await selectBetween('.chat-list .chat-tool summary', '.chat-list .chat-tool summary')
+  await page.waitForTimeout(300)
+  check('a selection on a tool call offers no quote', onTool && (await addToChat.count()) === 0)
+  // Scrolled out of view, the offer goes.
+  await lastReply.scrollIntoViewIfNeeded()
+  await lastReply.click({ clickCount: 3 })
+  await addToChat.waitFor({ timeout: 3_000 })
+  await chat.locator('.chat-list').evaluate((el) => {
+    el.scrollTop = 0
+  })
+  check('the offer goes when its selection is scrolled out of view', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  await page.evaluate(() => window.getSelection().removeAllRanges())
+
+  // A command the agent runs itself shows as sent. What a reporting command prints is shown;
+  // what others print only says they took effect, and is left out.
+  await box.fill('/rename docs review')
+  await box.press('Enter')
+  await chat.locator('.chat-user-text', { hasText: /^\/rename docs review$/ }).waitFor({ timeout: 10_000 })
+  check('a command shows once as sent, and no card waits for it', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  await box.fill('/recap')
+  await box.press('Enter')
+  const recap = chat.locator('.chat-command-output', { hasText: 'So far: the roadmap was summarized.' })
+  check('a reporting command’s result is shown in the conversation', await recap.waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
+  await shot('chat-21-command-output.png')
+
+  // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
+  await box.fill('Why does this paste fail?')
+  await box.press('Enter')
+  await chat.getByText('It fails at one.').waitFor({ timeout: 10_000 })
+  const conversation = await chat.locator('.chat-list').innerText()
+  check('no tag meant for the agent shows in the conversation', !/pasted_content|task-notification/.test(conversation), conversation.slice(-300))
+  const pastedCard = chat.locator('.chat-pasted')
+  check('pasted text is a card marked Pasted, apart from the typed words', (await pastedCard.locator('.chat-pasted-tag').innerText()).toLowerCase() === 'pasted' && (await chat.locator('.chat-user-text', { hasText: /^Why does this paste fail\?$/ }).count()) === 1)
+  check('it shows its first lines until opened', (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight > el.clientHeight)) === true)
+  await pastedCard.locator('.chat-pasted-head').click()
+  check('and opens in full from its head', (await pastedCard.locator('.chat-pasted-head').getAttribute('aria-expanded')) === 'true' && (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)))
+  check('the pasted text itself is not a button, so it can be selected', (await pastedCard.locator('button .chat-pasted-text').count()) === 0)
+  check('a background task’s report shows as a one-line notice', (await chat.locator('.chat-notice', { hasText: 'A background task reported back' }).count()) === 1)
+  await shot('chat-22-pasted.png')
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')

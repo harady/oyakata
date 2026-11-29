@@ -245,10 +245,24 @@ function apply(id: string, event: StatusEvent): void {
 let interruptedAtStart: Promise<Set<string>> | null = null
 const workingNow = new Set<string>()
 function noteWorking(id: string, status: SessionStatus): void {
+  noteAgentWorking(id, status)
   if (status === 'working' || status === 'needs-approval') workingNow.add(id)
   else if (status !== 'exited') workingNow.delete(id)
   else return
   window.oyakata.setWorkingSessions([...workingNow])
+}
+
+// Sessions whose agent is working right now, for keeping the computer awake. A session
+// waiting for an answer does not count: it cannot go on until someone is there, and a
+// prompt left open would otherwise keep the computer awake all night. Starts empty on
+// every load, so a reload does not leave an old list behind.
+const agentsWorking = new Set<string>()
+window.oyakata.setAgentsWorking([])
+function noteAgentWorking(id: string, status: SessionStatus): void {
+  const had = agentsWorking.has(id)
+  if (status === 'working') agentsWorking.add(id)
+  else agentsWorking.delete(id)
+  if (had !== agentsWorking.has(id)) window.oyakata.setAgentsWorking([...agentsWorking])
 }
 /** Whether a session's turn was cut short when the app last went away; true once per session. */
 async function wasInterrupted(sessionId: string): Promise<boolean> {

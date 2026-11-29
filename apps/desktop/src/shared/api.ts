@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -48,6 +48,12 @@ export interface AgentEvent extends AgentHookEvent {
   vendorSessionId?: string
 }
 
+/** The keep-awake setting, and whether the app is holding the computer awake right now. */
+export interface KeepAwakeStatus {
+  mode: KeepAwakeMode
+  active: boolean
+}
+
 export interface AppInfo {
   version: string
   /** Running from source (`pnpm dev`), not an installed copy. */
@@ -81,6 +87,10 @@ export interface OyakataApi {
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Keep the computer awake: always, while agents work, or never. */
+  setKeepAwake(mode: KeepAwakeMode): void
+  keepAwakeStatus(): Promise<KeepAwakeStatus>
+  onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
   pickFolder(): Promise<string | null>
@@ -120,6 +130,8 @@ export interface OyakataApi {
   workingAtStart(): Promise<string[]>
   /** Records the sessions in the middle of a turn now (written at once, so it outlives a crash). */
   setWorkingSessions(sessionIds: string[]): void
+  /** The sessions whose agent is working now (not waiting for an answer), for keeping the computer awake. */
+  setAgentsWorking(sessionIds: string[]): void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */

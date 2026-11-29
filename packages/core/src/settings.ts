@@ -17,6 +17,43 @@ export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
+/**
+ * Whether the app keeps the computer from sleeping: always, only while an
+ * agent is in the middle of a turn, or never. The display may still turn off.
+ */
+export type KeepAwakeMode = 'on' | 'agent' | 'off'
+
+export const KEEP_AWAKE_CHOICES: readonly { id: KeepAwakeMode; label: string }[] = [
+  { id: 'on', label: 'On' },
+  { id: 'agent', label: 'Agent' },
+  { id: 'off', label: 'Off' },
+]
+
+/** Off until the user turns it on: holding a computer awake is the user's choice, as is usual for such a setting. */
+export const DEFAULT_KEEP_AWAKE: KeepAwakeMode = 'off'
+
+export function keepAwakeMode(settings: AppSettings | undefined): KeepAwakeMode {
+  return settings?.keepAwake ?? DEFAULT_KEEP_AWAKE
+}
+
+/** Whether to hold the computer awake now, with this many agents in the middle of a turn. */
+export function shouldKeepAwake(mode: KeepAwakeMode, workingAgents: number): boolean {
+  return mode === 'on' || (mode === 'agent' && workingAgents > 0)
+}
+
+/**
+ * How the app holds the computer awake (an Electron power save blocker type).
+ * On Windows, the request that keeps only the system running does not stop
+ * sleep on PCs with Modern Standby (S0 low power idle), where the system
+ * sleeps once the display is off; only keeping the display on holds them
+ * awake. Elsewhere system sleep is held off and the display may turn off.
+ */
+export function keepAwakeBlocker(platform: string): 'prevent-display-sleep' | 'prevent-app-suspension' {
+  return platform === 'win32' ? 'prevent-display-sleep' : 'prevent-app-suspension'
+}
+
+const isKeepAwakeMode =(v: unknown): v is KeepAwakeMode => v === 'on' || v === 'agent' || v === 'off'
+
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 
 /**
@@ -72,6 +109,8 @@ export interface AppSettings {
   updateFolder?: string
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
+  /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
+  keepAwake?: KeepAwakeMode
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -140,7 +179,7 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     installUpdatesOnQuit?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
@@ -176,6 +215,10 @@ export function updateSettings(
   if ('installUpdatesOnQuit' in patch) {
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
+  }
+  if ('keepAwake' in patch) {
+    if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
+    else delete next.keepAwake
   }
   return { ...state, settings: next }
 }
@@ -282,6 +325,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   const shell = cleanCommand(r.shell)
   if (shell) settings.shell = shell
+  if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}

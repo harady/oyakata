@@ -381,7 +381,7 @@ export const SHOW_TERMINAL_EVENT = 'oyakata:show-terminal'
 export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
 
 /** A chip that opens a menu above itself, aligned to its right edge. Escape or a click outside closes it. */
-function ChipMenu(props: {
+export function ChipMenu(props: {
   className: string
   label: ReactNode
   title: string
