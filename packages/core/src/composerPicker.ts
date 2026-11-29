@@ -17,21 +17,48 @@ export interface CommandItem {
 }
 
 /**
- * Built-in commands worth offering. The agents publish no list of their
- * commands, so this is a short, stable selection.
+ * Built-in commands worth offering. The agents publish no list of their commands; Claude
+ * Code's are the ones its /help lists (version 2.1), less those that would confuse the app:
+ * /cd (the session's folder is the app's to change), /exit (close the tab), /login and
+ * /logout (sign-in is the agent's own, in its terminal).
  */
 const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
   claude: [
-    { name: 'clear', description: 'Start a new conversation', kind: 'command' },
-    { name: 'compact', description: 'Summarize the conversation to free up context', kind: 'command' },
-    { name: 'context', description: 'Show how much context is used', kind: 'command' },
-    { name: 'init', description: 'Write a CLAUDE.md for this folder', kind: 'command' },
-    { name: 'review', description: 'Review the current changes', kind: 'command' },
-    { name: 'model', description: 'Choose the model', kind: 'command', opensInTerminal: true },
-    { name: 'resume', description: 'Resume an earlier conversation', kind: 'command', opensInTerminal: true },
+    { name: 'clear', description: 'Start a new session with empty context', kind: 'command' },
+    { name: 'compact', description: 'Free up context by summarizing the conversation so far', kind: 'command' },
+    { name: 'context', description: 'Show what fills the context', kind: 'command' },
+    { name: 'rename', description: 'Rename the current conversation', kind: 'command' },
+    { name: 'recap', description: 'Generate a one-line session recap now', kind: 'command' },
+    { name: 'btw', description: 'Ask a side question without interrupting Claude', kind: 'command' },
+    { name: 'plan', description: 'Turn on plan mode or view the plan', kind: 'command' },
+    { name: 'goal', description: 'Set a goal Claude checks before stopping', kind: 'command' },
+    { name: 'fast', description: 'Toggle fast mode', kind: 'command' },
+    { name: 'copy', description: 'Copy the last response to clipboard', kind: 'command' },
+    { name: 'init', description: 'Initialize a new CLAUDE.md file with codebase documentation', kind: 'command' },
+    { name: 'code-review', description: 'Review the current diff or a PR for bugs', kind: 'command' },
+    { name: 'security-review', description: 'Complete a security review of the pending changes on the current branch', kind: 'command' },
+    { name: 'add-dir', description: 'Add a working directory', kind: 'command' },
+    { name: 'model', description: 'Switch model', kind: 'command', opensInTerminal: true },
+    { name: 'effort', description: "Set the model's effort level", kind: 'command', opensInTerminal: true },
+    { name: 'resume', description: 'Resume a previous session', kind: 'command', opensInTerminal: true },
+    { name: 'rewind', description: 'Restore earlier code, conversation, or both', kind: 'command', opensInTerminal: true },
+    { name: 'config', description: 'Open settings', kind: 'command', opensInTerminal: true },
+    { name: 'permissions', description: 'Manage allow and deny tool permission rules', kind: 'command', opensInTerminal: true },
+    { name: 'memory', description: 'Edit CLAUDE.md files and memory settings', kind: 'command', opensInTerminal: true },
     { name: 'mcp', description: 'Manage MCP servers', kind: 'command', opensInTerminal: true },
-    { name: 'chrome', description: 'Connect Claude Code to Chrome', kind: 'command', opensInTerminal: true },
-    { name: 'help', description: 'Show the available commands', kind: 'command', opensInTerminal: true },
+    { name: 'hooks', description: 'View hook configurations for tool events', kind: 'command', opensInTerminal: true },
+    { name: 'plugin', description: 'Manage Claude Code plugins', kind: 'command', opensInTerminal: true },
+    { name: 'skills', description: 'List available skills', kind: 'command', opensInTerminal: true },
+    { name: 'tasks', description: "View and manage this session's background work", kind: 'command', opensInTerminal: true },
+    { name: 'status', description: 'Show version, account, model, MCP servers, and setup warnings', kind: 'command', opensInTerminal: true },
+    { name: 'usage', description: 'Show session cost, plan usage, and activity stats', kind: 'command', opensInTerminal: true },
+    { name: 'doctor', description: 'Health-check your setup and fix issues', kind: 'command', opensInTerminal: true },
+    { name: 'export', description: 'Export this session to a file or clipboard', kind: 'command', opensInTerminal: true },
+    { name: 'theme', description: 'Change the theme', kind: 'command', opensInTerminal: true },
+    { name: 'output-style', description: 'List output styles or switch to one', kind: 'command', opensInTerminal: true },
+    { name: 'chrome', description: 'Open Claude in Chrome settings', kind: 'command', opensInTerminal: true },
+    { name: 'release-notes', description: 'View release notes', kind: 'command', opensInTerminal: true },
+    { name: 'help', description: 'Show help and available commands', kind: 'command', opensInTerminal: true },
   ],
   codex: [
     { name: 'new', description: 'Start a new conversation', kind: 'command' },
@@ -101,16 +128,30 @@ export function rankCommands(items: readonly CommandItem[], query: string, limit
   const score = (item: CommandItem) => {
     const name = item.name.toLowerCase()
     if (!q) return 1
+    // The very name typed comes first, ahead of longer names that start with it.
+    if (name === q) return -0.5
     if (name.startsWith(q)) return 0
     if (name.includes(q)) return 1
     return (item.description ?? '').toLowerCase().includes(q) ? 2 : -1
   }
   return items
     .map((item) => ({ item, s: score(item) }))
-    .filter((x) => x.s >= 0)
+    .filter((x) => x.s !== -1)
     .sort((a, b) => a.s - b.s || a.item.name.localeCompare(b.item.name))
     .slice(0, limit)
     .map((x) => x.item)
+}
+
+/**
+ * Whether Enter picks a command from the `/` picker, completing what was typed. Only one whose
+ * name starts with it, and is longer: `/re` picks `/recap`. A name typed in full is sent as
+ * it is, as the agent runs it; and `/review` never turns into `/code-review` (found because
+ * its name holds the word), but is sent as typed. Tab still picks.
+ */
+export function enterPicksCommand(name: string, typed: string): boolean {
+  const n = name.toLowerCase()
+  const t = typed.toLowerCase()
+  return n.startsWith(t) && n !== t
 }
 
 /**
