@@ -2019,7 +2019,7 @@ function Pane(props: {
               {/* Shown as its terminal, a session that has a chat always offers the way back to it. */}
               {hasChatView(session.vendor) && !chat && (
                 <button
-                  className="link-button back-to-chat"
+                  className="mini back-to-chat"
                   title={t('Show this session as a chat again ({keys})', { keys: 'Ctrl+Shift+F11' })}
                   onClick={() => props.onSetView(session, 'chat')}
                 >

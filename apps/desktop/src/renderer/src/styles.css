@@ -372,7 +372,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Option chips at the bottom right of a pane */
 .pane-foot { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
 /* The way back to the chat, at the left of the chips, from a session shown as its terminal. */
-.pane-foot .back-to-chat { margin-right: auto; font-size: 12px; white-space: nowrap; }
+.pane-foot .back-to-chat { margin-right: auto; white-space: nowrap; }
 .chip-wrap { min-width: 0; }
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
