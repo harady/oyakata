@@ -152,6 +152,8 @@ export interface OyakataApi {
   answerApproval(id: string, answer: ApprovalAnswer): Promise<boolean>
   /** The prompt was declined in the terminal (Escape): stop holding it. */
   releaseApprovals(sessionId: string): void
+  /** The sessions shown as a chat now; Codex's questions are held only for these. */
+  setChatsShown(sessionIds: string[]): void
   onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
   onApprovalCleared(listener: (id: string, sessionId: string) => void): () => void
   spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>

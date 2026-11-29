@@ -34,6 +34,12 @@ export interface ApprovalRequest {
   questions?: AskQuestion[]
   /** The plan an ExitPlanMode asks to go ahead with, as Markdown. */
   plan?: string
+  /**
+   * The agent shows its own prompt only after the hook answers (Codex), so its
+   * terminal shows nothing while the chat holds the question. The window lets
+   * it go (no decision) whenever the session is not shown as a chat.
+   */
+  waitsForChat?: true
 }
 
 export type ApprovalAnswer =

@@ -719,6 +719,7 @@ function Composer(props: {
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
+  approvals.useChatShown(session.id)
   const picker = usePicker(session, text, setText, ref)
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
@@ -802,7 +803,7 @@ function Composer(props: {
   return (
     <div className="composer">
       {approval && !approval.answerInTerminal ? (
-        <ApprovalCard request={approval} label={label} onShowTerminal={props.onShowTerminal} />
+        <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
       ) : approval?.questions?.length ? (
         <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label} onShowTerminal={props.onShowTerminal} />
       ) : approval?.plan !== undefined ? (
@@ -1093,8 +1094,9 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
 }
 
 /**
- * A permission prompt, answered from the chat.
- * The same prompt is in the terminal; whichever is answered first counts.
+ * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
+ * the same prompt in its terminal, and whichever is answered first counts; Codex shows
+ * its own only once the chat lets the question go (see main/approvals.ts).
  */
 function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {
   const { request, label } = props
