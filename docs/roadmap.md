@@ -296,6 +296,11 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
   - **Only in a folder that is there**, and not one on the network.
 - `e2e/cli.e2e.mjs` checks it from a shell (a shell gives no command and starts nothing looser than asking; the tab beside, what is shown kept, unread, who started it, the first message reaching a stand-in Claude Code started unseen, and waiting while it asks to trust its folder; a missing folder refused; requests sent together held to the allowance); `e2e/worktree.e2e.mjs` the new worktree and one there already by name; the unit tests the rules for permission modes.
 
+## Done (what fills the context, in the chat)
+
+- **See what fills it**, in the context chip's menu, sends Claude Code's `/context` and leaves the session as it is shown: it no longer switches to the terminal on its own. In the chat, the report shows in the conversation: Claude Code writes it there in Markdown, with tables, after what it prints for the terminal, and the chat shows it as a report with its tables, in place of the printed lines (or the printed lines, without the terminal's colors, where no report follows).
+- `e2e/chat.e2e.mjs` checks the report shown in the chat from the chip, and the chat staying.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

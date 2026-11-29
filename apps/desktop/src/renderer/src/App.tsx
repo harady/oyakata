@@ -102,7 +102,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, SHOW_TERMINAL_EVENT } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -388,15 +388,6 @@ export function App() {
       }),
     [update],
   )
-  // A chip's command answers in the agent's terminal (Claude Code's /context): show it there.
-  useEffect(() => {
-    const onShow = (e: Event) => {
-      const id = (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId
-      if (id) update((s) => setSessionView(s, id, 'terminal'))
-    }
-    window.addEventListener(SHOW_TERMINAL_EVENT, onShow)
-    return () => window.removeEventListener(SHOW_TERMINAL_EVENT, onShow)
-  }, [update])
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
