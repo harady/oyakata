@@ -27,7 +27,7 @@ interface GitResult {
 }
 
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
-function git(cwd: string, args: string[], timeout = 20_000, input?: string): Promise<GitResult> {
+export function git(cwd: string, args: string[], timeout = 20_000, input?: string): Promise<GitResult> {
   return new Promise((done) => {
     const child = execFile(
       'git',

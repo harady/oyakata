@@ -53,6 +53,7 @@ import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { branchChanges, changeDiff } from './changes'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -533,6 +534,9 @@ function registerIpc(): void {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
+  // What a session's folder has changed (see changes.ts). Only read.
+  ipcMain.handle('changes:list', (_e, folder: unknown) => branchChanges(folder))
+  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown) => changeDiff(folder, group, path, oldPath ?? undefined))
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
   ipcMain.handle('worktree:create', (_e, folder: unknown) =>
