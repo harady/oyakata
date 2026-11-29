@@ -260,7 +260,12 @@ process.stdin.on('data', (d) => {
     // 'diagram': an answer with a diagram, and one that cannot be drawn.
     if (text === 'diagram') {
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
-      say('The flow:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A[Start] --> B[Done]\\n\`\`\`\\n\\nNot finished:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A -->\\n\`\`\`')
+      say('The flow:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A[Start] --> B[Done]\\n\`\`\`\\n\\nNot finished:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A -->\\n\`\`\`' +
+        '\\n\\nOther kinds:\\n\\n\`\`\`mermaid\\nsequenceDiagram\\n  Alice->>Bob: Hello\\n  Bob-->>Alice: Hi\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\nclassDiagram\\n  class Pane\\n  class Session\\n  Pane --> Session\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\nstateDiagram-v2\\n  [*] --> Working\\n  Working --> Done\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\ngantt\\n  dateFormat YYYY-MM-DD\\n  section Work\\n  Build :a1, 2026-11-01, 3d\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
       continue
     }
     if (text === 'ask color' || text === 'make a plan') {
@@ -912,13 +917,25 @@ try {
   await box.press('Enter')
   const diagramReply = chat.locator('.md', { hasText: 'The flow:' }).last()
   await diagramReply.waitFor({ timeout: 10_000 })
-  const drawn = await diagramReply.locator('.diagram svg').waitFor({ timeout: 20_000 }).then(() => true, () => false)
-  check('a mermaid block in a reply is drawn as a diagram', drawn && (await diagramReply.locator('.diagram').innerText()).includes('Start'))
-  check('one that cannot be drawn shows as its code', (await diagramReply.locator('.diagram').count()) === 1 && (await diagramReply.locator('pre', { hasText: 'A -->' }).count()) === 1)
+  const drawn = await diagramReply.locator('.diagram svg').first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  check('a mermaid block in a reply is drawn as a diagram', drawn && (await diagramReply.locator('.diagram').first().innerText()).includes('Start'))
+  // Other kinds draw too, under the app's content rules (no eval).
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat .md')].find((m) => m.textContent.includes('The flow:'))?.querySelectorAll('.diagram svg').length === 6, null, { timeout: 20_000 }).catch(() => {})
+  const kinds = await diagramReply.locator('.diagram svg').evaluateAll((svgs) => svgs.map((s) => s.getAttribute('aria-roledescription')))
+  check('sequence, class, state, gantt and pie diagrams are drawn as well', ['sequence', 'class', 'state', 'gantt', 'pie'].every((k) => kinds.some((r) => r?.startsWith(k))), kinds.join(', '))
+  check('one that cannot be drawn shows as its code', (await diagramReply.locator('pre', { hasText: 'A -->' }).count()) === 1)
   await diagramReply.locator('.code-block').first().getByRole('button', { name: 'Copy code' }).click()
   check('the copy button copies the diagram’s code, not the picture', (await copiedText()).replace(/\r\n/g, '\n') === 'graph TD\n  A[Start] --> B[Done]', JSON.stringify(await copiedText()))
   await shot('chat-27-diagram.png')
-  const lightDiagram = drawn ? await diagramReply.locator('.diagram').innerHTML() : ''
+  // The color a box of the first diagram is drawn with, to see the theme change it.
+  const boxColor = () =>
+    page.evaluate(() => {
+      const d = [...document.querySelectorAll('.chat .md')].find((m) => m.textContent.includes('The flow:'))?.querySelector('.diagram .node rect, .diagram .node polygon')
+      if (!d) return null
+      const s = getComputedStyle(d)
+      return `${s.fill} ${s.stroke}`
+    })
+  const lightBox = await boxColor()
 
   // Dark theme, for the report.
   await showAs('Chat')
@@ -927,10 +944,12 @@ try {
   await page.keyboard.press('Escape')
   await chat.locator('.md table').waitFor()
   await shot('chat-3-dark.png')
-  const redrawn = await page
-    .waitForFunction((before) => { const d = [...document.querySelectorAll('.chat .diagram')].pop(); return Boolean(d && d.innerHTML !== before) }, lightDiagram, { timeout: 10_000 })
-    .then(() => true, () => false)
-  check('the diagram is drawn again in the dark theme', redrawn)
+  let darkBox = null
+  for (let i = 0; i < 40 && (darkBox === null || darkBox === lightBox); i++) {
+    await page.waitForTimeout(250)
+    darkBox = await boxColor()
+  }
+  check('the diagram is drawn again in the dark theme, in its colors', lightBox !== null && darkBox !== null && darkBox !== lightBox, `${lightBox} → ${darkBox}`)
   await diagramReply.scrollIntoViewIfNeeded()
   await shot('chat-28-diagram-dark.png')
 

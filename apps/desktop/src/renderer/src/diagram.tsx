@@ -11,6 +11,8 @@ let library: Promise<Mermaid> | null = null
 /** Draws one diagram at a time: the library keeps state while it draws. */
 let queue: Promise<unknown> = Promise.resolve()
 let nextId = 1
+/** How long a diagram's code must stay the same before it is drawn. */
+const DRAW_AFTER_STILL_MS = 250
 
 function loadLibrary(): Promise<Mermaid> {
   library ??= import('mermaid').then((m) => m.default)
@@ -20,10 +22,12 @@ function loadLibrary(): Promise<Mermaid> {
 /**
  * The diagram as SVG markup, or null when it cannot be drawn. The library runs in its
  * strict mode: what a reply writes into a diagram is cleaned of scripts and links that run
- * code, and the markup it returns is safe to put in the page.
+ * code, and the markup it returns is safe to put in the page. `wanted` is asked when the
+ * drawing's turn comes; a drawing no longer wanted by then is skipped.
  */
-export function drawDiagram(code: string, dark: boolean): Promise<string | null> {
+export function drawDiagram(code: string, dark: boolean, wanted: () => boolean = () => true): Promise<string | null> {
   const draw = async (): Promise<string | null> => {
+    if (!wanted()) return null
     const mermaid = await loadLibrary()
     // Laid out by dagre (MIT), which ships with the app; the ELK layout does not (see elkUnavailable.ts).
     mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', fontFamily: 'inherit', layout: 'dagre' })
@@ -66,10 +70,15 @@ export function Diagram(props: { code: string; fallback: ReactNode }) {
   const dark = useDarkTheme()
   const [svg, setSvg] = useState<string | null>(null)
   useEffect(() => {
+    // While a reply streams in, its code grows a character at a time: it is drawn once it
+    // has been still for a moment, and a drawing no longer wanted when its turn comes is skipped.
     let live = true
-    void drawDiagram(props.code, dark).then((drawn) => live && setSvg(drawn))
+    const timer = setTimeout(() => {
+      void drawDiagram(props.code, dark, () => live).then((drawn) => live && setSvg(drawn))
+    }, DRAW_AFTER_STILL_MS)
     return () => {
       live = false
+      clearTimeout(timer)
     }
   }, [props.code, dark])
   if (!svg) return <>{props.fallback}</>
