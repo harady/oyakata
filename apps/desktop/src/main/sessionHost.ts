@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import * as pty from 'node-pty'
 import type { CliReply } from '@oyakata/core'
-import type { AgentEvent } from '../shared/api'
+import type { AgentEvent, StatusSource } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
@@ -98,18 +98,32 @@ class Listeners<T> {
   }
 }
 
-/** A terminal the host runs. Its status is kept by the host, and told here as it changes. */
+/**
+ * A terminal the host runs. Its status is kept by the host, and told here as it changes; for a
+ * host of an earlier version, which keeps none, it is kept here (`local`), from what passes
+ * through: its output, what is written to it, and the hooks' events the host passes on.
+ */
 class HostedTerminal implements Terminal {
   readonly data = new Listeners<string>()
   readonly exit = new Listeners<{ exitCode: number }>()
   private readonly statuses = new Listeners<TrackedStatus>()
+  private readonly local: StatusTracker | null
   ended = false
   constructor(
     private readonly host: HostConnection,
     readonly id: string,
     readonly pid: number,
-    private status: TrackedStatus | null = null,
-  ) {}
+    private status: TrackedStatus | null,
+    source: StatusSource,
+  ) {
+    this.local = host.keepsStatus ? null : new StatusTracker(source, (s) => this.setStatus(s))
+    this.local?.started()
+  }
+  /** What it printed (or printed lately, when taken up). */
+  received(data: string): void {
+    this.local?.output()
+    this.data.emit(data)
+  }
   onStatus(listener: (status: TrackedStatus) => void): void {
     this.statuses.add(listener)
     if (this.status) listener(this.status)
@@ -119,14 +133,18 @@ class HostedTerminal implements Terminal {
     this.statuses.emit(status)
   }
   statusHook(event: AgentEvent): void {
+    if (this.local) this.local.hook(event)
     // One naming its session reached the host first, which took it.
-    if (!this.ended && !event.sessionId) this.host.send({ t: 'status-hook', id: this.id, event })
+    else if (!this.ended && !event.sessionId) this.host.send({ t: 'status-hook', id: this.id, event })
   }
   approvalAnswered(): void {
-    if (!this.ended) this.host.send({ t: 'approval-answered', id: this.id })
+    if (this.local) this.local.approvalAnswered()
+    else if (!this.ended) this.host.send({ t: 'approval-answered', id: this.id })
   }
   write(data: string): void {
-    if (!this.ended) this.host.send({ t: 'write', id: this.id, data })
+    if (this.ended) return
+    this.host.send({ t: 'write', id: this.id, data })
+    this.local?.input(data)
   }
   resize(cols: number, rows: number): void {
     if (!this.ended) this.host.send({ t: 'resize', id: this.id, cols, rows })
@@ -143,6 +161,8 @@ class HostedTerminal implements Terminal {
   end(exitCode: number): void {
     if (this.ended) return
     this.ended = true
+    this.local?.exited()
+    this.local?.dispose()
     // Ended with the host, which can no longer say so.
     if (this.status?.status !== 'exited') this.setStatus({ status: 'exited', source: this.status?.source ?? 'none' })
     this.exit.emit({ exitCode })
@@ -206,7 +226,7 @@ function foundProcess(pid: number): HostProcess {
 class HostConnection {
   private rest = ''
   private nextRid = 1
-  private readonly asked = new Map<number, { id: string; done: (t: HostedTerminal | Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; timer: ReturnType<typeof setTimeout> }>()
   /** Each terminal by its session and process. */
   private readonly running = new Map<string, HostedTerminal>()
   /** The terminals the host ran before this app came, until each is taken up. */
@@ -220,6 +240,8 @@ class HostConnection {
     found: HostTerminal[],
     /** The host's hooks' endpoint, if it runs one. */
     readonly hooks: HostHooks | null,
+    /** Whether it keeps its terminals' statuses (one of an earlier version does not). */
+    readonly keepsStatus: boolean,
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
@@ -246,17 +268,20 @@ class HostConnection {
         this.asked.delete(rid)
         reject(new Error('The session host did not start the terminal'))
       }, SPAWN_MS)
-      this.asked.set(rid, { id, done: (t) => (t instanceof Error ? reject(t) : resolve(t)), timer })
+      this.asked.set(rid, { id, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), timer })
       this.send({ t: 'spawn', rid, id, kind: 'terminal', spawn })
     })
   }
 
-  /** Takes up a terminal the host ran before this app came; what it printed lately comes first. */
-  adopt(id: string): { terminal: HostedTerminal; agentEnded: boolean } | null {
+  /**
+   * Takes up a terminal the host ran before this app came; what it printed lately comes first.
+   * `source`: what its status is read from, if this is to keep it (a host that keeps none).
+   */
+  adopt(id: string, source: StatusSource): { terminal: HostedTerminal; agentEnded: boolean } | null {
     const t = this.found.get(id)
     if (!t || this.closed) return null
     this.found.delete(id)
-    const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source } : null)
+    const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source } : null, source)
     this.running.set(`${id}\n${t.pid}`, terminal)
     // Asked once its listeners are on (the reply comes back no sooner than the next turn).
     queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
@@ -275,14 +300,14 @@ class HostConnection {
           asked.done(new Error(m.error))
           return
         }
-        const terminal = new HostedTerminal(this, asked.id, m.pid)
+        const terminal = new HostedTerminal(this, asked.id, m.pid, null, asked.source)
         this.running.set(`${asked.id}\n${m.pid}`, terminal)
         asked.done(terminal)
         return
       }
       case 'data':
       case 'replay':
-        this.running.get(`${m.id}\n${m.pid}`)?.data.emit(m.data)
+        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data)
         return
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
@@ -519,7 +544,7 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
 
 function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
   const hooks = hello.hooks && typeof hello.hooks.port === 'number' && typeof hello.hooks.secret === 'string' && typeof hello.hooks.sharedKey === 'string' ? hello.hooks : null
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, () => {
     if (connection === c) connection = null
   })
   return c
@@ -674,10 +699,13 @@ export async function adoptable(id: string): Promise<boolean> {
   return !!c?.found.has(id)
 }
 
-/** Takes up the session's terminal a host left running runs, if it does. */
-export async function adoptTerminal(id: string): Promise<{ terminal: Terminal; agentEnded: boolean } | null> {
+/**
+ * Takes up the session's terminal a session host left running runs, if it does. `source`: what its
+ * status is read from, kept here when the host keeps none (one of an earlier version).
+ */
+export async function adoptTerminal(id: string, source: StatusSource): Promise<{ terminal: Terminal; agentEnded: boolean } | null> {
   const c = await host()
-  return c?.adopt(id) ?? null
+  return c?.adopt(id, source) ?? null
 }
 
 /** Told once: a page loaded again (or another window) does not end anything more. */

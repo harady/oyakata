@@ -90,8 +90,10 @@ export type FromHost =
   /**
    * `fingerprint`: the mark of the code it runs (see hostFingerprint.ts). `execPath`: the program
    * it runs on, which says whether it runs apart from the app's files (see hostFiles.ts).
+   * `keepsStatus`: it keeps each terminal's status and says it (`status`); a host of an earlier
+   * version does not, and the app keeps the statuses of its terminals itself.
    */
-  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string }
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string; keepsStatus?: boolean }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */

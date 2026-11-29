@@ -808,15 +808,15 @@ function registerIpc(): void {
   /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
     const stopped = stops.get(req.sessionId) ?? 0
-    const got = await adoptTerminal(req.sessionId)
+    // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
+    const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
+    const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
+    const got = await adoptTerminal(req.sessionId, statusSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
     if ((stops.get(req.sessionId) ?? 0) !== stopped) {
       got.terminal.kill()
       return { ok: false, error: 'Stopped before it started' }
     }
-    // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
-    const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
-    const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
     if (statusSource === 'hooks' && req.vendor === 'claude') claudeSessions.add(req.sessionId)
     if (statusSource === 'hooks' && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)

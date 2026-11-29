@@ -75,6 +75,9 @@ const infoFile = join(dataDir, HOST_INFO_FILE)
 /** The mark of the code this host runs; tests may give one (an earlier version's, say). */
 const fingerprint = process.env.OYAKATA_HOST_FINGERPRINT || hostFingerprint(__filename, ptyVersion(), runtimeLabel(process.versions))
 delete process.env.OYAKATA_HOST_FINGERPRINT
+/** Tests: a host that keeps no statuses, as one of an earlier version (see `keepsStatus` in hello). */
+const keepsStatus = process.env.OYAKATA_HOST_NO_STATUS !== '1'
+delete process.env.OYAKATA_HOST_NO_STATUS
 const terminals = new Map<string, Running>()
 let client: Socket | null = null
 /**
@@ -216,7 +219,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   }
   const pid = p.pid
   // Told to the client, unless it has not taken the terminal up yet: it is told then (see attach).
-  const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => !notTakenUp.has(id) && send({ t: 'status', id, pid, ...s }))
+  const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && !notTakenUp.has(id) && send({ t: 'status', id, pid, ...s }))
   const r: Running = { p, cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
   // A new process: what the last one reported is not its.
   lastEvents.delete(id)
@@ -254,7 +257,7 @@ function attach(id: string, pid: number): void {
   notTakenUp.delete(id)
   send({ t: 'replay', id, pid, data: r.kept.text() })
   // Its status, and the last it reported of itself, so its chips are as they are.
-  send({ t: 'status', id, pid, ...r.status.current() })
+  if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })
   const event = lastEvents.get(id)
   if (event) send({ t: 'hook-event', event })
   const statusLine = lastStatusLines.get(id)
@@ -295,10 +298,10 @@ function handle(socket: Socket, raw: unknown): void {
     keep = null
     if (keepTimer) clearTimeout(keepTimer)
     keepTimer = null
-    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded, ...r.status.current() }))
+    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, ...(hooks ? { hooks } : {}) })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, ...(hooks ? { hooks } : {}) })
     return
   }
   switch (m.t) {
