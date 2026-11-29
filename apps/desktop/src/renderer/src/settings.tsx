@@ -264,7 +264,7 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
             {statusText(status, info, onQuit)}
           </span>
           {status.kind === 'ready' ? (
-            <button className="primary" onClick={() => terminals.agreeToStopWork(true) && window.oyakata.restartToUpdate()}>
+            <button className="primary" onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}>
               {t('Restart to update')}
             </button>
           ) : (

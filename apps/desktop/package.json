@@ -8,7 +8,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "electron-vite build && node scripts/host-runtime.cjs",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "dist": "electron-vite build && electron-builder --win --publish never",
