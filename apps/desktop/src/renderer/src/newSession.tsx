@@ -3,15 +3,17 @@
 // A page in the pane, with a message box at the bottom and the model and
 // permission chips under it. The agent is picked from a list, a plain shell
 // included, and it starts as a chat (Enter) or in the terminal (Ctrl+Enter).
-// The first message, if any, is sent once the agent has started.
+// The first message, if any, is sent once the agent has started, with any files
+// dropped on the page or pasted into the box, as in the chat.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   folderName,
   hasChatView,
   hasLaunchOptions,
   VENDORS,
   vendorById,
+  type ChatAttachment,
   type LaunchOptions,
   type Session,
   type SessionView,
@@ -19,6 +21,7 @@ import {
 } from '@oyakata/core'
 import { SessionOptionsChips, useAgentCheck } from './agents'
 import { AgentMark } from './agentMark'
+import { AttachmentList, useAttachments, useFileDrop } from './attachments'
 import { t } from './i18n'
 
 export function NewSessionPage(props: {
@@ -29,7 +32,7 @@ export function NewSessionPage(props: {
   onPickVendor: (vendor: VendorId) => void
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
-  onStart: (message: string, view: SessionView) => void
+  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[]) => void
 }) {
   const { session } = props
   const [text, setText] = useState('')
@@ -39,6 +42,21 @@ export function NewSessionPage(props: {
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
+  // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
+  // command): files given to it are refused, and said so.
+  const { attachments, loading, addFiles, remove } = useAttachments()
+  const [refused, setRefused] = useState(false)
+  const takeFiles = (files: File[]) => {
+    if (shell) setRefused(true)
+    else addFiles(files)
+  }
+  const { dropping, handlers: dropHandlers } = useFileDrop(takeFiles)
+  const files = shell ? [] : attachments
+  useEffect(() => {
+    if (!shell) setRefused(false)
+  }, [shell])
+  // Started while a pasted image is still being saved: it starts once the file is in.
+  const [queued, setQueued] = useState<SessionView | null>(null)
 
   useEffect(() => ref.current?.focus(), [])
   useLayoutEffect(() => {
@@ -49,18 +67,32 @@ export function NewSessionPage(props: {
   }, [text])
 
   const start = (view: SessionView) => {
-    if (ready) props.onStart(text, view)
+    if (!ready) return
+    if (loading && !shell) setQueued(view)
+    else props.onStart(text, view, files)
   }
+  useEffect(() => {
+    if (queued === null || loading) return
+    setQueued(null)
+    start(queued)
+  })
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
     e.preventDefault()
     start(e.ctrlKey || !chat ? 'terminal' : 'chat')
   }
+  // A screenshot or a copied file pasted into the box is attached, not pasted as text.
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = Array.from(e.clipboardData.files)
+    if (!pasted.length) return
+    e.preventDefault()
+    takeFiles(pasted)
+  }
   const chooseFolder = () => void window.oyakata.pickFolder().then((p) => p && props.onPickFolder(p))
 
   return (
-    <div className="new-page">
+    <div className={`new-page${dropping ? ' dropping' : ''}`} {...dropHandlers}>
       <div className="new-scroll">
         <div className="new-picks">
           <section className="new-card" aria-label={t('Agent')}>
@@ -109,8 +141,19 @@ export function NewSessionPage(props: {
           </section>
         </div>
       </div>
+      {dropping && (
+        <div className="chat-drop" aria-hidden="true">
+          {shell ? t('Files cannot be attached to a shell.') : t('Drop to attach')}
+        </div>
+      )}
       <div className="composer new-composer">
+        {shell && (refused || attachments.length > 0) && (
+          <div className="composer-note ask" role="status">
+            {t('Files cannot be attached to a shell.')}
+          </div>
+        )}
         <div className="composer-box">
+          <AttachmentList attachments={files} onRemove={remove} />
           <textarea
             ref={ref}
             rows={2}
@@ -119,6 +162,7 @@ export function NewSessionPage(props: {
             aria-label={shell ? t('Command to run') : t('First message to {agent}', { agent: label })}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
           />
           <button
             className="primary start"

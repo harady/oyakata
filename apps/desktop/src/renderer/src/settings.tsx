@@ -30,6 +30,7 @@ import {
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
+import { KeepAwakeSetting } from './keepAwake'
 
 type Update = (fn: (s: AppState) => AppState) => void
 
@@ -173,6 +174,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           ))}
         </div>
       </div>
+      <KeepAwakeSetting settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
     </>
   )

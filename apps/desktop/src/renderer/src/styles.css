@@ -427,6 +427,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .usage-win.stale, .usage-row.stale { opacity: .55; }
 .usage-win-label { color: var(--muted); }
 .usage-note { color: var(--muted); font-style: italic; }
+.usage-bar > .chip-wrap { margin-left: auto; }
+.options-chip.keep-awake { font-size: 11px; padding: 1px 6px; }
+.options-chip.keep-awake.active { color: var(--ink); }
 .usage-meter { position: relative; display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .usage-meter.small { width: 34px; height: 5px; }
 .usage-meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--agent, var(--accent)); }
@@ -464,7 +467,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 }
 
 /* The New session page: a page in the pane, with the agent picked from a list */
-.new-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
 .new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
 .new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
