@@ -313,9 +313,16 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - **See what fills it**, in the context chip's menu, sends Claude Code's `/context` and leaves the session as it is shown: it no longer switches to the terminal on its own. In the chat, the report shows in the conversation: Claude Code writes it there in Markdown, with tables, after what it prints for the terminal, and the chat shows it as a report with its tables, in place of the printed lines (or the printed lines, without the terminal's colors, where no report follows).
 - `e2e/chat.e2e.mjs` checks the report shown in the chat from the chip, and the chat staying.
 
+## Done (the terminals in a process of their own)
+
+- The sessions' terminals run in a **session host**, a process of the app's own started with its runtime as plain Node (`src/host/index.ts`), not in the app's main process. The app talks to it over a local pipe of a random name that only the user can open, one JSON message per line (`src/shared/hostProtocol.ts`); the host answers only a client that gives its token (kept out of the terminals' environment), and both say which version of the messages they speak, so either side can add kinds of messages without breaking the other. A session asks it for a process of a kind: a terminal for now, and later an agent spoken to in JSON over its standard input and output, which a host that cannot run it refuses.
+- For now the host lives as long as the app: when the app goes, it stops every terminal and ends. If it stops on its own, its sessions show as ended (their processes go with it), and the next session starts a new host. If it cannot be started, the terminals run in the app as before (`OYAKATA_SESSION_HOST=0` does that on purpose).
+- `e2e/host.e2e.mjs` checks the host's note in the data folder, a shell running as the host's child, the host stopped (its sessions ended, their processes gone, a new host for the next session) and the host gone with the app.
+
 ## Next, in order
 
-1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
+1. **Sessions that run on while the app restarts.** The session host keeps running while the app restarts (to update, say), and the app finds it again when it starts, drawing each terminal again from what the host kept of it. The agents' status hooks move to the host, so they keep their address while the app is away.
+2. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
 
 ## Known issues
 

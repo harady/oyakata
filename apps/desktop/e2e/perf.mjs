@@ -5,14 +5,15 @@
 //   pnpm build && pnpm perf -- --save  measure and keep the numbers as the new baseline (at a release)
 //
 // The situation: 20 stand-in agent sessions in one pane, one of them a very long conversation shown
-// as a chat. Measured: the time to start, the memory of all the app's processes, the CPU while
-// nothing happens, the time to open the long conversation, and how soon a key typed in the chat's
-// box shows. Of three runs, a time is the fastest and the rest the middle. A time fails only past
+// as a chat. Measured: the time to start, the memory of all the app's processes (its session host
+// among them), the CPU while nothing happens, the time to open the long conversation, and how soon
+// a key typed in the chat's box shows. Of three runs, a time is the fastest and the rest the middle. A time fails only past
 // its limit, as times swing with other work on the computer (see METRICS); run it alone. Runs
 // hidden like layout.e2e.mjs. The numbers depend on the computer, so the baseline is of the one the
 // checks run on.
 
 import { _electron as electron } from 'playwright-core'
+import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus, tmpdir } from 'node:os'
@@ -47,6 +48,30 @@ const METRICS = {
 const WORSE = 0.2
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+
+/**
+ * The session host's memory and CPU time so far, as the app's own metrics give them for its
+ * other processes: it is one of the app's processes, though Electron does not list it.
+ */
+function hostUse(userData) {
+  let pid
+  try {
+    pid = JSON.parse(readFileSync(join(userData, 'session-host.json'), 'utf8')).pid
+  } catch {
+    return []
+  }
+  if (!Number.isInteger(pid)) return []
+  if (process.platform === 'win32') {
+    const out = spawnSync('powershell.exe', ['-NoProfile', '-Command', `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { "$($p.WorkingSet64) $($p.TotalProcessorTime.TotalSeconds)" }`], { encoding: 'utf8' }).stdout.trim()
+    const [bytes, seconds] = out.split(/\s+/).map(Number)
+    return Number.isFinite(bytes) ? [{ pid, memoryKb: bytes / 1024, cpuSeconds: seconds || 0 }] : []
+  }
+  const out = spawnSync('ps', ['-o', 'rss=,cputime=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
+  const [rss, time] = out.split(/\s+/)
+  if (!rss) return []
+  const seconds = (time ?? '').split(/[-:]/).map(Number).reduce((n, part) => n * 60 + (part || 0), 0)
+  return [{ pid, memoryKb: Number(rss), cpuSeconds: seconds }]
+}
 const round = (x, digits = 0) => Number(x.toFixed(digits))
 
 function setUp() {
@@ -131,7 +156,10 @@ async function measureOnce() {
     await page.waitForTimeout(8000)
     // Each process's memory, and the CPU time it has used so far (seconds; by process ID, as
     // processes come and go).
-    const metrics = () => app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, memoryKb: m.memory.workingSetSize, cpuSeconds: m.cpu.cumulativeCPUUsage ?? 0 })))
+    const metrics = async () => [
+      ...(await app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, memoryKb: m.memory.workingSetSize, cpuSeconds: m.cpu.cumulativeCPUUsage ?? 0 })))),
+      ...hostUse(userData),
+    ]
     const before = await metrics()
     const memoryMb = before.reduce((n, m) => n + m.memoryKb, 0) / 1024
     const idleFor = 10_000
