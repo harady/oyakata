@@ -3,7 +3,8 @@
 //
 // A worktree goes where the Claude Code CLI's `--worktree` puts its own,
 // `.claude/worktrees/<name>` in the repository's main folder, on the branch
-// `worktree-<name>`, made as `--worktree` makes its own by default: from the
+// `worktree-<name>` (or in a folder the user chose, `<folder>/<repository>/<name>`,
+// and with the branch prefix the user chose), made as `--worktree` makes its own by default: from the
 // remote's default branch, fetched first, or from the current commit when
 // there is no remote. Files the repository's `.worktreeinclude` names, of
 // those git ignores (`.env` and the like), are copied in: the same file, read
@@ -17,7 +18,7 @@ import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 
 interface GitResult {
@@ -282,19 +283,40 @@ async function copyIncluded(root: string, worktree: string): Promise<string[]> {
   return copied
 }
 
+/** Where a new worktree goes and what its branch starts with (the settings); unset, the defaults. */
+export interface WorktreeOptions {
+  /** A folder of the user's own; the worktree goes in `<folder>/<repository>/<name>`. */
+  folder?: string
+  branchPrefix?: string
+}
+
+/** The options as the page sent them, keeping only what is usable. */
+export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
+  const o = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const out: WorktreeOptions = {}
+  if (typeof o.folder === 'string' && isAbsolute(o.folder) && !/[\0\r\n]/.test(o.folder)) out.folder = o.folder
+  const prefix = cleanBranchPrefix(o.branchPrefix)
+  if (prefix !== undefined) out.branchPrefix = prefix
+  return out
+}
+
 /**
  * Makes a worktree for a new session started in `folder`. The session runs in the same
  * folder of the worktree as it was chosen in the repository (its root, or a folder in it).
  */
-export async function createWorktree(folder: string): Promise<CreateWorktreeResult> {
+export async function createWorktree(folder: string, options: WorktreeOptions = {}): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
-  const dir = join(root, ...WORKTREES_DIR.split('/'))
+  // A folder of the user's own holds a folder for each repository, so two of them never meet.
+  const outside = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
+  if (outside && !existsSync(outside)) return { ok: false, error: `The folder for worktrees is not there: ${outside}` }
+  const dir = outside ? join(outside, basename(root)) : join(root, ...WORKTREES_DIR.split('/'))
+  const prefix = cleanBranchPrefix(options.branchPrefix) ?? DEFAULT_BRANCH_PREFIX
   // A name taken by a folder, or by a branch alone (one kept when its worktree went), is not used.
-  const branches = await git(root, ['branch', '--list', 'worktree-*', '--format=%(refname:short)'], 10_000)
-  const name = worktreeName(takenWorktreeNames(existsSync(dir) ? readdirSync(dir) : [], branches.out.split(/\r?\n/)))
+  const branches = await git(root, ['branch', '--list', `${prefix}*`, '--format=%(refname:short)'], 10_000)
+  const name = worktreeName(takenWorktreeNames(existsSync(dir) ? readdirSync(dir) : [], branches.out.split(/\r?\n/), prefix))
   const path = join(dir, name)
-  const branch = worktreeBranch(name)
+  const branch = worktreeBranch(name, prefix)
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
   }
@@ -306,7 +328,8 @@ export async function createWorktree(folder: string): Promise<CreateWorktreeResu
     await discardNew(root, path, /already exists/i.test(made.err) ? null : branch)
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
   }
-  await excludeWorktrees(root, `${WORKTREES_DIR}/${name}`)
+  // Inside the repository, git is told to leave the worktrees out of its status.
+  if (!outside) await excludeWorktrees(root, `${WORKTREES_DIR}/${name}`)
   const copied = await copyIncluded(root, path)
   const inside = relative(root, resolve(folder))
   const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path

@@ -11,6 +11,11 @@ import {
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
+  setWorktreeFolder,
+  setBranchPrefix,
+  worktreeOptions,
+  cleanBranchPrefix,
+  DEFAULT_BRANCH_PREFIX,
   setVendorCommand,
   setVendorEnv,
   CHAT_TEXT_CHOICES,
@@ -331,6 +336,59 @@ function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Up
       {AGENT_VENDORS.map((v) => (
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
+      <WorktreeSettings settings={props.settings} update={props.update} />
+    </>
+  )
+}
+
+/** Where new sessions' worktrees go, and what their branches start with. */
+function WorktreeSettings(props: { settings: AppSettings | undefined; update: Update }) {
+  const { folder, branchPrefix } = worktreeOptions(props.settings)
+  const [draft, setDraft] = useState(props.settings?.branchPrefix ?? DEFAULT_BRANCH_PREFIX)
+  const usable = cleanBranchPrefix(draft) !== undefined
+  const choose = async () => {
+    const picked = await window.oyakata.pickFolder()
+    if (picked) props.update((s) => setWorktreeFolder(s, picked))
+  }
+  return (
+    <>
+      <h3 className="setting-group">{t('Worktrees')}</h3>
+      <div className="setting">
+        <span className="setting-name">{t('Location')}</span>
+        <div className="update-row">
+          <span className="worktree-location" title={folder}>
+            {folder ? `${folder}${window.oyakata.platform === 'win32' ? '\\' : '/'}<${t('repository')}>` : t('Inside the repository (.claude/worktrees)')}
+          </span>
+          <button onClick={() => void choose()}>{folder ? t('Change folder…') : t('Use a folder…')}</button>
+          {folder && (
+            <button className="link" onClick={() => props.update((s) => setWorktreeFolder(s, ''))}>
+              {t('Inside the repository')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting">
+        <label className="setting-name" htmlFor="branch-prefix">
+          {t('Branch prefix')}
+        </label>
+        <input
+          id="branch-prefix"
+          className={`branch-prefix${usable ? '' : ' invalid'}`}
+          value={draft}
+          placeholder={DEFAULT_BRANCH_PREFIX}
+          spellCheck={false}
+          aria-invalid={!usable}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            props.update((s) => setBranchPrefix(s, draft))
+            if (!usable) setDraft(branchPrefix)
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      </div>
+      <p className="hint setting-note">
+        {t('A new worktree’s branch is named {example}. Worktrees already made stay where they are.', { example: `${branchPrefix}<${t('name')}>` })}
+      </p>
     </>
   )
 }

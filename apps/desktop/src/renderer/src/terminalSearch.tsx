@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { MenuItem, MenuList } from './agents'
-import { openFileWith } from './files'
+import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -113,6 +113,8 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
   }
   const { link } = props
   const isUrl = link.kind === 'url'
+  // The first editor installed here (VS Code, then Cursor, …).
+  const editor = useEditors()[0]
   return (
     <div
       className="options-menu tab-menu link-menu"
@@ -125,7 +127,9 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
       <MenuList>
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
         {!isUrl && <MenuItem label={t('Show in folder')} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
-        {!isUrl && <MenuItem label={t('Open in VS Code')} onPick={pick(() => void openFileWith(link.target, link.cwd, 'editor').then(sayWhy))} />}
+        {!isUrl && editor && (
+          <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
+        )}
         <MenuItem label={isUrl ? t('Copy link') : t('Copy path')} onPick={pick(() => window.oyakata.copyText(link.target))} />
       </MenuList>
     </div>
