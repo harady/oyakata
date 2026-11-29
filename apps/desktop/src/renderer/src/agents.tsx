@@ -16,6 +16,7 @@ import {
   permissionChoices,
   sameLaunchOptions,
   vendorById,
+  vendorProgram,
   type AgentDefaults,
   type AgentInfo,
   type ContextUsage,
@@ -95,7 +96,7 @@ function defaultPermissionName(vendor: VendorId, defaults: AgentDefaults | undef
 export function SignInNote(props: { vendor: VendorId; command: string; check: AgentCheck | null }) {
   const { vendor, command, check } = props
   if (!hasLaunchOptions(vendor)) return null
-  const label = vendorById(vendor).label
+  const label = vendorProgram(vendor)
   if (!check) return <p className="agent-note">… {t('Checking {agent}', { agent: label })}</p>
   if (check.installed === false) {
     // The command is set in <code> inside the sentence, so the translated sentence is split at it.
@@ -171,7 +172,7 @@ export function LaunchOptionFields(props: {
             onChange={(e) => props.onChange({ ...value, permission: e.target.value })}
           >
             <option value="">
-              {permissionDefault ? t('Default ({mode})', { mode: permissionDefault }) : t('Default (as configured for {agent})', { agent: vendorById(vendor).label })}
+              {permissionDefault ? t('Default ({mode})', { mode: permissionDefault }) : t('Default (as configured for {agent})', { agent: vendorProgram(vendor) })}
             </option>
             {permissions.map((p) => (
               <option key={p.id} value={p.id} title={t(p.detail)}>
@@ -270,7 +271,7 @@ export function SessionOptionsChips(props: {
               <MenuItem
                 checked={!permission}
                 label={permissionDefault ? t('Default ({mode})', { mode: permissionDefault }) : t('Default')}
-                detail={t('As configured for {agent}', { agent: vendorById(session.vendor).label })}
+                detail={t('As configured for {agent}', { agent: vendorProgram(session.vendor) })}
                 onPick={() => apply({ ...launch, permission: undefined }, true) && close()}
               />
               {permissions.map((p, i) => (
@@ -621,7 +622,7 @@ function ModelMenu(props: {
 }) {
   const { session, check, apply, close } = props
   const launch = session.launch ?? {}
-  const agent = vendorById(session.vendor).label
+  const agent = vendorProgram(session.vendor)
   const [sub, setSub] = useState<'effort' | 'other' | null>(props.startWithEffort ? 'effort' : null)
   const [custom, setCustom] = useState('')
   const all = check?.models ?? []

@@ -594,6 +594,86 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   }
 }
 
+// A host of an earlier version, which keeps no statuses: the app keeps those of its terminals
+// itself, for the sessions it takes up there as for those it starts there.
+{
+  const oldData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const oldWork = join(oldData, 'work')
+  const cues = join(oldData, 'cues')
+  for (const dir of [oldWork, cues, join(oldData, 'claude-home')]) mkdirSync(dir)
+  // A stand-in for Claude Code: it posts the app's hooks when a file named after its session says so.
+  const standIn = join(oldData, 'stand-in.mjs')
+  writeFileSync(
+    standIn,
+    `import { existsSync, readFileSync, rmSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+const hook = (name) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in' }) }).catch(() => {})
+}
+const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
+process.stdout.write('stand-in agent ready\\r\\n')
+setInterval(() => {
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  if (what === 'work') void hook('UserPromptSubmit')
+  if (what === 'stop') void hook('Stop')
+}, 150)
+process.stdin.resume()
+`,
+  )
+  writeFileSync(
+    join(oldData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_agent', vendor: 'claude', cwd: oldWork, title: 'Agent', createdAt: 1 }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_agent' } }],
+      activeWorkbenchId: 'wb_main',
+      settings: { commands: { claude: `node '${standIn}'` } },
+    }),
+  )
+  const extra = { OYAKATA_E2E_CUE_DIR: cues.replace(/\\/g, '/'), CLAUDE_CONFIG_DIR: join(oldData, 'claude-home') }
+  const cue = (what) => writeFileSync(join(cues, 's_agent'), what)
+  const rowText = (page) => page.locator('.sidebar .session', { hasText: 'Agent' }).innerText()
+  const ready = (page) => until(async () => /stand-in agent ready/.test(await inPane(page, 0).text()), 20_000)
+  let oldHost = 0
+  const first = await launchKeeping(oldData, { ...extra, OYAKATA_HOST_NO_STATUS: '1' })
+  try {
+    await ready(first.page)
+    oldHost = hostOf(oldData)
+    cue('work')
+    check('with a host that keeps no statuses, the app keeps them itself', await until(async () => (await rowText(first.page)).includes('Working')), await rowText(first.page))
+  } finally {
+    await quitKeeping(first)
+  }
+  const second = await launchKeeping(oldData, extra)
+  try {
+    await ready(second.page)
+    check('the app started again takes up the session on that host', oldHost > 0 && hostOf(oldData) === oldHost, `${hostOf(oldData)} ${oldHost}`)
+    check('its status as the host last heard it', await until(async () => (await rowText(second.page)).includes('Working')), await rowText(second.page))
+    cue('stop')
+    check('and it goes on changing there: the turn ends', await until(async () => (await rowText(second.page)).includes('Done')), await rowText(second.page))
+    cue('work')
+    check('and starts again', await until(async () => (await rowText(second.page)).includes('Working')), await rowText(second.page))
+  } finally {
+    await quitKeeping(second)
+    if (oldHost && alive(oldHost)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(oldHost), '/T', '/F'], { stdio: 'ignore' })
+      else process.kill(oldHost, 'SIGKILL')
+    }
+    await sleep(800)
+    rmSync(oldData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
 // Without the app's own runtime for the host (a system it has none for): the host runs on the
 // app's runtime, from the app's files, and restarting to update ends the sessions, asking first.
 {

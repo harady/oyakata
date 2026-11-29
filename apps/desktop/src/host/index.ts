@@ -27,6 +27,7 @@ import { readAgentEndedMark, type CliReply } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
+import { StatusTracker } from '../shared/statusTracker'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -66,12 +67,17 @@ interface Running {
   agentEnded: boolean
   /** The end of its last output, where the mark that its agent ended may have been cut in two. */
   markTail: string
+  /** Its session's status, from what its agent reports, what it prints and what is sent to it. */
+  status: StatusTracker
 }
 
 const infoFile = join(dataDir, HOST_INFO_FILE)
 /** The mark of the code this host runs; tests may give one (an earlier version's, say). */
 const fingerprint = process.env.OYAKATA_HOST_FINGERPRINT || hostFingerprint(__filename, ptyVersion(), runtimeLabel(process.versions))
 delete process.env.OYAKATA_HOST_FINGERPRINT
+/** Tests: a host that keeps no statuses, as one of an earlier version (see `keepsStatus` in hello). */
+const keepsStatus = process.env.OYAKATA_HOST_NO_STATUS !== '1'
+delete process.env.OYAKATA_HOST_NO_STATUS
 const terminals = new Map<string, Running>()
 let client: Socket | null = null
 /**
@@ -113,6 +119,7 @@ async function startHooks(): Promise<void> {
       (event) => {
         if (event.sessionId) lastEvents.set(event.sessionId, event)
         send({ t: 'hook-event', event })
+        if (event.sessionId) terminals.get(event.sessionId)?.status.hook(event)
       },
       (sessionId, body, reply, gone) => {
         if (!client) return false
@@ -210,14 +217,17 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
     send({ t: 'spawned', rid, ok: false, error: err instanceof Error ? err.message : String(err) })
     return
   }
-  const r: Running = { p, cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '' }
+  const pid = p.pid
+  // Told to the client, unless it has not taken the terminal up yet: it is told then (see attach).
+  const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && !notTakenUp.has(id) && send({ t: 'status', id, pid, ...s }))
+  const r: Running = { p, cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
   // A new process: what the last one reported is not its.
   lastEvents.delete(id)
   lastStatusLines.delete(id)
   terminals.set(id, r)
-  const pid = p.pid
   p.onData((data) => {
     r.kept.add(data)
+    status.output()
     if (r.agent && !r.agentEnded) {
       const read = readAgentEndedMark(r.markTail, data)
       r.agentEnded = read.seen
@@ -226,6 +236,8 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
     if (!notTakenUp.has(id)) send({ t: 'data', id, pid, data })
   })
   p.onExit(({ exitCode }) => {
+    status.exited()
+    status.dispose()
     if (terminals.get(id) === r) {
       terminals.delete(id)
       lastEvents.delete(id)
@@ -235,6 +247,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
     endIfAlone()
   })
   send({ t: 'spawned', rid, ok: true, pid })
+  status.started()
 }
 
 /** A client takes a terminal up: what it printed lately, then a repaint of its screen as it is. */
@@ -243,7 +256,8 @@ function attach(id: string, pid: number): void {
   if (!r || r.p.pid !== pid) return
   notTakenUp.delete(id)
   send({ t: 'replay', id, pid, data: r.kept.text() })
-  // And the last it reported of itself, so its status and chips are as they are.
+  // Its status, and the last it reported of itself, so its chips are as they are.
+  if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })
   const event = lastEvents.get(id)
   if (event) send({ t: 'hook-event', event })
   const statusLine = lastStatusLines.get(id)
@@ -284,10 +298,10 @@ function handle(socket: Socket, raw: unknown): void {
     keep = null
     if (keepTimer) clearTimeout(keepTimer)
     keepTimer = null
-    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded }))
+    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, ...(hooks ? { hooks } : {}) })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, ...(hooks ? { hooks } : {}) })
     return
   }
   switch (m.t) {
@@ -297,9 +311,13 @@ function handle(socket: Socket, raw: unknown): void {
       if (m.kind !== 'terminal') send({ t: 'spawned', rid: m.rid, ok: false, error: `This host cannot start a process of the kind "${String(m.kind)}"` })
       else spawnTerminal(m.id, m.rid, m.spawn)
       return
-    case 'write':
-      if (typeof m.data === 'string') terminals.get(m.id)?.p.write(m.data)
+    case 'write': {
+      const r = typeof m.data === 'string' ? terminals.get(m.id) : undefined
+      if (!r) return
+      r.p.write(m.data)
+      r.status.input(m.data)
       return
+    }
     case 'resize': {
       const r = terminals.get(m.id)
       if (!r) return
@@ -346,6 +364,12 @@ function handle(socket: Socket, raw: unknown): void {
       reply?.(typeof m.reply === 'string' ? m.reply : null)
       return
     }
+    case 'status-hook':
+      if (m.event && typeof m.event === 'object' && typeof m.event.name === 'string') terminals.get(m.id)?.status.hook(m.event)
+      return
+    case 'approval-answered':
+      terminals.get(m.id)?.status.approvalAnswered()
+      return
     case 'cli-answer': {
       const asked = askedCommands.get(m.rid)
       askedCommands.delete(m.rid)

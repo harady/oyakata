@@ -4,8 +4,9 @@
 // machine (`~/.claude/projects/<folder>/<session id>.jsonl`). The chat view
 // reads that file while the unmodified, interactive `claude` keeps running in
 // the session's terminal, and what the user types in the chat's message box
-// goes to that same terminal. Oyakata never drives Claude Code through `-p`,
-// never handles its sign-in, and never writes to the file (requirement 12).
+// goes to that same terminal. `claude -p` in its stream-json mode writes the
+// same file, so a chat-only session is read the same way (claudeStream.ts).
+// Oyakata never handles Claude Code's sign-in and never writes to the file.
 //
 // The file's format is Claude Code's own and is not documented, so everything
 // here is defensive: a line that cannot be understood is skipped, never fatal.
@@ -35,6 +36,8 @@ export interface ChatText {
   kind: 'text'
   id: string
   text: string
+  /** The vendor's ID for the reply it is part of, when the file says (Claude Code's `msg_…`). */
+  messageId?: string
 }
 export interface ChatTool {
   kind: 'tool'
@@ -411,10 +414,11 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   }
 
   if (!Array.isArray(content)) return []
+  const messageId = str((message as { id?: unknown } | undefined)?.id)
   ;(content as Block[]).forEach((block, index) => {
     if (block?.type === 'text') {
       const text = str(block.text)
-      if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text })
+      if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text, ...(messageId ? { messageId } : {}) })
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
       const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined

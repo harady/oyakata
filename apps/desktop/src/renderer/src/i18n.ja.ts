@@ -575,7 +575,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sign in from a session, then refresh.': 'セッションからサインインしてから、読み直してください。',
   'This sign-in reports no subscription limits (an API key, for example).': 'このサインインでは、サブスクリプションの上限が知らされません（API キーなど）。',
   'Claude Code reports usage to Oyakata sessions after each reply. Start or continue a Claude session.':
-    'Claude Code は返事のたびに、Oyakata のセッションへ使用量を知らせます。Claude Code のセッションを始めるか、続けてください。',
+    'Claude Code は返事のたびに、Oyakata のセッションへ使用量を知らせます。Claude のセッションを始めるか、続けてください。',
   'The last reading could not be taken.': '最後の読み取りができませんでした。',
   'Subscription usage. Click for details.': 'サブスクリプションの使用量。クリックで詳しく見られます。',
   Usage: '使用量',
