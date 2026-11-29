@@ -33,6 +33,12 @@ export type CreateWorktreeResult =
  * committed, files git ignores that are not as in the main folder (a changed `.env`), and
  * whether its branch has commits that are in no other branch.
  */
+/**
+ * What a folder has checked out: a branch, or no branch (a detached HEAD) at a commit, with
+ * a branch that points at it when there is one (`origin/main`).
+ */
+export type GitHead = { branch: string } | { detached: true; commit: string; at: string | null }
+
 export interface WorktreeState {
   changes: string[]
   ignored: string[]
@@ -142,6 +148,8 @@ export interface OyakataApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
+  /** What a folder has checked out now (see GitHead), or null outside git. */
+  gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
   /** Makes a worktree for a new session started in a folder of a repository. */

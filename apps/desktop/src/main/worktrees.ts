@@ -18,7 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
-import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 
 interface GitResult {
   ok: boolean
@@ -102,6 +102,35 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
   if (sameFolder(path, root)) return null
   const head = await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
   return { root, path, branch: head.ok ? head.out.trim() : '', existing: true }
+}
+
+/**
+ * What a folder has checked out now: its branch, or, with none (a detached HEAD), the branches
+ * that point at its commit, local ones first (`origin/main` for a folder left at main). Null
+ * outside git.
+ */
+export async function gitHead(folder: string): Promise<GitHead | null> {
+  const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 5_000)
+  if (branch.ok && branch.out.trim()) return { branch: branch.out.trim() }
+  const commit = await git(folder, ['rev-parse', '--short', 'HEAD'], 5_000)
+  if (!commit.ok) return null
+  const refs = await git(folder, ['for-each-ref', '--points-at', 'HEAD', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 5_000)
+  const names = (refs.ok ? refs.out.split('\n') : [])
+    .map((r) => r.trim())
+    .filter((r) => r && !r.endsWith('/HEAD'))
+    .map((r) => r.replace(/^refs\/(heads|remotes)\//, ''))
+    .sort((a, b) => headRank(refs.out, a) - headRank(refs.out, b))
+  return { detached: true, commit: commit.out.trim(), at: names[0] ?? null }
+}
+
+/**
+ * Which branch names a commit best: the main line first (a folder left at main is waiting
+ * there), local branches before the remote's.
+ */
+function headRank(listed: string, name: string): number {
+  const local = listed.includes(`refs/heads/${name}\n`) || listed.endsWith(`refs/heads/${name}`)
+  const main = /^(?:[^/]+\/)?(?:main|master)$/.test(name)
+  return (main ? 0 : 2) + (local ? 0 : 1)
 }
 
 /** Of these folders, the ones that are not there (taken away outside the app). */

@@ -105,6 +105,7 @@ import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
+import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 
@@ -1816,6 +1817,8 @@ function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
+  // The branch its folder is on now (an agent may switch it), for the header.
+  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined)
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -1998,13 +2001,27 @@ function Pane(props: {
                 <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
                   {newButton}
                   {session.cwd && (
-                    <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('A worktree of {repo}, on {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
-                      {session.worktree ? (
-                        <>
-                          {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
-                        </>
+                    <span
+                      className="p-folder"
+                      title={[
+                        session.cwd,
+                        session.worktree ? t('A worktree of {repo}', { repo: session.worktree.root }) : '',
+                        head ? headDetail(head) : session.worktree?.branch ? t('On the branch {branch}', { branch: session.worktree.branch }) : '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n')}
+                    >
+                      {folderName(session.worktree ? session.worktree.root : session.cwd)}
+                      {head ? (
+                        <span className={`p-branch${'detached' in head ? ' detached' : ''}`}>
+                          <BranchIcon /> {headLabel(head)}
+                        </span>
                       ) : (
-                        folderName(session.cwd)
+                        session.worktree && (
+                          <span className="p-branch">
+                            <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
+                          </span>
+                        )
                       )}
                     </span>
                   )}
