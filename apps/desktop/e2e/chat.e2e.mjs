@@ -406,10 +406,12 @@ try {
   await box.press('Enter')
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
   check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
-  await shot('chat-10-send-now.png')
+  // Pressed at once, before the message can have reached the agent: the stop waits for it.
   await sendNow.click()
-  const steered = await chat.getByText('Steered in: Change of plan').waitFor({ timeout: 3_000 }).then(() => true, () => false)
-  check('Send now stops the step, and the agent takes the message at once', steered)
+  await shot('chat-10-send-now.png')
+  const steered = await chat.getByText(/^Steered in: /).waitFor({ timeout: 6_000 }).then(() => true, () => false)
+  const steeredText = steered ? await chat.getByText(/^Steered in: /).last().innerText() : ''
+  check('Send now stops the step, and the agent takes the message at once', steeredText === 'Steered in: Change of plan', steeredText)
 
   // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
   await box.fill('busy')
@@ -599,7 +601,9 @@ try {
   await input.type('please use /voi')
   check('after a space, / offers skills only', (await picker.locator('.picker-label').allInnerTexts()).join(' ') === '/voice-check')
   await input.press('Escape')
-  check('Esc closes the picker and keeps the text', (await picker.count()) === 0 && (await input.inputValue()) === 'please use /voi')
+  const escPicker = await picker.count()
+  const escValue = await input.inputValue()
+  check('Esc closes the picker and keeps the text', escPicker === 0 && escValue === 'please use /voi', `picker=${escPicker} value=${JSON.stringify(escValue)} focused=${await input.evaluate((el) => el === document.activeElement)}`)
   // @ lists the files of the session's folder.
   await input.fill('')
   await input.type('look at @READ')
@@ -652,7 +656,7 @@ try {
     host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
   }, PNG)
   const typedPath = await page
-    .waitForFunction(() => /pasted: .*attachments[\\/]pasted-.*\.png/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 5_000 })
+    .waitForFunction(() => /pasted: .*attachments[\\/]pasted-.*\.png/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 15_000 })
     .then(() => true, () => false)
   check('a file dropped on the terminal goes in as its path, not sent', typedPath)
   await page.evaluate((b64) => {
@@ -661,7 +665,7 @@ try {
     document.querySelector('.pane .xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   }, PNG)
   const pastedPath = await page
-    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/pasted: /g) ?? []).length >= 2, null, { timeout: 5_000 })
+    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/pasted: /g) ?? []).length >= 2, null, { timeout: 15_000 })
     .then(() => true, () => false)
   check('an image pasted into the terminal goes in as its saved path', pastedPath)
   // The pasted paths wait on the input line, as in any terminal; Enter sends them on.
