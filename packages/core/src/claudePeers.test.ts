@@ -1,6 +1,35 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChosenNames, chosenNames, createInitialState, parseClaudePeer, parseState, peerNameFor, renameSession, type AppState } from './index.ts'
+import {
+  applyChosenNames,
+  chosenNames,
+  createInitialState,
+  namesToSendToAgent,
+  parseClaudePeer,
+  parseState,
+  peerNameFor,
+  renameCommand,
+  renameSession,
+  type AppState,
+} from './index.ts'
+
+test('a name given in the app is sent to Claude Code until its own name agrees', () => {
+  const state: AppState = {
+    ...createInitialState(),
+    sessions: [
+      { id: 'a', vendor: 'claude', cwd: '/w', title: 'Login fix', titleSince: 5, createdAt: 1, vendorSessionId: 'c1' },
+      { id: 'b', vendor: 'claude', cwd: '/w', title: 'Docs', titleSince: 5, chosenName: 'Docs', createdAt: 1 },
+      { id: 'c', vendor: 'claude', cwd: '/w', title: 'Claude Code - w', createdAt: 1 },
+      { id: 'd', vendor: 'codex', cwd: '/w', title: 'Named', titleSince: 5, createdAt: 1 },
+    ],
+  }
+  assert.deepEqual(namesToSendToAgent(state), [{ sessionId: 'a', name: 'Login fix' }])
+  // Claude Code reports the name back after /rename: nothing is left to send.
+  const agreed = applyChosenNames(state, [{ sessionId: 'c1', name: 'Login fix', since: 9 }])
+  assert.deepEqual(namesToSendToAgent(agreed), [])
+  assert.equal(agreed.sessions[0]!.title, 'Login fix')
+  assert.equal(renameCommand('Login fix'), '/rename Login fix')
+})
 
 test('a Claude Code session file gives the conversation and the name messages use', () => {
   const file = JSON.stringify({ pid: 4242, sessionId: 'c0ffee', cwd: '/work/app', name: 'app-f4', nameSource: 'derived', updatedAt: 1700 })

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -57,6 +57,18 @@ test('the choices a selector shows are read off the screen, in order from 1', ()
 // settings and rules replaced with neutral ones).
 const rule = '─'.repeat(60)
 const inputBox = (prompt = '❯ ') => [rule, prompt, rule, '  [Opus 5.5]', '  ⏵⏵ accept edits on (shift+tab to cycle)']
+
+test("Claude Code's input box is read without its faint example", () => {
+  // As the screen reads with faint text left out (Claude Code 2.1.332 draws the empty box's example faint).
+  assert.equal(claudeInputEmpty(['', ...inputBox('❯ ')]), true)
+  assert.equal(claudeInputEmpty(['', ...inputBox('❯')]), true)
+  assert.equal(claudeInputEmpty(['', ...inputBox('❯ fix the login')]), false)
+  assert.equal(claudeInputEmpty(['', rule, '❯ first line', 'second line', rule]), false)
+  // No box at the bottom (a selector, output still coming): not known, so nothing is typed.
+  assert.equal(claudeInputEmpty(['✻ Working… (12s · esc to interrupt)']), null)
+  assert.equal(claudeInputEmpty(['  Select model', '  Enter to confirm · Esc to exit']), null)
+  assert.equal(claudeInputEmpty([]), null)
+})
 const SCREENS = {
   idle: ['', ...inputBox('❯ Try "refactor <filepath>"')],
   model: [

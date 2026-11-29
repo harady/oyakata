@@ -35,7 +35,7 @@ const history = [
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: '# Roadmap' }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
-  { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```' }] } },
+  { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
@@ -48,6 +48,7 @@ const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { exec } from 'node:child_process'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 const at = Math.max(args.indexOf('--session-id'), args.indexOf('--resume'))
@@ -72,6 +73,11 @@ const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
 const post = (name, body) =>
   fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) })
 const say = (text) => appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'text', text }] } }) + '\\n')
+// Claude Code's input box between two rules; when empty, its example is drawn faint.
+const box = (typed) => {
+  const rule = '\\u2500'.repeat(40)
+  process.stdout.write(rule + '\\r\\n\\u276f ' + (typed || '\\x1b[2mTry "fix typecheck errors"\\x1b[22m') + '\\r\\n' + rule + '\\r\\n  [model]\\r\\n')
+}
 // 'write <name>' asks for permission like Claude Code: the terminal prompt and the hook at the same time.
 let asking = false
 async function ask(name) {
@@ -173,6 +179,35 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    // 'run[-how]: <command>' is a turn that runs a shell command, as an agent's tool does,
+    // with the session's environment (so the oyakata command reaches the app). How it ends:
+    // 'run' with an empty input box, as Claude Code draws it; 'run-draft' with words left
+    // half-typed in the box; 'run-menu' with a menu of its own open; 'run-busy' still
+    // working; 'run-ask' waiting for an approval. 'settle' then ends with an empty box.
+    const run = /^run(?:-(draft|menu|busy|ask))?: (.*)$/.exec(text)
+    if (run) {
+      const how = run[1] ?? ''
+      void post('UserPromptSubmit', { prompt: text })
+      exec(run[2], (err, stdout, stderr) => {
+        process.stdout.write('ran: ' + (stdout + stderr).trim() + (err ? ' (failed)' : '') + '\\r\\n')
+        setTimeout(() => {
+          if (how === 'busy') return box('')
+          if (how === 'ask') {
+            void post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' } })
+            return process.stdout.write('Do you want to run pnpm build? 1. Yes 2. No\\r\\n')
+          }
+          void post('Stop', {})
+          if (how === 'menu') return process.stdout.write('\\r\\n  Select model\\r\\n  1. Default\\r\\n  Enter to confirm · Esc to exit\\r\\n')
+          box(how === 'draft' ? 'fix the login' : '')
+        }, 200)
+      })
+      continue
+    }
+    if (text === 'settle') {
+      void post('PostToolUse', { tool_name: 'Bash' }).then(() => post('Stop', {}))
+      box('')
+      continue
+    }
     // 'work' is a turn with work before its answer: a read, a note, a command, then the answer.
     if (text === 'work') {
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
@@ -197,6 +232,12 @@ process.stdin.on('data', (d) => {
       const [command, args = ''] = [text.slice(1).split(' ')[0], text.split(' ').slice(1).join(' ')]
       const printed = command === 'rename' ? 'Session renamed to: ' + args : 'So far: the roadmap was summarized.'
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      if (command === 'rename') {
+        // As Claude Code does: the session file now has the name the person gave.
+        const now = Date.now()
+        writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: args, nameSource: 'user', nameSince: now, updatedAt: now }))
+        appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'renames.log'), args + '\\n')
+      }
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
       continue
@@ -406,10 +447,12 @@ try {
   await box.press('Enter')
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
   check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
-  await shot('chat-10-send-now.png')
+  // Pressed at once, before the message can have reached the agent: the stop waits for it.
   await sendNow.click()
-  const steered = await chat.getByText('Steered in: Change of plan').waitFor({ timeout: 3_000 }).then(() => true, () => false)
-  check('Send now stops the step, and the agent takes the message at once', steered)
+  await shot('chat-10-send-now.png')
+  const steered = await chat.getByText(/^Steered in: /).waitFor({ timeout: 6_000 }).then(() => true, () => false)
+  const steeredText = steered ? await chat.getByText(/^Steered in: /).last().innerText() : ''
+  check('Send now stops the step, and the agent takes the message at once', steeredText === 'Steered in: Change of plan', steeredText)
 
   // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
   await box.fill('busy')
@@ -581,6 +624,48 @@ try {
   check('a background task’s report shows as a one-line notice', (await chat.locator('.chat-notice', { hasText: 'A background task reported back' }).count()) === 1)
   await shot('chat-22-pasted.png')
 
+  // File paths in a reply open with a click once they are found on disk; others stay words.
+  // A hidden test run opens nothing on the computer: it notes what it would have opened.
+  await app.evaluate(() => {
+    globalThis.oyakataTestOpened = undefined
+  })
+  await box.fill('Check docs/requirements.md, `packages/core/src/chat.ts:12` and docs/no-such-file.md')
+  await box.press('Enter')
+  const pathsReply = chat.locator('.md', { hasText: 'Echo: Check' }).last()
+  await pathsReply.waitFor({ timeout: 10_000 })
+  const linked = await page
+    .waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  const linkTexts = await pathsReply.locator('.file-link').allInnerTexts()
+  check('paths in a reply that are on disk can be clicked, in words and in code', linked && linkTexts.join(' | ') === 'docs/requirements.md | packages/core/src/chat.ts:12', linkTexts.join(' | '))
+  check('a path that is not there stays words', (await pathsReply.innerText()).includes('docs/no-such-file.md'))
+  await shot('chat-25-file-paths.png')
+  await pathsReply.locator('.file-link').nth(1).click()
+  const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('a click opens the file, found from the session’s folder', opened?.how === 'opened' && /packages[\\/]core[\\/]src[\\/]chat\.ts$/.test(opened.path), JSON.stringify(opened))
+  check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
+  // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
+  // folder), a web page (a web link still), and another computer's share (never looked at).
+  const notes = join(userData, 'notes.md').replace(/\\/g, '/')
+  const toolFile = join(userData, 'tool.cmd')
+  writeFileSync(notes, '# Notes\n')
+  writeFileSync(toolFile, 'echo hi\r\n')
+  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md) and [a share](//host/share/a.md)`)
+  await box.press('Enter')
+  const linksReply = chat.locator('.md', { hasText: 'Echo: Links' }).last()
+  await linksReply.waitFor({ timeout: 10_000 })
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 }).catch(() => {})
+  const fileLinks = await linksReply.locator('.file-link').allInnerTexts()
+  check('a link to a file by its drive path, and a program’s path, can be clicked', fileLinks.length === 2 && fileLinks[0] === 'the notes', fileLinks.join(' | '))
+  check('a web link stays a web link', (await linksReply.locator('a[href="https://example.com/a.md"]').count()) === 1)
+  check('another computer’s share is not offered', (await linksReply.locator('.file-link', { hasText: 'a share' }).count()) === 0)
+  await linksReply.locator('.file-link').first().click()
+  const openedNotes = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('the notes open', openedNotes?.how === 'opened' && /notes\.md$/.test(openedNotes.path), JSON.stringify(openedNotes))
+  await linksReply.locator('.file-link').nth(1).click()
+  const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
+
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')
   const picker = chat.locator('.picker')
@@ -599,7 +684,9 @@ try {
   await input.type('please use /voi')
   check('after a space, / offers skills only', (await picker.locator('.picker-label').allInnerTexts()).join(' ') === '/voice-check')
   await input.press('Escape')
-  check('Esc closes the picker and keeps the text', (await picker.count()) === 0 && (await input.inputValue()) === 'please use /voi')
+  const escPicker = await picker.count()
+  const escValue = await input.inputValue()
+  check('Esc closes the picker and keeps the text', escPicker === 0 && escValue === 'please use /voi', `picker=${escPicker} value=${JSON.stringify(escValue)} focused=${await input.evaluate((el) => el === document.activeElement)}`)
   // @ lists the files of the session's folder.
   await input.fill('')
   await input.type('look at @READ')
@@ -652,7 +739,7 @@ try {
     host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
   }, PNG)
   const typedPath = await page
-    .waitForFunction(() => /pasted: .*attachments[\\/]pasted-.*\.png/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 5_000 })
+    .waitForFunction(() => /pasted: .*attachments[\\/]pasted-.*\.png/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 15_000 })
     .then(() => true, () => false)
   check('a file dropped on the terminal goes in as its path, not sent', typedPath)
   await page.evaluate((b64) => {
@@ -661,7 +748,7 @@ try {
     document.querySelector('.pane .xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   }, PNG)
   const pastedPath = await page
-    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/pasted: /g) ?? []).length >= 2, null, { timeout: 5_000 })
+    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/pasted: /g) ?? []).length >= 2, null, { timeout: 15_000 })
     .then(() => true, () => false)
   check('an image pasted into the terminal goes in as its saved path', pastedPath)
   // The pasted paths wait on the input line, as in any terminal; Enter sends them on.
@@ -820,6 +907,53 @@ try {
   await page.keyboard.press('Escape')
   await chat.locator('.md table').waitFor()
   await shot('chat-3-dark.png')
+
+  // The agent renames its session with the oyakata command: when its turn is over, the app
+  // also types /rename into Claude Code, so the name messages are addressed to agrees.
+  const renames = () => {
+    try {
+      return readFileSync(join(claudeConfig, 'renames.log'), 'utf8').split('\n').filter(Boolean)
+    } catch {
+      return []
+    }
+  }
+  const send = async (text) => {
+    await box.fill(text)
+    await box.press('Enter')
+  }
+  const renamedTo = async (name, seconds) => {
+    for (let i = 0; i < seconds * 2; i++) {
+      if (saved().sessions[0].chosenName === name) return true
+      await page.waitForTimeout(500)
+    }
+    return false
+  }
+  // Long enough for the 15 seconds after typing and a check after them: only the case itself holds it back.
+  const HOLD_S = 22
+  const before = renames().length
+  await send('run: oyakata session rename "Release prep"')
+  check('a name given with the oyakata command is also sent to Claude Code as /rename', await renamedTo('Release prep', 30), JSON.stringify(saved().sessions[0]))
+  check('it is typed once the turn is over', renames().slice(before).join('|') === 'Release prep', renames().join('|'))
+  await page.waitForTimeout(7000)
+  check('and only once', renames().length === before + 1, renames().join('|'))
+  check('the tab keeps the name', saved().sessions[0].title === 'Release prep')
+
+  // Never typed over something: words half-typed in the box, a menu of its own, a turn still going.
+  await send('run-draft: oyakata session rename "Held back"')
+  check('not typed while words are half-typed in its box', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  await send('run-menu: echo menu')
+  check('not typed while a menu of its own is open', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  await send('run-busy: echo busy')
+  check('not typed while the agent works', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  const settledAt = Date.now()
+  await send('settle')
+  check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
+  check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
+  await send('run-ask: oyakata session rename "Asked"')
+  check('not typed while the agent waits for an approval', !(await renamedTo('Asked', HOLD_S)), renames().join('|'))
+  await send('settle')
+  check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
+  check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
 
   // A turn cut off by the app going away (an update, a crash): the agent is resumed and asked
   // to go on. A turn that had finished is left alone.

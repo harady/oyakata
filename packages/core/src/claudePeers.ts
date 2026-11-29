@@ -99,3 +99,17 @@ export function applyChosenNames(state: AppState, names: readonly ChosenName[]):
   })
   return changed ? { ...state, sessions } : state
 }
+
+/**
+ * Claude Code sessions named in the app (with the `oyakata` command or from the
+ * tab) whose conversation still has another name: the name other sessions
+ * address messages to. The app types `/rename <name>` into each, so the two agree.
+ */
+export function namesToSendToAgent(state: AppState): { sessionId: string; name: string }[] {
+  return state.sessions.flatMap((s) =>
+    s.vendor === 'claude' && !s.draft && s.titleSince && s.title !== s.chosenName ? [{ sessionId: s.id, name: s.title }] : [],
+  )
+}
+
+/** The command that gives a Claude Code conversation a name. */
+export const renameCommand = (name: string): string => `/rename ${name}`

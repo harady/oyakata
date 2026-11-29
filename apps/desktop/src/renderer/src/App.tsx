@@ -103,6 +103,7 @@ import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
+import { startAgentRenames } from './agentRename'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -282,6 +283,8 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // A name given in the app also goes to the Claude Code conversation, between turns.
+  useEffect(() => startAgentRenames(() => stateRef.current), [])
   // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
   // session's launch option: the chips show it, and a restart starts the agent the same way.
   useEffect(
