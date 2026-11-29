@@ -20,6 +20,9 @@ import {
   setLaunchOptions,
   setVendorCommand,
   signInCheckArgs,
+  startLaunchOptions,
+  PERMISSION_LEVELS,
+  withinChosenPermission,
   vendorCommand,
   type Session,
 } from './index.ts'
@@ -72,6 +75,48 @@ test('Antigravity continues its folder’s conversation once the session has wor
   // The others continue by their conversation's ID.
   assert.equal(continuesConversation(session('claude', { lastActiveAt: 5 })), false)
   assert.equal(continuesConversation(session('claude', { vendorSessionId: ID })), true)
+})
+
+test('a session starts no looser than a person chose, whatever the agent says of itself', () => {
+  // A person chose asking first; the agent said it runs without asking: it starts asking again.
+  const said = session('claude', { vendorSessionId: ID, launch: { model: 'opus', permission: 'bypassPermissions' }, chosenPermission: 'manual' })
+  assert.equal(planLaunch(said, NEW).command, `claude --resume ${ID} --model 'opus' --permission-mode 'manual'`)
+  // None chosen (the agent's own default): it starts with that.
+  assert.equal(planLaunch({ ...said, chosenPermission: undefined }, NEW).command, `claude --resume ${ID} --model 'opus'`)
+  // Tighter than chosen is kept, and a mode not known is taken as looser.
+  const plan = session('claude', { launch: { permission: 'plan' }, chosenPermission: 'acceptEdits' })
+  assert.equal(planLaunch(plan, NEW).command, `claude --permission-mode 'plan'`)
+  assert.equal(planLaunch(session('claude', { launch: { permission: 'whatever' }, chosenPermission: 'manual' }), NEW).command, `claude --permission-mode 'manual'`)
+  // Codex's default runs commands in its folder; a person who chose read-only keeps read-only.
+  const codex = session('codex', { launch: { permission: 'full-access' }, chosenPermission: 'read-only' })
+  assert.match(planLaunch(codex, NEW).command, /read-only/)
+  assert.doesNotMatch(planLaunch(codex, NEW).command, /danger|full/)
+  assert.doesNotMatch(planLaunch(session('codex', { launch: { permission: 'full-access' } }), NEW).command, /danger|full/)
+  // A shell has none.
+  assert.deepEqual(startLaunchOptions(session('shell', { launch: { permission: 'bypassPermissions' } })), { permission: 'bypassPermissions' })
+  assert.deepEqual(startLaunchOptions(said), { model: 'opus', permission: 'manual' })
+})
+
+test('state saved before the chosen mode was kept takes the mode it starts with as chosen, once', () => {
+  const wb = { id: 'wb_1', name: 'Main', layout: { kind: 'pane', id: 'p1', sessionId: null } }
+  const old = { version: 2, sessions: [session('claude', { launch: { permission: 'bypassPermissions' } })], workbenches: [wb], activeWorkbenchId: 'wb_1' }
+  const read = parseState(old)!
+  assert.equal(read.sessions[0]!.chosenPermission, 'bypassPermissions')
+  assert.equal(read.chosenPermissions, true)
+  // Saved since: a mode the agent reported (none chosen) is not taken as chosen.
+  const since = parseState({ ...old, chosenPermissions: true })!
+  assert.equal(since.sessions[0]!.chosenPermission, undefined)
+  assert.equal(createInitialState().chosenPermissions, true)
+})
+
+test("Antigravity's modes sit on the same steps as the others, its default being auto", () => {
+  for (const p of permissionChoices('antigravity')) assert.equal(typeof PERMISSION_LEVELS[p.id], 'number', p.id)
+  // None chosen is its own default (auto): plan is within it, asking for nothing is not.
+  assert.equal(withinChosenPermission({ vendor: 'antigravity' }, 'plan'), true)
+  assert.equal(withinChosenPermission({ vendor: 'antigravity' }, 'auto'), true)
+  assert.equal(withinChosenPermission({ vendor: 'antigravity' }, 'bypassPermissions'), false)
+  assert.deepEqual(startLaunchOptions(session('antigravity', { launch: { permission: 'plan' } })), { permission: 'plan' })
+  assert.deepEqual(startLaunchOptions(session('antigravity', { launch: { permission: 'bypassPermissions' }, chosenPermission: 'acceptEdits' })), { permission: 'acceptEdits' })
 })
 
 test('launch options are added after the resume part', () => {

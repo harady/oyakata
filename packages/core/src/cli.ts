@@ -6,16 +6,62 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import { renameSession, renameWorkbench, type AppState, type Workbench } from './index.ts'
+import { defaultTitle, renameSession, renameWorkbench, updateLayout, type AppState, type Session, type VendorId, type Workbench } from './index.ts'
 import { cleanName, NAME_MAX } from './names.ts'
-import { sessionsInLayout } from './layout.ts'
+import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
+import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
+import { chatInput } from './chat.ts'
+import type { SessionWorktree } from './worktrees.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
 /** The app's executable, which the launchers run as Node. Passed this way so no path is written into them. */
 export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
+/**
+ * What the shell an agent runs in prints once the agent ends (the app runs each agent in a shell
+ * that stays open): an escape sequence terminals ignore. From then until the app starts the agent
+ * again, a command run there is no longer the agent's. The app keeps it, so nothing run in the
+ * shell can take it back; printed by anything else, it only ever lowers what the session may.
+ */
+export const AGENT_ENDED_MARK = '\x1b]52741;agent-ended\x07'
 
-export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string }
+/**
+ * Whether a terminal's output holds the mark, with the end of what came before it (`tail`), so a
+ * mark split across two pieces is still seen; and the end to keep for the next piece.
+ */
+export function readAgentEndedMark(tail: string, data: string): { seen: boolean; tail: string } {
+  const joined = tail + data
+  return { seen: joined.includes(AGENT_ENDED_MARK), tail: joined.slice(1 - AGENT_ENDED_MARK.length) }
+}
+
+/** The agents `oyakata session new` starts. */
+export const SESSION_NEW_AGENTS = ['claude', 'codex', 'grok', 'shell'] as const
+export type SessionNewAgent = (typeof SESSION_NEW_AGENTS)[number]
+
+/** `oyakata session new`: a session started from another one, as a tab beside it. */
+export interface SessionNewRequest {
+  kind: 'session-new'
+  agent: SessionNewAgent
+  /** Its folder (made absolute, and found to be there, before it reaches the window); unset is the caller's. */
+  cwd?: string
+  name?: string
+  /** Its first message; a shell's is a command it runs. */
+  message?: string
+  /** `new`, or a worktree of the repository there already, by its folder's name or path. */
+  worktree?: string
+  /** One of the agent's permission choices, never looser than the caller's (see sessionNewPermission). */
+  permission?: string
+  /**
+   * Run where the caller's agent has ended (its shell, left open; or the session read as exited).
+   * Set by the app (see AGENT_ENDED_MARK), never from the request; it only lowers what the caller may.
+   */
+  callerEnded?: true
+}
+
+export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest
+
+/** The longest first message `oyakata session new` takes. */
+export const SESSION_NEW_MESSAGE_MAX = 20000
 
 /** What the command prints, and whether it succeeded. */
 export interface CliReply {
@@ -30,9 +76,17 @@ export const CLI_HELP = [
   '  session rename <name>     Rename the session this command runs in',
   '  workbench rename <name>   Rename the workbench that shows this session',
   '                            (the one on screen, if it shows the session)',
+  '  session new --agent <claude|codex|grok|shell> [options]',
+  '                            Start another session, as a tab beside this one',
+  '      --cwd <folder>        Its folder (default: this session\'s); it must be there',
+  '      --name <name>         Its name',
+  '      --message <text>      Its first message (for a shell, a command it runs)',
+  '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
+  '      --permission <mode>   Its permission mode; never looser than this session\'s',
   '  help                      Show this help',
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
+  'A session can start at most 3 others a minute (all sessions together, 5).',
 ].join('\n')
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
@@ -41,6 +95,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (words.length !== args.length) return { ok: false, message: 'oyakata: arguments must be text' }
   const [target, action, ...rest] = words
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
+  if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
   }
@@ -51,6 +106,160 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   const name = cleanName(raw)
   if (!name) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
+}
+
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'worktree', 'permission'] as const
+
+/** `oyakata session new --agent … [--cwd …] [--name …] [--message …] [--worktree …] [--permission …]`. */
+function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
+  const usage = 'as in: oyakata session new --agent claude --cwd ../docs --name "Docs"'
+  const given: Partial<Record<(typeof SESSION_NEW_FLAGS)[number], string>> = {}
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]!
+    if (!word.startsWith('--')) return { ok: false, message: `oyakata: unexpected "${word}"; give each option after its flag, ${usage}` }
+    const eq = word.indexOf('=')
+    const flag = (eq >= 0 ? word.slice(2, eq) : word.slice(2)) as (typeof SESSION_NEW_FLAGS)[number]
+    if (!SESSION_NEW_FLAGS.includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for session new\n\n${CLI_HELP}` }
+    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
+    if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
+    if (given[flag] !== undefined) return { ok: false, message: `oyakata: give --${flag} once` }
+    given[flag] = value
+  }
+  const agent = given.agent as SessionNewAgent | undefined
+  if (!agent || !SESSION_NEW_AGENTS.includes(agent)) return { ok: false, message: `oyakata: give the agent with --agent (${SESSION_NEW_AGENTS.join(', ')}), ${usage}` }
+  const request: SessionNewRequest = { kind: 'session-new', agent }
+  if (given.cwd !== undefined) {
+    if (!given.cwd.trim() || /[\0\r\n]/.test(given.cwd)) return { ok: false, message: 'oyakata: --cwd needs a folder' }
+    request.cwd = given.cwd
+  }
+  if (given.name !== undefined) {
+    const name = cleanName(given.name)
+    if (!name) return { ok: false, message: 'oyakata: --name needs a name' }
+    request.name = name
+  }
+  if (given.message !== undefined) {
+    if (given.message.length > SESSION_NEW_MESSAGE_MAX) return { ok: false, message: `oyakata: --message is longer than ${SESSION_NEW_MESSAGE_MAX} characters` }
+    if (given.message.trim()) request.message = given.message
+  }
+  if (given.worktree !== undefined) {
+    if (!given.worktree.trim() || /[\0\r\n]/.test(given.worktree)) return { ok: false, message: 'oyakata: --worktree needs "new" or the name of a worktree' }
+    request.worktree = given.worktree.trim()
+  }
+  if (given.permission !== undefined) {
+    if (!/^[\w-]{1,40}$/.test(given.permission)) return { ok: false, message: 'oyakata: --permission needs a permission mode' }
+    request.permission = given.permission
+  }
+  return request
+}
+
+/**
+ * How much the session running a command may do. An agent: what its permission mode lets it,
+ * at most as a person chose it (`chosenPermission`; what the agent reports of itself only
+ * lowers it, as anything can report to it), and at most as it runs now. A mode not known
+ * counts as asking first. A shell counts as asking too: anything running in it could run the
+ * command, an agent started by hand there among them.
+ */
+export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): number {
+  if (session.vendor === 'shell') return 1
+  const level = (id: string | undefined) => (id !== undefined ? PERMISSION_LEVELS[id] : undefined) ?? 1
+  // None chosen (the agent's own default): asking first, whatever that default lets it do.
+  return Math.min(level(session.chosenPermission), level(session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]))
+}
+
+function choiceLevel(id: string): number {
+  return PERMISSION_LEVELS[id] ?? 4
+}
+
+/**
+ * The permission mode a session started by `oyakata session new` runs in: never looser than
+ * the caller's. One asked for that is looser is refused; the default, when looser, is brought
+ * down to the loosest choice the caller's allows, and said so. A shell given a command runs it
+ * unasked, so only a caller that may do anything starts one.
+ */
+export function sessionNewPermission(
+  caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
+  request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
+  defaults: LaunchOptions,
+): { permission?: string; note?: string } | { error: string } {
+  // Where the agent has ended, its shell runs the command: no more than asking first, and no
+  // more than the agent might (a plan mode's stays changing nothing).
+  const limit = request.callerEnded ? Math.min(sessionPermissionLevel(caller), 1) : sessionPermissionLevel(caller)
+  if (request.agent === 'shell') {
+    if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
+    if (request.message && limit < 4) {
+      return { error: 'oyakata: a shell runs its command without asking, so only a session that never asks can start one with --message (start it without one)' }
+    }
+    return {}
+  }
+  // An agent's message that starts with ! runs as a command of the shell, unasked: looked at as it
+  // is typed, with what is dropped on the way (control characters) dropped.
+  if (request.message !== undefined && chatInput(request.message)?.trimStart().startsWith('!')) {
+    return { error: 'oyakata: a first message starting with ! would run as a shell command without asking; start it without the !' }
+  }
+  const choices = permissionChoices(request.agent)
+  const label = (id: string) => choices.find((c) => c.id === id)?.label ?? id
+  if (request.permission) {
+    if (!choices.some((c) => c.id === request.permission)) return { error: `oyakata: --permission for ${request.agent} is one of: ${choices.map((c) => c.id).join(', ')}` }
+    if (choiceLevel(request.permission) > limit) return { error: `oyakata: "${request.permission}" would let the new session do more than this one may; it cannot start a looser session` }
+    return { permission: request.permission }
+  }
+  const wanted = defaults.permission ?? VENDOR_DEFAULT_PERMISSION[request.agent]
+  if (wanted !== undefined && choiceLevel(wanted) <= limit) return { permission: wanted }
+  // Brought down: the loosest choice allowed, short of changing nothing unless that is all there is.
+  const allowed = choices.filter((c) => choiceLevel(c.id) <= limit).sort((a, b) => choiceLevel(b.id) - choiceLevel(a.id))
+  const fit = allowed.find((c) => choiceLevel(c.id) > 0 || limit === 0)
+  if (!fit) return { error: `oyakata: ${request.agent} has no permission mode as strict as this session's` }
+  return { permission: fit.id, note: `in ${fit.label}, not the default ${wanted ? label(wanted) : ''}, which would let it do more than this session may`.replace('  ', ' ') }
+}
+
+/** How many sessions `oyakata session new` may start in a minute: from one session, and from all. */
+export const SESSION_NEW_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as const
+
+/** Why another session may not be started now (too many just now), or null when it may. */
+export function sessionNewRefusal(recent: readonly { at: number; by: string }[], by: string, now: number): string | null {
+  const lately = recent.filter((r) => now - r.at < SESSION_NEW_LIMITS.withinMs)
+  if (lately.filter((r) => r.by === by).length >= SESSION_NEW_LIMITS.perSession) {
+    return `oyakata: this session has started ${SESSION_NEW_LIMITS.perSession} sessions in the last minute; try again shortly`
+  }
+  if (lately.length >= SESSION_NEW_LIMITS.overall) return `oyakata: ${SESSION_NEW_LIMITS.overall} sessions were started in the last minute; try again shortly`
+  return null
+}
+
+/**
+ * Adds a session started from another one (`oyakata session new`): unread, so it stands out,
+ * named after who started it, and placed as a tab beside the caller in the workbench showing
+ * it, without changing what is shown there. Not shown anywhere when no workbench shows the caller.
+ */
+export function addStartedSession(
+  state: AppState,
+  callerId: string,
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number },
+): { state: AppState; session: Session } {
+  const caller = state.sessions.find((s) => s.id === callerId)
+  const launch = input.vendor !== 'shell' ? input.launch : undefined
+  const session: Session = {
+    id: input.id,
+    vendor: input.vendor,
+    cwd: input.cwd,
+    title: input.title || defaultTitle(input.vendor, input.cwd),
+    createdAt: input.now,
+    unread: true,
+    ...(caller ? { startedBy: caller.title } : {}),
+    ...(input.worktree ? { worktree: input.worktree } : {}),
+    ...(launch ? { launch } : {}),
+    // As given here (never looser than its caller's), it is the most it may ever count as.
+    ...(launch?.permission ? { chosenPermission: launch.permission } : {}),
+  }
+  let next: AppState = { ...state, sessions: [...state.sessions, session] }
+  const wb = workbenchForSession(state, callerId)
+  const holder = wb ? paneHolding(wb.layout, callerId) : null
+  if (wb && holder) {
+    next = updateLayout(next, wb.id, (l) => {
+      const placed = setPaneSession(l, holder.id, session.id, tabsOf(holder).indexOf(callerId) + 1)
+      return holder.sessionId ? activateTab(placed, holder.id, holder.sessionId) : placed
+    })
+  }
+  return { state: next, session }
 }
 
 /**
@@ -76,7 +285,7 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: CliRequest, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<CliRequest, SessionNewRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {
@@ -101,8 +310,8 @@ const fail = (message) => {
   process.exit(1)
 }
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
-const body = JSON.stringify({ session, args: process.argv.slice(2) })
-const req = http.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 10000 }, (res) => {
+const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd() })
+const req = http.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 150000 }, (res) => {
   let text = ''
   res.setEncoding('utf8')
   res.on('data', (chunk) => (text += chunk))

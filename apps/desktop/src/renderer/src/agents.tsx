@@ -12,6 +12,7 @@ import {
   hasLaunchOptions,
   isValidOptionValue,
   permissionChoice,
+  startLaunchOptions,
   permissionChoices,
   sameLaunchOptions,
   vendorById,
@@ -189,7 +190,8 @@ const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval
 /** Statuses in which a restart would cut the agent off in the middle of something. */
 const BUSY: readonly SessionStatus[] = ['working', 'needs-approval']
 
-type ApplyOptions = (launch: LaunchOptions, restart: boolean) => void
+/** `permissionChosen`: the permission mode itself was picked (see setLaunchOptions). */
+type ApplyOptions = (launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
 
 /**
  * The chips at the bottom right of a pane: one for the model and effort, one for the permission mode. Each opens a
@@ -205,12 +207,12 @@ export function SessionOptionsChips(props: {
   const { session, status } = props
   const launch = session.launch ?? {}
   const running = RUNNING.includes(status)
-  const apply = (next: LaunchOptions) => {
+  const apply = (next: LaunchOptions, permissionChosen = false) => {
     if (sameLaunchOptions(next, session.launch)) return true
     if (running && BUSY.includes(status) && !confirm(t('The agent is in the middle of a turn. Restart it now with this change? The turn will stop.'))) {
       return false
     }
-    props.onApply(next, running)
+    props.onApply(next, running, permissionChosen)
     return true
   }
   const permissions = permissionChoices(session.vendor)
@@ -226,6 +228,10 @@ export function SessionOptionsChips(props: {
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
+  // The chip shows the mode the agent runs in; its next start is never looser than chosen.
+  const next = startLaunchOptions(session)
+  const nextPermission = next?.permission === launch.permission ? null : permissionChoice(session.vendor, next)
+  const nextLabel = next?.permission === launch.permission ? null : nextPermission ? t(nextPermission.label) : (permissionDefault ?? t('Default permissions'))
   // A shortcut asks for one of the menus (see OPEN_CHIP_EVENT).
   const [request, setRequest] = useState<{ which: string; n: number }>({ which: '', n: 0 })
   useEffect(() => {
@@ -265,7 +271,7 @@ export function SessionOptionsChips(props: {
                 checked={!permission}
                 label={permissionDefault ? t('Default ({mode})', { mode: permissionDefault }) : t('Default')}
                 detail={t('As configured for {agent}', { agent: vendorById(session.vendor).label })}
-                onPick={() => apply({ ...launch, permission: undefined }) && close()}
+                onPick={() => apply({ ...launch, permission: undefined }, true) && close()}
               />
               {permissions.map((p, i) => (
                 <MenuItem
@@ -274,13 +280,18 @@ export function SessionOptionsChips(props: {
                   checked={permission?.id === p.id}
                   label={t(p.label)}
                   detail={t(p.detail)}
-                  onPick={() => apply({ ...launch, permission: p.id }) && close()}
+                  onPick={() => apply({ ...launch, permission: p.id }, true) && close()}
                 />
               ))}
               <RestartNote session={session} running={running} />
             </MenuList>
           )}
         </ChipMenu>
+      )}
+      {permissions.length > 0 && nextLabel && (
+        <span className="chip-note" title={t('It is never started looser than the mode chosen for it')}>
+          {t('Next start: {mode}', { mode: nextLabel })}
+        </span>
       )}
     </>
   )

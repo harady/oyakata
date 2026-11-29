@@ -1,6 +1,6 @@
 // End-to-end check of the `oyakata` command inside a session: it renames the
-// session it runs in and the workbench on screen that shows it. Drives a build
-// of the app with Playwright.
+// session it runs in and the workbench on screen that shows it, and starts
+// another session beside it. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e
 //
@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +27,34 @@ const CONVERSATION = '0f0e0d0c-1111-4222-8333-444455556666'
 const claudeFile = (o) =>
   writeFileSync(join(claudeDir, 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId: CONVERSATION, cwd: repo, updatedAt: Date.now(), ...o }))
 
+// A stand-in for Claude Code, for a session `oyakata session new` starts: it draws a prompt
+// (or, in a folder named "trust", asks whether to trust it, as Claude Code does in a new folder)
+// and writes down what it is sent, in its folder.
+const standIn = join(userData, 'stand-in.mjs')
+writeFileSync(
+  standIn,
+  `import { appendFileSync } from 'node:fs'
+import { basename } from 'node:path'
+let asking = basename(process.cwd()).startsWith('trust')
+process.stdout.write('\\x1b[?2004h' + (asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
+process.stdin.setRawMode?.(true)
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => {
+  // Enter answers the question (the folder is trusted), and the prompt is drawn.
+  if (asking && d.includes('\\r')) {
+    asking = false
+    process.stdout.write('\\x1b[2J\\x1b[H Trusted.\\r\\n> ')
+    return
+  }
+  appendFileSync('received.txt', d)
+})
+`,
+)
+
+// A stand-in for Codex that ends at once, as one quit with /quit does, leaving its shell open.
+const quitter = join(userData, 'quitter.mjs')
+writeFileSync(quitter, "process.stdout.write('codex stand-in done\\r\\n')\n")
+
 // The session is shown in both workbenches; "Review" is on screen, so it is the one renamed.
 // The Claude Code session is in no workbench, so it is listed but never started.
 const pane = (id) => ({ kind: 'pane', id, sessionId: 's_cli' })
@@ -37,12 +65,15 @@ writeFileSync(
     sessions: [
       { id: 's_cli', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
+      // Chosen by a person to run without asking, in no workbench until the test shows it.
+      { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: pane('p_1') },
       { id: 'wb_review', name: 'Review', layout: pane('p_2') },
     ],
     activeWorkbenchId: 'wb_review',
+    settings: { commands: { claude: `node '${standIn}'`, codex: `node '${quitter}'` } },
   }),
 )
 
@@ -190,6 +221,102 @@ try {
   await wbEdit.press('Enter')
   await page.waitForTimeout(800)
   check('and keeps the name on the next Enter', saved().workbenches.some((w) => w.name === '作業台'), saved().workbenches.map((w) => w.name).join(','))
+
+  // A shell asks first, as anything may run in it: it gives no shell a command, and starts
+  // nothing looser than asking.
+  const helperDir = join(userData, 'helper')
+  mkdirSync(helperDir)
+  await run(`oyakata session new --agent shell --cwd "${helperDir}" --message "Write-Output hi"`)
+  check('a shell gives no shell a command to run', await waitForText(/only a session that never asks can start one with --message/), (await terminalText()).slice(-300))
+  await run(`oyakata session new --agent claude --cwd "${helperDir}" --permission bypassPermissions`)
+  check('nor starts an agent that never asks', await waitForText(/cannot start a looser session/), (await terminalText()).slice(-300))
+  // Another session started from this one: a tab beside it, unread, started at once (its first
+  // message reaches it), while this one stays shown.
+  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --message "Read the notes"`)
+  check('session new says it started the session', await waitForText(/Started "Helper" \(Claude Code, Ask permissions\) in /), (await terminalText()).slice(-300))
+  const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
+  check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
+  check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)
+  await page.waitForTimeout(800)
+  const helper = saved().sessions.find((s) => s.title === 'Helper')
+  check('saying who started it, and asking first as chosen', helper?.startedBy === 'Clicked away' && helper.cwd === helperDir && helper.chosenPermission === 'manual', JSON.stringify(helper))
+  const receivedIn = (folder) => () => (existsSync(join(folder, 'received.txt')) ? readFileSync(join(folder, 'received.txt'), 'utf8') : '')
+  const got = receivedIn(helperDir)
+  const deadline = Date.now() + 30_000
+  while (!got().includes('Read the notes') && Date.now() < deadline) await page.waitForTimeout(300)
+  // Not reached: what its terminal shows says why.
+  let helperScreen = ''
+  if (!got().includes('Read the notes')) {
+    await helperTab.click()
+    helperScreen = (await terminalText()).slice(-300)
+    await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  }
+  check('it was started at once, unseen, and its first message reached it', got().includes('Read the notes'), `${JSON.stringify(got().slice(0, 120))} ${helperScreen}`)
+  // A first message never goes into a selector the agent shows (Enter would answer it): it waits.
+  const trustDir = join(userData, 'trust')
+  mkdirSync(trustDir)
+  await run(`oyakata session new --agent claude --cwd "${trustDir}" --name Asking --message "Should wait"`)
+  await waitForText(/Started "Asking"/)
+  // Shown at once: a terminal fitted to its pane is redrawn by the system's console, which knows
+  // nothing of what the app wrote in it before.
+  await page.locator('.pane .tab', { hasText: 'Asking' }).click()
+  await page.waitForTimeout(8000)
+  check('a first message waits while the agent asks to trust its folder', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
+  check('and its terminal says it waits for the answer', await waitForText(/sends the first message once this is answered/), (await terminalText()).slice(-300))
+  // Answered, and then typed in by the person: the session is theirs, the message is dropped.
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await waitForText(/Trusted\./)
+  await page.waitForTimeout(700)
+  await page.keyboard.type('x')
+  check('typed in after the answer, the first message is dropped, said so', await waitForText(/did not send the first message/), (await terminalText()).slice(-300))
+  await page.waitForTimeout(2500)
+  check('and never sent', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
+  await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  // Answered and left alone: it goes, once the agent waits at its prompt.
+  const trustDir2 = join(userData, 'trust2')
+  mkdirSync(trustDir2)
+  await run(`oyakata session new --agent claude --cwd "${trustDir2}" --name Answered --message "Now it goes"`)
+  await waitForText(/Started "Answered"/)
+  await page.locator('.pane .tab', { hasText: 'Answered' }).click()
+  await waitForText(/sends the first message once this is answered/)
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  const answered = await waitForText(/Trusted\./)
+  const answeredDeadline = Date.now() + 20_000
+  while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(300)
+  const answeredStatus = await page.locator('.sidebar .session', { hasText: 'Answered' }).locator('.status').getAttribute('class').catch(() => '')
+  check(
+    'answered and left alone, the first message goes',
+    receivedIn(trustDir2)().includes('Now it goes'),
+    `${JSON.stringify(receivedIn(trustDir2)())} answered=${answered} status=${answeredStatus} ${JSON.stringify((await terminalText()).slice(-200))}`,
+  )
+  await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  // A folder that is not there is refused (and not counted).
+  await run('oyakata session new --agent shell --cwd ./no-such-folder')
+  check('a folder that is not there is refused', await waitForText(/the folder is not there/), (await terminalText()).slice(-300))
+  // Sent together, as many as are left of the 3 a minute start; the rest are refused.
+  const asked = await Promise.all(
+    [1, 2, 3, 4].map((i) => post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['session', 'new', '--agent', 'shell', '--cwd', helperDir, '--name', `Together ${i}`] }).then((r) => r.json())),
+  )
+  const started = asked.filter((r) => r.ok).length
+  check('sent together, none starts once 3 started in the minute', started === 0 && asked.every((r) => /started 3 sessions in the last minute/.test(r.message)), JSON.stringify(asked))
+  await page.waitForTimeout(800)
+  check('and none is made', !saved().sessions.some((s) => s.title.startsWith('Together')))
+
+  // An agent that has ended leaves its shell open, marked as no longer the agent's: a command run
+  // there starts nothing looser than asking, though a person let the agent never ask.
+  await page.locator('.sidebar .session', { hasText: 'Ended agent' }).click()
+  check('the agent ends, and its shell stays', await waitForText(/codex stand-in done[\s\S]*>\s*$/), (await terminalText()).slice(-300))
+  check('the mark it prints is not shown', !/agent-ended|52741/.test(await terminalText()), (await terminalText()).slice(-300))
+  // The app keeps it: what the shell sets or clears in itself changes nothing.
+  await run(`$env:OYAKATA_AGENT_ENDED = ''; oyakata session new --agent codex --cwd "${helperDir}" --permission workspace-write`)
+  check('from there, nothing looser than asking starts', await waitForText(/cannot start a looser session/), (await terminalText()).slice(-300))
+  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await waitForText(/URL=http\S+?=END/)
+  const endedUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
+  const direct = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['session', 'new', '--agent', 'codex', '--cwd', helperDir, '--permission', 'workspace-write'] }).then((r) => r.json())
+  check('nor when the address is asked directly', direct.ok === false && /cannot start a looser session/.test(direct.message), JSON.stringify(direct))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

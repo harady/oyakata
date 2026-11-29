@@ -398,6 +398,23 @@ try {
   await questions.clear()
   await doomedPane.locator('.pane-gone .mini', { hasText: 'Remove the session' }).click()
   check('removed from there, its branch goes too', await until(page, async () => !saved().sessions.some((s) => s.id === doomed.id) && !branches().includes(doomed.worktree.branch)), (await questions.asked()).join(' | '))
+
+  // Started from a session with `oyakata session new`: in a new worktree, and in one there already.
+  await page.locator('.sidebar .session', { hasText: 'In the repository' }).click()
+  const repoPane = page.locator('.pane', { hasText: 'In the repository' }).first()
+  const typeIn = async (command) => {
+    await repoPane.locator('.xterm').click()
+    await page.keyboard.type(command)
+    await page.keyboard.press('Enter')
+  }
+  await typeIn('oyakata session new --agent shell --worktree new --name "From the CLI"')
+  check('session new makes a new worktree for the session it starts', await until(page, async () => saved().sessions.some((s) => s.title === 'From the CLI' && s.worktree?.root === repo && /worktree-/.test(s.worktree.branch) && !s.worktree.existing && s.cwd === s.worktree.path), 60000), JSON.stringify(saved().sessions.map((s) => [s.title, s.worktree, s.existingWorktree])))
+  const fromCli = saved().sessions.find((s) => s.title === 'From the CLI')
+  check('and git made it', existsSync(join(fromCli?.worktree?.path ?? '', 'README.md')) && branches().includes(fromCli?.worktree?.branch))
+  await typeIn('oyakata session new --agent shell --worktree lane --name "In the lane"')
+  check('or starts one in a worktree there already, by its name, keeping it as such', await until(page, async () => saved().sessions.some((s) => s.title === 'In the lane' && s.cwd === lane && s.existingWorktree?.branch === 'feature/lane'), 30000), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd, s.existingWorktree])))
+  await typeIn('oyakata session new --agent shell --worktree nowhere')
+  check('a worktree that is not there is refused, naming those there are', await until(page, async () => /no worktree "nowhere".*there are: .*lane/s.test(await repoPane.locator('.xterm-rows').innerText()), 20000), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder.

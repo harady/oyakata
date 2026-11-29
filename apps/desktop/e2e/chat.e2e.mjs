@@ -534,6 +534,27 @@ try {
   check('Esc in the chat stops the agent while it works', stopped)
   check('the user’s own Esc still shows as an interruption', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
+  // While it works: at the end of the conversation, how long and what it is doing; in the box,
+  // ■ stops it (nothing typed), and nothing sits above the box.
+  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  const workingRow = chat.locator('.chat-list .chat-working')
+  const workingText = async () => (await workingRow.innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  check('a working turn shows its time and what it does at the end of the conversation', await soon(async () => /^◐ \d+s · Thinking$/.test(await workingText())), await workingText())
+  check('and counts the seconds', await soon(async () => /^◐ [2-9]s/.test(await workingText()), 6_000), await workingText())
+  check('nothing about it sits above the box', (await chat.locator('.composer-note.work').count()) === 0)
+  const stopButton = chat.getByRole('button', { name: 'Stop', exact: true })
+  check('■ in the box stops the turn while nothing is typed', (await stopButton.innerText()) === '■')
+  await shot('chat-27-working.png')
+  await box.fill('later')
+  check('typing turns it back into send (the message is queued)', await soon(async () => (await stopButton.count()) === 0 && (await chat.getByRole('button', { name: 'Send', exact: true }).count()) === 1))
+  await box.fill('')
+  await stopButton.click()
+  check('■ stops it', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).nth(1).waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('and the working row goes', await soon(async () => (await workingRow.count()) === 0, 10_000))
+
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')
   await showAs('Terminal')
@@ -811,9 +832,17 @@ try {
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')
   const picker = chat.locator('.picker')
+  // The picker shows up after what was typed; slow when the computer is busy. When it does not,
+  // what the box held then is written out, to tell why.
+  const pickerShown = () =>
+    picker.waitFor({ timeout: 15_000 }).catch(async (err) => {
+      const box = await input.evaluate((el) => ({ value: el.value, caret: el.selectionStart, focused: el === document.activeElement, hidden: document.hidden }))
+      console.log(`  (no picker: ${JSON.stringify(box)})`)
+      throw err
+    })
   await input.click()
   await input.type('/')
-  await picker.waitFor({ timeout: 5_000 })
+  await pickerShown()
   const listed = await picker.locator('.picker-label').allInnerTexts()
   check('/ lists the built-in commands and the user’s skills', listed.includes('/compact') && listed.includes('/voice-check'), listed.join(' '))
   await shot('chat-11-commands.png')
@@ -824,14 +853,14 @@ try {
   // /rename is offered; part of it typed, Enter completes it in the box.
   await input.fill('')
   await input.type('/rena')
-  await picker.waitFor({ timeout: 5_000 })
+  await pickerShown()
   check('/rename is offered', (await picker.locator('.picker-label').first().innerText()) === '/rename')
   await input.press('Enter')
   check('and Enter completes it in the box', await soon(async () => (await input.inputValue()) === '/rename '), await input.inputValue())
   // A command found only by a word inside its name is not what Enter picks: what was typed is sent.
   await input.fill('')
   await input.type('/review')
-  await picker.waitFor({ timeout: 5_000 })
+  await pickerShown()
   await soon(async () => (await picker.locator('.picker-label').first().innerText()) === '/code-review')
   const reviewFirst = await picker.locator('.picker-label').first().innerText()
   await input.press('Enter')
@@ -839,7 +868,7 @@ try {
   await chat.getByText('Echo: /review').waitFor({ timeout: 10_000 }).catch(() => {})
   // But one chosen with the arrows is what Enter picks, as Tab does.
   await input.type('/review')
-  await picker.waitFor({ timeout: 5_000 })
+  await pickerShown()
   await soon(async () => (await picker.locator('.picker-label').first().innerText()) === '/code-review')
   await input.press('ArrowDown')
   await soon(async () => (await picker.locator('[aria-selected="true"] .picker-label').innerText()) !== '/code-review')
