@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { questionsOf } from './dialogs.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -57,7 +58,14 @@ const app = await electron.launch({
   env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 const page = await app.firstWindow()
-page.on('dialog', (d) => void d.accept())
+// The app's questions are answered in the page; a window of the system's would show on the
+// user's screen, so none may open.
+const questions = questionsOf(page)
+let systemWindows = 0
+page.on('dialog', (d) => {
+  systemWindows++
+  void d.accept()
+})
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -112,6 +120,8 @@ try {
   await workbenchSection.getByRole('button', { name: 'Remove workbench Workbench 3' }).click()
   await settle(page)
   check('× removes a workbench', saved().workbenches.length === 2)
+  const asked = await questions.asked()
+  check('it asked first, in the page, with no window of the system’s', asked.some((m) => m.includes('Workbench 3')) && systemWindows === 0, `${JSON.stringify(asked)} system windows: ${systemWindows}`)
 
   // Folding the Workbenches section keeps the current one in sight.
   await workbenchSection.locator('.section-toggle').click()

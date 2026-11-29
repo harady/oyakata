@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { questionsOf } from './dialogs.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -89,13 +90,8 @@ const app = await electron.launch({
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home') },
 })
 const page = await app.firstWindow()
-// Questions the app asks, kept to check their words; answered yes unless `answer` says no.
-const dialogs = []
-let answer = () => true
-page.on('dialog', (d) => {
-  dialogs.push(d.message())
-  void (answer(d.message()) ? d.accept() : d.dismiss())
-})
+// Questions the app asks, answered in the page and kept to check their words: yes, unless told to say no.
+const questions = questionsOf(page)
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -176,9 +172,9 @@ try {
   await page.locator('.new-page .start').click()
   check('the pane’s ＋ starts another session in the worktree', await until(page, async () => saved().sessions.some((s) => s.id !== started.id && s.cwd === tree.path && !s.draft)))
   const beside = saved().sessions.find((s) => s.id !== started.id && s.cwd === tree.path)
-  dialogs.length = 0
+  await questions.clear()
   await removeSessionRow(started.title)
-  check('removing the first says its worktree stays, as another session works in it', await until(page, async () => dialogs.some((m) => m.includes('another session works in it'))), dialogs.join(' | '))
+  check('removing the first says its worktree stays, as another session works in it', await until(page, async () => (await questions.asked()).some((m) => m.includes('another session works in it'))), (await questions.asked()).join(' | '))
   check('and the session goes', await until(page, async () => !saved().sessions.some((s) => s.id === started.id)))
   await page.waitForTimeout(1500)
   check('but the worktree and its branch stay, for the other', existsSync(join(tree.path, 'README.md')) && branches().includes(tree.branch))
@@ -196,16 +192,16 @@ try {
   git(second.worktree.path, 'commit', '-q', '-m', 'work')
   writeFileSync(join(second.worktree.path, 'draft.txt'), 'not committed\n')
   const secondRow = page.locator('.sidebar .session', { hasText: second.title })
-  dialogs.length = 0
-  answer = (m) => !m.includes('not committed')
+  await questions.clear()
+  await questions.sayNoTo('not committed')
   await removeSessionRow(second.title)
-  check('changes not committed are asked about, naming them', await until(page, async () => dialogs.some((m) => m.includes('not committed') && m.includes('draft.txt'))), dialogs.join(' | '))
+  check('changes not committed are asked about, naming them', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('draft.txt'))), (await questions.asked()).join(' | '))
   await page.waitForTimeout(1500)
   check('a no leaves the session as it was: listed, running, its worktree there', saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle'), await secondRow.innerText())
-  dialogs.length = 0
-  answer = () => true
+  await questions.clear()
+  await questions.sayNoTo(null)
   await removeSessionRow(second.title)
-  check('asked again, and about commits in no other branch', await until(page, async () => dialogs.some((m) => m.includes('not committed')) && dialogs.some((m) => m.includes('in no other branch'))), dialogs.join(' | '))
+  check('asked again, and about commits in no other branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed')) && (await questions.asked()).some((m) => m.includes('in no other branch'))), (await questions.asked()).join(' | '))
   check('agreed to, the worktree and the branch go', await until(page, async () => !existsSync(second.worktree.path) && !branches().includes(second.worktree.branch)))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === second.id)))
 
@@ -218,12 +214,12 @@ try {
   writeFileSync(join(third.worktree.path, '.env'), 'SECRET=2\n')
   mkdirSync(join(third.worktree.path, 'data'))
   writeFileSync(join(third.worktree.path, 'data', 'rows.csv'), '1,2\n')
-  dialogs.length = 0
+  await questions.clear()
   await removeSessionRow(third.title)
-  check('removing it asks, naming its worktree and branch', await until(page, async () => dialogs.some((m) => m.includes(third.worktree.branch))), dialogs.join(' | '))
-  check('a changed ignored file is asked about, and an ignored folder only it has', await until(page, async () => dialogs.some((m) => m.includes('not committed') && m.includes('.env') && m.includes('data/'))), dialogs.join(' | '))
+  check('removing it asks, naming its worktree and branch', await until(page, async () => (await questions.asked()).some((m) => m.includes(third.worktree.branch))), (await questions.asked()).join(' | '))
+  check('a changed ignored file is asked about, and an ignored folder only it has', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('.env') && m.includes('data/'))), (await questions.asked()).join(' | '))
   check('the worktree goes', await until(page, async () => !existsSync(third.worktree.path)))
-  check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch)) && !dialogs.some((m) => m.includes('in no other branch')), branches().join(','))
+  check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch)) && !(await questions.asked()).some((m) => m.includes('in no other branch')), branches().join(','))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === third.id)))
 
   // Switched on, then a folder outside git chosen: it is off, and the session starts there.
@@ -249,14 +245,14 @@ try {
     const held = saved().sessions.find(mine)
     const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held.worktree.path, stdio: 'ignore' })
     await page.waitForTimeout(500)
-    dialogs.length = 0
+    await questions.clear()
     await removeSessionRow(held.title)
-    check('a worktree in use is said not to be deleted', await until(page, async () => dialogs.some((m) => m.includes('could not be deleted')), 30000), dialogs.join(' | '))
+    check('a worktree in use is said not to be deleted', await until(page, async () => (await questions.asked()).some((m) => m.includes('could not be deleted')), 30000), (await questions.asked()).join(' | '))
     check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
     holder.kill()
     await page.waitForTimeout(1000)
     await removeSessionRow(held.title)
-    check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), 30000), dialogs.join(' | '))
+    check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), 30000), (await questions.asked()).join(' | '))
   }
 
   // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
@@ -265,14 +261,14 @@ try {
   await page.getByRole('menu', { name: 'Hand off to' }).getByRole('menuitem', { name: 'Codex' }).click()
   check('the session handed off to works in the same worktree', await until(page, async () => saved().sessions.some((s) => s.vendor === 'codex' && s.cwd === handed && s.worktree?.path === handed)), JSON.stringify(saved().sessions.map((s) => [s.vendor, s.cwd === handed, s.worktree?.path === handed])))
   const codex = saved().sessions.find((s) => s.vendor === 'codex' && s.cwd === handed)
-  dialogs.length = 0
+  await questions.clear()
   await removeSessionRow('Handed work')
-  check('removing the first keeps its worktree for the other', await until(page, async () => dialogs.some((m) => m.includes('another session works in it')) && !saved().sessions.some((s) => s.id === 's_claude')), dialogs.join(' | '))
+  check('removing the first keeps its worktree for the other', await until(page, async () => (await questions.asked()).some((m) => m.includes('another session works in it')) && !saved().sessions.some((s) => s.id === 's_claude')), (await questions.asked()).join(' | '))
   await page.waitForTimeout(1000)
   check('which is still there', existsSync(join(handed, 'README.md')) && branches().includes('worktree-handed'))
-  dialogs.length = 0
+  await questions.clear()
   await removeSessionRow(codex.title)
-  check('removing the last of them takes the worktree and its branch', await until(page, async () => dialogs.some((m) => m.includes('deleted too')) && !existsSync(handed) && !branches().includes('worktree-handed'), 30000), dialogs.join(' | '))
+  check('removing the last of them takes the worktree and its branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('deleted too')) && !existsSync(handed) && !branches().includes('worktree-handed'), 30000), (await questions.asked()).join(' | '))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder.
