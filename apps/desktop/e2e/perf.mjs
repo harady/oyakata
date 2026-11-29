@@ -41,6 +41,7 @@ const METRICS = {
   idleCpu: { label: 'CPU while nothing happens (whole computer)', unit: '%', limit: 2, noise: 0.3, compared: true },
   openLongMs: { label: 'Time to open the long conversation', unit: 'ms', limit: 6_000, noise: 150, compared: false },
   keyMs: { label: 'Time for a typed key to show (the middle of the keys)', unit: 'ms', limit: 150, noise: 8, compared: false },
+  resizeFrameMs: { label: 'A frame while dragging the border of the pane of the long conversation (90th percentile)', unit: 'ms', limit: 100, noise: 8, compared: false },
 }
 /** Heavier than the baseline by more than this share fails (or, for a time, is warned of). */
 const WORSE = 0.2
@@ -57,7 +58,12 @@ function setUp() {
   mkdirSync(work)
   // A stand-in agent: it shows a box and waits.
   const fake = join(userData, 'fake-agent.mjs')
-  writeFileSync(fake, "process.stdout.write('stand-in agent ready\\r\\n> ')\nprocess.stdin.resume()\n")
+  // A stand-in agent: it shows a box and waits, and draws its whole screen again when the
+  // terminal is resized, as Claude Code does.
+  writeFileSync(
+    fake,
+    "const draw = () => { let s = '\\x1b[2J\\x1b[H'; for (let i = 0; i < (process.stdout.rows || 40); i++) s += 'stand-in agent screen line ' + i + ' ' + '='.repeat(Math.max(0, (process.stdout.columns || 80) - 40)) + '\\r\\n'; process.stdout.write(s + '> ') }\ndraw()\nprocess.stdout.on('resize', draw)\nprocess.stdin.resume()\n",
+  )
   const id = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
   // The long conversation: many turns, each a question, a tool call and its result, and an answer
   // with a paragraph and some code, as a long working session leaves.
@@ -85,7 +91,23 @@ function setUp() {
     JSON.stringify({
       version: 2,
       sessions,
-      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's1', tabs: sessions.map((s) => s.id) } }],
+      // The long conversation's pane, and beside it a terminal, with a border to drag between them.
+      workbenches: [
+        {
+          id: 'wb_main',
+          name: 'Main',
+          layout: {
+            kind: 'split',
+            id: 'n_main',
+            direction: 'row',
+            sizes: [0.6, 0.4],
+            children: [
+              { kind: 'pane', id: 'p_main', sessionId: 's1', tabs: sessions.filter((s) => s.id !== 's2').map((s) => s.id) },
+              { kind: 'pane', id: 'p_side', sessionId: 's2' },
+            ],
+          },
+        },
+      ],
       activeWorkbenchId: 'wb_main',
       settings: { commands: { claude: `node '${fake}'` } },
     }),
@@ -138,7 +160,36 @@ async function measureOnce() {
     const times = await page.evaluate(() => window.__keyTimes)
     // The middle one: a single slow key (a garbage collection) says little, the usual wait says how it feels.
     const keyMs = times.length ? median(times) : Infinity
-    return { startMs, memoryMb, idleCpu, openLongMs, keyMs }
+
+    // Dragging the border between the long conversation and the terminal: the time of each frame.
+    const border = page.locator('.divider-row').first()
+    const box2 = await border.boundingBox()
+    await page.evaluate(() => {
+      window.__frames = []
+      let last = performance.now()
+      const tick = (now) => {
+        window.__frames.push(now - last)
+        last = now
+        if (!window.__stopFrames) requestAnimationFrame(tick)
+      }
+      window.__stopFrames = false
+      requestAnimationFrame(tick)
+    })
+    const x = box2.x + box2.width / 2
+    const y = box2.y + box2.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (let i = 1; i <= 30; i++) await page.mouse.move(x - i * 10, y)
+    for (let i = 29; i >= 0; i--) await page.mouse.move(x - i * 10, y)
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    const frames = await page.evaluate(() => {
+      window.__stopFrames = true
+      return window.__frames.slice(1)
+    })
+    const sortedFrames = [...frames].sort((a, b) => a - b)
+    const resizeFrameMs = sortedFrames.length ? sortedFrames[Math.floor(sortedFrames.length * 0.9)] : Infinity
+    return { startMs, memoryMb, idleCpu, openLongMs, keyMs, resizeFrameMs }
   } finally {
     await app.close()
     rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
@@ -148,7 +199,7 @@ async function measureOnce() {
 const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')) : null
 // Times take the fastest run: other work on the computer only ever makes them slower. Memory and
 // CPU take the middle one.
-const TIMES = new Set(['startMs', 'openLongMs', 'keyMs'])
+const TIMES = new Set(['startMs', 'openLongMs', 'keyMs', 'resizeFrameMs'])
 const summarize = (runs) => Object.fromEntries(Object.keys(METRICS).map((k) => [k, round((TIMES.has(k) ? (xs) => Math.min(...xs) : median)(runs.map((r) => r[k])), k === 'idleCpu' ? 2 : 0)]))
 /** Each measure's verdict: over its limit, or heavier than the baseline beyond the noise. */
 const judge = (result) =>
