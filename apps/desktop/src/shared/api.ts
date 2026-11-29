@@ -228,12 +228,13 @@ export interface OyakataApi {
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
   /** Follows a Claude Code or Codex conversation file. */
-  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string): Promise<boolean>
+  /** `from`: where an earlier reading of it stopped (onChatEntries' `at`), to read only what came after. */
+  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string, from?: number): Promise<boolean>
   unwatchChat(sessionId: string): void
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
-  /** New chat entries; `reset` means start over with these (the first read, or the file was replaced). */
-  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean) => void): () => void
+  /** New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file. */
+  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */
   pendingApprovals(): Promise<ApprovalRequest[]>
   /** Answers a permission prompt from the chat. False when it was already answered elsewhere. */

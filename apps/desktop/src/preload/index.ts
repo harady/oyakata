@@ -80,11 +80,11 @@ const api: OyakataApi = {
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
   messageName: (vendorSessionId) => ipcRenderer.invoke('agent:messageName', vendorSessionId),
-  watchChat: (sessionId, vendor, vendorSessionId) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId),
+  watchChat: (sessionId, vendor, vendorSessionId, from) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
   readConversation: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:read', vendor, vendorSessionId),
   onChatEntries: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean) => listener(id, entries, reset)
+    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean, at: number) => listener(id, entries, reset, at)
     ipcRenderer.on('chat:entries', handler)
     return () => ipcRenderer.removeListener('chat:entries', handler)
   },

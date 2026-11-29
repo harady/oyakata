@@ -57,22 +57,28 @@ import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 
 /**
- * A session's conversation as read so far, and the following of its file. Kept while its chat is
- * hidden (another tab in front, another workbench): brought back, the chat is there at once, as
- * it was, rather than read again from the start, which for a long conversation (or one holding
- * images, a few megabytes a line) takes a poll or more of the file per few megabytes. One chat
- * shown in two panes shares it. The ones hidden longest are let go beyond KEEP_HIDDEN.
+ * A session's conversation as read so far, and where in its file the reading got to. Kept while
+ * its chat is hidden (another tab in front, another workbench); its file is not followed then.
+ * Brought back, the chat is there at once, as it was, and only what was written since is read,
+ * rather than the whole file again, which for a long conversation (or one holding images, a few
+ * megabytes a line) takes a poll or more of the file per few megabytes. One chat shown in two
+ * panes shares it. The ones hidden longest are let go beyond KEEP_HIDDEN.
  */
 interface Conversation {
   /** The session, its agent and its conversation's ID: a new conversation is read anew. */
   key: string
   sessionId: string
+  vendor: Session['vendor']
+  vendorSessionId: string | undefined
   view: { items: ChatItem[]; loaded: boolean }
+  /** Where in the file the reading got to (the end of the last whole line read). */
+  at: number
   listeners: Set<() => void>
   /** Chats showing it now. */
   shown: number
   hiddenSince: number
-  stop: () => void
+  /** Stops following the file, while shown; null when it is not followed. */
+  stop: (() => void) | null
 }
 const conversations = new Map<string, Conversation>()
 /** Conversations kept while no chat shows them. */
@@ -83,44 +89,58 @@ function conversationFor(session: Session): Conversation {
   const key = `${session.id}\n${session.vendor}\n${vendorSessionId ?? ''}`
   const old = conversations.get(session.id)
   if (old?.key === key) return old
-  old?.stop()
-  const c: Conversation = { key, sessionId: session.id, view: { items: [], loaded: false }, listeners: new Set(), shown: 0, hiddenSince: 0, stop: () => {} }
-  const set = (view: Conversation['view']) => {
-    c.view = view
-    for (const l of c.listeners) l()
-  }
+  old?.stop?.()
   // A new session has no conversation until its first message; its ID comes with that.
-  if (!vendorSessionId) c.view = { items: [], loaded: true }
-  else {
-    const off = window.oyakata.onChatEntries((id, entries, reset) => {
-      if (id === session.id) set({ items: reduceChat(reset ? [] : c.view.items, entries), loaded: true })
-    })
-    void window.oyakata.watchChat(session.id, session.vendor, vendorSessionId)
-    c.stop = () => {
-      off()
-      window.oyakata.unwatchChat(session.id)
-    }
+  const c: Conversation = {
+    key,
+    sessionId: session.id,
+    vendor: session.vendor,
+    vendorSessionId,
+    view: { items: [], loaded: !vendorSessionId },
+    at: 0,
+    listeners: new Set(),
+    shown: 0,
+    hiddenSince: 0,
+    stop: null,
   }
   conversations.set(session.id, c)
   return c
 }
 
-/** Lets go of the conversations hidden longest, beyond the ones kept. */
-function trimConversations(): void {
-  const hidden = [...conversations.values()].filter((c) => c.shown === 0).sort((a, b) => b.hiddenSince - a.hiddenSince)
-  for (const c of hidden.slice(KEEP_HIDDEN)) {
-    c.stop()
-    conversations.delete(c.sessionId)
+/** Follows the conversation's file from where its reading got to (from its start, the first time). */
+function follow(c: Conversation): void {
+  if (c.stop || !c.vendorSessionId) return
+  const off = window.oyakata.onChatEntries((id, entries, reset, at) => {
+    if (id !== c.sessionId) return
+    c.at = at
+    c.view = { items: reduceChat(reset ? [] : c.view.items, entries), loaded: true }
+    for (const l of c.listeners) l()
+  })
+  void window.oyakata.watchChat(c.sessionId, c.vendor, c.vendorSessionId, c.at)
+  c.stop = () => {
+    off()
+    window.oyakata.unwatchChat(c.sessionId)
+    c.stop = null
   }
 }
 
-/** Follows the session's conversation file while the chat is shown, and a while after (see Conversation). */
+/** Lets go of the conversations hidden longest, beyond the ones kept. */
+function trimConversations(): void {
+  const hidden = [...conversations.values()].filter((c) => c.shown === 0).sort((a, b) => b.hiddenSince - a.hiddenSince)
+  for (const c of hidden.slice(KEEP_HIDDEN)) conversations.delete(c.sessionId)
+}
+
+/** Follows the session's conversation file while the chat is shown; kept a while after (see Conversation). */
 function useConversation(session: Session): { items: ChatItem[]; loaded: boolean } {
   const c = conversationFor(session)
   useEffect(() => {
     c.shown++
+    follow(c)
     return () => {
       c.shown--
+      if (c.shown > 0) return
+      // Hidden: its file is no longer read, until it is shown again.
+      c.stop?.()
       c.hiddenSince = Date.now()
       trimConversations()
     }
