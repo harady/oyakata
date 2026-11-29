@@ -179,13 +179,15 @@ process.stdin.on('data', (d) => {
       setTimeout(() => void post('Stop', {}), 300)
       continue
     }
-    // '/rename <name>' runs in the agent itself; newer Claude Code records the command and
-    // what it printed as two system lines, and no turn starts.
-    if (text.startsWith('/rename ')) {
-      const name = text.slice(8)
+    // '/rename <name>' and '/recap' run in the agent itself; newer Claude Code records the
+    // command and what it printed as two system lines, the second naming the command, and
+    // no turn starts.
+    if (text.startsWith('/rename ') || text === '/recap') {
+      const [command, args = ''] = [text.slice(1).split(' ')[0], text.split(' ').slice(1).join(' ')]
+      const printed = command === 'rename' ? 'Session renamed to: ' + args : 'So far: the roadmap was summarized.'
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
-      line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/rename</command-name>\\n            <command-message>rename</command-message>\\n            <command-args>' + name + '</command-args>' })
-      line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, content: '<local-command-stdout>Session renamed to: ' + name + '</local-command-stdout>' })
+      line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
+      line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
       continue
     }
     // A message with text pasted into it, recorded with Claude Code's paste tags, and then a
@@ -502,14 +504,17 @@ try {
   check('the offer goes when its selection is scrolled out of view', await addToChat.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
   await page.evaluate(() => window.getSelection().removeAllRanges())
 
-  // A command the agent runs itself shows in the conversation, with what it printed.
+  // A command the agent runs itself shows as sent. What a reporting command prints is shown;
+  // what others print only says they took effect, and is left out.
   await box.fill('/rename docs review')
   await box.press('Enter')
-  const renamed = chat.locator('.chat-command-output', { hasText: 'Session renamed to: docs review' })
-  check('a command’s printed result is shown in the conversation', await renamed.waitFor({ timeout: 10_000 }).then(() => true, () => false))
-  const commands = await chat.locator('.chat-user-text').allInnerTexts()
-  check('after the command, shown once as sent', commands.filter((c) => c === '/rename docs review').length === 1, commands.join(' | '))
-  check('and no card waits for it', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  await chat.locator('.chat-user-text', { hasText: /^\/rename docs review$/ }).waitFor({ timeout: 10_000 })
+  check('a command shows once as sent, and no card waits for it', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  await box.fill('/recap')
+  await box.press('Enter')
+  const recap = chat.locator('.chat-command-output', { hasText: 'So far: the roadmap was summarized.' })
+  check('a reporting command’s result is shown in the conversation', await recap.waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
   await shot('chat-21-command-output.png')
 
   // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
@@ -521,8 +526,10 @@ try {
   const pastedCard = chat.locator('.chat-pasted')
   check('pasted text is a card marked Pasted, apart from the typed words', (await pastedCard.locator('.chat-pasted-tag').innerText()).toLowerCase() === 'pasted' && (await chat.locator('.chat-user-text', { hasText: /^Why does this paste fail\?$/ }).count()) === 1)
   check('it shows its first lines until opened', (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight > el.clientHeight)) === true)
-  await pastedCard.click()
-  check('and opens in full on a click', (await pastedCard.getAttribute('aria-expanded')) === 'true' && (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)))
+  await pastedCard.locator('.chat-pasted-head').click()
+  check('and opens in full from its head', (await pastedCard.locator('.chat-pasted-head').getAttribute('aria-expanded')) === 'true' && (await pastedCard.locator('.chat-pasted-text').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)))
+  check('the pasted text itself is not a button, so it can be selected', (await pastedCard.locator('button .chat-pasted-text').count()) === 0)
+  check('a background task’s report shows as a one-line notice', (await chat.locator('.chat-notice', { hasText: 'A background task reported back' }).count()) === 1)
   await shot('chat-22-pasted.png')
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.

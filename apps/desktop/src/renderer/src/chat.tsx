@@ -357,13 +357,17 @@ function PastedText(props: { text: string }) {
   const [open, setOpen] = useState(false)
   const lines = props.text.split('\n').length
   return (
-    <button type="button" className={`chat-pasted${open ? ' open' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-      <span className="chat-pasted-head">
+    // Only the head opens and closes it, so the pasted text can be selected and copied.
+    <div className={`chat-pasted${open ? ' open' : ''}`}>
+      <button type="button" className="chat-pasted-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="chat-pasted-tag">{t('Pasted')}</span>
         {lines > 1 && <span className="chat-pasted-lines">{t('{n} lines', { n: lines })}</span>}
-      </span>
-      <span className="chat-pasted-text">{props.text}</span>
-    </button>
+        <span className="chat-pasted-toggle" aria-hidden="true">
+          {open ? '▾' : '▸'}
+        </span>
+      </button>
+      <div className="chat-pasted-text">{props.text}</div>
+    </div>
   )
 }
 
@@ -422,27 +426,38 @@ const OFFER_GAP = 4
  * start of the next block, so what lies outside the reply may be blank; the selection is
  * then narrowed to the reply. Null while the selection is scrolled out of view.
  */
-function readQuotableSelection(list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
+function readQuotableSelection(list: HTMLElement, chat: HTMLElement, mayNarrow: boolean): QuotableSelection | null {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null
   const range = selection.getRangeAt(0)
   const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('[data-quotable]') ?? null
-  const reply = replyOf(range.startContainer) ?? replyOf(range.endContainer)
-  if (!reply || !list.contains(reply)) return null
-  const inside = document.createRange()
-  inside.selectNodeContents(reply)
-  const startsBefore = range.compareBoundaryPoints(Range.START_TO_START, inside) < 0
-  const endsAfter = range.compareBoundaryPoints(Range.END_TO_END, inside) > 0
-  if (!startsBefore) inside.setStart(range.startContainer, range.startOffset)
-  if (!endsAfter) inside.setEnd(range.endContainer, range.endOffset)
-  if (startsBefore || endsAfter) {
-    const visible = (r: Range) => r.toString().replace(/\s+/g, '')
-    if (visible(range) !== visible(inside)) return null
-    // Narrowed, the selection changes again and is read once more.
-    selection.removeAllRanges()
-    selection.addRange(inside)
+  // The reply the selection is in, once what lies outside it (if anything) is only blank.
+  // Either end may be the one in a reply: a selection can start at the very end of one
+  // reply, or end at the start of the next block.
+  const visible = (r: Range) => r.toString().replace(/\s+/g, '')
+  const candidates = [replyOf(range.startContainer), replyOf(range.endContainer)].filter((r): r is Element => r !== null && list.contains(r))
+  for (const reply of new Set(candidates)) {
+    const inside = document.createRange()
+    inside.selectNodeContents(reply)
+    const startsBefore = range.compareBoundaryPoints(Range.START_TO_START, inside) < 0
+    const endsAfter = range.compareBoundaryPoints(Range.END_TO_END, inside) > 0
+    if (!startsBefore) inside.setStart(range.startContainer, range.startOffset)
+    if (!endsAfter) inside.setEnd(range.endContainer, range.endOffset)
+    if (!startsBefore && !endsAfter) return offerFor(selection, range, list, chat)
+    if (inside.collapsed || visible(range) !== visible(inside) || !visible(inside)) continue
+    // Narrowed (never while the mouse is down or the list scrolls), the selection changes
+    // again and is read once more.
+    if (mayNarrow) {
+      selection.removeAllRanges()
+      selection.addRange(inside)
+    }
     return null
   }
+  return null
+}
+
+/** Where the offer goes for a selection inside one reply, or null when it is out of view. */
+function offerFor(selection: Selection, range: Range, list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
   const text = selection.toString()
   if (!text.trim()) return null
   const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
@@ -472,10 +487,11 @@ function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef
       return
     }
     let pressed = false
-    const read = () => {
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const read = (mayNarrow: boolean) => {
       const list = listRef.current
       const chat = chatRef.current
-      setFound(list && chat ? readQuotableSelection(list, chat) : null)
+      setFound(list && chat ? readQuotableSelection(list, chat, mayNarrow) : null)
     }
     const down = () => {
       pressed = true
@@ -483,22 +499,29 @@ function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef
     const up = () => {
       pressed = false
       // The selection settles after mouseup; read it once it has.
-      setTimeout(read, 0)
+      clearTimeout(settle)
+      settle = setTimeout(() => read(true), 0)
     }
     const changed = () => {
       if (pressed) setFound(null)
-      else read()
+      else read(true)
+    }
+    // While scrolling the offer follows its selection; a drag that scrolls the list shows none.
+    const scrolled = () => {
+      if (pressed) setFound(null)
+      else read(false)
     }
     document.addEventListener('mousedown', down)
     document.addEventListener('mouseup', up)
     document.addEventListener('selectionchange', changed)
     const list = listRef.current
-    list?.addEventListener('scroll', read)
+    list?.addEventListener('scroll', scrolled)
     return () => {
+      clearTimeout(settle)
       document.removeEventListener('mousedown', down)
       document.removeEventListener('mouseup', up)
       document.removeEventListener('selectionchange', changed)
-      list?.removeEventListener('scroll', read)
+      list?.removeEventListener('scroll', scrolled)
     }
   }, [listRef, chatRef, enabled])
   return found

@@ -72,27 +72,52 @@ test('slash commands and interruptions read as what happened', () => {
   ])
 })
 
-test('a command the agent runs itself shows with what it printed, as recorded by newer and older versions', () => {
-  // Newer: the command and its result are system lines.
+test('a command the agent runs itself shows as sent; only a reporting command’s result is shown', () => {
+  // Newer versions: the command and its result are system lines, the result naming its command.
   const newer = read(
     { type: 'system', uuid: 'c', subtype: 'local_command', content: '<command-name>/rename</command-name>\n            <command-message>rename</command-message>\n            <command-args>docs review</command-args>' },
-    { type: 'system', uuid: 'o', subtype: 'local_command', content: '<local-command-stdout>Session renamed to: docs review</local-command-stdout>' },
+    { type: 'system', uuid: 'o', subtype: 'local_command', commandRun: { command: 'rename', args: 'docs review' }, content: '<local-command-stdout>Session renamed to: docs review</local-command-stdout>' },
+    { type: 'system', uuid: 'r', subtype: 'local_command', content: '<command-name>/recap</command-name>' },
+    {
+      type: 'system',
+      uuid: 'p',
+      subtype: 'local_command',
+      commandRun: { command: 'recap' },
+      content: '<local-command-stdout>\x1b[1mSo far\x1b[22m: see \x1b]8;;https://example.com\x07the notes\x1b]8;;\x07 and \x1b]8;;https://example.org\x1b\\the plan\x1b]8;;\x1b\\</local-command-stdout>',
+    },
   )
   assert.deepEqual(newer, [
     { kind: 'user', id: 'c', text: '/rename docs review', images: [] },
-    { kind: 'command-output', id: 'o', text: 'Session renamed to: docs review', isError: false },
+    { kind: 'user', id: 'r', text: '/recap', images: [] },
+    { kind: 'command-output', id: 'p', text: 'So far: see the notes and the plan', isError: false },
   ])
-  // Older: user turns, after a caveat line that is left out.
+  // Older versions: user turns after a caveat line; what was printed names no command and is left out.
   const older = read(
-    { type: 'user', uuid: 'k', isMeta: true, message: { content: '<local-command-caveat>Caveat: …</local-command-caveat>' } },
+    { type: 'user', uuid: 'k', isMeta: true, message: { content: '<local-command-caveat>Caveat: ...</local-command-caveat>' } },
     { type: 'user', uuid: 'c', message: { content: '<command-name>/model</command-name>\n<command-args>opus</command-args>' } },
-    { type: 'user', uuid: 'o', message: { content: '<local-command-stdout>Set model to \x1b[1mopus\x1b[22m</local-command-stdout>' } },
+    { type: 'user', uuid: 'o', message: { content: '<local-command-stdout>Set model to opus</local-command-stdout>' } },
     { type: 'user', uuid: 'e', message: { content: '<local-command-stderr>Unknown model: x</local-command-stderr>' } },
   )
-  assert.deepEqual(older, [
-    { kind: 'user', id: 'c', text: '/model opus', images: [] },
-    { kind: 'command-output', id: 'o', text: 'Set model to opus', isError: false },
-    { kind: 'command-output', id: 'e', text: 'Unknown model: x', isError: true },
+  assert.deepEqual(older, [{ kind: 'user', id: 'c', text: '/model opus', images: [] }])
+})
+
+test('a message is a slash command only when it starts with the command’s tags', () => {
+  const items = read(
+    { type: 'user', uuid: 's', message: { content: '<command-message>voice-check is running…</command-message>\n<command-name>/voice-check</command-name>' } },
+    { type: 'user', uuid: 'p', message: { content: 'Why is this logged?\n\n<pasted_content id="ab12">\n<command-name>/foo</command-name>\n</pasted_content id="ab12">' } },
+  )
+  assert.deepEqual(items, [
+    { kind: 'user', id: 's', text: '/voice-check', images: [] },
+    {
+      kind: 'user',
+      id: 'p',
+      text: 'Why is this logged?\n\n<command-name>/foo</command-name>',
+      images: [],
+      parts: [
+        { text: 'Why is this logged?', pasted: false },
+        { text: '<command-name>/foo</command-name>', pasted: true },
+      ],
+    },
   ])
 })
 
@@ -123,13 +148,37 @@ test('text pasted into the prompt is shown without its tags, apart from what was
   ])
 })
 
-test('turns Claude Code starts itself, such as task notifications, are not shown as the user’s', () => {
+test('a paste ends only at the closing tag with its own ID', () => {
+  const partsOf = (content: string) => {
+    const [item] = read({ type: 'user', uuid: 'u', message: { role: 'user', content } })
+    return item?.kind === 'user' ? (item.parts ?? [{ text: item.text, pasted: false }]) : []
+  }
+  // A closing tag with another ID inside the paste is part of the pasted text.
+  assert.deepEqual(partsOf('<pasted_content id="aaaa">\nx </pasted_content id="bbbb"> y\n</pasted_content id="aaaa">\nok'), [
+    { text: 'x </pasted_content id="bbbb"> y', pasted: true },
+    { text: 'ok', pasted: false },
+  ])
+  // A paste nested in a paste stays as it was, inside the outer one.
+  assert.deepEqual(partsOf('<pasted_content id="aaaa">\nout <pasted_content id="bbbb">\nin\n</pasted_content id="bbbb">\n back\n</pasted_content id="aaaa">\nok'), [
+    { text: 'out <pasted_content id="bbbb">\nin\n</pasted_content id="bbbb">\n back', pasted: true },
+    { text: 'ok', pasted: false },
+  ])
+  // Not closed, or closed with another ID: no paste, and the words are kept as written.
+  assert.deepEqual(partsOf('look <pasted_content id="aaaa">\nnever closed'), [{ text: 'look <pasted_content id="aaaa">\nnever closed', pasted: false }])
+  assert.deepEqual(partsOf('<pasted_content id="aaaa">\nx\n</pasted_content id="bbbb">'), [{ text: '<pasted_content id="aaaa">\nx\n</pasted_content id="bbbb">', pasted: false }])
+})
+
+test('turns Claude Code starts itself show as a notice that starts a turn, not as the user’s words', () => {
   const items = read(
     { type: 'user', uuid: 'n', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>' } },
     { type: 'user', uuid: 's', origin: { kind: 'task-notification', subkind: 'scheduled-trigger' }, message: { role: 'user', content: '<scheduled-task name="patrol">\nThis is an automated run.\n</scheduled-task>' } },
     { type: 'user', uuid: 'h', origin: { kind: 'human' }, message: { role: 'user', content: 'Mine' } },
   )
-  assert.deepEqual(items, [{ kind: 'user', id: 'h', text: 'Mine', images: [] }])
+  assert.deepEqual(items, [
+    { kind: 'notice', id: 'n', text: 'A background task reported back', startsTurn: true },
+    { kind: 'notice', id: 's', text: 'A scheduled task ran', startsTurn: true },
+    { kind: 'user', id: 'h', text: 'Mine', images: [] },
+  ])
 })
 
 test('pasted images are shown; anything that is not a plain image is dropped', () => {

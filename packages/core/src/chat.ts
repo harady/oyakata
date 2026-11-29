@@ -58,6 +58,8 @@ export interface ChatNotice {
   kind: 'notice'
   id: string
   text: string
+  /** Set when the agent answers it, as a turn of its own: a background task's report, a scheduled run. */
+  startsTurn?: true
 }
 /**
  * What a command the agent runs itself printed, such as "/rename": not the agent's
@@ -108,8 +110,12 @@ function isInjected(text: string): boolean {
   )
 }
 
-/** A slash command the user typed, which Claude Code records as tagged text. */
+/**
+ * A slash command the user typed, which Claude Code records as tagged text. Only a message
+ * that starts with the tags is one: the same tags pasted into a message are its words.
+ */
 function slashCommand(text: string): string | null {
+  if (!/^\s*<command-(name|message)>/.test(text)) return null
   const name = /<command-name>([^<]*)<\/command-name>/.exec(text)?.[1]?.trim()
   if (!name) return null
   const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1]?.trim()
@@ -117,7 +123,15 @@ function slashCommand(text: string): string | null {
 }
 
 const COMMAND_OUTPUT = /^\s*<local-command-(stdout|stderr)>([\s\S]*?)<\/local-command-\1>\s*$/
-const ANSI_STYLE = /\x1b\[[0-9;?]*[A-Za-z]/g
+/** Terminal styling in a command's output: colors (CSI), and links (OSC 8, ended by BEL or ESC \). */
+const TERMINAL_CODES = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
+
+/**
+ * Commands whose printed result is their answer, such as a recap of the session. What other
+ * commands print (/model, /rename, /color, ...) only says they took effect, which shows
+ * elsewhere, so it is left out.
+ */
+const REPORTING_COMMANDS: ReadonlySet<string> = new Set(['recap'])
 
 /**
  * A command's printed result, which Claude Code records wrapped in local-command tags.
@@ -126,7 +140,7 @@ const ANSI_STYLE = /\x1b\[[0-9;?]*[A-Za-z]/g
 function commandOutput(id: string, text: string): ChatCommandOutput | null | undefined {
   const match = COMMAND_OUTPUT.exec(text)
   if (!match) return undefined
-  const output = (match[2] ?? '').replace(ANSI_STYLE, '').trim()
+  const output = (match[2] ?? '').replace(TERMINAL_CODES, '').trim()
   return output ? { kind: 'command-output', id, text: truncate(output, TOOL_RESULT_LIMIT), isError: match[1] === 'stderr' } : null
 }
 
@@ -161,8 +175,8 @@ function userMessage(id: string, text: string, images: string[]): ChatUser {
 }
 
 function userText(id: string, text: string): ChatEntry | null {
-  const output = commandOutput(id, text)
-  if (output !== undefined) return output
+  // What a command printed, as older versions record it (without the command's name), is
+  // left out with the other injected text.
   if (!text.trim() || isInjected(text)) return null
   const command = slashCommand(text)
   if (command) return { kind: 'user', id, text: command, images: [] }
@@ -293,9 +307,16 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   if (type === 'attachment') return queuedPrompt(entry)
   const uuid = str(entry.uuid) || 'line'
   // Newer Claude Code records a command it runs itself (/rename, /model, …) and what the
-  // command printed as two system lines; older versions recorded them as user turns.
+  // command printed as two system lines, the second naming the command; older versions
+  // recorded them as user turns. Only a reporting command's result is shown.
   if (type === 'system' && entry.subtype === 'local_command') {
-    const e = userText(uuid, str(entry.content))
+    const content = str(entry.content)
+    const output = commandOutput(uuid, content)
+    if (output !== undefined) {
+      const command = str((entry.commandRun as { command?: unknown } | undefined)?.command)
+      return output && REPORTING_COMMANDS.has(command) ? [output] : []
+    }
+    const e = userText(uuid, content)
     return e ? [e] : []
   }
   if (type !== 'user' && type !== 'assistant') return []
@@ -305,10 +326,13 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
 
   if (type === 'user') {
     // A turn Claude Code started itself (a background task's or a scheduled task's
-    // notification) is not the user's words; only the tool results it may carry are read.
-    const origin = (entry.origin as { kind?: unknown } | undefined)?.kind
-    if (origin !== undefined && origin !== 'human') {
-      return Array.isArray(content) ? userBlocks(uuid, content as Block[]).filter((e) => e.kind === 'tool-result') : []
+    // notification) is not the user's words: it shows as a one-line notice, which still
+    // starts a turn, and only the tool results it may carry are read.
+    const origin = entry.origin as { kind?: unknown; subkind?: unknown } | undefined
+    if (origin?.kind !== undefined && origin.kind !== 'human') {
+      const text = origin.subkind === 'scheduled-trigger' ? 'A scheduled task ran' : 'A background task reported back'
+      const results = Array.isArray(content) ? userBlocks(uuid, content as Block[]).filter((e) => e.kind === 'tool-result') : []
+      return [{ kind: 'notice', id: uuid, text, startsTurn: true }, ...results]
     }
     if (typeof content === 'string') {
       const e = userText(uuid, content)
