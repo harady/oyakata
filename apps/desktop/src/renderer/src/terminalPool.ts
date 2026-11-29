@@ -332,6 +332,7 @@ function ensure(session: Session): Entry {
   })
   term.onData((data) => {
     window.oyakata.write(session.id, data)
+    lastInputAt.set(session.id, Date.now())
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn.
     if (data === '\x1b' || data === '\x03') {
       apply(session.id, { kind: 'user-interrupt' })
@@ -570,6 +571,19 @@ export function sendWhenReady(
   firstMessages.set(sessionId, m)
 }
 
+/**
+ * Types one of the agent's own commands (such as `/rename …`): one paste and one Enter,
+ * never pressed again. A command that runs in the agent starts no turn, so the status
+ * would not show it was taken, and a second Enter could send what someone types next.
+ */
+export function sendCommand(sessionId: string, command: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
+  e.term.paste(command)
+  setTimeout(() => e.term.input('\r', true), SUBMIT_AFTER_MS)
+  return true
+}
+
 /** Esc in the agent's terminal: interrupts its turn or declines a prompt. */
 export function sendEscape(sessionId: string): void {
   entries.get(sessionId)?.term.input('\x1b', true)
@@ -595,16 +609,28 @@ export function typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean 
 }
 
 /** The last lines shown in a session's terminal, as text, to read the choices of a selector. */
-export function screenLines(sessionId: string, count = 40): string[] {
+export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean } = {}): string[] {
   const e = entries.get(sessionId)
   if (!e || !e.opened) return []
   const buffer = e.term.buffer.active
   const end = buffer.baseY + e.term.rows
   const lines: string[] = []
+  // Faint text (a hint such as an empty input box's example) is left out when asked: it is not typed text.
+  const read = (line: ReturnType<typeof buffer.getLine>): string => {
+    if (!line) return ''
+    if (!options.withoutDim) return line.translateToString(true)
+    let text = ''
+    for (let x = 0; x < line.length; x++) {
+      const cell = line.getCell(x)
+      if (!cell || cell.getWidth() === 0) continue
+      text += cell.isDim() ? ' '.repeat(cell.getWidth()) : cell.getChars() || ' '
+    }
+    return text.trimEnd()
+  }
   // A screen the output has not filled yet ends in blank lines; those are left out.
   for (let y = Math.max(0, end - count - e.term.rows); y < end; y++) {
     const line = buffer.getLine(y)
-    const text = line?.translateToString(true) ?? ''
+    const text = read(line)
     // A line the terminal wrapped is joined back to the one it continues.
     if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
     else lines.push(text)
@@ -687,6 +713,13 @@ export function mayBeWorking(sessionId: string): boolean {
   if (!e) return false
   if (e.status === 'working' || e.status === 'needs-approval') return true
   return e.statusSource === 'activity' && (e.status === 'running' || e.status === 'quiet')
+}
+
+// When something was last typed or sent into each terminal, so the app does not type
+// over someone in the middle of writing there.
+const lastInputAt = new Map<string, number>()
+export function inputWithin(sessionId: string, ms: number): boolean {
+  return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
 }
 
 export function statusOf(sessionId: string): SessionStatus {
