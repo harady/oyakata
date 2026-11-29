@@ -6,6 +6,8 @@
 //   0.12 s. Only the marks on screen are changed, and the clock runs only while one is.
 // Neither clock runs while the window is hidden, nor at all when the system asks for less motion.
 // Each mark is changed by itself, so nothing else on the page is styled again.
+// (A CSS animation in steps was measured too: while one runs, the browser keeps ticking on every
+// frame: it cost as much as this clock at 0.12 s a shape, and more at every slower pace.)
 
 const TURN_EVERY_MS = 500
 const TURNING = '.st-working .st-icon, .tab-status.ts-working'
@@ -26,6 +28,15 @@ let seen: IntersectionObserver | null = null
 
 const lessMotion = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches
 
+/**
+ * Changes the words of the mark's text, not the text itself: a new child would be a change of
+ * the page's elements, which the page's observer below would answer by looking the page over.
+ */
+function show(mark: HTMLElement, shape: string): void {
+  const text = mark.firstChild
+  if (text instanceof Text) text.data = shape
+}
+
 function turn(): void {
   const marks = document.hidden ? [] : document.querySelectorAll<HTMLElement>(TURNING)
   if (!marks.length) return stopTurning()
@@ -37,7 +48,7 @@ function twinkle(): void {
   for (const mark of onScreen) if (!mark.isConnected) onScreen.delete(mark)
   if (document.hidden || !onScreen.size) return stopTwinkling()
   frame = (frame + 1) % STAR.length
-  for (const mark of onScreen) mark.textContent = STAR[frame]!
+  for (const mark of onScreen) show(mark, STAR[frame]!)
 }
 
 function stopTurning(): void {
@@ -95,7 +106,7 @@ export function startSpinning(): void {
     stopTurning()
     stopTwinkling()
     for (const mark of document.querySelectorAll<HTMLElement>(TURNING)) mark.style.transform = ''
-    for (const mark of document.querySelectorAll<HTMLElement>(TWINKLING)) mark.textContent = STILL
+    for (const mark of document.querySelectorAll<HTMLElement>(TWINKLING)) show(mark, STILL)
   })
   check()
 }
