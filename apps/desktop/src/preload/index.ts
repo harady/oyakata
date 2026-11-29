@@ -72,6 +72,15 @@ const api: OyakataApi = {
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
+  folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
+  folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
+  unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
+  onFolderChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, folder: string) => listener(folder)
+    ipcRenderer.on('files:changed', handler)
+    return () => ipcRenderer.removeListener('files:changed', handler)
+  },
   changeDiff: (folder, group, path, oldPath) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
@@ -81,11 +90,11 @@ const api: OyakataApi = {
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
   messageName: (vendorSessionId) => ipcRenderer.invoke('agent:messageName', vendorSessionId),
-  watchChat: (sessionId, vendor, vendorSessionId) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId),
+  watchChat: (sessionId, vendor, vendorSessionId, from) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
   readConversation: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:read', vendor, vendorSessionId),
   onChatEntries: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean) => listener(id, entries, reset)
+    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean, at: number) => listener(id, entries, reset, at)
     ipcRenderer.on('chat:entries', handler)
     return () => ipcRenderer.removeListener('chat:entries', handler)
   },

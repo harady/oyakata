@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { matchShortcut, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
+import { toggleSide } from './rightSidebar'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
 
@@ -43,6 +44,8 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
     {
       name: t('View'),
       items: [
+        { label: t('Files and changes'), keys: 'Ctrl+Shift+L', run: toggleSide },
+        'separator',
         { label: t('Zoom in'), keys: 'Ctrl+=', run: win('zoomIn') },
         { label: t('Zoom out'), keys: 'Ctrl+-', run: win('zoomOut') },
         { label: t('Actual size'), keys: 'Ctrl+0', run: win('resetZoom') },
