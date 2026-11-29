@@ -20,8 +20,10 @@
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
 import type { AgentHookEvent } from './status.ts'
-import { launchOptionArgv, type LaunchOptions } from './launch.ts'
+import { launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
+import type { Session } from './index.ts'
+import { isValidVendorSessionId } from './resume.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
@@ -39,6 +41,8 @@ export type ClaudeStreamEvent =
   | { kind: 'thinking-delta'; index: number; text: string }
   /** A question the user has to answer, asked through `can_use_tool`. */
   | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
+  /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
+  | { kind: 'plan'; requestId: string; toolUseId?: string; input: Record<string, unknown>; plan: string }
   /**
    * Any other tool Claude Code asks about through `can_use_tool`: one the `PermissionRequest`
    * hook did not decide (for example because the app was not there to answer).
@@ -138,6 +142,9 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const input = isRecord(r.input) ? r.input : {}
   if (!toolName) return []
   const toolUseId = str(r.tool_use_id)
+  if (toolName === 'ExitPlanMode' && typeof input.plan === 'string') {
+    return [{ kind: 'plan', requestId, ...(toolUseId ? { toolUseId } : {}), input, plan: input.plan }]
+  }
   if (toolName === 'AskUserQuestion') {
     const questions = parseAskQuestions(input)
     if (questions.length) return [{ kind: 'question', requestId, ...(toolUseId ? { toolUseId } : {}), input, questions }]
@@ -219,7 +226,7 @@ export class JsonLineSplitter {
  */
 export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEvent | null {
   if (event.kind === 'turn-end') return { name: event.interrupted ? 'Interrupt' : event.isError ? 'StopFailure' : 'Stop' }
-  if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
+  if (event.kind === 'question' || event.kind === 'plan') return { name: 'Notification', notificationType: 'elicitation_dialog' }
   return null
 }
 
@@ -331,7 +338,7 @@ export interface StreamingReply {
 
 export const NO_STREAMING_REPLY: StreamingReply = { blocks: [] }
 
-/** A reply's text is long, but never without bound: past this, the end is kept for the file. */
+/** A reply's text is long, but never without bound: past this, the rest waits for the file. */
 export const STREAMING_REPLY_LIMIT = 200_000
 
 /** Follows the stream: a new reply starts afresh, and the end of the turn clears it. */
@@ -363,4 +370,44 @@ export function streamingReplyText(reply: StreamingReply, items: readonly ChatIt
   if (!shown.length) return []
   const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
   return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
+}
+
+/**
+ * The user's answer to the agent's plan: go ahead (in the permission mode chosen, such as
+ * `acceptEdits`), or keep planning with what should change.
+ */
+export function claudePlanAnswerLine(
+  event: Extract<ClaudeStreamEvent, { kind: 'plan' }>,
+  answer: { approve: true; mode?: string } | { approve: false; feedback: string },
+): string {
+  if (!answer.approve) return claudeDenyLine(event.requestId, answer.feedback.trim() || 'Keep planning.')
+  const mode = answer.mode && /^[A-Za-z]{1,40}$/.test(answer.mode) ? answer.mode : undefined
+  return controlAnswer(event.requestId, {
+    behavior: 'allow',
+    updatedInput: event.input,
+    ...(mode ? { updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }] } : {}),
+  })
+}
+
+// --- Which sessions run this way ---
+
+/**
+ * Whether a session runs Claude Code in its stream mode: a Claude session shown as a chat. One
+ * shown as a terminal runs the interactive `claude`; switching the view starts it again the other
+ * way, continuing the conversation.
+ */
+export function usesClaudeStream(session: Pick<Session, 'vendor' | 'view'>): boolean {
+  return session.vendor === 'claude' && session.view === 'chat'
+}
+
+/**
+ * How a stream-mode session starts: continuing its conversation, or a new one with an ID given
+ * now (so the conversation is known before its first hook reports it).
+ */
+export function claudeStreamPlan(session: Session, newId: string): { start: ClaudeStreamStart; resumed: boolean; assignedId?: string } {
+  const options = startLaunchOptions(session)
+  const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
+  if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
+  return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
 }

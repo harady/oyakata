@@ -5,6 +5,9 @@ import {
   claudeAllowLine,
   claudeDenyLine,
   claudeInterruptLine,
+  claudePlanAnswerLine,
+  claudeStreamPlan,
+  usesClaudeStream,
   claudeQuestionAnswerLine,
   claudeStreamArgs,
   claudeStreamStatusEvent,
@@ -257,4 +260,34 @@ test('a streamed reply does not grow without bound', () => {
   const chunk = 'x'.repeat(STREAMING_REPLY_LIMIT / 2 + 1)
   for (let i = 0; i < 3; i++) reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 0, text: chunk })
   assert.equal(reply.blocks[0]!.text.length, STREAMING_REPLY_LIMIT)
+})
+
+const PLAN =
+  '{"type":"control_request","request_id":"r-plan","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","display_name":"ExitPlanMode","input":{"plan":"# Plan\\n1. Write hello.txt"},"tool_use_id":"toolu_p"}}'
+
+test('reads the agent’s plan, and answers it', () => {
+  const plan = one(PLAN)
+  assert.equal(plan.kind, 'plan')
+  if (plan.kind !== 'plan') return
+  assert.equal(plan.plan, '# Plan\n1. Write hello.txt')
+  assert.deepEqual(claudeStreamStatusEvent(plan), { name: 'Notification', notificationType: 'elicitation_dialog' })
+  assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: true, mode: 'acceptEdits' })).response.response, {
+    behavior: 'allow',
+    updatedInput: plan.input,
+    updatedPermissions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+  })
+  assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: true })).response.response, { behavior: 'allow', updatedInput: plan.input })
+  assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: false, feedback: ' Use a.txt ' })).response.response, { behavior: 'deny', message: 'Use a.txt' })
+})
+
+test('a Claude session shown as a chat runs in the stream mode, and starts with its conversation', () => {
+  const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 0 }
+  assert.equal(usesClaudeStream({ ...base, view: 'chat' }), true)
+  assert.equal(usesClaudeStream({ ...base, view: 'terminal' }), false)
+  assert.equal(usesClaudeStream(base), false)
+  assert.equal(usesClaudeStream({ ...base, vendor: 'codex', view: 'chat' }), false)
+  const id = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  assert.deepEqual(claudeStreamPlan({ ...base, view: 'chat', vendorSessionId: id }, 'x'), { start: { resume: id }, resumed: true })
+  const fresh = claudeStreamPlan({ ...base, view: 'chat', launch: { model: 'opus' } }, id)
+  assert.deepEqual(fresh, { start: { sessionId: id, options: { model: 'opus' } }, resumed: false, assignedId: id })
 })
