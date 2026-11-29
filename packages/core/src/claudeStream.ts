@@ -19,6 +19,7 @@
 // defensive: a line that cannot be understood is skipped, never fatal.
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
+import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import { launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
@@ -47,7 +48,7 @@ export type ClaudeStreamEvent =
    * Any other tool Claude Code asks about through `can_use_tool`: one the `PermissionRequest`
    * hook did not decide (for example because the app was not there to answer).
    */
-  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown> }
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown>; suggestions: unknown[] }
   | {
       kind: 'turn-end'
       sessionId?: string
@@ -149,7 +150,8 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
     const questions = parseAskQuestions(input)
     if (questions.length) return [{ kind: 'question', requestId, ...(toolUseId ? { toolUseId } : {}), input, questions }]
   }
-  return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input }]
+  const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
+  return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input, suggestions }]
 }
 
 function controlResponse(r: unknown): ClaudeStreamEvent[] {
@@ -410,4 +412,32 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
   if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
   if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
   return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
+}
+
+// --- Asked in the stream, answered from the chat ---
+
+/** What the stream asks the user, as the chat's approvals show it. */
+export type ClaudeStreamAsk = Extract<ClaudeStreamEvent, { kind: 'question' | 'plan' | 'permission' }>
+
+/** The chat's approval for something the stream asks. */
+export function claudeStreamApproval(id: string, sessionId: string, ask: ClaudeStreamAsk): ApprovalRequest | null {
+  const toolName = ask.kind === 'question' ? 'AskUserQuestion' : ask.kind === 'plan' ? 'ExitPlanMode' : ask.toolName
+  const suggestions = ask.kind === 'permission' ? ask.suggestions : []
+  const request = parsePermissionRequest(id, sessionId, { tool_name: toolName, tool_input: ask.input, permission_suggestions: suggestions })
+  return request ? { ...request, answerInTerminal: false, viaStream: true } : null
+}
+
+/** The line that gives the user's answer back to the stream. No answer declines. */
+export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
+  if (!answer || answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (ask.kind === 'question') {
+    return answer.behavior === 'answer' ? claudeQuestionAnswerLine(ask, answer.selections) : claudeDenyLine(ask.requestId, 'The user did not answer.')
+  }
+  if (ask.kind === 'plan') {
+    if (answer.behavior !== 'plan') return claudeDenyLine(ask.requestId, 'Keep planning.')
+    return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(answer.mode ? { mode: answer.mode } : {}) } : { approve: false, feedback: answer.feedback })
+  }
+  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
+  return controlAnswer(ask.requestId, { behavior: 'allow', updatedInput: ask.input, ...(picked ? { updatedPermissions: [picked.update] } : {}) })
 }

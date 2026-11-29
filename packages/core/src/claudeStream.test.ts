@@ -6,6 +6,9 @@ import {
   claudeDenyLine,
   claudeInterruptLine,
   claudePlanAnswerLine,
+  claudeStreamAnswerLine,
+  claudeStreamApproval,
+  permissionReply,
   claudeStreamPlan,
   usesClaudeStream,
   claudeQuestionAnswerLine,
@@ -278,6 +281,30 @@ test('reads the agent’s plan, and answers it', () => {
   })
   assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: true })).response.response, { behavior: 'allow', updatedInput: plan.input })
   assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: false, feedback: ' Use a.txt ' })).response.response, { behavior: 'deny', message: 'Use a.txt' })
+})
+
+test('what the stream asks becomes the chat’s approval, and its answer goes back to the stream', () => {
+  const ask = one(ASK)
+  const plan = one(PLAN)
+  const bash = one(CAN_USE_BASH)
+  if (ask.kind !== 'question' || plan.kind !== 'plan' || bash.kind !== 'permission') throw new Error('kinds')
+  const q = claudeStreamApproval('a1', 's_1', ask)!
+  assert.equal(q.viaStream, true)
+  assert.equal(q.answerInTerminal, false)
+  assert.equal(q.questions?.[0]?.question, 'Which color?')
+  assert.deepEqual(JSON.parse(claudeStreamAnswerLine(ask, q, { behavior: 'answer', selections: [{ indices: [1] }] })).response.response.updatedInput.answers, {
+    'Which color?': 'Blue',
+  })
+  const p = claudeStreamApproval('a2', 's_1', plan)!
+  assert.equal(p.plan, '# Plan\n1. Write hello.txt')
+  assert.equal(JSON.parse(claudeStreamAnswerLine(plan, p, { behavior: 'plan', approve: false, feedback: 'No' })).response.response.behavior, 'deny')
+  const b = claudeStreamApproval('a3', 's_1', bash)!
+  assert.equal(b.toolName, 'Bash')
+  assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
+  // No answer (the app went, the turn ended) declines, so the agent does not wait.
+  assert.equal(JSON.parse(claudeStreamAnswerLine(bash, b, null)).response.response.behavior, 'deny')
+  // The hook's reply says nothing for these: the stream gets the answer.
+  assert.equal(permissionReply(q, { behavior: 'answer', selections: [] }), '{}')
 })
 
 test('a Claude session shown as a chat runs in the stream mode, and starts with its conversation', () => {
