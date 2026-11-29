@@ -7,8 +7,8 @@
 
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, isNetworkPath, parseCliArgs, type AskRequest, type CliReply, type CliRequest } from '@oyakata/core'
 import { runAsk } from './ask'
 
@@ -46,6 +46,8 @@ export function handleCli(
   ask: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => boolean,
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded: (sessionId: string) => boolean = () => false,
+  /** The folder the session was started in (see `oyakata ask`). */
+  folderOf: (sessionId: string) => string | undefined = () => undefined,
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -53,13 +55,21 @@ export function handleCli(
   const read = parseCliArgs(Array.isArray(body.args) ? body.args : [])
   if ('ok' in read) return Promise.resolve(read)
   if (read.kind === 'ask') {
-    // Answered here, in the folder the command runs in (or --cwd from there); the window is not asked.
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
-    if (read.cwd === undefined && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
-    if (read.cwd !== undefined && !isAbsolute(read.cwd) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
-    const folder = read.cwd === undefined ? resolve(from!) : isAbsolute(read.cwd) ? resolve(read.cwd) : resolve(from!, read.cwd)
+    // Answered here; the window is not asked. Only in the session's own folder, or one inside it:
+    // a vendor's CLI reads the settings of the folder it runs in (its own servers and hooks among
+    // them), and the session's is the one a person chose for it.
+    const home = folderOf(sessionId)
+    if (!home) return Promise.resolve({ ok: false, message: 'oyakata: the folder of this session is not known' })
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    const folder = read.cwd === undefined ? resolve(home) : resolve(from, read.cwd)
     if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: the folder cannot be on the network' })
-    return isFolder(folder).then((there) => (there ? runAsk({ ...read, cwd: folder }, sessionId) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
+    return within(folder, home).then((inside) =>
+      inside === null
+        ? { ok: false, message: `oyakata: the folder is not there: ${folder}` }
+        : inside
+          ? runAsk({ ...read, cwd: folder }, sessionId)
+          : { ok: false, message: `oyakata: ask only in this session's folder (${home}) or a folder inside it` },
+    )
   }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
   const parsed: Exclude<CliRequest, AskRequest> = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
@@ -75,6 +85,21 @@ export function handleCli(
     )
   }
   return askWindow(parsed, sessionId, ask)
+}
+
+/**
+ * Whether a folder is `home` or inside it, as they really are (a link leading out does not count).
+ * Null when the folder is not there.
+ */
+async function within(folder: string, home: string): Promise<boolean | null> {
+  if (!(await isFolder(folder))) return null
+  try {
+    const [real, realHome] = await Promise.all([realpath(folder), realpath(home)])
+    const rel = relative(realHome, real)
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  } catch {
+    return false
+  }
 }
 
 /** Whether a path is a folder that is there. */

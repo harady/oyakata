@@ -1,9 +1,10 @@
 // `oyakata ask`: a question put to another vendor's agent from inside a session, with its answer
 // printed, so an agent can ask the vendor that knows best.
 //
-// Each vendor's own CLI answers once in its print mode, unchanged and as installed, set to only
-// read (it may look at files, never change them or run commands), whatever the asking session may
-// do. The command line is fixed; the question goes in on stdin, so nothing in it is ever read by
+// Each vendor's own CLI answers once in its print mode, unchanged and as installed, in its mode
+// that changes no files (it may read them; Codex may still run commands that write nothing),
+// whatever the asking session may do, and only in the asking session's folder or one inside it.
+// The command line is fixed; the question goes in on stdin, so nothing in it is ever read by
 // the shell that finds the command. The app never touches a vendor's sign-in.
 
 /** The vendors `oyakata ask` puts a question to. */
@@ -14,7 +15,7 @@ export interface AskRequest {
   kind: 'ask'
   agent: AskAgent
   question: string
-  /** The folder it is asked in (made absolute, and found to be there, before it is used); unset is where the command runs. */
+  /** The folder it is asked in: the session's own, or one inside it (checked before it is used); unset is the session's. */
   cwd?: string
   /** How long to wait for the answer, in seconds. */
   timeoutS: number
@@ -29,9 +30,9 @@ export const ASK_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as con
 
 export const ASK_HELP = [
   '  ask --agent <codex|grok|antigravity> [options] <question>',
-  '                            Ask another vendor\'s agent and print its answer. It only',
-  '                            reads (never changes files or runs commands)',
-  '      --cwd <folder>        The folder it looks at (default: where this runs)',
+  '                            Ask another vendor\'s agent and print its answer. It may',
+  '                            read files, never change them',
+  '      --cwd <folder>        The folder it looks at: this session\'s (the default) or one inside it',
   `      --timeout <seconds>   How long to wait (default ${ASK_TIMEOUT_DEFAULT_S}, at most ${ASK_TIMEOUT_MAX_S})`,
 ]
 

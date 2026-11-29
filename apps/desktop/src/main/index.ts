@@ -74,6 +74,8 @@ import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit
 const ptys = new Map<string, IPty>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
 const statusSources = new Map<string, StatusSource>()
+/** The folder each session was started in (for `oyakata ask`, which asks only there). */
+const sessionFolders = new Map<string, string>()
 let mainWindow: BrowserWindow | null = null
 let hookServer: HookServer | null = null
 /** The folder with the `oyakata` command, put first on each session's PATH. */
@@ -710,6 +712,7 @@ function registerIpc(): void {
       })
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
+      sessionFolders.set(req.sessionId, cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       p.onData((data) => {
@@ -1056,6 +1059,7 @@ app.whenReady().then(async () => {
           return true
         },
         (id) => endedAgents.has(id),
+        (id) => sessionFolders.get(id),
       ),
     )
     cliBinDir = installCli(app.getPath('userData'), process.platform)

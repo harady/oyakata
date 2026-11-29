@@ -1,5 +1,5 @@
 // `oyakata ask` (see ask.ts in @oyakata/core): runs the vendor's own CLI once, in its print
-// mode, only reading, with the question on stdin, and gives back its answer.
+// mode, changing no files, with the question on stdin, and gives back its answer.
 //
 // The command line is fixed and run by the shell the sessions use, so the command is found as it
 // is there (an npm-installed CLI is a script the system cannot start by itself); the question

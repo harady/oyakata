@@ -319,19 +319,22 @@ try {
     `${JSON.stringify(receivedIn(trustDir2)())} answered=${answered} status=${answeredStatus} ${JSON.stringify((await terminalText()).slice(-200))}`,
   )
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
-  // oyakata ask: the vendor's own CLI, only reading, the question on stdin, its answer printed.
+  // oyakata ask: the vendor's own CLI, changing no files, the question on stdin, its answer printed.
   // (Windows PowerShell drops the double quotes inside an argument it hands a program, so the
   // question typed here has none; the ones below reach the app as given.)
   await run(`oyakata ask --agent codex 'Is this kept as typed, $HOME too?'`)
   check(
-    'ask runs Codex only reading, and prints its answer to the question as typed',
+    'ask runs Codex changing no files, and prints its answer to the question as typed',
     await waitForText(/answered by codex \[exec --sandbox read-only --skip-git-repo-check --color never -\] in .+: Is this kept as typed, \$HOME too\?/),
     (await terminalText()).slice(-400),
   )
+  // Only in the session's folder (the default) or one inside it: a vendor's CLI reads the folder's settings.
+  const outside = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'grok', '--cwd', helperDir, 'Out there?'] }).then((r) => r.json())
+  check('ask refuses a folder outside the session’s (and does not count it)', outside.ok === false && /ask only in this session's folder/.test(outside.message), JSON.stringify(outside))
   const grokAsked = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'grok', '日本語の "質問" です; & $(x)'] }).then((r) => r.json())
-  check('Grok in plan mode, from where the command runs, the question as given', grokAsked.ok && grokAsked.message === `answered by grok [-p --permission-mode plan] in ${helperDir}: 日本語の "質問" です; & $(x)`, JSON.stringify(grokAsked))
-  const agyAsked = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'antigravity', 'What is $x?'] }).then((r) => r.json())
-  check('Antigravity in plan mode, its answer read from its result', agyAsked.ok && /^answered by agy \[--mode plan --input-format stream-json --output-format stream-json --print=\]: What is \$x\?$/.test(agyAsked.message), JSON.stringify(agyAsked))
+  check('Grok in plan mode, in the session’s folder, the question as given', grokAsked.ok && grokAsked.message === `answered by grok [-p --permission-mode plan] in ${repo}: 日本語の "質問" です; & $(x)`, JSON.stringify(grokAsked))
+  const agyAsked = await post(cliUrl, { session: 's_cli', cwd: repo, args: ['ask', '--agent', 'antigravity', '--cwd', 'packages', 'What is $x?'] }).then((r) => r.json())
+  check('Antigravity in plan mode, in a folder inside, its answer read from its result', agyAsked.ok && /^answered by agy \[--mode plan --input-format stream-json --output-format stream-json --print=\]: What is \$x\?$/.test(agyAsked.message), JSON.stringify(agyAsked))
   const fourth = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'codex', 'One more'] }).then((r) => r.json())
   check('a session asks at most 3 questions a minute', fourth.ok === false && /asked 3 questions in the last minute/.test(fourth.message), JSON.stringify(fourth))
 
