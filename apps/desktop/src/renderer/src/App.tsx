@@ -858,7 +858,7 @@ export function App() {
   } satisfies Partial<Record<ShortcutId, () => void>>)
 
   return (
-    <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : ''}`}>
+    <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : window.oyakata.platform === 'darwin' ? 'own-title-bar mac' : ''}`}>
       <TopBar
         state={state}
         update={update}
