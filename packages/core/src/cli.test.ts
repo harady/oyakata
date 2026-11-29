@@ -12,10 +12,12 @@ import {
   createInitialState,
   paneHolding,
   parseCliArgs,
+  parseState,
   sessionNewPermission,
   sessionNewRefusal,
   sessionPermissionLevel,
   setActiveWorkbench,
+  setLaunchOptions,
   tabsOf,
   withCliEnv,
   workbenchForSession,
@@ -126,9 +128,15 @@ test('parseCliArgs reads session new, with each option once', () => {
 })
 
 test('a session never starts one looser than itself', () => {
-  const claude = (permission?: string) => ({ vendor: 'claude' as const, launch: permission ? { permission } : undefined })
+  // As a person chose it, and as it runs.
+  const claude = (permission?: string) => ({ vendor: 'claude' as const, launch: permission ? { permission } : undefined, chosenPermission: permission })
   assert.deepEqual([undefined, 'plan', 'manual', 'acceptEdits', 'auto', 'bypassPermissions'].map((p) => sessionPermissionLevel(claude(p))), [1, 0, 1, 2, 3, 4])
-  assert.equal(sessionPermissionLevel({ vendor: 'shell' }), 4)
+  // What the agent reports of itself only lowers it: anything that can reach its hooks can report.
+  assert.equal(sessionPermissionLevel({ vendor: 'claude', chosenPermission: 'auto', launch: { permission: 'bypassPermissions' } }), 3)
+  assert.equal(sessionPermissionLevel({ vendor: 'claude', chosenPermission: 'bypassPermissions', launch: { permission: 'plan' } }), 0)
+  assert.equal(sessionPermissionLevel({ vendor: 'claude', launch: { permission: 'bypassPermissions' } }), 1)
+  // A shell: anything may run in it, an agent started by hand among them.
+  assert.equal(sessionPermissionLevel({ vendor: 'shell' }), 1)
   // Asked for: refused when looser, kept when not.
   assert.ok('error' in sessionNewPermission(claude('manual'), { agent: 'claude', permission: 'bypassPermissions' }, {}))
   assert.ok('error' in sessionNewPermission(claude('acceptEdits'), { agent: 'codex', permission: 'full-access' }, {}))
@@ -140,13 +148,37 @@ test('a session never starts one looser than itself', () => {
   assert.ok('permission' in down && down.permission === 'acceptEdits' && down.note?.includes('Bypass permissions'), JSON.stringify(down))
   const codex = sessionNewPermission(claude('manual'), { agent: 'codex' }, {})
   assert.ok('permission' in codex && codex.permission === 'read-only', JSON.stringify(codex))
+  // Codex's workspace runs commands in its folder unasked: more than accepting edits.
+  const codexFromEdits = sessionNewPermission(claude('acceptEdits'), { agent: 'codex' }, {})
+  assert.ok('permission' in codexFromEdits && codexFromEdits.permission === 'read-only', JSON.stringify(codexFromEdits))
+  assert.deepEqual(sessionNewPermission(claude('auto'), { agent: 'codex' }, {}), { permission: 'workspace-write' })
   assert.deepEqual(sessionNewPermission(claude('plan'), { agent: 'grok' }, {}), { permission: 'plan', note: 'in Plan mode, not the default Ask permissions, which would let it do more than this session may' })
   assert.ok('error' in sessionNewPermission(claude('plan'), { agent: 'codex' }, {}))
-  // A shell runs its command unasked: only a caller that may do anything gives it one.
+  // A shell runs its command unasked: only a caller a person let do anything gives it one.
   assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'shell' }, {}), {})
   assert.ok('error' in sessionNewPermission(claude('auto'), { agent: 'shell', message: 'npm test' }, {}))
   assert.deepEqual(sessionNewPermission(claude('bypassPermissions'), { agent: 'shell', message: 'npm test' }, {}), {})
-  assert.deepEqual(sessionNewPermission({ vendor: 'shell' }, { agent: 'shell', message: 'npm test' }, {}), {})
+  assert.ok('error' in sessionNewPermission({ vendor: 'shell' }, { agent: 'shell', message: 'npm test' }, {}))
+  assert.ok('error' in sessionNewPermission({ vendor: 'shell' }, { agent: 'claude', permission: 'bypassPermissions' }, {}))
+  // An agent's first message starting with ! would run as a shell command, unasked.
+  assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', message: '  !rm -rf build' }, {}))
+  assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'claude', message: 'Fix the test! Then report.' }, {}), { permission: 'manual' })
+})
+
+test('what a person chose is kept apart from what the agent reports', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/w', title: 'A', launch: { permission: 'auto' } }).state
+  const id = state.sessions[0]!.id
+  assert.equal(state.sessions[0]!.chosenPermission, 'auto')
+  // The agent says it runs without asking now: followed, but not taken as chosen.
+  state = setLaunchOptions(state, id, { permission: 'bypassPermissions' }, 'agent')
+  assert.deepEqual([state.sessions[0]!.launch?.permission, state.sessions[0]!.chosenPermission], ['bypassPermissions', 'auto'])
+  assert.equal(sessionPermissionLevel(state.sessions[0]!), 3)
+  // A person picks a mode from its chip: chosen.
+  state = setLaunchOptions(state, id, { permission: 'acceptEdits' })
+  assert.equal(state.sessions[0]!.chosenPermission, 'acceptEdits')
+  // Kept across a restart.
+  assert.equal(parseState(JSON.parse(JSON.stringify(state)))!.sessions[0]!.chosenPermission, 'acceptEdits')
 })
 
 test('a session starts at most 3 others a minute, and all of them together 5', () => {

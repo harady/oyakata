@@ -339,7 +339,7 @@ export function App() {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
         const next = session ? followAgentChange(session.launch, before, info) : null
-        if (next) update((s) => setLaunchOptions(s, id, next))
+        if (next) update((s) => setLaunchOptions(s, id, next, 'agent'))
       }),
     [update],
   )
@@ -388,6 +388,18 @@ export function App() {
     const at = Date.now()
     const refusal = sessionNewRefusal(recentStarts, callerId, at)
     if (refusal) return { ok: false, message: refusal }
+    // Counted at once, before anything is waited for, so requests sent together each see the
+    // others; taken back when no session comes of it.
+    const mark = { at, by: callerId }
+    recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), mark)
+    const reply = await startFromCli(request, caller, current)
+    const counted = recentStarts.indexOf(mark)
+    if (!reply.ok && counted >= 0) recentStarts.splice(counted, 1)
+    return reply
+  }
+  /** Makes and starts the session `oyakata session new` asked for, once it may (see startFromCliRef). */
+  const startFromCli = async (request: SessionNewRequest, caller: Session, current: AppState): Promise<CliReply> => {
+    const callerId = caller.id
     const vendor = request.agent
     const defaults = newSessionDefaults(current.settings, vendor)
     const permission = sessionNewPermission(caller, request, defaults)
@@ -395,8 +407,6 @@ export function App() {
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
-    // Counted from here, so requests sent together while a worktree is made count too.
-    recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), { at, by: callerId })
     let worktree: SessionWorktree | undefined
     if (request.worktree === 'new') {
       const made = await window.oyakata.createWorktree(cwd)

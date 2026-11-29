@@ -26,6 +26,7 @@ import {
   conversationIdFromHook,
   nextStatus,
   planLaunch,
+  selectorOpen,
   vendorCommand,
   type AppSettings,
   type Session,
@@ -582,6 +583,9 @@ export function sendWhenReady(
         return
       }
       if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt || now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
+      // A selector of the agent's own (trusting the folder, a menu) would take the message as
+      // its answer: it waits until the person has answered it.
+      if (selectorOpen(screenLines(sessionId))) return
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }

@@ -140,7 +140,8 @@ const PERMISSION_LEVELS: Readonly<Record<string, number>> = {
   default: 1,
   'read-only': 1,
   acceptEdits: 2,
-  'workspace-write': 2,
+  // Edits and runs commands in its folder unasked.
+  'workspace-write': 3,
   auto: 3,
   bypassPermissions: 4,
   'full-access': 4,
@@ -150,14 +151,17 @@ const PERMISSION_LEVELS: Readonly<Record<string, number>> = {
 const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: 'manual', grok: 'default', codex: 'workspace-write' }
 
 /**
- * How much the session running a command may do: a shell anything (a person, or a script
- * the person runs); an agent what its permission mode lets it, as last known. One whose mode
- * is not known counts as asking first, so it starts nothing looser.
+ * How much the session running a command may do. An agent: what its permission mode lets it,
+ * at most as a person chose it (`chosenPermission`; what the agent reports of itself only
+ * lowers it, as anything can report to it), and at most as it runs now. A mode not known
+ * counts as asking first. A shell counts as asking too: anything running in it could run the
+ * command, an agent started by hand there among them.
  */
-export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch'>): number {
-  if (session.vendor === 'shell') return 4
-  const id = session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]
-  return (id !== undefined ? PERMISSION_LEVELS[id] : undefined) ?? 1
+export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): number {
+  if (session.vendor === 'shell') return 1
+  const level = (id: string | undefined) => (id !== undefined ? PERMISSION_LEVELS[id] : undefined) ?? 1
+  const fallback = VENDOR_DEFAULT_PERMISSION[session.vendor]
+  return Math.min(level(session.chosenPermission ?? fallback), level(session.launch?.permission ?? fallback))
 }
 
 function choiceLevel(id: string): number {
@@ -171,7 +175,7 @@ function choiceLevel(id: string): number {
  * unasked, so only a caller that may do anything starts one.
  */
 export function sessionNewPermission(
-  caller: Pick<Session, 'vendor' | 'launch'>,
+  caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
   request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message'>,
   defaults: LaunchOptions,
 ): { permission?: string; note?: string } | { error: string } {
@@ -179,10 +183,12 @@ export function sessionNewPermission(
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
-      return { error: 'oyakata: a shell runs its command without asking, so only a session that never asks can start one with --message (start it without one, or run this from a shell)' }
+      return { error: 'oyakata: a shell runs its command without asking, so only a session that never asks can start one with --message (start it without one)' }
     }
     return {}
   }
+  // An agent's message that starts with ! runs as a command of the shell, unasked.
+  if (request.message?.trimStart().startsWith('!')) return { error: 'oyakata: a first message starting with ! would run as a shell command without asking; start it without the !' }
   const choices = permissionChoices(request.agent)
   const label = (id: string) => choices.find((c) => c.id === id)?.label ?? id
   if (request.permission) {
@@ -223,6 +229,7 @@ export function addStartedSession(
   input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
+  const launch = input.vendor !== 'shell' ? input.launch : undefined
   const session: Session = {
     id: input.id,
     vendor: input.vendor,
@@ -232,7 +239,9 @@ export function addStartedSession(
     unread: true,
     ...(caller ? { startedBy: caller.title } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
-    ...(input.vendor !== 'shell' && input.launch ? { launch: input.launch } : {}),
+    ...(launch ? { launch } : {}),
+    // As given here (never looser than its caller's), it is the most it may ever count as.
+    ...(launch?.permission ? { chosenPermission: launch.permission } : {}),
   }
   let next: AppState = { ...state, sessions: [...state.sessions, session] }
   const wb = workbenchForSession(state, callerId)

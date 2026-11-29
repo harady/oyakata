@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, parseCliArgs, type CliReply, type CliRequest } from '@oyakata/core'
+import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, isNetworkPath, parseCliArgs, type CliReply, type CliRequest } from '@oyakata/core'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
 export function installCli(userData: string, platform: string): string | null {
@@ -54,6 +54,8 @@ export function handleCli(
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
     if (!isAbsolute(parsed.cwd) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
     const folder = isAbsolute(parsed.cwd) ? resolve(parsed.cwd) : resolve(from!, parsed.cwd)
+    // Never looked for across the network (a share that does not answer would hold the command).
+    if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: --cwd cannot be a folder on the network' })
     return isFolder(folder).then((there) =>
       there ? askWindow({ ...parsed, cwd: folder }, sessionId, ask) : { ok: false, message: `oyakata: the folder is not there: ${folder}` },
     )
