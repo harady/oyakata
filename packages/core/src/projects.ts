@@ -99,6 +99,8 @@ export interface ListContext {
 function compareSessions(view: ListView): (a: Session, b: Session) => number {
   const dir = view.ascending ? 1 : -1
   return (a, b) => {
+    // Pinned sessions stay at the top, whatever the order.
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1
     let d = 0
     if (view.sortBy === 'name') d = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true })
     else if (view.sortBy === 'created') d = a.createdAt - b.createdAt

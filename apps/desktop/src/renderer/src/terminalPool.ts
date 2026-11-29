@@ -653,6 +653,7 @@ function emitVendorSession(sessionId: string, vendorSessionId: string): void {
 export function dispose(sessionId: string): void {
   const e = entries.get(sessionId)
   window.oyakata.kill(sessionId)
+  forgetWorking(sessionId)
   if (!e) return
   clearQuietTimer(e)
   if (e.screenTimer) clearTimeout(e.screenTimer)
@@ -660,6 +661,32 @@ export function dispose(sessionId: string): void {
   e.term.dispose()
   e.host.remove()
   entries.delete(sessionId)
+  // It no longer runs: a session brought back (from the archive) starts from not started.
+  for (const l of statusListeners) l(sessionId, 'not-started')
+}
+
+/**
+ * A session taken away (removed, archived) is not working any more: it must not be asked to
+ * continue at the next start, nor keep the computer awake. Its exit, which comes later, is
+ * not heard (its terminal is gone), so it is forgotten here.
+ */
+function forgetWorking(id: string): void {
+  if (workingNow.delete(id)) window.oyakata.setWorkingSessions([...workingNow])
+  if (agentsWorking.delete(id)) window.oyakata.setAgentsWorking([...agentsWorking])
+  // Nor continued from the last time the app went away, if it was working then.
+  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
+  void interruptedAtStart.then((ids) => ids.delete(id))
+}
+
+/**
+ * Whether a session's agent may be in the middle of something. Hooks say so exactly; without
+ * them (the activity estimate) a running agent may be working while it reads as quiet.
+ */
+export function mayBeWorking(sessionId: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e) return false
+  if (e.status === 'working' || e.status === 'needs-approval') return true
+  return e.statusSource === 'activity' && (e.status === 'running' || e.status === 'quiet')
 }
 
 export function statusOf(sessionId: string): SessionStatus {

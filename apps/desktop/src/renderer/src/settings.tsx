@@ -7,6 +7,7 @@ import {
   defaultVendor,
   hasLaunchOptions,
   installsUpdatesOnQuit,
+  notifies,
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
@@ -175,6 +176,32 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           ))}
         </div>
       </div>
+      <div className="setting">
+        <span className="setting-name">{t('Notifications')}</span>
+        <div className="checks">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={notifies(props.settings, 'finished')}
+              onChange={(e) => props.update((s) => updateSettings(s, { notifyFinished: e.target.checked }))}
+            />
+            {t('When an agent finishes')}
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={notifies(props.settings, 'needs-you')}
+              onChange={(e) => props.update((s) => updateSettings(s, { notifyNeedsYou: e.target.checked }))}
+            />
+            {t('When an agent needs you')}
+          </label>
+        </div>
+      </div>
+      <p className="hint setting-note">
+        {window.oyakata.platform === 'darwin'
+          ? t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the Dock.')
+          : t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.')}
+      </p>
       <KeepAwakeSetting settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
     </>

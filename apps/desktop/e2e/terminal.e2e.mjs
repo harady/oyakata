@@ -277,14 +277,25 @@ try {
   check('a stricter mode on the screen moves the chip at once', await until(page, async () => (await permissionChip.innerText()) === 'Plan mode'), await permissionChip.innerText())
   await shot('terminal-2-chips.png')
 
-  // Menus pick an item by its number.
-  await page.keyboard.press('Control+Shift+KeyM')
-  await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5000 })
+  // Menus pick an item by its number, once the menu has the keyboard.
+  const openByKey = async (key, label) => {
+    const menu = page.locator(`.options-menu[aria-label="${label}"]`)
+    await page.keyboard.press(key)
+    if (!(await menu.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+      // Pressed while the agent was restarting (a chip's last change): once more, and said so.
+      console.log(`NOTE the ${label} menu did not open on its key; pressed again`)
+      await page.locator('.pane .xterm').first().click()
+      await page.keyboard.press(key)
+      await menu.waitFor({ timeout: 5000 })
+    }
+    await until(page, () => page.evaluate(() => document.activeElement?.closest('.options-menu') !== null), 3000)
+    return menu
+  }
+  await openByKey('Control+Shift+KeyM', 'Permission mode')
   await page.keyboard.press('2')
   check('2 in the permission menu picks the second mode', await until(page, async () => launchOf('s_claude').permission === 'acceptEdits'), JSON.stringify(launchOf('s_claude')))
   // Typing a model ID: its digits are typing, not picks.
-  await page.keyboard.press('Control+Shift+KeyI')
-  await page.locator('.options-menu[aria-label="Model and effort"]').waitFor({ timeout: 5000 })
+  await openByKey('Control+Shift+KeyI', 'Model and effort')
   await page.locator('.options-menu .menu-item', { hasText: 'Other model' }).click()
   const modelBox = page.locator('.options-menu input')
   await modelBox.waitFor({ timeout: 5000 })
@@ -292,14 +303,11 @@ try {
   await settle(page, 600)
   check('digits typed into the model ID box are typing', (await modelBox.inputValue()) === 'opus[1m]' && launchOf('s_claude').model === 'claude-sonnet-5', `${await modelBox.inputValue()} ${JSON.stringify(launchOf('s_claude'))}`)
   await page.keyboard.press('Escape')
-  await page.keyboard.press('Control+Shift+KeyI')
-  const modelMenu = page.locator('.options-menu[aria-label="Model and effort"]')
-  await modelMenu.waitFor({ timeout: 5000 })
+  const modelMenu = await openByKey('Control+Shift+KeyI', 'Model and effort')
   check('the fast mode switch is in the model menu, on', (await modelMenu.locator('.menu-item[role="menuitemcheckbox"][aria-checked="true"]', { hasText: 'Fast mode' }).count()) === 1)
   await modelMenu.locator('.menu-item', { hasText: 'Fast mode' }).click()
   check('switching it off restarts the agent without it', await until(page, async () => launchOf('s_claude').fast === false && !(await modelChip.innerText()).includes('Fast')), await modelChip.innerText())
-  await page.keyboard.press('Control+Shift+KeyI')
-  await modelMenu.waitFor({ timeout: 5000 })
+  await openByKey('Control+Shift+KeyI', 'Model and effort')
   await page.keyboard.press('2')
   check('2 in the model menu picks the second model', await until(page, async () => launchOf('s_claude').model === 'opus'), JSON.stringify(launchOf('s_claude')))
 } finally {
