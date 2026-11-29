@@ -534,6 +534,27 @@ try {
   check('Esc in the chat stops the agent while it works', stopped)
   check('the user’s own Esc still shows as an interruption', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
+  // While it works: at the end of the conversation, how long and what it is doing; in the box,
+  // ■ stops it (nothing typed), and nothing sits above the box.
+  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  const workingRow = chat.locator('.chat-list .chat-working')
+  const workingText = async () => (await workingRow.innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  check('a working turn shows its time and what it does at the end of the conversation', await soon(async () => /^◐ \d+s · Thinking$/.test(await workingText())), await workingText())
+  check('and counts the seconds', await soon(async () => /^◐ [2-9]s/.test(await workingText()), 6_000), await workingText())
+  check('nothing about it sits above the box', (await chat.locator('.composer-note.work').count()) === 0)
+  const stopButton = chat.getByRole('button', { name: 'Stop', exact: true })
+  check('■ in the box stops the turn while nothing is typed', (await stopButton.innerText()) === '■')
+  await shot('chat-27-working.png')
+  await box.fill('later')
+  check('typing turns it back into send (the message is queued)', await soon(async () => (await stopButton.count()) === 0 && (await chat.getByRole('button', { name: 'Send', exact: true }).count()) === 1))
+  await box.fill('')
+  await stopButton.click()
+  check('■ stops it', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).nth(1).waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('and the working row goes', await soon(async () => (await workingRow.count()) === 0, 10_000))
+
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')
   await showAs('Terminal')
