@@ -1,11 +1,11 @@
 {
-  "version": "0.0.35",
+  "version": "0.0.36",
   "measuredAt": "2026-11-29",
   "numbers": {
-    "startMs": 1261,
-    "memoryMb": 432,
-    "idleCpu": 0.05,
-    "openLongMs": 1042,
-    "keyMs": 55
+    "startMs": 830,
+    "memoryMb": 427,
+    "idleCpu": 0.08,
+    "openLongMs": 1228,
+    "keyMs": 42
   }
 }
