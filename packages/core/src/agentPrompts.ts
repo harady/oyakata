@@ -134,6 +134,24 @@ export function selectorOpen(lines: readonly string[]): boolean {
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
 
+/**
+ * Whether Claude Code's input box at the bottom of the screen is empty: nothing typed
+ * after its "❯" between the two rules. `lines` must leave out faint text, as the box
+ * shows a faint example while empty. Null when no input box can be found there (a
+ * selector, a dialog, output still coming), so nothing should be typed.
+ */
+export function claudeInputEmpty(lines: readonly string[]): boolean | null {
+  const bottom = lines.filter((l) => l.trim()).slice(-12)
+  const rules = bottom.flatMap((l, i) => (INPUT_RULE.test(l) ? [i] : []))
+  if (rules.length < 2) return null
+  const [top, under] = rules.slice(-2) as [number, number]
+  const inside = bottom.slice(top + 1, under)
+  const first = inside[0]
+  if (!first || !/^\s*[❯>]/.test(first)) return null
+  const typed = [first.replace(/^\s*[❯>]/, ''), ...inside.slice(1)].join('').trim()
+  return typed === ''
+}
+
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */
 export function isFeedbackChoice(label: string): boolean {
   return /tell claude what to change|keep planning|no,/i.test(label)

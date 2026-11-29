@@ -73,6 +73,11 @@ const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
 const post = (name, body) =>
   fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) })
 const say = (text) => appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'text', text }] } }) + '\\n')
+// Claude Code's input box between two rules; when empty, its example is drawn faint.
+const box = (typed) => {
+  const rule = '\\u2500'.repeat(40)
+  process.stdout.write(rule + '\\r\\n\\u276f ' + (typed || '\\x1b[2mTry "fix typecheck errors"\\x1b[22m') + '\\r\\n' + rule + '\\r\\n  [model]\\r\\n')
+}
 // 'write <name>' asks for permission like Claude Code: the terminal prompt and the hook at the same time.
 let asking = false
 async function ask(name) {
@@ -174,14 +179,33 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
-    // 'run: <command>' is a turn that runs a shell command, as an agent's tool does, with the
-    // session's environment (so the oyakata command reaches the app), and then ends.
-    if (text.startsWith('run: ')) {
+    // 'run[-how]: <command>' is a turn that runs a shell command, as an agent's tool does,
+    // with the session's environment (so the oyakata command reaches the app). How it ends:
+    // 'run' with an empty input box, as Claude Code draws it; 'run-draft' with words left
+    // half-typed in the box; 'run-menu' with a menu of its own open; 'run-busy' still
+    // working; 'run-ask' waiting for an approval. 'settle' then ends with an empty box.
+    const run = /^run(?:-(draft|menu|busy|ask))?: (.*)$/.exec(text)
+    if (run) {
+      const how = run[1] ?? ''
       void post('UserPromptSubmit', { prompt: text })
-      exec(text.slice(5), (err, stdout, stderr) => {
+      exec(run[2], (err, stdout, stderr) => {
         process.stdout.write('ran: ' + (stdout + stderr).trim() + (err ? ' (failed)' : '') + '\\r\\n')
-        setTimeout(() => void post('Stop', {}), 200)
+        setTimeout(() => {
+          if (how === 'busy') return box('')
+          if (how === 'ask') {
+            void post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' } })
+            return process.stdout.write('Do you want to run pnpm build? 1. Yes 2. No\\r\\n')
+          }
+          void post('Stop', {})
+          if (how === 'menu') return process.stdout.write('\\r\\n  Select model\\r\\n  1. Default\\r\\n  Enter to confirm · Esc to exit\\r\\n')
+          box(how === 'draft' ? 'fix the login' : '')
+        }, 200)
       })
+      continue
+    }
+    if (text === 'settle') {
+      void post('PostToolUse', { tool_name: 'Bash' }).then(() => post('Stop', {}))
+      box('')
       continue
     }
     // 'work' is a turn with work before its answer: a read, a note, a command, then the answer.
@@ -847,23 +871,43 @@ try {
       return []
     }
   }
+  const send = async (text) => {
+    await box.fill(text)
+    await box.press('Enter')
+  }
+  const renamedTo = async (name, seconds) => {
+    for (let i = 0; i < seconds * 2; i++) {
+      if (saved().sessions[0].chosenName === name) return true
+      await page.waitForTimeout(500)
+    }
+    return false
+  }
+  // Long enough for the 15 seconds after typing and a check after them: only the case itself holds it back.
+  const HOLD_S = 22
   const before = renames().length
-  await box.fill('run: oyakata session rename "Release prep"')
-  await box.press('Enter')
-  const agreed = await page
-    .waitForFunction(() => true, null, { timeout: 100 })
-    .then(async () => {
-      for (let i = 0; i < 60; i++) {
-        if (saved().sessions[0].chosenName === 'Release prep') return true
-        await page.waitForTimeout(500)
-      }
-      return false
-    })
-  check('a name given with the oyakata command is also sent to Claude Code as /rename', agreed, JSON.stringify(saved().sessions[0]))
+  await send('run: oyakata session rename "Release prep"')
+  check('a name given with the oyakata command is also sent to Claude Code as /rename', await renamedTo('Release prep', 30), JSON.stringify(saved().sessions[0]))
   check('it is typed once the turn is over', renames().slice(before).join('|') === 'Release prep', renames().join('|'))
   await page.waitForTimeout(7000)
   check('and only once', renames().length === before + 1, renames().join('|'))
   check('the tab keeps the name', saved().sessions[0].title === 'Release prep')
+
+  // Never typed over something: words half-typed in the box, a menu of its own, a turn still going.
+  await send('run-draft: oyakata session rename "Held back"')
+  check('not typed while words are half-typed in its box', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  await send('run-menu: echo menu')
+  check('not typed while a menu of its own is open', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  await send('run-busy: echo busy')
+  check('not typed while the agent works', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  const settledAt = Date.now()
+  await send('settle')
+  check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
+  check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
+  await send('run-ask: oyakata session rename "Asked"')
+  check('not typed while the agent waits for an approval', !(await renamedTo('Asked', HOLD_S)), renames().join('|'))
+  await send('settle')
+  check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
+  check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
 
   // A turn cut off by the app going away (an update, a crash): the agent is resumed and asked
   // to go on. A turn that had finished is left alone.
