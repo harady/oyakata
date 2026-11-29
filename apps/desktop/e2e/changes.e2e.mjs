@@ -119,8 +119,10 @@ try {
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
 
   await chip.click()
-  const frame = page.locator('.changes-frame')
-  check('the chip opens the changes at the pane’s right', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  const frame = page.locator('.right-side')
+  check('the chip opens the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  check('on its Changes tab, under the folder’s name', (await frame.locator('[role="tab"][aria-selected="true"]').textContent()) === 'Changes' && (await frame.locator('.right-side-folder').textContent()) === 'feature')
+  check('the chip says they are shown', (await chip.getAttribute('aria-pressed')) === 'true')
   const group = (name) => frame.locator('.changes-group', { has: page.locator('h3', { hasText: name }) })
   const uncommitted = group('Not committed')
   const committed = group('Committed on this branch')
@@ -179,9 +181,8 @@ try {
   check('a folder that is no session’s is not looked at', elsewhere.uncommitted.length === 0 && elsewhere.committed.length === 0)
 
   // A repository with no remote counts what its branch committed from its own main.
+  // The sidebar, open, follows the tab shown.
   await page.locator('.pane .tab', { hasText: 'No remote' }).click()
-  await page.locator('.pane-head .changes-chip').waitFor({ timeout: 10000 })
-  await page.locator('.pane-head .changes-chip').click()
   const localCommitted = frame.locator('.changes-group', { has: page.locator('h3', { hasText: 'Committed on this branch' }) })
   check(
     'a repository with no remote counts from its own main',
@@ -189,10 +190,16 @@ try {
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
 
-  // A session not on a branch of its own shows none.
+  // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
-  await page.waitForTimeout(800)
-  check('a session not in a worktree shows no chip and no changes', (await chip.count()) === 0 && (await frame.count()) === 0)
+  check(
+    'a session not in a worktree has its changes shown as well, of its own folder',
+    await until(page, async () => (await frame.locator('.right-side-folder').textContent()) === 'app' && (await frame.locator('.changes-name', { hasText: 'feature.ts' }).count()) === 0),
+    (await frame.count()) ? await frame.textContent() : 'no frame',
+  )
+  await shot('changes-2-repository.png')
+  await page.locator('.right-side-head button', { hasText: '×' }).click()
+  check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
