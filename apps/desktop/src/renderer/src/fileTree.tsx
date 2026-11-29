@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { markFor, parseFileMarks, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
-import { openFile } from './files'
+import { openFile, watchFolder } from './files'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -59,7 +59,11 @@ function oneAtATime(read: () => Promise<void>): () => void {
 
 const joinPath = (folder: string, path: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${path.replace(/\//g, folder.includes('\\') ? '\\' : '/')}`
 
-export function FileTree(props: { folder: string }) {
+/** Images the app shows in its own viewer rather than as text. */
+const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
+
+/** `onOpen` opens a file as a tab: only looked at, or (`keep`, a double press) kept open. */
+export function FileTree(props: { folder: string; onOpen: (path: string, keep: boolean) => void }) {
   const { folder } = props
   const [listings, setListings] = useState<ReadonlyMap<string, FolderListing | null>>(new Map())
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => openedIn.get(folder) ?? new Set())
@@ -88,16 +92,13 @@ export function FileTree(props: { folder: string }) {
     })
     readAll()
     readMarks()
-    void window.oyakata.watchFolder(folder)
-    const off = window.oyakata.onFolderChanged((changed) => {
-      if (changed !== folder) return
+    const stop = watchFolder(folder, () => {
       readAll()
       readMarks()
     })
     return () => {
       live = false
-      off()
-      window.oyakata.unwatchFolder(folder)
+      stop()
     }
   }, [folder, readFolder])
 
@@ -134,10 +135,16 @@ export function FileTree(props: { folder: string }) {
     return out
   }, [listings, opened, marks])
 
-  const choose = (row: Row) => {
+  const choose = (row: Row, keep = false) => {
     if (row.more) return
-    if (row.folder) toggle(row.path)
-    else void openFile(joinPath(folder, row.path))
+    if (row.folder) {
+      if (!keep) toggle(row.path)
+      return
+    }
+    const path = joinPath(folder, row.path)
+    // An image is shown in the app's viewer; any other file opens as a tab to read and edit.
+    if (IMAGE.test(path)) void openFile(path)
+    else props.onOpen(path, keep)
   }
 
   const menu = (e: MouseEvent, row: Row) => {
@@ -194,6 +201,7 @@ export function FileTree(props: { folder: string }) {
             title={row.more ? undefined : row.path}
             onFocus={() => setFocused(row.path)}
             onClick={() => choose(row)}
+            onDoubleClick={() => choose(row, true)}
             onContextMenu={(e) => menu(e, row)}
           >
             <span className="file-twist" aria-hidden="true">

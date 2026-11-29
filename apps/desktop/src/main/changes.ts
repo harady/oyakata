@@ -69,6 +69,16 @@ export function setSessionFolders(folders: readonly string[]): void {
   sessionFolders = folders.filter((f) => isAbsolute(f) && !isNetworkPath(f))
 }
 
+/** The session's folder a path is in (the innermost), or null for a path in none of them. */
+export function sessionFolderHolding(path: string): string | null {
+  if (!isAbsolute(path) || isNetworkPath(path)) return null
+  const inside = sessionFolders.filter((f) => {
+    const rel = relative(f, path)
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+  })
+  return inside.sort((a, b) => b.length - a.length)[0] ?? null
+}
+
 /** Whether a folder is one the app may read changes of: a session's own, on this computer. */
 export function folderOk(folder: unknown): folder is string {
   return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
