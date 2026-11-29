@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   canHandOffFrom,
@@ -113,6 +113,7 @@ import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
+import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip, ChangesFrame, toggleChanges, useChangesOpen } from './changes'
@@ -225,6 +226,16 @@ export function App() {
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  // The app is about to quit, which stops every agent: asked once when some are working.
+  useEffect(
+    () =>
+      window.oyakata.onQuitAsked(() => {
+        if (!terminals.workingByHooks().length) return window.oyakata.answerQuit(true)
+        window.oyakata.answerQuit('asking')
+        window.oyakata.answerQuit(terminals.agreeToStopWork())
+      }),
+    [],
+  )
   useEffect(() => {
     const onMenu = (e: Event) => setLinkMenu((e as CustomEvent<{ link: terminals.TerminalLink; x: number; y: number }>).detail)
     window.addEventListener(terminals.LINK_MENU_EVENT, onMenu)
@@ -1131,7 +1142,7 @@ function Brand() {
         <button
           className="update-ready"
           title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
-          onClick={() => window.oyakata.restartToUpdate()}
+          onClick={() => terminals.agreeToStopWork(true) && window.oyakata.restartToUpdate()}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
         </button>
@@ -1242,6 +1253,8 @@ function Sidebar(props: {
   /** A workbench was switched or added; the focused pane is forgotten. */
   onSwitch: () => void
 }) {
+  // The subagents running under each session: listed under it.
+  useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
   const open = () => props.onNew()
   /** The ＋ on a project: the New session page, with that folder chosen. */
   const openIn = (folder: string) => props.onNew(folder)
@@ -1434,7 +1447,8 @@ function Sidebar(props: {
                           )
                         }
                         return (
-                          <li key={s.id}>
+                          <Fragment key={s.id}>
+                          <li>
                             <button
                               className={`session ${s.unread ? 'unread' : ''}`}
                               data-vendor={s.vendor}
@@ -1484,6 +1498,14 @@ function Sidebar(props: {
                               ×
                             </button>
                           </li>
+                          {terminals.childrenOf(s.id).map((c) => (
+                            <li key={c.id} className="subagent" title={c.type ? t('A subagent ({type}) is working', { type: c.type }) : t('A subagent is working')}>
+                              <span className="subagent-mark" aria-hidden="true">↳</span>
+                              <span className="subagent-title">{c.description || c.type || t('Subagent')}</span>
+                              <StatusBadge status="working" short />
+                            </li>
+                          ))}
+                          </Fragment>
                         )
                       })}
                     </ul>
@@ -1982,6 +2004,8 @@ function Pane(props: {
   const changesShown = useChangesOpen(session?.id ?? '') && branchFolder !== null
   // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
   const branchBusy = props.status === 'working' || props.status === 'needs-approval'
+  // The branch its folder is on now (an agent may switch it), for the header.
+  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -2164,13 +2188,27 @@ function Pane(props: {
                 <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
                   {newButton}
                   {session.cwd && (
-                    <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('A worktree of {repo}, on {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
-                      {session.worktree ? (
-                        <>
-                          {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
-                        </>
+                    <span
+                      className="p-folder"
+                      title={[
+                        session.cwd,
+                        session.worktree ? t('A worktree of {repo}', { repo: session.worktree.root }) : '',
+                        head ? headDetail(head) : session.worktree?.branch ? t('On the branch {branch}', { branch: session.worktree.branch }) : '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n')}
+                    >
+                      {folderName(session.worktree ? session.worktree.root : session.cwd)}
+                      {head ? (
+                        <span className={`p-branch${'detached' in head ? ' detached' : ''}`}>
+                          <BranchIcon /> {headLabel(head)}
+                        </span>
                       ) : (
-                        folderName(session.cwd)
+                        session.worktree && (
+                          <span className="p-branch">
+                            <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
+                          </span>
+                        )
                       )}
                     </span>
                   )}

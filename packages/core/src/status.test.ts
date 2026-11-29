@@ -6,11 +6,13 @@ import {
   claudeHookSettings,
   createInitialState,
   nextStatus,
+  nextStatusState,
   parseClaudeHookPayload,
   quoteShellArg,
   workbenchAttention,
   type SessionStatus,
   type StatusEvent,
+  type StatusState,
 } from './index.ts'
 
 const hook = (name: string, extra: Record<string, string> = {}): StatusEvent => ({ kind: 'hook', hook: { name, ...extra } })
@@ -23,6 +25,30 @@ test('a normal Claude Code turn goes running → working → waiting', () => {
   assert.equal(run([{ kind: 'spawned' }]), 'running')
   assert.equal(run([{ kind: 'spawned' }, hook('UserPromptSubmit')]), 'working')
   assert.equal(run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('PreToolUse'), hook('Stop')]), 'waiting')
+})
+
+test('a background subagent’s tool calls leave the finished turn done; what it asks still counts', () => {
+  // As Claude Code 2.1 sends them: the turn ends, then the subagent goes on with its tools.
+  const done = run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('SubagentStart', { agentId: 'a1' }), hook('Stop')])
+  assert.equal(done, 'waiting')
+  assert.equal(run([hook('PreToolUse', { agentId: 'a1' }), hook('PostToolUse', { agentId: 'a1' }), hook('SubagentStop', { agentId: 'a1' })], done), 'waiting')
+  assert.equal(run([hook('PermissionRequest', { agentId: 'a1' })], done), 'needs-approval')
+})
+
+test('a subagent’s permission, once answered, puts the session back where it was', () => {
+  const steps = (events: StatusEvent[], from: StatusState) => events.reduce(nextStatusState, from)
+  const asked = (status: SessionStatus) => steps([hook('PermissionRequest', { agentId: 'a1' })], { status })
+  // After the turn ended: back to done, answered in the terminal (the tool runs) or on the card.
+  assert.deepEqual(asked('waiting'), { status: 'needs-approval', beforeSubagentAsked: 'waiting' })
+  assert.deepEqual(steps([hook('PostToolUse', { agentId: 'a1' })], asked('waiting')), { status: 'waiting' })
+  assert.deepEqual(steps([hook('PostToolUseFailure', { agentId: 'a1' })], asked('waiting')), { status: 'waiting' })
+  assert.deepEqual(steps([{ kind: 'approval-answered' }], asked('waiting')), { status: 'waiting' })
+  // During the turn: back to working.
+  assert.deepEqual(steps([{ kind: 'approval-answered' }], asked('working')), { status: 'working' })
+  assert.deepEqual(steps([hook('PostToolUse', { agentId: 'a1' })], asked('working')), { status: 'working' })
+  // The session's own events go on as before.
+  assert.deepEqual(steps([hook('Stop')], asked('working')), { status: 'waiting' })
+  assert.deepEqual(steps([hook('UserPromptSubmit'), hook('PermissionRequest')], { status: 'waiting' }), { status: 'needs-approval' })
 })
 
 test('a permission prompt needs approval until the tool runs', () => {

@@ -1,0 +1,195 @@
+// How heavy the app is, in a set situation, checked against fixed limits and against the last
+// version's numbers, so it never grows heavier unnoticed. Drives a build of the app with Playwright.
+//
+//   pnpm build && pnpm perf            measure; fail past a limit, or memory or CPU 20% over the baseline
+//   pnpm build && pnpm perf -- --save  measure and keep the numbers as the new baseline (at a release)
+//
+// The situation: 20 stand-in agent sessions in one pane, one of them a very long conversation shown
+// as a chat. Measured: the time to start, the memory of all the app's processes, the CPU while
+// nothing happens, the time to open the long conversation, and how soon a key typed in the chat's
+// box shows. Of three runs, a time is the fastest and the rest the middle. A time fails only past
+// its limit, as times swing with other work on the computer (see METRICS); run it alone. Runs
+// hidden like layout.e2e.mjs. The numbers depend on the computer, so the baseline is of the one the
+// checks run on.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpus, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const baselineFile = join(appDir, 'e2e', 'perf-baseline.json')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const save = process.argv.includes('--save')
+const RUNS = 3
+const SESSIONS = 20
+// The long conversation's turns (OYAKATA_PERF_TURNS sets another number, to compare).
+const TURNS = Number(process.env.OYAKATA_PERF_TURNS) || 1500
+
+/**
+ * What is measured: its unit, its fixed limit, the least change that counts as heavier (below it is
+ * noise), and whether being heavier than the baseline fails. Times swing by half or more with
+ * other work on the computer (other checks, the person's own apps), more than any change worth
+ * catching, so for them only the limit fails and the comparison is said as a warning. Memory and
+ * CPU hold steady, so they are compared too.
+ */
+const METRICS = {
+  startMs: { label: 'Time to start', unit: 'ms', limit: 6_000, noise: 300, compared: false },
+  memoryMb: { label: 'Memory of all its processes', unit: 'MB', limit: 1_500, noise: 40, compared: true },
+  idleCpu: { label: 'CPU while nothing happens (whole computer)', unit: '%', limit: 2, noise: 0.3, compared: true },
+  openLongMs: { label: 'Time to open the long conversation', unit: 'ms', limit: 6_000, noise: 150, compared: false },
+  keyMs: { label: 'Time for a typed key to show (the middle of the keys)', unit: 'ms', limit: 150, noise: 8, compared: false },
+}
+/** Heavier than the baseline by more than this share fails (or, for a time, is warned of). */
+const WORSE = 0.2
+
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+const round = (x, digits = 0) => Number(x.toFixed(digits))
+
+function setUp() {
+  const userData = mkdtempSync(join(tmpdir(), 'oyakata-perf-'))
+  const claudeConfig = join(userData, 'claude-config')
+  const project = join(claudeConfig, 'projects', 'perf-project')
+  mkdirSync(project, { recursive: true })
+  const work = join(userData, 'work')
+  mkdirSync(work)
+  // A stand-in agent: it shows a box and waits.
+  const fake = join(userData, 'fake-agent.mjs')
+  writeFileSync(fake, "process.stdout.write('stand-in agent ready\\r\\n> ')\nprocess.stdin.resume()\n")
+  const id = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+  // The long conversation: many turns, each a question, a tool call and its result, and an answer
+  // with a paragraph and some code, as a long working session leaves.
+  const lines = []
+  for (let t = 0; t < TURNS; t++) {
+    lines.push({ type: 'user', uuid: `u${t}`, message: { role: 'user', content: `Step ${t}: look at module ${t % 37} and tidy what you find there.` } })
+    lines.push({ type: 'assistant', uuid: `c${t}`, message: { content: [{ type: 'tool_use', id: `tool_${t}`, name: 'Read', input: { file_path: `src/module${t % 37}.ts` } }] } })
+    lines.push({ type: 'user', uuid: `r${t}`, message: { content: [{ type: 'tool_result', tool_use_id: `tool_${t}`, content: 'export const value = 1\n'.repeat(20) }] } })
+    const end = t === TURNS - 1 ? '\n\nEND-OF-LONG' : ''
+    lines.push({ type: 'assistant', uuid: `a${t}`, message: { content: [{ type: 'text', text: `Step ${t} done. I moved the helper into **its own file** and kept the names.\n\n\`\`\`ts\nexport function helper${t}(a: number, b: number) {\n  return a + b\n}\n\`\`\`${end}` }] } })
+  }
+  writeFileSync(join(project, `${id(0)}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  const sessions = Array.from({ length: SESSIONS }, (_, i) => ({
+    id: `s${i}`,
+    vendor: 'claude',
+    cwd: work,
+    title: i === 0 ? 'Long conversation' : `Session ${i}`,
+    createdAt: i + 1,
+    lastActiveAt: i + 1,
+    vendorSessionId: id(i),
+    ...(i === 0 ? { view: 'chat' } : {}),
+  }))
+  writeFileSync(
+    join(userData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      sessions,
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's1', tabs: sessions.map((s) => s.id) } }],
+      activeWorkbenchId: 'wb_main',
+      settings: { commands: { claude: `node '${fake}'` } },
+    }),
+  )
+  return { userData, claudeConfig }
+}
+
+async function measureOnce() {
+  const { userData, claudeConfig } = setUp()
+  const started = Date.now()
+  const app = await electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
+    const startMs = Date.now() - started
+    // Every agent started, and things settled.
+    await page.waitForTimeout(8000)
+    // Each process's memory, and the CPU time it has used so far (seconds; by process ID, as
+    // processes come and go).
+    const metrics = () => app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, memoryKb: m.memory.workingSetSize, cpuSeconds: m.cpu.cumulativeCPUUsage ?? 0 })))
+    const before = await metrics()
+    const memoryMb = before.reduce((n, m) => n + m.memoryKb, 0) / 1024
+    const idleFor = 10_000
+    await page.waitForTimeout(idleFor)
+    const after = await metrics()
+    const used = after.reduce((n, m) => n + Math.max(0, m.cpuSeconds - (before.find((b) => b.pid === m.pid)?.cpuSeconds ?? m.cpuSeconds)), 0)
+    const idleCpu = (used / (idleFor / 1000) / cpus().length) * 100
+
+    const opened = Date.now()
+    await page.locator('.pane .tab', { hasText: 'Long conversation' }).click()
+    await page.locator('.chat').getByText('END-OF-LONG').waitFor({ timeout: 60_000 })
+    const openLongMs = Date.now() - opened
+
+    // A key in the chat's box: from the key going down to the frame that shows it.
+    const box = page.locator('.chat').getByRole('textbox')
+    await box.click()
+    await page.evaluate(() => {
+      const box = document.querySelector('.chat textarea, .chat [contenteditable="true"]')
+      window.__keyTimes = []
+      let downAt = 0
+      box.addEventListener('keydown', () => (downAt = performance.now()), true)
+      box.addEventListener('input', () => requestAnimationFrame(() => window.__keyTimes.push(performance.now() - downAt)))
+    })
+    await page.keyboard.type('the quick brown fox jumps over the lazy dog, twice over', { delay: 40 })
+    await page.waitForTimeout(300)
+    const times = await page.evaluate(() => window.__keyTimes)
+    // The middle one: a single slow key (a garbage collection) says little, the usual wait says how it feels.
+    const keyMs = times.length ? median(times) : Infinity
+    return { startMs, memoryMb, idleCpu, openLongMs, keyMs }
+  } finally {
+    await app.close()
+    rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
+const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')) : null
+// Times take the fastest run: other work on the computer only ever makes them slower. Memory and
+// CPU take the middle one.
+const TIMES = new Set(['startMs', 'openLongMs', 'keyMs'])
+const summarize = (runs) => Object.fromEntries(Object.keys(METRICS).map((k) => [k, round((TIMES.has(k) ? (xs) => Math.min(...xs) : median)(runs.map((r) => r[k])), k === 'idleCpu' ? 2 : 0)]))
+/** Each measure's verdict: over its limit, or heavier than the baseline beyond the noise. */
+const judge = (result) =>
+  Object.entries(METRICS).map(([key, m]) => {
+    const now = result[key]
+    const before = baseline?.numbers?.[key]
+    const overLimit = now > m.limit
+    const heavier = typeof before === 'number' && now > before * (1 + WORSE) && now - before > m.noise
+    const worse = heavier && m.compared
+    return { key, m, now, before, overLimit, worse, warn: heavier && !m.compared, ok: !overLimit && !worse }
+  })
+
+// Measured in rounds of three runs. A failing measure is measured again (up to two rounds more),
+// as a busy moment on the computer can slow one round down; it fails only if it stays heavy.
+const ROUNDS = 3
+const runs = []
+let verdicts = []
+for (let round_ = 1; round_ <= ROUNDS; round_++) {
+  for (let i = 0; i < RUNS; i++) {
+    const r = await measureOnce()
+    runs.push(r)
+    console.log(`run ${runs.length}: ${JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, round(v, k === 'idleCpu' ? 2 : 0)])))}`)
+  }
+  verdicts = judge(summarize(runs))
+  if (save || verdicts.every((v) => v.ok)) break
+  if (round_ < ROUNDS) console.log(`heavier than expected (${verdicts.filter((v) => !v.ok).map((v) => v.key).join(', ')}): measuring again`)
+}
+const result = summarize(runs)
+let failed = 0
+for (const { m, now, before, overLimit, worse, warn, ok } of verdicts) {
+  if (!ok) failed++
+  const versus = typeof before === 'number' ? ` (baseline ${before}${m.unit}, ${before ? `${now >= before ? '+' : ''}${round(((now - before) / before) * 100)}%` : ''})` : ''
+  const why = overLimit ? ` over the limit of ${m.limit}${m.unit}` : worse || warn ? ` more than ${WORSE * 100}% heavier than the baseline` : ''
+  console.log(`${ok ? (warn ? 'WARN' : 'PASS') : 'FAIL'} ${m.label}: ${now}${m.unit}${versus}${why}`)
+}
+// A line for the record of each version's weight, tab-separated.
+console.log(`TSV\t${Object.keys(METRICS).map((k) => result[k]).join('\t')}`)
+if (save) {
+  const version = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8')).version
+  writeFileSync(baselineFile, JSON.stringify({ version, measuredAt: new Date().toISOString().slice(0, 10), numbers: result }, null, 2) + '\n')
+  console.log(`saved as the baseline (${version})`)
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed && !save ? 1 : 0)

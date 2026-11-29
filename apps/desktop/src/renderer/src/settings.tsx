@@ -33,6 +33,7 @@ import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { KeepAwakeSetting } from './keepAwake'
+import * as terminals from './terminalPool'
 
 type Update = (fn: (s: AppState) => AppState) => void
 
@@ -262,7 +263,7 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
             {statusText(status, info, onQuit)}
           </span>
           {status.kind === 'ready' ? (
-            <button className="primary" onClick={() => window.oyakata.restartToUpdate()}>
+            <button className="primary" onClick={() => terminals.agreeToStopWork(true) && window.oyakata.restartToUpdate()}>
               {t('Restart to update')}
             </button>
           ) : (

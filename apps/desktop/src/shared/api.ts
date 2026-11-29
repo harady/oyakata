@@ -33,6 +33,12 @@ export type CreateWorktreeResult =
  * committed, files git ignores that are not as in the main folder (a changed `.env`), and
  * whether its branch has commits that are in no other branch.
  */
+/**
+ * What a folder has checked out: a branch, or no branch (a detached HEAD) at a commit, with
+ * a branch that points at it when there is one (`origin/main`).
+ */
+export type GitHead = { branch: string } | { detached: true; commit: string; at: string | null }
+
 export interface WorktreeState {
   changes: string[]
   ignored: string[]
@@ -115,6 +121,10 @@ export interface OyakataApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
+  /** The app is about to quit (window closed, Quit): the page says whether it may. */
+  onQuitAsked(listener: () => void): () => void
+  /** 'asking' at once when it asks the user; then whether to quit. */
+  answerQuit(answer: 'asking' | boolean): void
   /** Checks for an update now. The result arrives through onUpdateStatus. */
   checkForUpdates(): void
   /** Where updates come from: a folder on this computer, or GitHub Releases when null. */
@@ -132,8 +142,11 @@ export interface OyakataApi {
   pickFiles(): Promise<string[]>
   /** A small picture of an image file, as a data URL; null when it is not one. */
   imagePreview(path: string): Promise<string | null>
-  /** Opens a file (relative paths from the folder given). Resolves to why it could not, or '' when it did. */
-  openFile(path: string, cwd?: string): Promise<string>
+  /**
+   * Opens a file (relative paths from the folder given), or, as asked, shows it in its folder
+   * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
+   */
+  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor'): Promise<string>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
@@ -142,6 +155,8 @@ export interface OyakataApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
+  /** What a folder has checked out now (see GitHead), or null outside git. */
+  gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
   /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
@@ -223,6 +238,8 @@ export interface OyakataApi {
   onData(listener: (sessionId: string, data: string) => void): () => void
   onExit(listener: (sessionId: string, exitCode: number) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
+  /** What a subagent that started is doing, read from its record (see core's subagents). */
+  onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void
   /** The vendor conversation ID of a session was found (Codex). */
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */

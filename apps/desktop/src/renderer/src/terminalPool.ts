@@ -24,7 +24,7 @@ import {
   type ChatAttachment,
   type KeyStep,
   conversationIdFromHook,
-  nextStatus,
+  nextStatusState,
   planLaunch,
   selectorOpen,
   vendorCommand,
@@ -32,6 +32,9 @@ import {
   type Session,
   type SessionStatus,
   type StatusEvent,
+  childrenAfter,
+  describeChild,
+  type AgentChild,
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
@@ -50,6 +53,8 @@ interface Entry {
   opened: boolean
   statusSource: StatusSource
   quietTimer: ReturnType<typeof setTimeout> | null
+  /** What the status was before a subagent asked for a permission (see core's nextStatusState). */
+  beforeSubagentAsked: SessionStatus | undefined
   /** Counts every status change, so a sender can tell whether anything happened since. */
   changes: number
 }
@@ -133,6 +138,7 @@ function wireIpc(): void {
     clearQuietTimer(e)
     e.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
     apply(id, { kind: 'exited' })
+    setChildren(id, NO_CHILDREN)
   })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
@@ -151,6 +157,7 @@ function wireIpc(): void {
       clearQuietTimer(e)
     }
     apply(id, { kind: 'hook', hook: event })
+    setChildren(id, childrenAfter(childrenOf(id), event))
     // Claude Code's hooks name its permission mode as it is (after Shift+Tab, say).
     const mode = e.vendor === 'claude' ? claudePermissionFromHook(event.permissionMode) : undefined
     if (mode) mergeInfo(id, { permission: mode })
@@ -158,8 +165,40 @@ function wireIpc(): void {
     const conversationId = conversationIdFromHook(event)
     if (conversationId) emitVendorSession(id, conversationId)
   })
+  window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
+}
+
+// --- Subagents ----------------------------------------------------------------------
+// The subagents each session's agent runs now (see core's subagents), for the sidebar.
+
+const NO_CHILDREN: readonly AgentChild[] = []
+const children = new Map<string, readonly AgentChild[]>()
+const childListeners = new Set<() => void>()
+let childrenChanges = 0
+
+function setChildren(id: string, list: readonly AgentChild[]): void {
+  if (list === (children.get(id) ?? NO_CHILDREN)) return
+  if (list.length) children.set(id, list)
+  else children.delete(id)
+  childrenChanges += 1
+  for (const l of childListeners) l()
+}
+
+export function childrenOf(sessionId: string): readonly AgentChild[] {
+  return children.get(sessionId) ?? NO_CHILDREN
+}
+
+/** Counts the changes, for useSyncExternalStore. */
+export function childrenVersion(): number {
+  return childrenChanges
+}
+
+/** Called whenever any session's subagents change. */
+export function onChildren(listener: () => void): () => void {
+  childListeners.add(listener)
+  return () => childListeners.delete(listener)
 }
 
 // --- What an agent says about itself -------------------------------------------
@@ -239,7 +278,9 @@ export function approvalAnswered(id: string): void {
 function apply(id: string, event: StatusEvent): void {
   const e = entries.get(id)
   if (!e) return
-  const next = nextStatus(e.status, event)
+  const state = nextStatusState({ status: e.status, beforeSubagentAsked: e.beforeSubagentAsked }, event)
+  e.beforeSubagentAsked = state.beforeSubagentAsked
+  const next = state.status
   if (next !== e.status) {
     setStatus(id, next)
     noteWorking(id, next)
@@ -383,7 +424,7 @@ function ensure(session: Session): Entry {
     },
     true,
   )
-  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0 }
+  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0, beforeSubagentAsked: undefined }
   entries.set(session.id, e)
   return e
 }
@@ -391,6 +432,7 @@ function ensure(session: Session): Entry {
 async function start(session: Session, e: Entry): Promise<void> {
   startedIn.set(session.id, session.cwd)
   apply(session.id, { kind: 'spawned' })
+  setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
   if (infos.has(session.id)) setInfo(session.id, undefined)
   const plan = planLaunch(session, crypto.randomUUID(), {
@@ -761,6 +803,7 @@ export function dispose(sessionId: string): void {
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
   startedIn.delete(sessionId)
+  setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   clearQuietTimer(e)
   if (e.screenTimer) clearTimeout(e.screenTimer)
@@ -789,6 +832,25 @@ function forgetWorking(id: string): void {
   // Nor continued from the last time the app went away, if it was working then.
   interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
   void interruptedAtStart.then((ids) => ids.delete(id))
+}
+
+/**
+ * The sessions whose agent says (by its hooks) that it is working or waiting on the user's
+ * answer: quitting would cut them off. An estimate from the terminal's output does not count.
+ */
+export function workingByHooks(): string[] {
+  return [...entries].flatMap(([id, e]) => (e.statusSource === 'hooks' && (e.status === 'working' || e.status === 'needs-approval') ? [id] : []))
+}
+
+/**
+ * Before the app quits (or restarts to update), which stops every agent: asks once when some
+ * are working. True to go on.
+ */
+export function agreeToStopWork(forUpdate = false): boolean {
+  const n = workingByHooks().length
+  if (!n) return true
+  if (forUpdate) return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
+  return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
 }
 
 /**

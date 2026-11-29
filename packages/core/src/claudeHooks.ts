@@ -16,6 +16,8 @@ export const CLAUDE_STATUS_HOOKS = [
   'PermissionRequest',
   'Notification',
   'Stop',
+  'SubagentStart',
+  'SubagentStop',
   'StopFailure',
   'SessionEnd',
 ] as const
@@ -24,7 +26,7 @@ export const CLAUDE_STATUS_HOOKS = [
 export const PERMISSION_HOOK_TIMEOUT_S = 600
 
 /** Events that take a tool-name matcher. */
-const MATCHER_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse', 'PermissionRequest'])
+const MATCHER_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse', 'PermissionRequest', 'SubagentStart', 'SubagentStop'])
 
 /**
  * Builds the settings object for one session. `endpoint` is the full URL
@@ -59,6 +61,10 @@ export function parseClaudeHookPayload(
   if (typeof b.notification_type === 'string') event.notificationType = b.notification_type
   if (typeof b.reason === 'string') event.reason = b.reason
   if (typeof b.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(b.permission_mode)) event.permissionMode = b.permission_mode
+  // A subagent's start and stop name it; its record is beside the conversation's.
+  if (typeof b.agent_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(b.agent_id)) event.agentId = b.agent_id
+  if (typeof b.agent_type === 'string' && b.agent_type.length <= 80) event.agentType = b.agent_type
+  if (typeof b.transcript_path === 'string' && b.transcript_path.endsWith('.jsonl')) event.transcriptPath = b.transcript_path
   if (typeof b.session_id === 'string') event.vendorSessionId = b.session_id
   // Grok Build sends camelCase fields next to Claude Code compatible ones.
   else if (typeof b.sessionId === 'string') event.vendorSessionId = b.sessionId
