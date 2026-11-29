@@ -97,7 +97,11 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     if (event.activity === 'prompt') return prev === 'needs-approval' ? prev : 'working'
     return prev === 'working' ? 'quiet' : prev
   }
-  const { name, notificationType, reason } = event.hook
+  const { name, notificationType, reason, agentId } = event.hook
+  // A subagent's own tool calls (Claude Code names the subagent on them) say nothing about the
+  // session's turn: one running in the background goes on after the turn ended, and is listed
+  // under the session as working by itself. What it asks of the user still counts.
+  if (agentId && (name === 'PreToolUse' || name === 'PostToolUse' || name === 'PostToolUseFailure')) return prev
   switch (name) {
     case 'UserPromptSubmit':
     case 'PreToolUse':

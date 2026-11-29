@@ -25,6 +25,14 @@ test('a normal Claude Code turn goes running → working → waiting', () => {
   assert.equal(run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('PreToolUse'), hook('Stop')]), 'waiting')
 })
 
+test('a background subagent’s tool calls leave the finished turn done; what it asks still counts', () => {
+  // As Claude Code 2.1 sends them: the turn ends, then the subagent goes on with its tools.
+  const done = run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('SubagentStart', { agentId: 'a1' }), hook('Stop')])
+  assert.equal(done, 'waiting')
+  assert.equal(run([hook('PreToolUse', { agentId: 'a1' }), hook('PostToolUse', { agentId: 'a1' }), hook('SubagentStop', { agentId: 'a1' })], done), 'waiting')
+  assert.equal(run([hook('PermissionRequest', { agentId: 'a1' })], done), 'needs-approval')
+})
+
 test('a permission prompt needs approval until the tool runs', () => {
   const asked = run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('PreToolUse'), hook('Notification', { notificationType: 'permission_prompt' })])
   assert.equal(asked, 'needs-approval')
