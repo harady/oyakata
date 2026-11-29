@@ -421,7 +421,7 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => props.update((s) => setVendorEnv(s, props.vendor, draft))}
       />
-      <p className="hint">{t('One NAME=value a line. New sessions start with them.')}</p>
+      <p className="hint">{t('One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
     </details>
   )
 }
