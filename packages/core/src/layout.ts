@@ -84,9 +84,18 @@ function withoutTab(p: PaneNode, sessionId: string): PaneNode {
   return withTabs(p, rest, active)
 }
 
-/** Session IDs held in a layout, every tab included, once each, in reading order. */
+/**
+ * A file open as a tab: a pane's tabs hold sessions and files alike, a file by this ID (its full
+ * path after `file:`). A session's ID never starts so.
+ */
+const FILE_TAB = 'file:'
+export const fileTabId = (path: string): string => `${FILE_TAB}${path}`
+export const isFileTab = (id: string): boolean => id.startsWith(FILE_TAB)
+export const fileTabPath = (id: string): string => id.slice(FILE_TAB.length)
+
+/** Session IDs held in a layout, every tab included, once each, in reading order. Not the files. */
 export function sessionsInLayout(node: LayoutNode): string[] {
-  return [...new Set(panesOf(node).flatMap(tabsOf))]
+  return [...new Set(panesOf(node).flatMap(tabsOf))].filter((id) => !isFileTab(id))
 }
 
 /** The pane that holds a session as one of its tabs. */
@@ -119,6 +128,16 @@ export function setPaneSession(node: LayoutNode, paneId: string, sessionId: stri
       return withTabs(p, tabs, sessionId)
     }
     return sessionId !== null ? withoutTab(p, sessionId) : p
+  })
+}
+
+/** Puts another tab where one was in a pane, and shows it (a file opened in the place of one only looked at). */
+export function replaceTab(node: LayoutNode, paneId: string, oldId: string, newId: string): LayoutNode {
+  const p = findPane(node, paneId)
+  if (!p || !tabsOf(p).includes(oldId)) return node
+  return mapPanes(node, (q) => {
+    if (q.id === paneId) return withTabs(q, tabsOf(q).flatMap((t) => (t === oldId ? [newId] : t === newId ? [] : [t])), newId)
+    return withoutTab(q, newId)
   })
 }
 
@@ -192,10 +211,10 @@ export function clearSession(node: LayoutNode, sessionId: string): LayoutNode {
   return mapPanes(node, (p) => withoutTab(p, sessionId))
 }
 
-/** Takes out every session that is not in `known` (for state loaded from disk). */
+/** Takes out every session that is not in `known` (for state loaded from disk). Files stay. */
 export function keepKnownSessions(node: LayoutNode, known: Set<string>): LayoutNode {
   return mapPanes(node, (p) => {
-    const tabs = tabsOf(p).filter((t) => known.has(t))
+    const tabs = tabsOf(p).filter((t) => known.has(t) || isFileTab(t))
     return tabs.length === tabsOf(p).length ? p : withTabs(p, tabs, p.sessionId)
   })
 }
