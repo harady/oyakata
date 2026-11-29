@@ -13,6 +13,10 @@ import {
   findPane,
   folderName,
   activateTab,
+  fileTabId,
+  fileTabPath,
+  isFileTab,
+  replaceTab,
   closeOtherTabs,
   closeTab,
   archiveSession,
@@ -121,6 +125,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { FileEditor } from './fileEditor'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -221,6 +226,8 @@ export function App() {
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const side = useSide()
+  // Files opened by a single press in the list, only looked at: the next one opens in their place.
+  const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
   // When each session was last notified, so a burst of changes notifies once.
@@ -585,9 +592,49 @@ export function App() {
   }
   const shownSession = shownHere ? sessionsById.get(shownHere) : undefined
   // The right sidebar shows the folder of the pane in use: of a session started, and there.
-  const sideFolder = shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
+  /** The session's folder a file is in (the innermost), to watch it while the file is open. */
+  const folderOfFile = (path: string): string | null => {
+    const lower = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
+    const file = path.toLowerCase()
+    const holding = state.sessions.map((s) => s.cwd).filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
+    return holding.sort((a, b) => b.length - a.length)[0] ?? null
+  }
+  // (A file shown: the session's folder it is in.)
+  const sideFolder =
+    shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere)) : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
+  /**
+   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
+   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
+   * it is edited.
+   */
+  const openFileTab = (path: string, keep: boolean) => {
+    const id = fileTabId(path)
+    const holder = paneHolding(wb.layout, id)
+    const target = holder ?? findPane(wb.layout, focusedId)
+    if (!target) return
+    const shown = target.sessionId
+    if (holder) changeLayout((l) => activateTab(l, holder.id, id))
+    else if (shown && isFileTab(shown) && previewFiles.has(shown)) changeLayout((l) => replaceTab(l, target.id, shown, id))
+    else changeLayout((l) => setPaneSession(l, target.id, id))
+    setFocusedPaneId(target.id)
+    setPreviewFiles((was) => {
+      const next = new Set(was)
+      if (!holder && shown && isFileTab(shown) && was.has(shown)) next.delete(shown)
+      if (keep) next.delete(id)
+      else if (!holder) next.add(id)
+      return next
+    })
+  }
+  /** A file only looked at becomes one kept open (edited, or pressed twice). */
+  const keepFile = (id: string) =>
+    setPreviewFiles((was) => {
+      if (!was.has(id)) return was
+      const next = new Set(was)
+      next.delete(id)
+      return next
+    })
   /** Shows a session's changes in the right sidebar (its pane in use), or hides them. */
   const toggleChangesOf = (sessionId: string) => {
     const holder = paneHolding(wb.layout, sessionId)
@@ -726,6 +773,9 @@ export function App() {
     onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
     onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
+    previewFiles,
+    onKeepFile: keepFile,
+    folderOfFile,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
@@ -918,7 +968,7 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
-        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} />}
+        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} />}
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
@@ -976,6 +1026,11 @@ type PaneProps = {
   /** Whether a pane can be closed (it is not the only one). */
   canClosePane: boolean
   onTabDrop: (paneId: string, index: number) => void
+  /** Files open only to be looked at: the next file opened takes their place (see openFileTab). */
+  previewFiles: ReadonlySet<string>
+  onKeepFile: (id: string) => void
+  /** The session's folder a file is in. */
+  folderOfFile: (path: string) => string | null
 }
 
 /** What a pane needs for the New session page. */
@@ -986,11 +1041,18 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
   const { node, ...rest } = props
   if (node.kind === 'pane') {
     const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
+    // Tabs of sessions no longer there are left out; files stay.
+    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || props.sessionsById.has(id))
     return (
       <Pane
         key={node.id}
         paneId={node.id}
         session={session}
+        tabIds={tabIds}
+        shownFile={node.sessionId && isFileTab(node.sessionId) ? node.sessionId : null}
+        previewFiles={props.previewFiles}
+        onKeepFile={props.onKeepFile}
+        folderOfFile={props.folderOfFile}
         tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
         statusOf={props.statusOf}
         status={session ? props.statusOf(session.id) : 'not-started'}
@@ -2072,6 +2134,13 @@ function Pane(props: {
   folderGone: boolean
   onRemove: (session: Session) => void
   onMoveFolder: (session: Session) => void
+  /** Every tab's ID in order: sessions and files (see isFileTab). */
+  tabIds: string[]
+  /** The file shown, when the shown tab is one. */
+  shownFile: string | null
+  previewFiles: ReadonlySet<string>
+  onKeepFile: (id: string) => void
+  folderOfFile: (path: string) => string | null
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
   const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))
@@ -2085,10 +2154,14 @@ function Pane(props: {
   const [renaming, setRenaming] = useState<string | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
-  const menuIndex = menuSession ? props.tabs.indexOf(menuSession) : -1
+  const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
   const { session } = props
+  const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
+  // The tab shown: a session's, or a file's.
+  const shownFile = props.shownFile
+  const shownTab = shownFile ?? session?.id ?? null
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
-  const tabbed = props.tabs.length > 1
+  const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
   const isDraft = session?.draft === true
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
@@ -2149,7 +2222,7 @@ function Pane(props: {
       e.preventDefault()
       e.stopPropagation()
       e.dataTransfer.dropEffect = 'move'
-      const at = tabIndexAt(e, props.tabs.length)
+      const at = tabIndexAt(e, props.tabIds.length)
       if (at !== tabDropAt) setTabDropAt(at)
     },
     onDragLeave: () => setTabDropAt(null),
@@ -2157,7 +2230,7 @@ function Pane(props: {
       if (!props.drag) return
       e.preventDefault()
       e.stopPropagation()
-      props.onTabDrop(tabIndexAt(e, props.tabs.length))
+      props.onTabDrop(tabIndexAt(e, props.tabIds.length))
       setTabDropAt(null)
     },
   }
@@ -2186,6 +2259,135 @@ function Pane(props: {
     </>
   )
 
+  /** A file's tab: its name, slanted while it is only looked at (the next file opened takes its place). */
+  const fileTab = (id: string, i: number) => {
+    const path = fileTabPath(id)
+    const name = path.split(/[\\/]/).pop() || path
+    const on = id === shownTab
+    const preview = props.previewFiles.has(id)
+    return (
+      <div
+        key={id}
+        role="tab"
+        aria-selected={on}
+        tabIndex={on ? 0 : -1}
+        className={`tab file-tab ${on ? 'on' : ''} ${preview ? 'preview' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
+        title={preview ? `${path}\n${t('Only looked at: the next file opened takes its place. Double-click to keep it open.')}` : path}
+        onClick={() => props.onActivate(id)}
+        onDoubleClick={() => props.onKeepFile(id)}
+        onMouseDown={(e) => {
+          // Middle click closes the tab.
+          if (e.button === 1) {
+            e.preventDefault()
+            props.onCloseTab(id)
+          }
+        }}
+      >
+        <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M2.5 1.5h4.5l2.5 2.5v6.5h-7z" fill="none" stroke="currentColor" />
+          <path d="M7 1.5v2.5h2.5" fill="none" stroke="currentColor" />
+        </svg>
+        <span className="tab-title">{name}</span>
+        <button
+          className="tab-x"
+          aria-label={t('Close tab {title}', { title: name })}
+          title={t('Close')}
+          onClick={(e) => {
+            e.stopPropagation()
+            props.onCloseTab(id)
+          }}
+        >
+          ×
+        </button>
+      </div>
+    )
+  }
+
+  /** One tab of the row: a session, or a file (see fileTab). */
+  const renderTab = (id: string, i: number) => {
+    if (isFileTab(id)) return fileTab(id, i)
+    const tab = tabById.get(id)
+    if (!tab) return null
+    const st = props.statusOf(tab.id)
+    const on = tab.id === shownTab
+    return (
+      <div
+        key={tab.id}
+        role="tab"
+        aria-selected={on}
+        tabIndex={on ? 0 : -1}
+        className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
+        data-vendor={tab.vendor}
+        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
+        }}
+        draggable={renaming !== tab.id}
+        onDragStart={(e) => startDrag(e, tab.id)}
+        onDragEnd={props.onDragEnd}
+        onClick={() => props.onActivate(tab.id)}
+        onDoubleClick={(e) => {
+          // Anywhere on the tab, as on a workbench; not on its close button or the box itself.
+          if (tab.draft || renaming === tab.id || (e.target as HTMLElement).closest('.tab-x')) return
+          // After the clicks' own move of focus to the terminal, which would close the box at once.
+          setTimeout(() => setRenaming(tab.id), 0)
+        }}
+        onMouseDown={(e) => {
+          // Middle click closes the tab.
+          if (e.button === 1) {
+            e.preventDefault()
+            props.onCloseTab(tab.id)
+          }
+        }}
+      >
+        <AgentMark vendor={tab.vendor} />
+        {renaming === tab.id ? (
+          <input
+            className="tab-edit"
+            autoFocus
+            defaultValue={tab.title}
+            aria-label={t('Session name')}
+            onFocus={(e) => e.currentTarget.select()}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onBlur={(e) => {
+              // An unchanged name is not a new choice (it would outrank a later /rename).
+              if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
+              setRenaming(null)
+            }}
+            onKeyDown={(e) => {
+              // Kept from the terminal behind it. The app's own shortcuts (Ctrl+W and
+              // the like) still act first, as in every other box.
+              e.stopPropagation()
+              // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              if (e.key !== 'Enter' && e.key !== 'Escape') return
+              if (e.key === 'Enter') e.currentTarget.blur()
+              else setRenaming(null)
+              // The keyboard goes back to the session, as after any click on its tab.
+              setTimeout(() => terminals.focusSession(tab.id), 0)
+            }}
+          />
+        ) : (
+          <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
+        )}
+        <TabStatus status={st} />
+        <button
+          className="tab-x"
+          aria-label={t('Close tab {title}', { title: tab.title })}
+          title={t('Close this tab (the session keeps running)')}
+          onClick={(e) => {
+            e.stopPropagation()
+            props.onCloseTab(tab.id)
+          }}
+        >
+          ×
+        </button>
+      </div>
+    )
+  }
+
   return (
     <section
       className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}`}
@@ -2195,92 +2397,24 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
-      {session ? (
+      {shownFile ? (
+        <>
+          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
+            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
+              {props.tabIds.map(renderTab)}
+              <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>
+            </div>
+            {paneButtons}
+          </header>
+          <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+        </>
+      ) : session ? (
         <>
           {/* Tabs even for one session: each says by its mark which agent it runs. */}
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
             <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
-                {props.tabs.map((tab, i) => {
-                  const st = props.statusOf(tab.id)
-                  const on = tab.id === session.id
-                  return (
-                    <div
-                      key={tab.id}
-                      role="tab"
-                      aria-selected={on}
-                      tabIndex={on ? 0 : -1}
-                      className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
-                      data-vendor={tab.vendor}
-                      title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
-                      onContextMenu={(e) => {
-                        e.preventDefault()
-                        setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
-                      }}
-                      draggable={renaming !== tab.id}
-                      onDragStart={(e) => startDrag(e, tab.id)}
-                      onDragEnd={props.onDragEnd}
-                      onClick={() => props.onActivate(tab.id)}
-                      onDoubleClick={(e) => {
-                        // Anywhere on the tab, as on a workbench; not on its close button or the box itself.
-                        if (tab.draft || renaming === tab.id || (e.target as HTMLElement).closest('.tab-x')) return
-                        // After the clicks' own move of focus to the terminal, which would close the box at once.
-                        setTimeout(() => setRenaming(tab.id), 0)
-                      }}
-                      onMouseDown={(e) => {
-                        // Middle click closes the tab.
-                        if (e.button === 1) {
-                          e.preventDefault()
-                          props.onCloseTab(tab.id)
-                        }
-                      }}
-                    >
-                      <AgentMark vendor={tab.vendor} />
-                      {renaming === tab.id ? (
-                        <input
-                          className="tab-edit"
-                          autoFocus
-                          defaultValue={tab.title}
-                          aria-label={t('Session name')}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onClick={(e) => e.stopPropagation()}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onBlur={(e) => {
-                            // An unchanged name is not a new choice (it would outrank a later /rename).
-                            if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
-                            setRenaming(null)
-                          }}
-                          onKeyDown={(e) => {
-                            // Kept from the terminal behind it. The app's own shortcuts (Ctrl+W and
-                            // the like) still act first, as in every other box.
-                            e.stopPropagation()
-                            // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
-                            if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                            if (e.key !== 'Enter' && e.key !== 'Escape') return
-                            if (e.key === 'Enter') e.currentTarget.blur()
-                            else setRenaming(null)
-                            // The keyboard goes back to the session, as after any click on its tab.
-                            setTimeout(() => terminals.focusSession(tab.id), 0)
-                          }}
-                        />
-                      ) : (
-                        <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
-                      )}
-                      <TabStatus status={st} />
-                      <button
-                        className="tab-x"
-                        aria-label={t('Close tab {title}', { title: tab.title })}
-                        title={t('Close this tab (the session keeps running)')}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          props.onCloseTab(tab.id)
-                        }}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )
-                })}
-                <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
+                {props.tabIds.map(renderTab)}
+                <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>
                   {newButton}
                   {session.cwd && (
                     <span
@@ -2330,7 +2464,7 @@ function Pane(props: {
                 onCloseTab={() => props.onCloseTab(menuSession.id)}
                 onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
                 onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
-                onCloseRight={menuIndex >= 0 && menuIndex < props.tabs.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
+                onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
                 onClosePane={props.canClosePane ? props.onClose : undefined}
                 onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
                 onClose={closeTabMenu}
@@ -2428,17 +2562,17 @@ function Pane(props: {
         // It starts below the header, which takes drops as tabs.
         <div
           className="drop-target"
-          style={{ top: session ? (headRef.current?.offsetHeight ?? 0) : 0 }}
+          style={{ top: shownTab ? (headRef.current?.offsetHeight ?? 0) : 0 }}
           onDragOver={(e) => {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
-            const side = ownTabDrop(dropSideAt(e, session !== null))
+            const side = ownTabDrop(dropSideAt(e, shownTab !== null))
             if (side !== dropSide) setDropSide(side)
           }}
           onDragLeave={() => setDropSide(null)}
           onDrop={(e) => {
             e.preventDefault()
-            const side = ownTabDrop(dropSideAt(e, session !== null))
+            const side = ownTabDrop(dropSideAt(e, shownTab !== null))
             if (side) props.onDrop(side)
             setDropSide(null)
           }}
