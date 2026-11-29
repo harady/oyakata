@@ -857,6 +857,27 @@ try {
   check('/rename is offered', (await picker.locator('.picker-label').first().innerText()) === '/rename')
   await input.press('Enter')
   check('and Enter completes it in the box', await soon(async () => (await input.inputValue()) === '/rename '), await input.inputValue())
+  // A pick moves the caret at once, not on a later frame: a frame that comes late (held back, as
+  // for a window taken for hidden) must not undo what is done in the box meanwhile. Here the
+  // frames are held while a pick is made, the text then selected to delete it, the held frames
+  // let run, and the selection deleted: all of it goes.
+  await input.fill('')
+  await input.type('/rena')
+  await pickerShown()
+  await page.evaluate(() => {
+    globalThis.heldFrames = []
+    globalThis.realRequestAnimationFrame = window.requestAnimationFrame
+    window.requestAnimationFrame = (fn) => globalThis.heldFrames.push(fn)
+  })
+  await input.press('Enter')
+  await soon(async () => (await input.inputValue()) === '/rename ')
+  await input.evaluate((el) => el.select())
+  await page.evaluate(() => {
+    window.requestAnimationFrame = globalThis.realRequestAnimationFrame
+    for (const fn of globalThis.heldFrames) fn(performance.now())
+  })
+  await input.press('Backspace')
+  check('a late frame after a pick does not undo selecting the text to delete it', await soon(async () => (await input.inputValue()) === ''), JSON.stringify(await input.inputValue()))
   // A command found only by a word inside its name is not what Enter picks: what was typed is sent.
   await input.fill('')
   await input.type('/review')
