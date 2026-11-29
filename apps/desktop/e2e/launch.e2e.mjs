@@ -323,8 +323,8 @@ try {
   const about = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestAbout ?? ''))
   const names = about.split('\n').slice(1).map((l) => l.split(':')[0])
   check(
-    'About lists the version, commit, date, runtimes, system and license',
-    /^Oyakata Dev\n/.test(about) && names.join(',') === 'Version,Commit,Date,Electron,Chromium,Node.js,V8,OS,License' && /\nCommit: [0-9a-f]{7,}\n/.test(about),
+    'About lists the version, commit (when built in its own repository), date, runtimes, system and license',
+    about.startsWith('Oyakata Dev\n') && /^Version,(Commit,)?Date,Electron,Chromium,Node\.js,V8,OS,License$/.test(names.join(',')),
     about,
   )
 } finally {

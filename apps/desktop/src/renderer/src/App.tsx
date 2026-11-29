@@ -1901,7 +1901,7 @@ function Pane(props: {
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
   // The branch its folder is on now (an agent may switch it), for the header.
-  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, props.status)
+  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, props.status === 'working' || props.status === 'needs-approval')
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last

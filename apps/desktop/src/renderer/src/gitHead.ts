@@ -1,20 +1,24 @@
 // What a session's folder has checked out now, for the pane header. Read when the pane shows,
-// when the session's status changes (an agent switches branches during its turn, so its end
+// when the agent's turn starts or ends (it switches branches during a turn, so the end
 // shows the new one) and when the window comes back to the front; nothing runs on a timer.
 
 import { useEffect, useState } from 'react'
 import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
 
-export function useGitHead(folder: string | undefined, status: string): GitHead | null {
+export function useGitHead(folder: string | undefined, busy: boolean): GitHead | null {
   const [head, setHead] = useState<GitHead | null>(null)
   // A new folder starts over.
   useEffect(() => setHead(null), [folder])
   useEffect(() => {
     if (!folder) return
     let gone = false
+    let at = 0
     const read = () => {
       if (document.hidden) return
+      // Coming back to the front can say so twice (focus and visibility): one read is enough.
+      if (Date.now() - at < 500) return
+      at = Date.now()
       void window.oyakata.gitHead(folder).then(
         (next) => {
           if (!gone) setHead((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
@@ -30,7 +34,7 @@ export function useGitHead(folder: string | undefined, status: string): GitHead 
       window.removeEventListener('focus', read)
       document.removeEventListener('visibilitychange', read)
     }
-  }, [folder, status])
+  }, [folder, busy])
   return head
 }
 

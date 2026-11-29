@@ -557,7 +557,7 @@ function registerIpc(): void {
   )
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
-  ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? gitHead(folder) : null))
+  ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
   )
@@ -940,9 +940,12 @@ function createWindow(): void {
     askToQuit()
   })
   // Windows is shutting down or signing out: it is not held up with a question.
-  mainWindow.on('query-session-end', () => {
+  // (Set when it is certain: a shutdown can still be called off after it is asked about.)
+  mainWindow.on('session-end', () => {
     quitAgreed = true
   })
+  mainWindow.webContents.on('render-process-gone', forgetQuitQuestion)
+  mainWindow.webContents.on('did-start-loading', forgetQuitQuestion)
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -1021,12 +1024,22 @@ function quitNow(): void {
 }
 
 function askToQuit(): void {
-  if (quitAsked) return
+  // A page that is gone (crashed while it asked, say) cannot answer: the app quits.
   const page = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
   if (!page || page.isCrashed()) return quitNow()
+  if (quitAsked) return
   quitAsked = true
   quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
+  // A minimized window would hide the question.
+  if (mainWindow?.isMinimized()) mainWindow.restore()
   page.send('app:quit-asked')
+}
+
+/** The page went away or loaded again while it asked: its answer will not come. */
+function forgetQuitQuestion(): void {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  quitAsked = false
 }
 
 ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
