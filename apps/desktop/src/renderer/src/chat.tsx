@@ -629,7 +629,7 @@ function ChatMessage(props: { item: ChatItem }) {
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':
-      return <p className="chat-notice">— {t(item.text)} —</p>
+      return <p className="chat-notice">— {t(item.text, item.from ? { name: item.from } : undefined)} —</p>
     case 'command-output':
       // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
       return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.text}</pre>

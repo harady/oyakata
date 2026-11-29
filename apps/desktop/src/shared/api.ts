@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ClaudeNames, CliReply, PullRequest, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -60,8 +60,6 @@ export interface SpawnRequest {
   findVendorSession?: boolean
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
-  /** Not started when its folder is not there (a session in a worktree), instead of in the home folder. */
-  needsFolder?: boolean
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
   fastMode?: boolean
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
@@ -146,6 +144,10 @@ export interface OyakataApi {
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
+  /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
+  pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
+  /** Opens the page of a branch's pull request in the browser. False when none was found. */
+  openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
   createWorktree(folder: string): Promise<CreateWorktreeResult>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
@@ -233,8 +235,8 @@ export interface OyakataApi {
   onCliRequest(listener: (id: string, sessionId: string, request: CliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void
   /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
-  chosenNames(): Promise<ChosenName[]>
-  onChosenNames(listener: (names: ChosenName[]) => void): () => void
+  claudeNames(): Promise<ClaudeNames>
+  onClaudeNames(listener: (names: ClaudeNames) => void): () => void
 }
 
 export type MenuAction =

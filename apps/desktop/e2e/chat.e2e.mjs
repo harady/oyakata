@@ -56,7 +56,8 @@ const id = at >= 0 ? args[at + 1] : 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
-if (!existsSync(file)) copyFileSync(process.env.OYAKATA_E2E_HISTORY, file)
+const fresh = !existsSync(file)
+if (fresh) copyFileSync(process.env.OYAKATA_E2E_HISTORY, file)
 // Claude Code's file for a running session, with the name other sessions send messages to.
 mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: 'oyakata-e2e-f4', updatedAt: Date.now() }))
@@ -73,11 +74,22 @@ const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
 const post = (name, body) =>
   fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) })
 const say = (text) => appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'text', text }] } }) + '\\n')
-// Claude Code's input box between two rules; when empty, its example is drawn faint.
+// Claude Code's input box between two rules; when empty, its example is drawn faint. Each rule
+// runs the full width with no line break after it, as Claude Code draws them, so the terminal
+// takes the next line for its continuation.
+// Once the conversation has a name, it is drawn into the top rule, which then ends short of the
+// edge, so the prompt goes on a line of its own.
+let boxName = ''
 const box = (typed) => {
-  const rule = '\\u2500'.repeat(40)
-  process.stdout.write(rule + '\\r\\n\\u276f ' + (typed || '\\x1b[2mTry "fix typecheck errors"\\x1b[22m') + '\\r\\n' + rule + '\\r\\n  [model]\\r\\n')
+  const width = process.stdout.columns || 80
+  const rule = '\\u2500'.repeat(width)
+  const top = boxName ? '\\u2500'.repeat(Math.max(8, width - boxName.length - 3)) + ' ' + boxName + ' \\r\\n' : rule
+  process.stdout.write('\\r\\n' + top + '\\u276f ' + (typed || '\\x1b[2mTry "fix typecheck errors"\\x1b[22m') + '\\r\\n' + rule + '  [model]\\r\\n')
 }
+// Claude Code shows its empty box as soon as it starts. Drawn when a conversation of this
+// test is resumed (after the app restarted), as a menu here is written below the box rather
+// than in its place.
+if (!fresh) box('')
 // 'write <name>' asks for permission like Claude Code: the terminal prompt and the hook at the same time.
 let asking = false
 async function ask(name) {
@@ -241,6 +253,7 @@ process.stdin.on('data', (d) => {
         const now = Date.now()
         writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: args, nameSource: 'user', nameSince: now, updatedAt: now }))
         appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'renames.log'), args + '\\n')
+        boxName = args
       }
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
@@ -326,11 +339,11 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
-const launch = () =>
+const launch = (extra = {}) =>
   electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
   })
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
@@ -741,6 +754,29 @@ try {
   check('typing narrows the list', (await picker.locator('.picker-label').first().innerText()) === '/compact')
   await input.press('Enter')
   check('Enter puts the command in the box instead of sending', (await input.inputValue()) === '/compact ' && (await picker.count()) === 0, await input.inputValue())
+  // /rename is offered; part of it typed, Enter completes it in the box.
+  await input.fill('')
+  await input.type('/rena')
+  await picker.waitFor({ timeout: 5_000 })
+  check('/rename is offered', (await picker.locator('.picker-label').first().innerText()) === '/rename')
+  await input.press('Enter')
+  check('and Enter completes it in the box', (await input.inputValue()) === '/rename ', await input.inputValue())
+  // A command found only by a word inside its name is not what Enter picks: what was typed is sent.
+  await input.fill('')
+  await input.type('/review')
+  await picker.waitFor({ timeout: 5_000 })
+  const reviewFirst = await picker.locator('.picker-label').first().innerText()
+  await input.press('Enter')
+  check('Enter does not turn /review into another command; it sends what was typed', reviewFirst === '/code-review' && (await input.inputValue()) === '', `${reviewFirst} → ${JSON.stringify(await input.inputValue())}`)
+  await chat.getByText('Echo: /review').waitFor({ timeout: 10_000 }).catch(() => {})
+  // But one chosen with the arrows is what Enter picks, as Tab does.
+  await input.type('/review')
+  await picker.waitFor({ timeout: 5_000 })
+  await input.press('ArrowDown')
+  const chosenLabel = await picker.locator('[aria-selected="true"] .picker-label').innerText()
+  await input.press('Enter')
+  check('a command chosen with the arrows is what Enter picks', chosenLabel !== '/review' && (await input.inputValue()) === `${chosenLabel} `, `${chosenLabel} → ${JSON.stringify(await input.inputValue())}`)
+  await input.fill('')
   // A skill can follow other words; a command cannot.
   await input.fill('')
   await input.type('please use /voi')
@@ -1104,6 +1140,7 @@ try {
   await box.fill('busy')
   await box.press('Enter')
   await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  const renamesBeforeRestart = renames().length
   await app.close()
   app = await launch()
   page = await app.firstWindow()
@@ -1114,6 +1151,7 @@ try {
     .then(() => true, () => false)
   check('an agent cut off by a restart is asked to continue once it is resumed', asked)
   await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 }).catch(() => {})
+  const renamesBeforeSecondRestart = renames().length
   await app.close()
   app = await launch()
   page = await app.firstWindow()
@@ -1121,6 +1159,25 @@ try {
   await page.waitForTimeout(4000)
   const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
   check('an agent that had finished is not asked again', asks === 1, String(asks))
+  // Each restart resumes the conversation under the name Claude Code makes up from the folder,
+  // though the tab's name was sent before: it is sent again, with nothing typed in this run.
+  const resentAt = Date.now()
+  while (renames().length <= renamesBeforeSecondRestart && Date.now() - resentAt < 45_000) await page.waitForTimeout(500)
+  await page.waitForTimeout(7000)
+  check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
+  check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
+  check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
+  // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
+  // nothing is typed, though the names differ again (the resumed conversation's made-up name).
+  await app.close()
+  app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
+  page = await app.firstWindow()
+  const unhookedFrom = renames().length
+  await page.waitForTimeout(25_000)
+  check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
 
   // The New session page takes files too: dropped on the page or pasted into its box, shown
   // as in the chat, and given to the agent with the first message.

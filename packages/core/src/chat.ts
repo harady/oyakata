@@ -62,6 +62,8 @@ export interface ChatNotice {
   text: string
   /** Set when the agent answers it, as a turn of its own: a background task's report, a scheduled run. */
   startsTurn?: true
+  /** Who sent it, for a message from another agent session; `text` holds `{name}` for it. */
+  from?: string
   /** When it was recorded (ms since 1970), for an interruption: to tell the app's own from the user's. */
   at?: number
 }
@@ -318,7 +320,10 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     return []
   }
   if (!entry || typeof entry !== 'object') return []
-  if (entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return []
+  // Claude Code marks a message from another session as meta (the user did not type it), but
+  // the agent answers it as a turn of its own: dropped, that answer joined the turn before.
+  const fromPeer = (entry.origin as { kind?: unknown } | undefined)?.kind === 'peer'
+  if (entry.isSidechain === true || (entry.isMeta === true && !fromPeer) || entry.isCompactSummary === true) return []
   const type = entry.type
   if (type === 'attachment') return stamped(queuedPrompt(entry), entry)
   const uuid = str(entry.uuid) || 'line'
@@ -344,8 +349,15 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     // A turn Claude Code started itself (a background task's or a scheduled task's
     // notification) is not the user's words: it shows as a one-line notice, which still
     // starts a turn, and only the tool results it may carry are read.
-    const origin = entry.origin as { kind?: unknown; subkind?: unknown } | undefined
+    const origin = entry.origin as { kind?: unknown; subkind?: unknown; name?: unknown } | undefined
     if (origin?.kind !== undefined && origin.kind !== 'human') {
+      if (origin.kind === 'peer') {
+        const name = str(origin.name).trim()
+        const notice: ChatNotice = name
+          ? { kind: 'notice', id: uuid, text: 'A message from {name}', from: name, startsTurn: true }
+          : { kind: 'notice', id: uuid, text: 'A message from another session', startsTurn: true }
+        return stamped([notice], entry)
+      }
       const text = origin.subkind === 'scheduled-trigger' ? 'A scheduled task ran' : 'A background task reported back'
       const results = Array.isArray(content) ? userBlocks(uuid, content as Block[]).filter((e) => e.kind === 'tool-result') : []
       return [{ kind: 'notice', id: uuid, text, startsTurn: true }, ...results]

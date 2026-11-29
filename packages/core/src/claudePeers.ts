@@ -64,7 +64,31 @@ export interface ChosenName {
  * the folder, as in `api-3c`) are left out, so they never replace a tab's name.
  */
 export function chosenNames(texts: readonly string[]): ChosenName[] {
-  const latest = new Map<string, { updatedAt: number; chosen: ChosenName | null }>()
+  return claudeNames(texts).chosen
+}
+
+/** A conversation's name in Claude Code now, however it was given (by `/rename`, or made up from the folder). */
+export interface CurrentName {
+  /** Claude Code's conversation ID. */
+  sessionId: string
+  name: string
+}
+
+/** What Claude Code's session files say about names (see `chosenNames`), and each conversation's name now. */
+export interface ClaudeNames {
+  chosen: ChosenName[]
+  current: CurrentName[]
+}
+
+/**
+ * Reads Claude Code's session files once for both: the names people gave conversations with
+ * `/rename`, and the name each conversation has now. A conversation resumed after a restart
+ * starts again with the name Claude Code makes up from the folder, so its name now can differ
+ * from the last one given. Each conversation is read from its most recently updated file,
+ * matched by its conversation ID, never by its folder (several sessions run in one folder).
+ */
+export function claudeNames(texts: readonly string[]): ClaudeNames {
+  const latest = new Map<string, { updatedAt: number; name: string; chosen: ChosenName | null }>()
   for (const text of texts) {
     const peer = parseClaudePeer(text)
     if (!peer) continue
@@ -74,9 +98,13 @@ export function chosenNames(texts: readonly string[]): ChosenName[] {
     const since = typeof o.nameSince === 'number' && Number.isFinite(o.nameSince) ? o.nameSince : 0
     const name = cleanName(peer.name)
     const chosen = o.nameSource === 'user' && since > 0 && name ? { sessionId: peer.sessionId, name, since } : null
-    latest.set(peer.sessionId, { updatedAt: peer.updatedAt, chosen })
+    latest.set(peer.sessionId, { updatedAt: peer.updatedAt, name, chosen })
   }
-  return [...latest.values()].flatMap((v) => (v.chosen ? [v.chosen] : []))
+  const all = [...latest.entries()]
+  return {
+    chosen: all.flatMap(([, v]) => (v.chosen ? [v.chosen] : [])),
+    current: all.flatMap(([sessionId, v]) => (v.name ? [{ sessionId, name: v.name }] : [])),
+  }
 }
 
 /**
@@ -105,10 +133,16 @@ export function applyChosenNames(state: AppState, names: readonly ChosenName[]):
  * tab) whose conversation still has another name: the name other sessions
  * address messages to. The app types `/rename <name>` into each, so the two agree.
  */
-export function namesToSendToAgent(state: AppState): { sessionId: string; name: string }[] {
-  return state.sessions.flatMap((s) =>
-    s.vendor === 'claude' && !s.draft && s.titleSince && s.title !== s.chosenName ? [{ sessionId: s.id, name: s.title }] : [],
-  )
+export function namesToSendToAgent(state: AppState, current: readonly CurrentName[]): { sessionId: string; name: string }[] {
+  const now = new Map(current.map((c) => [c.sessionId, c.name]))
+  return state.sessions.flatMap((s) => {
+    if (s.vendor !== 'claude' || s.draft || !s.titleSince || !s.vendorSessionId) return []
+    // Compared with the conversation's name now, not the last /rename seen: a conversation
+    // resumed after a restart is back to the name Claude Code makes up. No file, no running
+    // conversation to tell.
+    const theirs = now.get(s.vendorSessionId)
+    return theirs !== undefined && theirs !== s.title ? [{ sessionId: s.id, name: s.title }] : []
+  })
 }
 
 /** The command that gives a Claude Code conversation a name. */
