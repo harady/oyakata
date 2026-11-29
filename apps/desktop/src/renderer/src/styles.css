@@ -300,6 +300,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* What a command such as /rename printed: a small fixed-width line, not a reply. */
 .chat-command-output { margin-top: 0; margin-bottom: 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-command-output.error { color: var(--ask); }
+/* A command's report in Markdown (/context): in the chat's own face, its tables as tables. */
+.chat-command-output.report { font-family: inherit; font-size: inherit; white-space: normal; color: var(--ink); border-left: 2px solid var(--line); padding-left: 10px; }
+.chat-command-output.report .md > :first-child { margin-top: 0; }
 .md { line-height: var(--chat-leading, 1.6); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
