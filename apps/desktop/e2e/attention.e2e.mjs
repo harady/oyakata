@@ -263,6 +263,22 @@ try {
   await tab('Other work').click()
   cue('s_other', 'busy')
   check('a working session is noted as working', await until(page, async () => workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
+  // Its mark turns, a quarter at a time from one clock (never the browser on every frame), and
+  // stops upright when less motion is asked for.
+  const mark = row('Other work').locator('.st-icon')
+  const turns = new Set()
+  for (let i = 0; i < 8; i++) {
+    turns.add(await mark.evaluate((el) => el.style.transform))
+    await page.waitForTimeout(300)
+  }
+  check('the working mark turns', turns.size >= 2, [...turns].join(' | '))
+  check('with no animation of the browser’s', (await mark.evaluate((el) => getComputedStyle(el).animationName)) === 'none')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForTimeout(400)
+  const still = await mark.evaluate((el) => el.style.transform)
+  await page.waitForTimeout(1200)
+  check('less motion asked for, it stops upright', still === '' && (await mark.evaluate((el) => el.style.transform)) === '', JSON.stringify(still))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   // Closing the window while it works asks first; a no keeps the app and the agent.
   await questions.clear()
   await questions.sayNoTo('Quit anyway')

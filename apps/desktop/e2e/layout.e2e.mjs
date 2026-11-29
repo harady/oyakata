@@ -119,7 +119,11 @@ try {
   await settle(page)
   const sideSet = await sidebarWidth()
 
+  const panesBefore = await page.locator('.pane.pane-new').count()
   await page.locator('.pane').nth(0).locator('button[aria-label="Split down"]').click()
+  // Only the new pane comes in (a short fade, of opacity and scale only); the others stay as they are.
+  const newPanes = await page.evaluate(() => [...document.querySelectorAll('.pane.pane-new')].map((p) => getComputedStyle(p).animationName))
+  check('only the pane just made comes in with a short fade', panesBefore === 0 && newPanes.length === 1 && newPanes[0] === 'pane-in', `${panesBefore} → ${JSON.stringify(newPanes)}`)
   await settle(page)
   check('Split down opens an empty pane below', shape(saved()) === 'col(row(col(alpha _) beta) row(gamma _))', shape(saved()))
   await shot('2-split.png')
