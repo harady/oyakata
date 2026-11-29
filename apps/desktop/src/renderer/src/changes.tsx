@@ -39,7 +39,7 @@ function useChanges(folder: string): BranchChanges {
   )
 }
 
-/** Looks again when the window comes back, and when `trigger` changes (an agent's turn ended). */
+/** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
 function useLookAgain(folder: string, trigger: unknown): void {
   useEffect(() => {
     refreshChanges(folder)

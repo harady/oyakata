@@ -1897,6 +1897,8 @@ function Pane(props: {
   // What its branch has changed, for a session in a worktree (see changes.tsx).
   const branchFolder = session && !isDraft && !gone && session.worktree ? session.cwd : null
   const changesShown = useChangesOpen(session?.id ?? '') && branchFolder !== null
+  // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
+  const branchBusy = props.status === 'working' || props.status === 'needs-approval'
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -2113,7 +2115,7 @@ function Pane(props: {
                 onClose={closeTabMenu}
               />
             )}
-            {branchFolder && <ChangesChip sessionId={session.id} folder={branchFolder} trigger={props.status} />}
+            {branchFolder && <ChangesChip sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
             {!isDraft && <StatusBadge status={props.status} short />}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
             {props.status === 'exited' && !gone && (
@@ -2169,7 +2171,7 @@ function Pane(props: {
             <div className="pane-main">
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
               {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
-              {changesShown && branchFolder && <ChangesFrame sessionId={session.id} folder={branchFolder} trigger={props.status} />}
+              {changesShown && branchFolder && <ChangesFrame sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
             </div>
           )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
