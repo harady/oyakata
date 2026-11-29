@@ -72,12 +72,25 @@ import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from '.
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
-import { initSessionHost, prepareSessionHost, sessionHostRunning, spawnTerminal, stopSessionHostAndWait, type Terminal } from './sessionHost'
+import {
+  adoptable,
+  adoptTerminal,
+  initSessionHost,
+  keepOnlySessions,
+  leaveSessionHost,
+  prepareSessionHost,
+  sessionHostRunning,
+  spawnTerminal,
+  stopSessionHostAndWait,
+  type Terminal,
+} from './sessionHost'
 
 const ptys = new Map<string, Terminal>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 const starting = new Map<string, Promise<SpawnReply>>()
 const stops = new Map<string, number>()
+/** Settings files left behind cleared, once the session host is found or started (see whenReady). */
+let oldSettingsCleared: Promise<void> = Promise.resolve()
 /** Where each running session's status comes from, for a renderer that reconnects. */
 const statusSources = new Map<string, StatusSource>()
 /** The folder each session was started in (for `oyakata ask`, which asks only there). */
@@ -92,6 +105,7 @@ let cliBinDir: string | null = null
 //   OYAKATA_SCREENSHOT   save a PNG of the window a few seconds after load, then quit
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
+//   OYAKATA_KEEP_SESSIONS=1  quitting leaves the session host and its terminals running, to be found again
 //   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard
 
@@ -717,10 +731,32 @@ function registerIpc(): void {
     // Asked again while it starts: the same start.
     const pending = starting.get(req.sessionId)
     if (pending) return pending
-    const started = startTerminal(req).finally(() => starting.delete(req.sessionId))
+    const started = (req.adopt ? adoptSession(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
     starting.set(req.sessionId, started)
     return started
   })
+  ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? adoptable(sessionId) : false))
+  ipcMain.on('host:keep-only', (_e, ids: unknown) => {
+    if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
+  })
+
+  /**
+   * Takes up the terminal a session host left running for the session, as it runs. Its status hooks
+   * were the app's before it went, so its status is estimated from its activity meanwhile.
+   */
+  async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
+    const stopped = stops.get(req.sessionId) ?? 0
+    const got = await adoptTerminal(req.sessionId)
+    if (!got) return { ok: false, error: 'The session is not running any more' }
+    if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+      got.terminal.kill()
+      return { ok: false, error: 'Stopped before it started' }
+    }
+    const statusSource: StatusSource = AGENT_VENDORS.has(req.vendor) ? 'activity' : 'none'
+    runTerminal(req, got.terminal, statusSource)
+    if (got.agentEnded) endedAgents.add(req.sessionId)
+    return { ok: true, statusSource }
+  }
 
   /** Starts a session's terminal (see sessionHost.ts). */
   async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
@@ -728,6 +764,8 @@ function registerIpc(): void {
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
+    // Its settings files are written once the old ones have been cleared away.
+    await oldSettingsCleared
     const { command, statusSource } = withStatusHooks(req)
     const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     const stopped = stops.get(req.sessionId) ?? 0
@@ -746,9 +784,26 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
+      runTerminal(req, p, statusSource)
+      if (req.vendor === 'codex' && req.findVendorSession) {
+        watchCodexSession(
+          req.sessionId,
+          { cwd, startedAt: Date.now(), taken: req.takenVendorSessionIds ?? [] },
+          (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
+        )
+      }
+      return { ok: true, statusSource }
+    } catch (err) {
+      removeHookSettings(req.sessionId)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** A session's terminal, started or taken up: what it prints goes to the page, and its end too. */
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource): void {
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
-      sessionFolders.set(req.sessionId, cwd)
+      sessionFolders.set(req.sessionId, req.cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       p.onData((data) => {
@@ -762,13 +817,6 @@ function registerIpc(): void {
         }
         send('pty:data', req.sessionId, data)
       })
-      if (req.vendor === 'codex' && req.findVendorSession) {
-        watchCodexSession(
-          req.sessionId,
-          { cwd, startedAt: Date.now(), taken: req.takenVendorSessionIds ?? [] },
-          (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
-        )
-      }
       p.onExit(({ exitCode }) => {
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
@@ -785,11 +833,6 @@ function registerIpc(): void {
         send('pty:exit', req.sessionId, exitCode)
         sessionEndedForKeepAwake()
       })
-      return { ok: true, statusSource }
-    } catch (err) {
-      removeHookSettings(req.sessionId)
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
   }
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
@@ -1067,11 +1110,21 @@ app.whenReady().then(async () => {
   if (!isFirstInstance) return
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
-  // Settings files left behind by a crash point at a port that no longer exists.
-  removeQuietly(hooksDir())
-  // What the sessions run runs in a process of its own, started now so the first session need not wait.
+  // What the sessions run runs in a process of its own: a host left running when the app last went
+  // is found again, or one is started now, so the first session need not wait. Settings files left
+  // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
+  // left running are their own still.
   initSessionHost({ dataDir: app.getPath('userData'), script: join(__dirname, 'host.js') })
-  prepareSessionHost()
+  oldSettingsCleared = prepareSessionHost().then((ids) => {
+    const keep = new Set(ids.map((id) => sessionHooksDir(id)))
+    try {
+      for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {
+        if (!keep.has(join(hooksDir(), dir))) removeQuietly(join(hooksDir(), dir))
+      }
+    } catch (err) {
+      console.warn('Oyakata could not clear old session settings:', err)
+    }
+  })
   try {
     hookServer = await startHookServer((event: AgentEvent) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
@@ -1168,12 +1221,37 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 const HOST_END_WAIT_MS = 5_000
+/** Tests: quitting leaves the session host and its terminals running, to be found again. */
+const keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
+/** The session host has been told it stays (see keepSessionsOnQuit). */
+let hostLeft = false
 
 app.on('before-quit', (e) => {
   if (!isFirstInstance) return
   if (!quitAgreed) {
     e.preventDefault()
     askToQuit()
+    return
+  }
+  // Left running for the next start (only in tests for now): its terminals, and their settings
+  // files, stay. Quitting goes on once the host has been told.
+  if (keepSessionsOnQuit && !hostLeft) {
+    e.preventDefault()
+    hostLeft = true
+    void leaveSessionHost(null).then(() => app.quit())
+    return
+  }
+  if (keepSessionsOnQuit) {
+    ptys.clear()
+    releaseAll()
+    hookServer?.close()
+    stopAllCodexWatches()
+    stopWatchingClaudeNames()
+    unwatchAllChats()
+    removeGrokEndpoint()
+    stopUpdater()
+    stopKeepAwake()
+    stopAsks()
     return
   }
   // The session host ends first: an update installed on quitting must not find the app's

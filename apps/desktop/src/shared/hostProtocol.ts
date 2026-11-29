@@ -30,6 +30,16 @@ export interface HostSpawn {
   env: Record<string, string>
   cols: number
   rows: number
+  /** An agent run in a shell: the host notes when the shell says it has ended (AGENT_ENDED_MARK). */
+  agent?: boolean
+}
+
+/** A terminal the host runs, as it tells a client that comes (an app started again). */
+export interface HostTerminal {
+  id: string
+  pid: number
+  /** Its agent has ended, its shell left open (see HostSpawn.agent). */
+  agentEnded: boolean
 }
 
 /** From the app to the host. `rid` pairs a request with its reply. */
@@ -41,22 +51,85 @@ export type ToHost =
   | { t: 'kill'; id: string }
   /** The app is quitting: every terminal ends, with all it started, and so does the host. */
   | { t: 'stop' }
+  /**
+   * Taking up a terminal the host ran before this client came: what it printed lately is sent
+   * again (`replay`), then all it prints from then on.
+   */
+  | { t: 'attach'; id: string; pid: number }
+  /**
+   * When this client goes, the host stays and its terminals run on: for `forMs`, or while any of
+   * them runs (null), waiting for a client to come. Without it, the host ends with the client.
+   */
+  | { t: 'keep'; forMs: number | null }
+  /**
+   * The sessions the app has: of the terminals the host told it of when it came, those of any
+   * other session end, with all they started.
+   */
+  | { t: 'keep-only'; ids: string[] }
 
 /** From the host to the app. */
 export type FromHost =
-  | { t: 'hello'; protocol: number; pid: number }
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[] }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
   | { t: 'data'; id: string; pid: number; data: string }
   | { t: 'exit'; id: string; pid: number; exitCode: number }
+  /** What a terminal printed lately, for a client that takes it up (see `attach`). */
+  | { t: 'replay'; id: string; pid: number; data: string }
 
-/** What the host writes to HOST_INFO_FILE. */
+/** What the host writes to HOST_INFO_FILE, readable by this user only: how to reach it again. */
 export interface HostInfo {
   pid: number
   pipe: string
   protocol: number
+  token: string
 }
+
+/** How much of what each terminal printed the host keeps to send again (characters). */
+export const HOST_REPLAY_CHARS = 128 * 1024
+
+/**
+ * The end of a terminal's output, kept to send again: at least the last `max` characters once
+ * there are that many. Pieces gather into flat blocks of a few KB (a string joined piece by piece
+ * holds a link for each piece, and a terminal sends many small ones), and the oldest blocks go
+ * once the rest hold `max`. What is sent again starts at a line (a line cut in the middle would
+ * start in the middle of an escape sequence).
+ */
+export class OutputTail {
+  private blocks: string[] = []
+  private blocksLength = 0
+  private pending: string[] = []
+  private pendingLength = 0
+  private cut = false
+
+  constructor(private readonly max = HOST_REPLAY_CHARS) {}
+
+  add(piece: string): void {
+    this.pending.push(piece)
+    this.pendingLength += piece.length
+    if (this.pendingLength < OUTPUT_BLOCK) return
+    const block = this.pending.join('')
+    this.pending = []
+    this.pendingLength = 0
+    this.blocks.push(block)
+    this.blocksLength += block.length
+    while (this.blocks.length > 1 && this.blocksLength - this.blocks[0]!.length >= this.max) {
+      this.blocksLength -= this.blocks.shift()!.length
+      this.cut = true
+    }
+  }
+
+  text(): string {
+    const all = this.blocks.join('') + this.pending.join('')
+    if (!this.cut) return all
+    const line = all.indexOf('\n')
+    return line < 0 ? '' : all.slice(line + 1)
+  }
+}
+
+/** How large the blocks a terminal's output is kept in grow before they are joined (characters). */
+const OUTPUT_BLOCK = 4096
 
 /**
  * Splits what arrives on the pipe into messages, one per line: `rest` is the start of a line

@@ -4,9 +4,12 @@
 // Started by the app's main process (see src/main/sessionHost.ts), with Electron's own
 // runtime as plain Node. It listens on a pipe only this user can open, answers only a client
 // that gives its token, and runs a terminal for each `spawn` it is asked for, passing on what
-// each prints and when it ends. For now it lives as long as the app: when the app goes (or
-// never comes), or asks it to stop, it ends every terminal it runs, with all they started, and
-// ends.
+// each prints and when it ends, and keeping the end of it to send again.
+//
+// It ends with its client (the app going, or never coming), or when asked to stop, ending every
+// terminal it runs with all they started; unless the client asked it to stay (`keep`): then its
+// terminals run on, and an app started again finds it (HOST_INFO_FILE), comes back and takes them
+// up, drawn again from what they printed lately.
 
 import { spawnSync } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
@@ -15,16 +18,20 @@ import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
+import { readAgentEndedMark } from '@oyakata/core'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
   HOST_PROTOCOL,
   HOST_TOKEN_VAR,
   MAX_LINE,
+  OutputTail,
   messageLine,
   readMessages,
   type FromHost,
   type HostInfo,
+  type HostSpawn,
+  type HostTerminal,
   type ToHost,
 } from '../shared/hostProtocol'
 
@@ -39,9 +46,31 @@ if (!token || !pipe || !dataDir) process.exit(2)
 const FIRST_CLIENT_MS = 15_000
 const HELLO_MS = 5_000
 
+interface Running {
+  p: IPty
+  cols: number
+  rows: number
+  /** The end of what it printed, to send again to a client that takes it up. */
+  kept: OutputTail
+  agent: boolean
+  agentEnded: boolean
+  /** The end of its last output, where the mark that its agent ended may have been cut in two. */
+  markTail: string
+}
+
 const infoFile = join(dataDir, HOST_INFO_FILE)
-const terminals = new Map<string, IPty>()
+const terminals = new Map<string, Running>()
 let client: Socket | null = null
+/**
+ * The terminals the client was told of when it came, running before it did: their output goes to
+ * it once it takes them up (from what they printed lately, so nothing comes twice), and only they
+ * may be ended as not the client's (`keep-only`), never one it started since.
+ */
+let toldOf = new Set<string>()
+let notTakenUp = new Set<string>()
+/** What the client that went asked for (see `keep`), and the end of the wait it set. */
+let keep: { forMs: number | null } | null = null
+let keepTimer: ReturnType<typeof setTimeout> | null = null
 
 function same(a: string, b: string): boolean {
   const x = Buffer.from(a)
@@ -77,7 +106,7 @@ function endTrees(pids: number[]): void {
 
 /** Stops every terminal with all it started, removes the info file if it is still this host's, and ends. */
 function end(code: number): void {
-  endTrees([...terminals.values()].map((p) => p.pid))
+  endTrees([...terminals.values()].map((r) => r.p.pid))
   terminals.clear()
   try {
     const info = JSON.parse(readFileSync(infoFile, 'utf8')) as Partial<HostInfo>
@@ -88,28 +117,60 @@ function end(code: number): void {
   process.exit(code)
 }
 
-function spawnTerminal(id: string, rid: number, spawn: Extract<ToHost, { t: 'spawn' }>['spawn']): void {
+/** With no client, the host stays only while it was asked to and something runs. */
+function endIfAlone(): void {
+  if (!client && (!keep || terminals.size === 0)) end(0)
+}
+
+function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   let p: IPty
+  const cols = Math.max(spawn.cols, 2)
+  const rows = Math.max(spawn.rows, 2)
   try {
-    p = pty.spawn(spawn.file, spawn.args, {
-      name: 'xterm-256color',
-      cols: Math.max(spawn.cols, 2),
-      rows: Math.max(spawn.rows, 2),
-      cwd: spawn.cwd,
-      env: spawn.env,
-    })
+    p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols, rows, cwd: spawn.cwd, env: spawn.env })
   } catch (err) {
     send({ t: 'spawned', rid, ok: false, error: err instanceof Error ? err.message : String(err) })
     return
   }
-  terminals.set(id, p)
+  const r: Running = { p, cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '' }
+  terminals.set(id, r)
   const pid = p.pid
-  p.onData((data) => send({ t: 'data', id, pid, data }))
+  p.onData((data) => {
+    r.kept.add(data)
+    if (r.agent && !r.agentEnded) {
+      const read = readAgentEndedMark(r.markTail, data)
+      r.agentEnded = read.seen
+      r.markTail = read.seen ? '' : read.tail
+    }
+    if (!notTakenUp.has(id)) send({ t: 'data', id, pid, data })
+  })
   p.onExit(({ exitCode }) => {
-    if (terminals.get(id) === p) terminals.delete(id)
+    if (terminals.get(id) === r) terminals.delete(id)
     send({ t: 'exit', id, pid, exitCode })
+    endIfAlone()
   })
   send({ t: 'spawned', rid, ok: true, pid })
+}
+
+/** A client takes a terminal up: what it printed lately, then a repaint of its screen as it is. */
+function attach(id: string, pid: number): void {
+  const r = terminals.get(id)
+  if (!r || r.p.pid !== pid) return
+  notTakenUp.delete(id)
+  send({ t: 'replay', id, pid, data: r.kept.text() })
+  // A size changed and back makes the terminal draw its whole screen again.
+  try {
+    r.p.resize(r.cols, Math.max(r.rows - 1, 2))
+    setTimeout(() => {
+      try {
+        if (terminals.get(id) === r) r.p.resize(r.cols, r.rows)
+      } catch {
+        // It ended meanwhile.
+      }
+    }, 50)
+  } catch {
+    // It ended meanwhile.
+  }
 }
 
 function handle(socket: Socket, raw: unknown): void {
@@ -124,7 +185,14 @@ function handle(socket: Socket, raw: unknown): void {
     client?.destroy()
     client = socket
     clearTimeout(firstClient)
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid })
+    // Each client asks again whether the host is to stay when it goes.
+    keep = null
+    if (keepTimer) clearTimeout(keepTimer)
+    keepTimer = null
+    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded }))
+    toldOf = new Set(terminals.keys())
+    notTakenUp = new Set(terminals.keys())
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running })
     return
   }
   switch (m.t) {
@@ -135,24 +203,43 @@ function handle(socket: Socket, raw: unknown): void {
       else spawnTerminal(m.id, m.rid, m.spawn)
       return
     case 'write':
-      if (typeof m.data === 'string') terminals.get(m.id)?.write(m.data)
+      if (typeof m.data === 'string') terminals.get(m.id)?.p.write(m.data)
       return
-    case 'resize':
+    case 'resize': {
+      const r = terminals.get(m.id)
+      if (!r) return
+      r.cols = Math.max(m.cols, 2)
+      r.rows = Math.max(m.rows, 2)
       try {
-        terminals.get(m.id)?.resize(Math.max(m.cols, 2), Math.max(m.rows, 2))
+        r.p.resize(r.cols, r.rows)
       } catch {
         // It may have ended between the resize and this call.
       }
       return
+    }
     case 'kill': {
-      const p = terminals.get(m.id)
+      const r = terminals.get(m.id)
       // Forgotten at once, so a terminal started again under the same ID is the one asked for.
       terminals.delete(m.id)
       try {
-        p?.kill()
+        r?.p.kill()
       } catch {
         // Ended already.
       }
+      return
+    }
+    case 'attach':
+      if (typeof m.id === 'string' && typeof m.pid === 'number') attach(m.id, m.pid)
+      return
+    case 'keep':
+      keep = { forMs: typeof m.forMs === 'number' && m.forMs > 0 ? m.forMs : null }
+      return
+    case 'keep-only': {
+      if (!Array.isArray(m.ids)) return
+      const wanted = new Set(m.ids.filter((x): x is string => typeof x === 'string'))
+      const gone = [...terminals].filter(([id]) => toldOf.has(id) && !wanted.has(id))
+      for (const [id] of gone) terminals.delete(id)
+      endTrees(gone.map(([, r]) => r.p.pid))
       return
     }
     case 'stop':
@@ -181,8 +268,11 @@ const server = createServer((socket) => {
   socket.on('error', () => socket.destroy())
   socket.on('close', () => {
     clearTimeout(hello)
-    // The app went: so does everything it ran here.
-    if (socket === client) end(0)
+    if (socket !== client) return
+    client = null
+    // The app went. Unless it asked the host to stay, so does everything it ran here.
+    if (keep?.forMs) keepTimer = setTimeout(() => end(0), keep.forMs)
+    endIfAlone()
   })
 })
 
@@ -193,9 +283,10 @@ process.on('uncaughtException', () => end(1))
 server.on('error', () => end(1))
 server.listen(pipe, () => {
   if (process.platform !== 'win32') chmodSync(pipe, 0o600)
-  const info: HostInfo = { pid: process.pid, pipe, protocol: HOST_PROTOCOL }
+  // How to reach it again, token included: in the app's data folder, which only this user can read.
+  const info: HostInfo = { pid: process.pid, pipe, protocol: HOST_PROTOCOL, token }
   const tmp = `${infoFile}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(info), 'utf8')
+  writeFileSync(tmp, JSON.stringify(info), { encoding: 'utf8', mode: 0o600 })
   renameSync(tmp, infoFile)
   process.stdout.write('ready\n')
 })

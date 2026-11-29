@@ -72,6 +72,11 @@ export interface SpawnRequest {
   env?: Record<string, string>
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
   shell?: { file: string; args: string[] }
+  /**
+   * Take up the terminal a session host left running for this session (see `adoptable`) instead of
+   * starting one; the reply is not ok when there is none any more.
+   */
+  adopt?: boolean
 }
 
 /**
@@ -234,6 +239,10 @@ export interface OyakataApi {
   onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
   onApprovalCleared(listener: (id: string, sessionId: string) => void): () => void
   spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>
+  /** Whether a session host left running when the app last went runs this session's terminal still. */
+  adoptable(sessionId: string): Promise<boolean>
+  /** The sessions the app has: a terminal a session host left running for any other ends. */
+  keepOnlySessions(sessionIds: string[]): void
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   kill(sessionId: string): void
