@@ -82,6 +82,33 @@ export async function droppedFiles(files: readonly File[]): Promise<DroppedFile[
   return list.filter((f): f is DroppedFile => f !== null)
 }
 
+/** The pieces of the page watching each folder (the file list, open files): the main process watches it once for them all. */
+const watching = new Map<string, Set<() => void>>()
+let hearing: (() => void) | null = null
+
+/**
+ * Calls `changed` when something in a session's folder changes, until the function returned is
+ * called. The folder is watched while anything on the page asks for it.
+ */
+export function watchFolder(folder: string, changed: () => void): () => void {
+  hearing ??= window.oyakata.onFolderChanged((f) => {
+    for (const l of watching.get(f) ?? []) l()
+  })
+  let listeners = watching.get(folder)
+  if (!listeners) {
+    listeners = new Set()
+    watching.set(folder, listeners)
+    void window.oyakata.watchFolder(folder)
+  }
+  listeners.add(changed)
+  return () => {
+    const now = watching.get(folder)
+    if (!now?.delete(changed) || now.size) return
+    watching.delete(folder)
+    window.oyakata.unwatchFolder(folder)
+  }
+}
+
 /** Shows a file the chat or a terminal names in its folder, or opens it in VS Code. Resolves to why it could not, or ''. */
 export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor'): Promise<string> {
   return window.oyakata.openFile(path, cwd, how)

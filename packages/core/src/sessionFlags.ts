@@ -62,6 +62,30 @@ export function unreadCount(state: AppState): number {
   return state.sessions.filter((s) => s.unread && !s.archived && !s.draft).length
 }
 
+/** Which sessions are unread, and when each was last active, as the app keeps them apart from the state. */
+export interface AttentionMarks {
+  unread: readonly string[]
+  lastActive: Readonly<Record<string, number>>
+}
+
+/**
+ * The state with the marks as kept apart from it: each session unread only if they say so (and
+ * never one put away), and last active when they say (one they say nothing of keeps its own).
+ * The same state when nothing changes.
+ */
+export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppState {
+  const unread = new Set(marks.unread)
+  let changed = false
+  const sessions = state.sessions.map((s) => {
+    let next = withFlag(s, 'unread', unread.has(s.id) && !s.archived)
+    const at = marks.lastActive[s.id]
+    if (typeof at === 'number' && Number.isFinite(at) && at !== next.lastActiveAt) next = { ...next, lastActiveAt: at }
+    if (next !== s) changed = true
+    return next
+  })
+  return changed ? { ...state, sessions } : state
+}
+
 /** Why a status change calls for the user: an agent finished its turn, or it needs them. */
 export type Attention = 'finished' | 'needs-you'
 

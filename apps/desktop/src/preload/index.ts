@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AgentInfo, ApprovalRequest, AskRequest, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
+import type { AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -49,8 +49,13 @@ const api: OyakataApi = {
   setLanguage: (language) => ipcRenderer.send('language:set', language),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
-  setWorkingSessions: (ids) => ipcRenderer.send('working:set', ids),
-  setAgentsWorking: (ids) => ipcRenderer.send('awake:working', ids),
+  setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
+  setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
+  onAttention: (listener) => {
+    const handler = (_e: IpcRendererEvent, marks: AttentionMarks) => listener(marks)
+    ipcRenderer.on('attention:changed', handler)
+    return () => ipcRenderer.removeListener('attention:changed', handler)
+  },
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file)
@@ -73,6 +78,8 @@ const api: OyakataApi = {
   branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  writeTextFile: (path, text, mtimeMs, bom) => ipcRenderer.invoke('files:write', path, text, mtimeMs, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
   unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
   onFolderChanged: (listener) => {

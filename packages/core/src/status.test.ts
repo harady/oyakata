@@ -27,6 +27,24 @@ test('a normal Claude Code turn goes running → working → waiting', () => {
   assert.equal(run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('PreToolUse'), hook('Stop')]), 'waiting')
 })
 
+test('a turn that ends with work going on in the background is working in the background, until the agent carries on', () => {
+  const ended = run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('Stop')])
+  const pending: StatusEvent = { kind: 'background', pending: true }
+  const done: StatusEvent = { kind: 'background', pending: false }
+  assert.equal(nextStatus(ended, pending), 'background')
+  // Waiting at its input box all the while, it is still working in the background.
+  assert.equal(run([pending, hook('Notification', { notificationType: 'idle_prompt' })], ended), 'background')
+  assert.equal(run([pending, { kind: 'user-interrupt' }], ended), 'background')
+  // The work ended: the agent is told, and carries on by itself until its turn ends.
+  assert.equal(run([pending, done], ended), 'working')
+  assert.equal(run([pending, done, hook('Stop')], ended), 'waiting')
+  // A prompt meanwhile starts a turn as ever.
+  assert.equal(run([pending, hook('UserPromptSubmit')], ended), 'working')
+  // Only a turn that ended goes to the background; nothing else is moved.
+  for (const s of ['running', 'working', 'needs-approval', 'quiet'] as const) assert.equal(nextStatus(s, pending), s)
+  assert.equal(nextStatus('waiting', done), 'waiting')
+})
+
 test('a background subagent’s tool calls leave the finished turn done; what it asks still counts', () => {
   // As Claude Code 2.1 sends them: the turn ends, then the subagent goes on with its tools.
   const done = run([{ kind: 'spawned' }, hook('UserPromptSubmit'), hook('SubagentStart', { agentId: 'a1' }), hook('Stop')])

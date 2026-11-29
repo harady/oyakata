@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -182,6 +182,10 @@ export interface OyakataApi {
   watchFolder(folder: string): Promise<boolean>
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
+  /** A file of a session's folder as text to edit (see TextFile). */
+  readTextFile(path: string): Promise<TextFile>
+  /** Saves it, only when it is as it was read (`mtimeMs`; null overwrites all the same). */
+  writeTextFile(path: string, text: string, mtimeMs: number | null, bom: boolean): Promise<SavedFile>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
@@ -224,10 +228,12 @@ export interface OyakataApi {
   copyText(text: string): void
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
-  /** Records the sessions in the middle of a turn now (written at once, so it outlives a crash). */
-  setWorkingSessions(sessionIds: string[]): void
-  /** The sessions whose agent is working now (not waiting for an answer), for keeping the computer awake. */
-  setAgentsWorking(sessionIds: string[]): void
+  /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
+  setShownSessions(sessionIds: string[]): void
+  /** Marks a session unread or read; the main process keeps the mark. */
+  setUnread(sessionId: string, on: boolean): void
+  /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
+  onAttention(listener: (marks: AttentionMarks) => void): () => void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */

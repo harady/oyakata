@@ -187,7 +187,7 @@ export function LaunchOptionFields(props: {
 }
 
 /** Statuses in which the agent process is running, so a change needs a restart. */
-const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'quiet']
+const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
 /** Statuses in which a restart would cut the agent off in the middle of something. */
 const BUSY: readonly SessionStatus[] = ['working', 'needs-approval']
 

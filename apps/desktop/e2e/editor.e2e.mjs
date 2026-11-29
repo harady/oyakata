@@ -1,0 +1,163 @@
+// End-to-end check of a file opened in a pane's tab from the right sidebar: read, edited and
+// saved by itself, a file only looked at giving its place to the next, and a file changed on disk
+// while it is open: taken when nothing was typed, asked about when something was.
+//
+//   pnpm build && node e2e/editor.e2e.mjs
+//
+// Runs hidden like the other checks. The session is a plain shell, so no agent is started.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repoDir = resolve(appDir, '../..')
+const shotsDir = join(repoDir, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+const work = join(userData, 'work')
+mkdirSync(join(work, 'src'), { recursive: true })
+const main = join(work, 'src', 'main.ts')
+const notes = join(work, 'notes.md')
+const other = join(work, 'other.txt')
+writeFileSync(main, 'export const a = 1\n')
+writeFileSync(notes, '# Notes\n\nFirst line.\n')
+writeFileSync(other, 'other\n')
+writeFileSync(join(work, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0, 5]))
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [{ id: 's_work', vendor: 'shell', cwd: work, title: 'Work', createdAt: 1 }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_work' } }],
+    activeWorkbenchId: 'wb',
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (page, fn, timeout = 10000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(150)) if (await fn().catch(() => false)) return true
+  return false
+}
+const disk = (path) => readFileSync(path, 'utf8')
+
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const page = await app.firstWindow()
+const consoleLines = []
+page.on('console', (m) => consoleLines.push(m.text()))
+page.on('pageerror', (e) => console.log('pageerror', e.message, (e.stack ?? '').split('\n').slice(0, 6).join(' | ')))
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  await page.waitForSelector('.pane .xterm')
+  await page.locator('.pane').click({ position: { x: 40, y: 80 } })
+  await page.keyboard.press('Control+Shift+L')
+  const side = page.locator('.right-side')
+  await side.waitFor()
+  const row = (path) => side.locator(`.file-row[data-path="${path}"]`)
+  await row('notes.md').waitFor()
+
+  const fileTabs = page.locator('.pane .tab.file-tab')
+  // The editor draws spaces as no-break spaces.
+  const editorText = async () => (await page.locator('.pane .file-editor .view-lines').innerText()).replace(/ /g, ' ')
+  // Opened by one press: a tab, in the editor, only looked at.
+  await row('notes.md').click()
+  check('a file pressed in the list opens as a tab of the pane in use', await until(page, async () => (await fileTabs.count()) === 1 && (await fileTabs.first().locator('.tab-title').textContent()) === 'notes.md'))
+  check('in the editor, with its text', await until(page, async () => (await editorText()).includes('First line.')), await editorText().catch(() => ''))
+  check('only looked at: its name slanted', (await fileTabs.first().getAttribute('class')).includes('preview'))
+  check('the sidebar stays on the session’s folder', (await side.locator('.right-side-folder').textContent()) === 'work')
+  check('the session’s tab stays beside it', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
+  await shot('editor-1-open.png')
+
+  // The next one takes its place; a double press keeps one.
+  await row('other.txt').click()
+  check('the next file pressed takes the place of one only looked at', await until(page, async () => (await fileTabs.count()) === 1 && (await fileTabs.first().locator('.tab-title').textContent()) === 'other.txt'))
+  await row('notes.md').dblclick()
+  check('a double press keeps it open', await until(page, async () => (await fileTabs.count()) === 1 && !(await fileTabs.first().getAttribute('class')).includes('preview') && (await fileTabs.first().locator('.tab-title').textContent()) === 'notes.md'))
+  await row('other.txt').click()
+  check('then the next opens beside it', await until(page, async () => (await fileTabs.count()) === 2))
+
+  // Edited: kept open, and saved by itself a moment after typing stops.
+  await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
+  await until(page, async () => (await editorText()).includes('First line.'))
+  await page.locator('.pane .file-editor .view-lines').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('Typed here.')
+  check('saved by itself a moment after typing stops', await until(page, async () => disk(notes).includes('Typed here.'), 5000), JSON.stringify(disk(notes)))
+  check('the rest of the file is as it was', disk(notes).startsWith('# Notes\n\nFirst line.\n'))
+  // Ctrl+S saves at once.
+  await page.keyboard.type(' More.')
+  await page.keyboard.press('Control+S')
+  check('Ctrl+S saves at once', await until(page, async () => disk(notes).includes('Typed here. More.'), 800))
+
+  // Changed on disk with nothing typed since: taken.
+  writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
+  check('a file changed on disk, with nothing typed, is read again', await until(page, async () => (await editorText()).includes('Written by the agent.'), 8000), await editorText().catch(() => ''))
+
+  // Changed on disk while something was typed: nothing is overwritten; a bar asks.
+  await page.locator('.pane .file-editor .view-lines').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('Mine.')
+  writeFileSync(notes, '# Notes\n\nThe agent again.\n')
+  const bar = page.locator('.pane .file-editor-bar')
+  check('changed on disk while typing: a bar asks, and nothing is overwritten', await until(page, async () => (await bar.count()) === 1, 8000) && disk(notes).includes('The agent again.') && !disk(notes).includes('Mine.'))
+  check('the edits are still in the editor', (await editorText()).includes('Mine.'))
+  await shot('editor-2-changed-on-disk.png')
+  await bar.getByRole('button', { name: 'Keep my edits (overwrite)' }).click()
+  check('keeping the edits writes them over the file', await until(page, async () => disk(notes).includes('Mine.') && (await bar.count()) === 0, 5000), JSON.stringify(disk(notes)))
+  // And taking the disk's: the other way.
+  await page.locator('.pane .file-editor .view-lines').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' Again.')
+  writeFileSync(notes, '# Notes\n\nThe agent once more.\n')
+  await until(page, async () => (await bar.count()) === 1, 8000)
+  await bar.getByRole('button', { name: 'Take the file on disk' }).click()
+  check('taking the file on disk shows it, and drops the edits', await until(page, async () => (await editorText()).includes('The agent once more.') && !(await editorText()).includes('Again.') && (await bar.count()) === 0))
+  check('and leaves the file as the agent wrote it', disk(notes) === '# Notes\n\nThe agent once more.\n', JSON.stringify(disk(notes)))
+
+  // Not text: said so, not shown.
+  await row('blob.bin').click()
+  check('a file that is not text says so', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not text.')))
+
+  // Kept over a restart; closed by its ×.
+  await page.reload()
+  await page.waitForSelector('.pane')
+  check('the files open stay open over a restart', await until(page, async () => (await fileTabs.count()) >= 2))
+  const notesTab = page.locator('.pane .tab.file-tab', { hasText: 'notes.md' })
+  await notesTab.locator('.tab-x').click({ force: true })
+  check('× closes a file’s tab', await until(page, async () => (await notesTab.count()) === 0))
+  check('the session’s tab is still there', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
+
+  // Only a session's files are read or written.
+  const outside = join(userData, 'outside.txt')
+  writeFileSync(outside, 'secret\n')
+  const read = await page.evaluate((p) => window.oyakata.readTextFile(p), outside)
+  check('a file outside the session’s folders is not read', 'error' in read && read.error === 'unreadable', JSON.stringify(read))
+  const wrote = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'x', null, false), outside)
+  check('nor written', 'error' in wrote && disk(outside) === 'secret\n', JSON.stringify(wrote))
+  check('the editor’s helper started as a worker (not on the page)', !consoleLines.some((l) => /Could not create web worker/i.test(l)), consoleLines.filter((l) => /worker/i.test(l)).join(' | '))
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
