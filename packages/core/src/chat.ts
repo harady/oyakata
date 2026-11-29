@@ -60,6 +60,8 @@ export interface ChatNotice {
   text: string
   /** Set when the agent answers it, as a turn of its own: a background task's report, a scheduled run. */
   startsTurn?: true
+  /** When it was recorded (ms since 1970), for an interruption: to tell the app's own from the user's. */
+  at?: number
 }
 /**
  * What a command the agent runs itself printed, such as "/rename": not the agent's
@@ -334,12 +336,10 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       const results = Array.isArray(content) ? userBlocks(uuid, content as Block[]).filter((e) => e.kind === 'tool-result') : []
       return [{ kind: 'notice', id: uuid, text, startsTurn: true }, ...results]
     }
-    if (typeof content === 'string') {
-      const e = userText(uuid, content)
-      return e ? [e] : []
-    }
-    if (!Array.isArray(content)) return []
-    return userBlocks(uuid, content as Block[])
+    const entries = typeof content === 'string' ? [userText(uuid, content)].filter((e) => e !== null) : Array.isArray(content) ? userBlocks(uuid, content as Block[]) : []
+    // An interruption keeps its time, so the app can tell one it caused (Send now) from the user's.
+    const at = Date.parse(str(entry.timestamp))
+    return Number.isNaN(at) ? entries : entries.map((e) => (e.kind === 'notice' && e.text === 'Interrupted' ? { ...e, at } : e))
   }
 
   if (!Array.isArray(content)) return []
@@ -385,6 +385,39 @@ export function parseTodos(input: unknown): ChatTodo[] | undefined {
 /** A task list in a few words, for its tool row: "2 of 5 done". */
 export function todoSummary(todos: readonly ChatTodo[]): string {
   return `${todos.filter((t) => t.status === 'completed').length} of ${todos.length} done`
+}
+
+/**
+ * How soon after the app pressed Esc to steer the agent records the interruption (it does
+ * so at once; the margin is for a busy computer), and how early it may seem to (clocks).
+ */
+const STEER_RECORDED_WITHIN_MS = 3_000
+const STEER_CLOCK_SLACK_MS = 1_000
+
+/**
+ * Send now steers a message in by pressing Esc in the agent, which records the turn as
+ * interrupted. Given the times the app did so, the interruptions it caused (recorded
+ * shortly after one of those times), which are not shown, and the messages each brought
+ * in (the user's next message), which are shown as sent now. An interruption the user
+ * caused, with Esc of their own, is neither.
+ */
+export function steeredIn(items: readonly ChatItem[], steeredAt: readonly number[]): { interruptions: Set<string>; messages: Set<string> } {
+  const interruptions = new Set<string>()
+  const messages = new Set<string>()
+  if (!steeredAt.length) return { interruptions, messages }
+  // Each Esc the app pressed accounts for one interruption: the first recorded after it.
+  const unmatched = [...steeredAt].sort((a, b) => a - b)
+  items.forEach((item, i) => {
+    if (item.kind !== 'notice' || item.text !== 'Interrupted' || item.at === undefined) return
+    const at = item.at
+    const which = unmatched.findIndex((s) => at >= s - STEER_CLOCK_SLACK_MS && at <= s + STEER_RECORDED_WITHIN_MS)
+    if (which < 0) return
+    unmatched.splice(which, 1)
+    interruptions.add(item.id)
+    const next = items.slice(i + 1).find((n) => n.kind === 'user' || n.kind === 'text')
+    if (next?.kind === 'user') messages.add(next.id)
+  })
+  return { interruptions, messages }
 }
 
 /** The agent's latest task list in the conversation, or null when it has none. */

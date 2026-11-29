@@ -96,6 +96,10 @@ process.stdin.setEncoding('utf8')
 let busyTimer = null
 function endBusy(how) {
   clearTimeout(busyTimer)
+  // Esc stops the turn, which Claude Code records as interrupted, with the time.
+  if (how === 'Steered in') {
+    appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'i' + ++n, timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }) + '\\n')
+  }
   for (const q of held) {
     const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
     appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, isSidechain: false, attachment }) + '\\n')
@@ -412,6 +416,12 @@ try {
   const steered = await chat.getByText(/^Steered in: /).waitFor({ timeout: 6_000 }).then(() => true, () => false)
   const steeredText = steered ? await chat.getByText(/^Steered in: /).last().innerText() : ''
   check('Send now stops the step, and the agent takes the message at once', steeredText === 'Steered in: Change of plan', steeredText)
+  // The interruption Send now caused is not shown: the message shows as sent now instead.
+  const interruptions = () => chat.locator('.chat-notice', { hasText: 'Interrupted' }).count()
+  check('Send now’s interruption is not shown', (await interruptions()) === 0, String(await interruptions()))
+  const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
+  check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
+  await shot('chat-26-sent-now.png')
 
   // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
   await box.fill('busy')
@@ -423,6 +433,7 @@ try {
     .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
     .then(() => true, () => false)
   check('Esc in the chat stops the agent while it works', stopped)
+  check('the user’s own Esc still shows as an interruption', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')

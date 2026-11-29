@@ -263,6 +263,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{n} lines': '{n} 行',
   Queued: '順番待ち',
   'Sending…': '送信中…',
+  'Sent now': '今すぐ送った',
   'Drop to attach': 'ここに落とすと添付します',
   'Attached files': '添付したファイル',
   'Remove {name}': '{name} を外す',

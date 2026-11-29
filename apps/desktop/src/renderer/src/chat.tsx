@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -30,6 +30,7 @@ import {
   type ChatToolRun,
   type ToolKind,
   reduceChat,
+  steeredIn,
   unshownMessages,
   vendorById,
   type ApprovalRequest,
@@ -45,6 +46,7 @@ import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
 import { openFile } from './files'
+import { recordSteer, useSteerTimes } from './steers'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 
@@ -200,6 +202,9 @@ function ToolRow(props: { tool: ChatTool }) {
 
 /** The session's folder, so the chat can show and open the files it names. */
 const ChatFolder = createContext('')
+
+/** The user's messages Send now brought into a turn, marked as such. */
+const SentNow = createContext<ReadonlySet<string>>(new Set())
 
 /** A path as short as it can be: from the session's folder when it is inside it. */
 function shortPath(path: string, folder: string): string {
@@ -374,10 +379,12 @@ function PastedText(props: { text: string }) {
 
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
+  const sentNow = useContext(SentNow)
   switch (item.kind) {
     case 'user':
       return (
-        <div className="chat-user">
+        <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`}>
+          {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
           {item.images.length > 0 && (
             <div className="chat-images">
               {item.images.map((src, i) => (
@@ -559,6 +566,11 @@ const STEER_AFTER_MS = 1500
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
   const { items, loaded } = useConversation(session)
+  // Interruptions the app caused with Send now are not shown; the messages they brought in
+  // are marked as sent now. The user's own Esc still shows as an interruption.
+  const steerTimes = useSteerTimes(session.id)
+  const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
+  const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
   const listRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -609,6 +621,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   return (
     <ChatFolder.Provider value={session.cwd}>
+    <SentNow.Provider value={steered.messages}>
     <div
       ref={chatRef}
       className={`chat${dropping ? ' dropping' : ''}`}
@@ -629,7 +642,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         {items.length === 0 ? (
           <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
-          foldFinishedTurns(groupToolRuns(items), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
+          foldFinishedTurns(groupToolRuns(shownItems), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
       </div>
       <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
@@ -654,6 +667,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         addQuote={addQuote}
       />
     </div>
+    </SentNow.Provider>
     </ChatFolder.Provider>
   )
 }
@@ -789,9 +803,14 @@ function Composer(props: {
   // step with nothing to take in, and the message would wait for the turn after all. Steering
   // waits until a fresh message has had time to arrive.
   const steer = () => {
+    // The time is noted, so the interruption this causes shows as the message sent now.
+    const press = () => {
+      recordSteer(session.id)
+      terminals.sendEscape(session.id)
+    }
     const wait = lastSentAt.current + STEER_AFTER_MS - Date.now()
-    if (wait > 0) setTimeout(() => terminals.sendEscape(session.id), wait)
-    else terminals.sendEscape(session.id)
+    if (wait > 0) setTimeout(press, wait)
+    else press()
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
