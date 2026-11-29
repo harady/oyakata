@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -174,6 +174,14 @@ export interface OyakataApi {
   missingFolders(folders: string[]): Promise<string[]>
   /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
   branchChanges(folder: string): Promise<BranchChanges>
+  /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
+  folderEntries(folder: string, sub: string): Promise<FolderListing | null>
+  /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
+  folderStatus(folder: string): Promise<{ out: string; under: string } | null>
+  /** Tells onFolderChanged when something in a session's folder changes, until unwatchFolder. False when it cannot be watched. */
+  watchFolder(folder: string): Promise<boolean>
+  unwatchFolder(folder: string): void
+  onFolderChanged(listener: (folder: string) => void): () => void
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
@@ -230,12 +238,13 @@ export interface OyakataApi {
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
   /** Follows a Claude Code or Codex conversation file. */
-  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string): Promise<boolean>
+  /** `from`: where an earlier reading of it stopped (onChatEntries' `at`), to read only what came after. */
+  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string, from?: number): Promise<boolean>
   unwatchChat(sessionId: string): void
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
-  /** New chat entries; `reset` means start over with these (the first read, or the file was replaced). */
-  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean) => void): () => void
+  /** New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file. */
+  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */
   pendingApprovals(): Promise<ApprovalRequest[]>
   /** Answers a permission prompt from the chat. False when it was already answered elsewhere. */
