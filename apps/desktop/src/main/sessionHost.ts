@@ -30,6 +30,7 @@ import type { AgentEvent } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
+import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -54,6 +55,15 @@ export interface Terminal {
   kill(): void
   onData(listener: (data: string) => void): void
   onExit(listener: (e: { exitCode: number }) => void): void
+  /** Its session's status as it changes (see statusTracker.ts), the current one first. */
+  onStatus(listener: (status: TrackedStatus) => void): void
+  /**
+   * What an agent reported for this session that its status may not have had yet: one that came
+   * to the app's own endpoint, or a shared hook the app matched to the session.
+   */
+  statusHook(event: AgentEvent): void
+  /** A permission prompt was answered from the app. */
+  approvalAnswered(): void
 }
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
@@ -88,16 +98,33 @@ class Listeners<T> {
   }
 }
 
-/** A terminal the host runs. */
+/** A terminal the host runs. Its status is kept by the host, and told here as it changes. */
 class HostedTerminal implements Terminal {
   readonly data = new Listeners<string>()
   readonly exit = new Listeners<{ exitCode: number }>()
+  private readonly statuses = new Listeners<TrackedStatus>()
   ended = false
   constructor(
     private readonly host: HostConnection,
     readonly id: string,
     readonly pid: number,
+    private status: TrackedStatus | null = null,
   ) {}
+  onStatus(listener: (status: TrackedStatus) => void): void {
+    this.statuses.add(listener)
+    if (this.status) listener(this.status)
+  }
+  setStatus(status: TrackedStatus): void {
+    this.status = status
+    this.statuses.emit(status)
+  }
+  statusHook(event: AgentEvent): void {
+    // One naming its session reached the host first, which took it.
+    if (!this.ended && !event.sessionId) this.host.send({ t: 'status-hook', id: this.id, event })
+  }
+  approvalAnswered(): void {
+    if (!this.ended) this.host.send({ t: 'approval-answered', id: this.id })
+  }
   write(data: string): void {
     if (!this.ended) this.host.send({ t: 'write', id: this.id, data })
   }
@@ -116,6 +143,8 @@ class HostedTerminal implements Terminal {
   end(exitCode: number): void {
     if (this.ended) return
     this.ended = true
+    // Ended with the host, which can no longer say so.
+    if (this.status?.status !== 'exited') this.setStatus({ status: 'exited', source: this.status?.source ?? 'none' })
     this.exit.emit({ exitCode })
   }
 }
@@ -227,7 +256,7 @@ class HostConnection {
     const t = this.found.get(id)
     if (!t || this.closed) return null
     this.found.delete(id)
-    const terminal = new HostedTerminal(this, id, t.pid)
+    const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source } : null)
     this.running.set(`${id}\n${t.pid}`, terminal)
     // Asked once its listeners are on (the reply comes back no sooner than the next turn).
     queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
@@ -263,6 +292,9 @@ class HostConnection {
         terminal?.end(m.exitCode)
         return
       }
+      case 'status':
+        if (typeof m.status === 'string' && typeof m.source === 'string') this.running.get(`${m.id}\n${m.pid}`)?.setStatus({ status: m.status, source: m.source })
+        return
       case 'hook-event':
         if (m.event && typeof m.event === 'object') hookHandlers?.event(m.event)
         return
@@ -343,13 +375,31 @@ class HostConnection {
 /** A terminal run in this process, when the host cannot be. */
 function inProcess(spawn: HostSpawn): Terminal {
   const p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  // Its status is kept here, as the host would keep it.
+  const statuses = new Listeners<TrackedStatus>()
+  const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
+  p.onData(() => tracker.output())
+  p.onExit(() => {
+    tracker.exited()
+    tracker.dispose()
+  })
+  tracker.started()
   return {
     pid: p.pid,
-    write: (data) => p.write(data),
+    write: (data) => {
+      p.write(data)
+      tracker.input(data)
+    },
     resize: (cols, rows) => p.resize(cols, rows),
     kill: () => p.kill(),
     onData: (listener) => void p.onData(listener),
     onExit: (listener) => void p.onExit(({ exitCode }) => listener({ exitCode })),
+    onStatus: (listener) => {
+      statuses.add(listener)
+      listener(tracker.current())
+    },
+    statusHook: (event) => tracker.hook(event),
+    approvalAnswered: () => tracker.approvalAnswered(),
   }
 }
 

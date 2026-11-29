@@ -93,6 +93,7 @@ import {
   type Terminal,
 } from './sessionHost'
 import { shippedRuntime } from './hostFiles'
+import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
@@ -102,6 +103,8 @@ const stops = new Map<string, number>()
 let oldSettingsCleared: Promise<void> = Promise.resolve()
 /** Where each running session's status comes from, for a renderer that reconnects. */
 const statusSources = new Map<string, StatusSource>()
+/** Each running session's status, as where its process runs keeps it (see statusTracker.ts). */
+const statuses = new Map<string, TrackedStatus>()
 /** The folder each session was started in (for `oyakata ask`, which asks only there). */
 const sessionFolders = new Map<string, string>()
 let mainWindow: BrowserWindow | null = null
@@ -772,7 +775,12 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
-    if (ptys.has(req.sessionId)) return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
+    if (ptys.has(req.sessionId)) {
+      // A page loaded again: its status too, as the page no longer has it.
+      const status = statuses.get(req.sessionId)
+      if (status) send('agent:status', req.sessionId, status.status, status.source)
+      return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
+    }
     // Asked again while it starts: the same start.
     const pending = starting.get(req.sessionId)
     if (pending) return pending
@@ -781,6 +789,16 @@ function registerIpc(): void {
     return started
   })
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? adoptable(sessionId) : false))
+  // For a session's status: a shared hook the page matched to the session (Grok Build's names
+  // none), and a permission prompt answered from the page.
+  ipcMain.on('agent:status-hook', (_e, sessionId: unknown, event: unknown) => {
+    const e = event as Partial<AgentEvent> | null
+    if (typeof sessionId !== 'string' || !e || typeof e !== 'object' || typeof e.name !== 'string') return
+    ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
+  })
+  ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
+    if (typeof sessionId === 'string') ptys.get(sessionId)?.approvalAnswered()
+  })
   ipcMain.handle('host:other-code', () => sessionHostOfOtherCode())
   ipcMain.handle('host:renew', () => renewSessionHost())
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
@@ -827,6 +845,7 @@ function registerIpc(): void {
         cwd,
         // The user's own variables for this agent, under the app's (its command, the terminal's).
         env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        statusSource,
       })
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -866,11 +885,17 @@ function registerIpc(): void {
         }
         send('pty:data', req.sessionId, data)
       })
+      p.onStatus((status) => {
+        if (ptys.get(req.sessionId) !== p) return
+        statuses.set(req.sessionId, status)
+        send('agent:status', req.sessionId, status.status, status.source)
+      })
       p.onExit(({ exitCode }) => {
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
         statusSources.delete(req.sessionId)
+        statuses.delete(req.sessionId)
         endedAgents.delete(req.sessionId)
         markTails.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
@@ -1242,6 +1267,7 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
+      if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
       }
