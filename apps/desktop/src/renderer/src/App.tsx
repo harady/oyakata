@@ -239,7 +239,7 @@ export function App() {
   // remove`), a folder moved or renamed, a drive not connected. Looked for at the start,
   // whenever the window comes back to the front, and every few seconds.
   const [goneFolders, setGoneFolders] = useState<ReadonlySet<string>>(new Set())
-  const folderPaths = state ? [...new Set(state.sessions.flatMap((s) => (s.draft ? [] : [sessionFolder(s)])))].sort().join('\n') : ''
+  const folderPaths = state ? [...new Set(state.sessions.flatMap((s) => (s.draft || s.archived ? [] : [sessionFolder(s)])))].sort().join('\n') : ''
   useEffect(() => {
     const paths = folderPaths ? folderPaths.split('\n') : []
     let live = true
@@ -277,7 +277,7 @@ export function App() {
     wasGone.current = goneFolders
     if (!state) return
     for (const s of state.sessions) {
-      if (!s.draft && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id)) terminals.restart(s)
+      if (!s.draft && !s.archived && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id)) terminals.restart(s)
     }
     // Only when the folders found missing change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1729,7 +1729,7 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <h3>{t('This session’s folder is not there')}</h3>
       <p>{t('{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.', { path: props.session.cwd })}</p>
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
-      {resumes && <p>{t('Its conversation then goes on from where it was. If the agent cannot find it, it starts a new one.')}</p>}
+      {resumes && <p>{t('Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in the pane header starts a new one.')}</p>}
       <div className="pane-gone-actions">
         <button className="mini" onClick={props.onChoose}>
           {t('Choose the folder…')}

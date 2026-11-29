@@ -381,6 +381,7 @@ function ensure(session: Session): Entry {
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
+  startedIn.set(session.id, session.cwd)
   apply(session.id, { kind: 'spawned' })
   // A new process: what it says about itself starts over.
   if (infos.has(session.id)) setInfo(session.id, undefined)
@@ -421,6 +422,8 @@ async function start(session: Session, e: Entry): Promise<void> {
 
 /** Sessions whose start was refused because their folder was not there. */
 const refusedForFolder = new Set<string>()
+/** The folder each session was last started in: it may have been moved since its terminal was made. */
+const startedIn = new Map<string, string>()
 
 /**
  * Whether a session's start was refused because its folder was not there, so it should start
@@ -696,6 +699,9 @@ export function dispose(sessionId: string): void {
   const e = entries.get(sessionId)
   window.oyakata.kill(sessionId)
   forgetWorking(sessionId)
+  // Gone (removed, archived): it does not start by itself when its folder comes back.
+  refusedForFolder.delete(sessionId)
+  startedIn.delete(sessionId)
   if (!e) return
   clearQuietTimer(e)
   if (e.screenTimer) clearTimeout(e.screenTimer)
@@ -898,10 +904,12 @@ function providePathLinks(term: Terminal, session: Session, host: HTMLElement, y
   const { text, cells } = lineCells(line, term.cols)
   const found = findPathsInLine(text)
   if (!found.length) return done(undefined)
-  void Promise.all(found.map((f) => fileExists(f.path, session.cwd))).then((there) => {
+  // The folder it runs in now: a session moved to another folder keeps its terminal.
+  const cwd = startedIn.get(session.id) ?? session.cwd
+  void Promise.all(found.map((f) => fileExists(f.path, cwd))).then((there) => {
     const links = found.flatMap((f, i): ILink[] => {
       if (!there[i]) return []
-      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd: session.cwd }
+      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd }
       return [
         {
           range: { start: { x: (cells[f.start] ?? 0) + 1, y }, end: { x: cells[f.end - 1] !== undefined ? cells[f.end - 1]! + 1 : term.cols, y } },

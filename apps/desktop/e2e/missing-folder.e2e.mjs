@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,6 +25,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const comesBack = join(userData, 'comes-back')
 const movedAway = join(userData, 'moved-away')
 const movedTo = join(userData, 'moved-to')
+const archivedIn = join(userData, 'archived-in')
 mkdirSync(movedTo)
 const now = Date.now()
 writeFileSync(
@@ -34,6 +35,8 @@ writeFileSync(
     sessions: [
       { id: 's_back', vendor: 'shell', cwd: comesBack, title: 'Back', createdAt: now - 2000 },
       { id: 's_moved', vendor: 'shell', cwd: movedAway, title: 'Moved', createdAt: now - 1000 },
+      // Archived, with its folder not there either: it must not start when the folder comes back.
+      { id: 's_arch', vendor: 'shell', cwd: archivedIn, title: 'Archived', createdAt: now - 3000, archived: true },
     ],
     workbenches: [
       { id: 'wb_a', name: 'A', layout: { kind: 'pane', id: 'p_1', sessionId: 's_back' } },
@@ -88,6 +91,28 @@ try {
   mkdirSync(comesBack)
   const started = await until(async () => (await gone.count()) === 0 && (await terminalText(page)).includes('comes-back'), 30_000)
   check('when the folder is back, the session starts there by itself', started, (await terminalText(page)).slice(0, 200))
+
+  // An archived session does not start when its folder comes back. A shell running in a folder
+  // holds it, so the folder can be renamed only if nothing started there.
+  mkdirSync(archivedIn)
+  await page.waitForTimeout(8000)
+  let held = false
+  try {
+    renameSync(archivedIn, `${archivedIn}-renamed`)
+    renameSync(`${archivedIn}-renamed`, archivedIn)
+  } catch {
+    held = true
+  }
+  check('an archived session does not start when its folder comes back', !held)
+  // (The check can tell: the folder of the session that did start cannot be renamed.)
+  let running = false
+  try {
+    renameSync(comesBack, `${comesBack}-renamed`)
+    renameSync(`${comesBack}-renamed`, comesBack)
+  } catch {
+    running = true
+  }
+  check('(a folder a started session runs in cannot be renamed, so the check above means something)', running)
 
   // A folder that moved: choosing where it is now moves the session there, and starts it.
   await app.evaluate(({ dialog }, folder) => {
