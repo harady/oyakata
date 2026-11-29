@@ -1,0 +1,172 @@
+// The sidebar at the window's right: the files and the changes of the folder of the pane in use.
+// Opened and closed from the top bar; closed, nothing of it shows and nothing of it runs. Whether
+// it is open, its tab and its width are view preferences of this window, like the left sidebar's.
+
+import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
+import { ChangesView } from './changes'
+import { FileTree } from './fileTree'
+import { t } from './i18n'
+import * as terminals from './terminalPool'
+
+export type SideTab = 'files' | 'changes'
+
+const KEY = 'oyakata.rightSidebar'
+const WIDTH_DEFAULT = 300
+const WIDTH_MIN = 200
+const WIDTH_MAX = 640
+
+interface Side {
+  open: boolean
+  tab: SideTab
+  width: number
+}
+
+function load(): Side {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Side>
+    return {
+      open: raw.open === true,
+      tab: raw.tab === 'changes' ? 'changes' : 'files',
+      width: typeof raw.width === 'number' && raw.width > 0 ? raw.width : WIDTH_DEFAULT,
+    }
+  } catch {
+    return { open: false, tab: 'files', width: WIDTH_DEFAULT }
+  }
+}
+
+let side = load()
+const listeners = new Set<() => void>()
+
+function set(next: Partial<Side>, keep = true): void {
+  side = { ...side, ...next }
+  for (const l of listeners) l()
+  if (!keep) return
+  try {
+    localStorage.setItem(KEY, JSON.stringify(side))
+  } catch {
+    // Only a convenience.
+  }
+}
+
+export function useSide(): Side {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => side,
+  )
+}
+
+/** Opens or closes the sidebar, on the tab it had. */
+export function toggleSide(): void {
+  set({ open: !side.open })
+}
+
+/** Opens the sidebar on a tab; closes it when it was open on that tab already. */
+export function toggleSideTab(tab: SideTab): void {
+  set(side.open && side.tab === tab ? { open: false } : { open: true, tab })
+}
+
+/** Opens the sidebar on a tab. */
+export function showSideTab(tab: SideTab): void {
+  set({ open: true, tab })
+}
+
+/** Keeps the width between its least and the smaller of its most and half the window. */
+function clamp(width: number): number {
+  const max = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, Math.floor(window.innerWidth / 2)))
+  return Math.round(Math.min(Math.max(width, WIDTH_MIN), max))
+}
+
+/** The width the sidebar takes in the window: none while it is closed. */
+export function sideWidth(s: Side): number {
+  return s.open ? clamp(s.width) : 0
+}
+
+/** The top bar's button that opens and closes the sidebar. */
+export function SideToggle() {
+  const { open } = useSide()
+  return (
+    <button className="side-toggle" aria-pressed={open} aria-label={t('Files and changes')} title={`${t('Files and changes')} (Ctrl+Shift+L)`} onClick={toggleSide}>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
+        <path d="M10 3v10" stroke="currentColor" />
+        {open && <rect x="10.5" y="3" width="3.5" height="10" rx="1" fill="currentColor" opacity=".35" />}
+      </svg>
+    </button>
+  )
+}
+
+/**
+ * The sidebar itself, for the folder of the pane in use (`folder` null: that pane shows no
+ * session, or one whose folder is not there). `busy` changes when its agent starts or ends a turn,
+ * when the changes are looked at again.
+ */
+export function RightSidebar(props: { folder: string | null; busy: unknown }) {
+  const s = useSide()
+  const { folder } = props
+  const name = folder ? folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder : ''
+  return (
+    <aside className="right-side" aria-label={t('Files and changes')}>
+      <SideResizer width={sideWidth(s)} />
+      <header className="right-side-head">
+        <span className="right-side-folder" title={folder ?? ''}>
+          {name || t('No folder')}
+        </span>
+        <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={toggleSide}>
+          ×
+        </button>
+      </header>
+      <div className="right-side-tabs" role="tablist">
+        {(['files', 'changes'] as const).map((tab) => (
+          <button key={tab} role="tab" aria-selected={s.tab === tab} className={s.tab === tab ? 'on' : ''} onClick={() => set({ tab })}>
+            {tab === 'files' ? t('Files') : t('Changes')}
+          </button>
+        ))}
+      </div>
+      <div className="right-side-body" role="tabpanel">
+        {!folder ? (
+          <p className="changes-none">{t('Open a session to see its files')}</p>
+        ) : s.tab === 'files' ? (
+          <FileTree key={folder} folder={folder} />
+        ) : (
+          <ChangesView folder={folder} trigger={props.busy} />
+        )}
+      </div>
+    </aside>
+  )
+}
+
+/** The sidebar's left edge: drag to resize, double-click for the default width. */
+function SideResizer(props: { width: number }) {
+  const start = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = props.width
+    document.body.classList.add('resizing-col')
+    terminals.holdTerminalSizes(true)
+    const move = (ev: MouseEvent) => set({ width: clamp(startWidth - (ev.clientX - startX)) }, false)
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      document.body.classList.remove('resizing-col')
+      terminals.holdTerminalSizes(false)
+      set({})
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  return (
+    <div
+      className="sidebar-resizer right-side-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t('Sidebar width')}
+      aria-valuenow={props.width}
+      title={t('Drag to resize the sidebar. Double-click for the default width.')}
+      onMouseDown={start}
+      onDoubleClick={() => set({ width: WIDTH_DEFAULT })}
+    />
+  )
+}
