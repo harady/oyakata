@@ -396,7 +396,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 .composer-box .send.stop { font-size: 11px; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
-.chat-working { color: var(--muted); font-size: 12px; margin: 4px 0 8px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .chat-working-mark { display: inline-block; animation: chat-working-spin 1.2s linear infinite; }
 .chat-working-time { font-variant-numeric: tabular-nums; }
 .chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
