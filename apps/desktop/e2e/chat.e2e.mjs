@@ -102,7 +102,7 @@ function endBusy(how) {
   }
   for (const q of held) {
     const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
-    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, isSidechain: false, attachment }) + '\\n')
+    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, timestamp: new Date().toISOString(), isSidechain: false, attachment }) + '\\n')
   }
   say(how + ': ' + held.join(', '))
   held = []

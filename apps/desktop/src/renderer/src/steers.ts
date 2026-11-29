@@ -19,14 +19,28 @@ function read(): Record<string, number[]> {
   }
 }
 
+/**
+ * How long a time is kept. Older conversations then show the interruptions as recorded; and
+ * a session that is gone takes nothing with it beyond this.
+ */
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000
+
 /** Notes that the app pressed Esc in this session's agent to steer a message in, now. */
 export function recordSteer(sessionId: string): void {
+  const now = Date.now()
   const all = read()
-  all[sessionId] = [...(all[sessionId] ?? []), Date.now()].slice(-KEEP)
+  all[sessionId] = [...(all[sessionId] ?? []), now].slice(-KEEP)
+  // Times past keeping, in any session, are dropped, and so are sessions left with none.
+  for (const [id, times] of Object.entries(all)) {
+    const kept = Array.isArray(times) ? times.filter((t) => typeof t === 'number' && now - t < KEEP_MS) : []
+    if (kept.length) all[id] = kept
+    else delete all[id]
+  }
   try {
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch {
-    // Storage can be full or unavailable; the time is then kept only in this list.
+    // Storage can be full or unavailable: the time is then not kept, and that interruption
+    // shows as recorded once the app has restarted.
   }
   for (const listener of listeners) listener()
 }

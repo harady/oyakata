@@ -759,6 +759,8 @@ function Composer(props: {
   const canSend = hasMessage && !choosing
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
+  // When steering last started, so a quick second press does not steer twice.
+  const steeringSince = useRef(0)
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   useEffect(() => {
@@ -803,8 +805,14 @@ function Composer(props: {
   // step with nothing to take in, and the message would wait for the turn after all. Steering
   // waits until a fresh message has had time to arrive.
   const steer = () => {
-    // The time is noted, so the interruption this causes shows as the message sent now.
+    // One press for a quick second click: a second Esc would stop the turn the first brought in.
+    if (Date.now() - steeringSince.current < STEER_AFTER_MS) return
+    steeringSince.current = Date.now()
     const press = () => {
+      // Pressed late (the message had to arrive first): only while the agent still works. If the
+      // turn ended meanwhile, the agent takes the message in its next turn, and an Esc would stop that.
+      if (terminals.statusOf(session.id) !== 'working') return
+      // The time is noted, so the interruption this causes shows as the message sent now.
       recordSteer(session.id)
       terminals.sendEscape(session.id)
     }
