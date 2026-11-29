@@ -37,6 +37,18 @@ test('a plain conversation becomes user and assistant messages', () => {
   ])
 })
 
+test("an image in a tool's result (a screenshot, an image file read) is kept with the call", () => {
+  const image = (media_type: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type, data } })
+  const [tool] = read(
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/w/shot.png' } }] } },
+    { type: 'user', uuid: 'u1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [image('image/png', 'iVBORw0KGgo='), image('image/svg+xml', 'PHN2Zz4=')] }] } },
+  )
+  assert.ok(tool?.kind === 'tool')
+  assert.deepEqual(tool.images, ['data:image/png;base64,iVBORw0KGgo='])
+  // A kind that is not shown still says it was there.
+  assert.equal(tool.result, '[image]')
+})
+
 test('a tool call gets its result, matched by ID', () => {
   const items = read(
     { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: '/w/README.md' } }] } },

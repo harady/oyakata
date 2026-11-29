@@ -49,7 +49,7 @@ import {
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
-import { fileExists, openFile } from './files'
+import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
@@ -378,7 +378,63 @@ function elapsedText(seconds: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
-function ToolRow(props: { tool: ChatTool }) {
+/**
+ * Images a tool gave, shown without opening its row: an image made, as the turn's outcome
+ * (large, see MadeImages); a screenshot or an image file read, as small thumbnails. Either
+ * opens over the app when clicked. They load once they come near the screen.
+ */
+function ToolImages(props: { tools: readonly ChatTool[] }) {
+  // In a finished turn's steps, what it made is shown above its answer already.
+  const made = useContext(MadeShownAbove) ? [] : props.tools.filter(madeImage).flatMap((t) => t.images ?? [])
+  const seen = props.tools.filter((t) => !madeImage(t)).flatMap((t) => t.images ?? [])
+  return (
+    <>
+      {made.length > 0 && <MadeImages images={made} />}
+      {seen.length > 0 && (
+        <div className="chat-tool-images">
+          {seen.map((src, i) => (
+            <ChatImage key={`${i}:${src}`} src={src} name={t('Image {n}', { n: i + 1 })} />
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Set inside a finished turn's steps, whose images made are shown under its row. */
+const MadeShownAbove = createContext(false)
+
+/** A call that made an image (Codex's image generation): what it made is what the turn is for. */
+function madeImage(tool: ChatTool): boolean {
+  return tool.name === 'Image generation' && !!tool.images?.length
+}
+
+/** Images the agent made, large enough to see what they are. */
+function MadeImages(props: { images: readonly string[] }) {
+  return (
+    <div className="chat-made-images">
+      {props.images.map((src, i) => (
+        <ChatImage key={`${i}:${src}`} src={src} name={t('Generated image {n}', { n: i + 1 })} />
+      ))}
+    </div>
+  )
+}
+
+/** One image of the chat, opened over the app when clicked. */
+function ChatImage(props: { src: string; name: string }) {
+  if (!SAFE_CHAT_IMAGE.test(props.src)) return null
+  return (
+    <button type="button" className="chat-image" title={t('Click to enlarge')} onClick={() => showChatImage(props.src, props.name)}>
+      <img src={props.src} alt={props.name} loading="lazy" decoding="async" draggable={false} />
+    </button>
+  )
+}
+
+/** An image of the chat: a pasted one as its data, or one a tool gave as the app's address for it. */
+const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex)\/)/
+
+/** In a run, a call's images are shown under the run's row instead. */
+function ToolRow(props: { tool: ChatTool; inRun?: boolean }) {
   const { tool } = props
   const folder = useContext(ChatFolder)
   const file = toolFile(tool)
@@ -386,21 +442,24 @@ function ToolRow(props: { tool: ChatTool }) {
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
   const remembered = useRememberedOpen(`tool:${tool.id}`)
   return (
-    <details className={`chat-tool ${state}`} {...remembered}>
-      <summary>
-        <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
-          {icon}
-        </span>
-        <span className="tool-name">{tool.name}</span>
-        <span className="tool-summary" onContextMenu={file ? (e) => showPathMenu(e, file, folder) : undefined}>
-          {tool.summary}
-        </span>
-        {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
-      </summary>
-      {/* An edit shows what it changed; a failed one also says why. */}
-      {tool.edits && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
-      {tool.result !== undefined && (!tool.edits || tool.isError) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>}
-    </details>
+    <>
+      <details className={`chat-tool ${state}`} {...remembered}>
+        <summary>
+          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
+            {icon}
+          </span>
+          <span className="tool-name">{tool.name}</span>
+          <span className="tool-summary" onContextMenu={file ? (e) => showPathMenu(e, file, folder) : undefined}>
+            {tool.summary}
+          </span>
+          {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
+        </summary>
+        {/* An edit shows what it changed; a failed one also says why. */}
+        {tool.edits && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+        {tool.result !== undefined && (!tool.edits || tool.isError) && (tool.result || !tool.images?.length) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>}
+      </details>
+      {!props.inRun && <ToolImages tools={[tool]} />}
+    </>
   )
 }
 
@@ -651,6 +710,7 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
     run: ['Ran 1 command', 'Ran {n} commands'],
     fetch: ['Fetched 1 page', 'Fetched {n} pages'],
     agent: ['Ran 1 agent', 'Ran {n} agents'],
+    image: ['Generated 1 image', 'Generated {n} images'],
     other: ['1 other tool call', '{n} other tool calls'],
   }
   return kinds.map(({ kind, count }) => t(words[kind][count === 1 ? 0 : 1], { n: count })).join(' · ')
@@ -679,19 +739,26 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const { kinds, failed } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
   const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
+  // What the turn made is its outcome: shown without opening the steps.
+  const made = tools.filter(madeImage).flatMap((tool) => tool.images ?? [])
   return (
-    <details className="turn-steps" {...remembered}>
-      <summary>
-        <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
-        {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
-        {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
-      </summary>
-      <div className="turn-steps-body">
-        {blocks.map((block) => (
-          <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
-        ))}
-      </div>
-    </details>
+    <>
+      <details className="turn-steps" {...remembered}>
+        <summary>
+          <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
+          {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
+          {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+        </summary>
+        <div className="turn-steps-body">
+          <MadeShownAbove.Provider value={made.length > 0}>
+            {blocks.map((block) => (
+              <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
+            ))}
+          </MadeShownAbove.Provider>
+        </div>
+      </details>
+      {made.length > 0 && <MadeImages images={made} />}
+    </>
   )
 }
 
@@ -702,27 +769,30 @@ function ToolRunRow(props: { run: ChatToolRun }) {
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
   const remembered = useRememberedOpen(`tool-run:${props.run.id}`)
   return (
-    <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
-      <summary>
-        <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
-          {icon}
-        </span>
-        {running ? (
-          <>
-            <span className="tool-name">{running.name}</span>
-            <span className="tool-summary">{running.summary}</span>
-          </>
-        ) : (
-          <span className="tool-run-sentence">{runSentence(kinds)}</span>
-        )}
-        {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
-      </summary>
-      <div className="tool-run-calls">
-        {tools.map((tool) => (
-          <ToolRow key={tool.id} tool={tool} />
-        ))}
-      </div>
-    </details>
+    <>
+      <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
+        <summary>
+          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
+            {icon}
+          </span>
+          {running ? (
+            <>
+              <span className="tool-name">{running.name}</span>
+              <span className="tool-summary">{running.summary}</span>
+            </>
+          ) : (
+            <span className="tool-run-sentence">{runSentence(kinds)}</span>
+          )}
+          {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+        </summary>
+        <div className="tool-run-calls">
+          {tools.map((tool) => (
+            <ToolRow key={tool.id} tool={tool} inRun />
+          ))}
+        </div>
+      </details>
+      <ToolImages tools={tools} />
+    </>
   )
 }
 
@@ -756,7 +826,7 @@ function ChatMessage(props: { item: ChatItem }) {
           {item.images.length > 0 && (
             <div className="chat-images">
               {item.images.map((src, i) => (
-                <img key={i} src={src} alt={t('Pasted image {n}', { n: i + 1 })} />
+                <ChatImage key={i} src={src} name={t('Pasted image {n}', { n: i + 1 })} />
               ))}
             </div>
           )}

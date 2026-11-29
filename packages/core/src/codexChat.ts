@@ -12,7 +12,7 @@
 // that cannot be understood is skipped. Text Codex adds to a turn (the
 // project's AGENTS.md, the environment, image wrappers) is left out.
 
-import { parseTodos, todoSummary, TOOL_RESULT_LIMIT, type ChatEntry } from './chat.ts'
+import { parseTodos, todoSummary, TOOL_RESULT_LIMIT, MAX_RESULT_IMAGES, type ChatEntry } from './chat.ts'
 import { patchEdits } from './fileChanges.ts'
 
 /** A call's JSON arguments, or null when they are not JSON. */
@@ -145,12 +145,28 @@ function outputText(output: unknown): string {
     return output
       .map((p) => {
         const part = obj(p)
-        return part.type === 'input_image' ? '[image]' : str(part.text)
+        return part.type === 'input_image' ? (IMAGE_URL.test(str(part.image_url)) ? '' : '[image]') : str(part.text)
       })
       .filter(Boolean)
       .join('\n')
   }
   return str(obj(output).content)
+}
+
+/** The images a tool's output holds (an image made, an image viewed), as data URLs. */
+function outputImages(output: unknown): string[] {
+  if (!Array.isArray(output)) return []
+  return output
+    .map(obj)
+    .filter((p) => p.type === 'input_image')
+    .map((p) => str(p.image_url))
+    .filter((u) => IMAGE_URL.test(u))
+    .slice(0, MAX_RESULT_IMAGES)
+}
+
+/** The file Codex says it saved the image it made to ("Generated images are saved to <folder> as <file> by default"). */
+export function savedImageFile(text: string): string {
+  return /Generated images? (?:is|are) saved to .+? as (.+?\.(?:png|jpe?g|webp|gif)) by default/i.exec(text)?.[1]?.trim() ?? ''
 }
 
 /** A failed run: a nonzero exit code, or a script or call that says it failed. */
@@ -218,7 +234,19 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
     case 'function_call_output':
     case 'custom_tool_call_output': {
       const text = outputText(payload.output).replace(ANSI, '')
-      return [{ kind: 'tool-result', toolId: str(payload.call_id), text: truncate(text, TOOL_RESULT_LIMIT), isError: failed(text) }]
+      const images = outputImages(payload.output)
+      // Codex says where it saved an image it made: shown from there rather than copied.
+      const saved = images.length === 1 ? savedImageFile(text) : ''
+      return [
+        {
+          kind: 'tool-result',
+          toolId: str(payload.call_id),
+          text: truncate(text, TOOL_RESULT_LIMIT),
+          isError: failed(text),
+          ...(images.length ? { images } : {}),
+          ...(saved ? { imageFiles: [saved] } : {}),
+        },
+      ]
     }
     case 'web_search_call': {
       const action = obj(payload.action)
@@ -231,7 +259,10 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
     case 'image_generation_call': {
       const done = payload.status === 'completed' || typeof payload.result === 'string'
       const out: ChatEntry[] = [{ kind: 'tool', id, name: 'Image generation', summary: oneLine(str(payload.revised_prompt)) }]
-      if (done) out.push({ kind: 'tool-result', toolId: id, text: str(payload.revised_prompt), isError: false })
+      // The image comes as base64 PNG of its own.
+      const made = `data:image/png;base64,${str(payload.result)}`
+      const images = typeof payload.result === 'string' && payload.result && IMAGE_URL.test(made) ? [made] : []
+      if (done) out.push({ kind: 'tool-result', toolId: id, text: str(payload.revised_prompt), isError: false, ...(images.length ? { images } : {}) })
       return out
     }
     default:

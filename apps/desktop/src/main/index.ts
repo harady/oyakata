@@ -1,4 +1,5 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell } from 'electron'
+import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -682,6 +683,11 @@ function registerIpc(): void {
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
+  // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
+  ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
+    const file = chatImageFile(address)
+    return file ? shell.openPath(file) : 'Not an image of the chat'
+  })
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -1134,6 +1140,9 @@ function createWindow(): void {
   })
 }
 
+// The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
+protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true } }])
+
 /** Brings the window back: from the notification area, a notification, or the app started again. */
 function showWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
@@ -1187,6 +1196,10 @@ app.whenReady().then(async () => {
   if (!isFirstInstance) return
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
+  setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url))
+  // Old images are removed once the app has settled, out of the way of its start.
+  setTimeout(() => pruneChatImages(), 60_000).unref()
   // What the sessions run runs in a process of its own: a host left running when the app last went
   // is found again, or one is started now, so the first session need not wait. Settings files left
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
