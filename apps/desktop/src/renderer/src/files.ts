@@ -73,3 +73,8 @@ export async function droppedFiles(files: readonly File[]): Promise<DroppedFile[
   const list = await Promise.all(files.map(droppedFile))
   return list.filter((f): f is DroppedFile => f !== null)
 }
+
+/** Shows a file the chat or a terminal names in its folder, or opens it in VS Code. Resolves to why it could not, or ''. */
+export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor'): Promise<string> {
+  return window.oyakata.openFile(path, cwd, how)
+}

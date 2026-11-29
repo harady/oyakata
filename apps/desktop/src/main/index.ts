@@ -565,7 +565,7 @@ function registerIpc(): void {
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
-  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
+  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats
@@ -573,6 +573,23 @@ function registerIpc(): void {
       found = await stat(full)
     } catch {
       return 'The file is not there'
+    }
+    if (how === 'reveal' || how === 'editor') {
+      if (hiddenWindow) {
+        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: how === 'reveal' ? 'shown in its folder' : 'opened in VS Code' }
+        return ''
+      }
+      if (how === 'reveal') {
+        shell.showItemInFolder(full)
+        return ''
+      }
+      // VS Code's own address for a file: no command is run, and nothing in the path is read as one.
+      const slashed = full.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:')
+      const url = `vscode://file${slashed.startsWith('/') ? '' : '/'}${slashed}`
+      return shell.openExternal(url).then(
+        () => '',
+        () => 'VS Code could not be opened',
+      )
     }
     const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
     const onlyShow = found.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)

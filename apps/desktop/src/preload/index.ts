@@ -51,7 +51,7 @@ const api: OyakataApi = {
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
-  openFile: (path, cwd) => ipcRenderer.invoke('file:open', path, cwd),
+  openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder) => ipcRenderer.invoke('worktree:create', folder),

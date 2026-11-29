@@ -226,6 +226,12 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
           if (e.detail > 1) return
           void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))
         }}
+        // Right-click: open, show in its folder, open in VS Code, or copy the path, as in a terminal.
+        onContextMenu={(e) => {
+          e.preventDefault()
+          const link: terminals.TerminalLink = { kind: 'file', target: props.path, sessionId: '', cwd: folder || undefined }
+          window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+        }}
       >
         {content}
       </button>
