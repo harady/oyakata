@@ -133,7 +133,7 @@ class HostedTerminal implements Terminal {
   received(data: string, again: boolean): void {
     if (this.replaying && !again) return
     if (again) this.replaying = false
-    else this.local?.output()
+    else this.local?.output(data)
     this.data.emit(data)
   }
   replay(): void {
@@ -420,7 +420,7 @@ function inProcess(spawn: HostSpawn): Terminal {
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
   const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
-  p.onData(() => tracker.output())
+  p.onData((data) => tracker.output(data))
   p.onExit(() => {
     tracker.exited()
     tracker.dispose()
