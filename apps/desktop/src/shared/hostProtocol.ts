@@ -21,8 +21,9 @@ export const HOST_INFO_FILE = 'session-host.json'
 
 /**
  * What kind of process a session runs: a terminal (a shell, an agent drawing its own screen), or
- * one spoken to in JSON over its standard input and output (`pipe`; not run yet, so a host asked
- * for one says it cannot). A kind a host does not know is refused the same way.
+ * one spoken to in JSON lines over its standard input and output (`pipe`: an agent's stream mode,
+ * which has no screen; a host from before it says it cannot start one). A kind a host does not know
+ * is refused that way.
  */
 export type HostProcessKind = 'terminal' | 'pipe'
 

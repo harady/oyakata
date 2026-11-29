@@ -42,6 +42,7 @@ import {
   type FromHost,
   type HostHooks,
   type HostInfo,
+  type HostProcessKind,
   type HostSpawn,
   type HostTerminal,
   type ToHost,
@@ -260,7 +261,7 @@ class HostConnection {
     if (!this.closed) this.socket.write(messageLine(message))
   }
 
-  spawn(id: string, spawn: HostSpawn): Promise<HostedTerminal> {
+  spawn(id: string, spawn: HostSpawn, kind: HostProcessKind = 'terminal'): Promise<HostedTerminal> {
     if (this.closed) return Promise.reject(new Error('The session host is not running'))
     const rid = this.nextRid++
     return new Promise((resolve, reject) => {
@@ -269,7 +270,7 @@ class HostConnection {
         reject(new Error('The session host did not start the terminal'))
       }, SPAWN_MS)
       this.asked.set(rid, { id, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), timer })
-      this.send({ t: 'spawn', rid, id, kind: 'terminal', spawn })
+      this.send({ t: 'spawn', rid, id, kind, spawn })
     })
   }
 
@@ -683,6 +684,16 @@ export async function prepareSessionHost(): Promise<string[]> {
 export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Terminal> {
   const c = await host()
   return c ? c.spawn(id, spawn) : inProcess(spawn)
+}
+
+/**
+ * Starts a process spoken to in JSON lines (see spawnPipe in the host). Only in the host: what it
+ * prints comes as a terminal's output does, a chunk at a time; writing sends it lines.
+ */
+export async function spawnPipe(id: string, spawn: HostSpawn): Promise<Terminal> {
+  const c = await host()
+  if (!c) throw new Error('The session host is not running')
+  return c.spawn(id, spawn, 'pipe')
 }
 
 /**
