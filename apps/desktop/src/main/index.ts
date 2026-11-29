@@ -379,7 +379,8 @@ function send(channel: string, ...args: unknown[]): void {
  * The record may be written a moment after the start, so it is looked for a few times.
  */
 async function describeSubagent(sessionId: string, agentId: string, transcriptPath: string): Promise<void> {
-  const path = isAbsolute(transcriptPath) ? subagentMetaPath(transcriptPath, agentId) : null
+  // Another computer's files are never looked at.
+  const path = isAbsolute(transcriptPath) && !isNetworkPath(transcriptPath) ? subagentMetaPath(transcriptPath, agentId) : null
   if (!path) return
   for (const wait of [0, 500, 2000]) {
     if (wait) await new Promise((r) => setTimeout(r, wait))
