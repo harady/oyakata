@@ -235,8 +235,13 @@ export function hasFastMode(vendor: VendorId): boolean {
   return vendor === 'claude'
 }
 
-/** Changes the model, effort and permission mode a session starts with. Takes effect at its next start. */
-export function setLaunchOptions(state: AppState, sessionId: string, options: LaunchOptions): AppState {
+/**
+ * Changes the model, effort and permission mode a session starts with. Takes effect at its next
+ * start. The permission mode is kept as the one a person chose (`chosenPermission`) only when a
+ * person picked it (`permissionChosen`): options applied for another reason (a new model, or
+ * following what the agent reports of itself) carry the mode as it is, never as chosen.
+ */
+export function setLaunchOptions(state: AppState, sessionId: string, options: LaunchOptions, permissionChosen = false): AppState {
   const clean = cleanLaunchOptions(options)
   return {
     ...state,
@@ -245,6 +250,10 @@ export function setLaunchOptions(state: AppState, sessionId: string, options: La
       const next: Session = { ...s }
       if (clean) next.launch = clean
       else delete next.launch
+      if (permissionChosen) {
+        if (clean?.permission) next.chosenPermission = clean.permission
+        else delete next.chosenPermission
+      }
       return next
     }),
   }

@@ -65,6 +65,14 @@ export interface Session {
   unread?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
+  /** The session that started it with `oyakata session new`, by its name then. */
+  startedBy?: string
+  /**
+   * The permission mode a person last chose for it: on the New session page, from its chip,
+   * as the settings' default, or as `oyakata session new` gave it. Unlike `launch.permission`,
+   * which follows what the agent reports about itself, the agent cannot raise it.
+   */
+  chosenPermission?: string
 }
 
 export type SessionView = 'terminal' | 'chat'
@@ -201,6 +209,7 @@ export function addSession(
   }
   const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
   if (launch) session.launch = launch
+  if (launch?.permission) session.chosenPermission = launch.permission
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeSession(l, session.id)), session }
 }
@@ -354,6 +363,8 @@ export function startDraft(
         next.worktree = worktree
       }
       if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
+      // What it starts with was chosen on the page (or is the settings' default).
+      if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
     }),
   }
@@ -429,7 +440,8 @@ export function folderName(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
-function defaultTitle(vendor: VendorId, cwd: string): string {
+/** A session's title before it has one of its own: its agent and its folder. */
+export function defaultTitle(vendor: VendorId, cwd: string): string {
   return `${vendorById(vendor).label} · ${folderName(cwd)}`
 }
 
@@ -484,7 +496,7 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, ...rest } = x as Session & {
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, startedBy, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
     }
     const out: Session = rest
@@ -500,6 +512,8 @@ export function parseState(raw: unknown): AppState | null {
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
+    if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
+    if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch

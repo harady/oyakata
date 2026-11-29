@@ -217,6 +217,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file in the folder': 'フォルダのファイルを指定する',
   'Copy message name': '宛名をコピー',
   'Copy branch name': 'ブランチ名をコピー',
+  '{caller} started {title}': '「{caller}」が「{title}」を始めました',
+  'Started by {name}': '「{name}」が始めたセッション',
   'Show changes': '変更を見る',
   'Show the changes of the session (its branch)': 'セッションの変更を見る（ブランチの変更）',
   '{files} files changed: {added} lines added, {removed} removed': '{files} 個のファイルを変更：{added} 行足して {removed} 行消した',
@@ -530,6 +532,9 @@ export const ja: Readonly<Record<string, string>> = {
   'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.': '親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。',
   'Could not start: {error}': '起動できませんでした：{error}',
   'Oyakata could not send the first message: the agent did not get ready': 'Oyakata は最初のメッセージを送れませんでした：エージェントの準備ができませんでした',
+  'Oyakata sends the first message once this is answered': 'これに答えると、Oyakata が最初のメッセージを送ります',
+  'Oyakata did not send the first message: the session was typed in after the question was answered':
+    'Oyakata は最初のメッセージを送りませんでした：答えたあとに、このセッションに入力があったためです',
 
   // Usage bar
   'No limits reported': '上限の知らせなし',

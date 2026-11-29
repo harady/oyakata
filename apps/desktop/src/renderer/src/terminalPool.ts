@@ -26,6 +26,7 @@ import {
   conversationIdFromHook,
   nextStatusState,
   planLaunch,
+  selectorOpen,
   vendorCommand,
   type AppSettings,
   type Session,
@@ -121,9 +122,13 @@ function wireIpc(): void {
   window.oyakata.onData((id, data) => {
     const e = entries.get(id)
     if (!e) return
-    e.term.write(data)
-    if (e.vendor === 'claude') readScreenSoon(id, e)
     const first = firstMessages.get(id)
+    // Counted again once the terminal has read it: what the agent shows (a selector) is on its
+    // screen before the first message may go.
+    e.term.write(data, () => {
+      if (first) first.lastOutputAt = Date.now()
+    })
+    if (e.vendor === 'claude') readScreenSoon(id, e)
     if (first) first.lastOutputAt = Date.now()
     if (e.statusSource === 'activity' && e.status === 'working') armQuietTimer(id, e)
   })
@@ -490,6 +495,19 @@ export function attach(session: Session, container: HTMLElement): void {
   if (e.status === 'not-started') void start(session, e)
 }
 
+/**
+ * Starts a session that is not shown (a tab behind another), in the hidden pool, so it runs
+ * and takes its first message at once. Showing it later moves the same terminal into its pane.
+ */
+export function startHidden(session: Session): void {
+  const e = ensure(session)
+  if (!e.opened) {
+    e.term.open(e.host)
+    e.opened = true
+  }
+  if (e.status === 'not-started') void start(session, e)
+}
+
 /** Parks a session's terminal in the hidden pool. The process keeps running. */
 export function detach(sessionId: string): void {
   const e = entries.get(sessionId)
@@ -568,6 +586,10 @@ interface FirstMessage {
   attachments: readonly ChatAttachment[]
   lastOutputAt: number
   since: number
+  /** Said in the terminal that it waits for a selector to be answered. */
+  toldWaiting?: boolean
+  /** When the selector was seen gone, after it was answered. */
+  selectorClosedAt?: number
   timer: ReturnType<typeof setInterval>
 }
 const firstMessages = new Map<string, FirstMessage>()
@@ -628,7 +650,35 @@ export function sendWhenReady(
         finish(false)
         return
       }
-      if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt || now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
+      if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt) return
+      // The terminal's own start-up output (before the shell has started the agent, which can
+      // take seconds) leaves the screen blank: nothing is ready until something is drawn.
+      if (!screenLines(sessionId).some((line) => line.trim())) return
+      // A selector of the agent's own (trusting the folder, a menu) would take the message as
+      // its answer: it waits until the person has answered it, however long that takes (the
+      // clock stops meanwhile), and the terminal says so once. Looked at on every round, so
+      // the moment it closes is known.
+      if (m.toldWaiting || now - m.lastOutputAt >= READY_AFTER_QUIET_MS) {
+        if (selectorOpen(screenLines(sessionId))) {
+          m.since = now
+          m.selectorClosedAt = undefined
+          if (!m.toldWaiting) {
+            m.toldWaiting = true
+            e.term.write(`\r\n\x1b[33m[${t('Oyakata sends the first message once this is answered')}]\x1b[0m\r\n`)
+          }
+          return
+        }
+        if (m.toldWaiting) m.selectorClosedAt ??= now
+      }
+      // Answered: it goes only once the agent waits at its prompt, and only if no one has typed
+      // there since (then the person is using the session, and the message is dropped, said so).
+      if (m.selectorClosedAt !== undefined && (lastInputAt.get(sessionId) ?? 0) > m.selectorClosedAt) {
+        e.term.write(`\r\n\x1b[33m[${t('Oyakata did not send the first message: the session was typed in after the question was answered')}]\x1b[0m\r\n`)
+        finish(false)
+        return
+      }
+      if (now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
+      if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }
