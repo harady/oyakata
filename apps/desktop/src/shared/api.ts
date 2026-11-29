@@ -70,6 +70,8 @@ export type UpdateStatus =
 
 export interface OyakataApi {
   platform: string
+  /** An automated test drives this window (it is hidden, and counts as the one in front). */
+  testRun: boolean
   /** OYAKATA_LANGUAGE, when set: the language to use as the system's (tests use English). Empty otherwise. */
   languageOverride: string
   appInfo(): Promise<AppInfo>
@@ -157,6 +159,12 @@ export interface OyakataApi {
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** The vendor conversation ID of a session was found (Codex). */
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
+  /** Shows the computer's notification for a session (it finished, or needs the user). */
+  notify(note: { sessionId: string; title: string; body: string }): void
+  /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */
+  setBadge(count: number, overlay: string | null, description: string): void
+  /** A notification was clicked: the window is in front; show its session. */
+  onNotificationClick(listener: (sessionId: string) => void): () => void
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
   onCliRequest(listener: (id: string, sessionId: string, request: CliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void

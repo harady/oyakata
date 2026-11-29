@@ -106,6 +106,15 @@ export interface AppSettings {
   installUpdatesOnQuit?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
+  /** A notification when an agent finishes its turn. Missing means yes; only `false` is stored. */
+  notifyFinished?: false
+  /** A notification when an agent needs the user (an approval, a question). Missing means yes; only `false` is stored. */
+  notifyNeedsYou?: false
+}
+
+/** Whether the computer's notification is shown for this reason (on unless turned off). */
+export function notifies(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): boolean {
+  return reason === 'finished' ? settings?.notifyFinished !== false : settings?.notifyNeedsYou !== false
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -176,6 +185,8 @@ export function updateSettings(
   state: AppState,
   patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     installUpdatesOnQuit?: boolean
+    notifyFinished?: boolean
+    notifyNeedsYou?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
   },
@@ -214,6 +225,11 @@ export function updateSettings(
   if ('keepAwake' in patch) {
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
     else delete next.keepAwake
+  }
+  for (const key of ['notifyFinished', 'notifyNeedsYou'] as const) {
+    if (!(key in patch)) continue
+    if (patch[key] === false) next[key] = false
+    else delete next[key]
   }
   return { ...state, settings: next }
 }
@@ -275,6 +291,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
+  if (r.notifyFinished === false) settings.notifyFinished = false
+  if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}

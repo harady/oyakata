@@ -1,0 +1,216 @@
+// End-to-end check of what calls for the user: the computer's notification
+// when an agent finishes or needs them, unread sessions in bold, the count on
+// the taskbar, and the sidebar's menu on each session (rename, read, pin,
+// archive).
+//
+//   pnpm build && node e2e/attention.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs: notifications and the taskbar count are
+// kept in the app (OYAKATA_HIDDEN), never shown on the computer. The Claude
+// Code sessions run a stand-in that posts the app's hooks when a file next to
+// it says so, so a session the user is not looking at can finish a turn.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(join(userData, 'claude-home'), { recursive: true })
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+// The stand-in watches a file named after its session; the test writes what it should do there.
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { existsSync, readFileSync, rmSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+const hook = (name, extra = {}) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', ...extra }) }).catch(() => {})
+}
+const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
+process.stdout.write('stand-in agent ready\\r\\n')
+setInterval(() => {
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  // A whole turn: it starts, then finishes.
+  if (what === 'turn') {
+    void hook('UserPromptSubmit')
+    setTimeout(() => void hook('Stop'), 400)
+  }
+  // It asks for the user's approval.
+  if (what === 'ask') {
+    void hook('UserPromptSubmit')
+    setTimeout(() => void hook('Notification', { notification_type: 'permission_prompt' }), 400)
+  }
+}, 150)
+process.stdin.resume()
+`,
+)
+const cueDir = join(userData, 'cues')
+mkdirSync(cueDir, { recursive: true })
+const cue = (sessionId, what) => writeFileSync(join(cueDir, sessionId), what)
+
+const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: 100 + at })
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      claude('s_main', 'Main work', 1),
+      claude('s_other', 'Other work', 2),
+      { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 3, lastActiveAt: 90 },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_other', 's_shell'] } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${agent}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const sessionOf = (id) => saved().sessions.find((s) => s.id === id)
+const until = async (page, fn, timeout = 8000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+  return false
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+    CODEX_HOME: join(userData, 'codex-home'),
+    OYAKATA_E2E_CUE_DIR: cueDir.replace(/\\/g, '/'),
+  },
+})
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+const notifications = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
+const badge = () => app.evaluate(() => globalThis.oyakataTestBadge ?? 0)
+const row = (title) => page.locator('.sidebar .session', { hasText: title })
+const tab = (title) => page.locator('.pane .tab', { hasText: title })
+
+try {
+  await page.waitForSelector('.pane .xterm')
+  // Show the other session once so it starts, then go back to the first.
+  await tab('Other work').click()
+  await page.waitForTimeout(1500)
+  await tab('Main work').click()
+  await page.waitForTimeout(800)
+
+  // A session the user is not looking at finishes: notified, unread, counted.
+  cue('s_other', 'turn')
+  check('an agent that finishes out of sight notifies', await until(page, async () => (await notifications()).length === 1))
+  const [finished] = await notifications()
+  check('saying which session and that it finished', finished?.sessionId === 's_other' && finished.title === 'Other work - Claude Code finished', JSON.stringify(finished))
+  check('the session is unread: bold in the list and on its tab', await until(page, async () => (await row('Other work').getAttribute('class')).includes('unread') && (await tab('Other work').getAttribute('class')).includes('unread')))
+  check('and counted on the taskbar', (await badge()) === 1, String(await badge()))
+  check('kept across a restart', await until(page, async () => sessionOf('s_other').unread === true))
+  await shot('attention-1-unread.png')
+
+  // It asks for approval: notified again (after the few seconds between two notifications of one session).
+  await page.waitForTimeout(5200)
+  cue('s_other', 'ask')
+  check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
+  check('saying so', (await notifications())[1]?.title === 'Other work - Claude Code needs you', JSON.stringify((await notifications())[1]))
+
+  // Looking at it reads it.
+  await tab('Other work').click()
+  check('showing the session reads it', await until(page, async () => !(await row('Other work').getAttribute('class')).includes('unread')))
+  check('and the taskbar count goes', await until(page, async () => (await badge()) === 0))
+
+  // The session in view finishing is neither notified nor unread.
+  cue('s_other', 'turn')
+  await page.waitForTimeout(2000)
+  check('the session in view is not notified', (await notifications()).length === 2)
+  check('nor made unread', !sessionOf('s_other').unread)
+
+  // Turned off in the settings, finishing only makes it unread.
+  await tab('Main work').click()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.locator('.setting .check', { hasText: 'When an agent finishes' }).locator('input').uncheck()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(5200)
+  cue('s_other', 'turn')
+  check('with its notification off, it is only made unread', (await until(page, async () => sessionOf('s_other')?.unread === true)) && (await notifications()).length === 2)
+
+  // Clicking a notification shows its session.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 's_other'))
+  check('clicking a notification shows its session', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
+
+  // The sidebar's menu on a session.
+  const openMenu = async (title) => {
+    await row(title).click({ button: 'right' })
+    await page.locator('.session-menu').waitFor({ timeout: 3000 })
+    return page.locator('.session-menu')
+  }
+  let menu = await openMenu('A shell')
+  check('a session’s menu offers rename, read, pin, archive and remove', (await menu.locator('.mi-label').allInnerTexts()).join(',') === 'Rename…,Mark as unread,Pin to the top,Archive,Remove…', (await menu.locator('.mi-label').allInnerTexts()).join(','))
+  await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
+  const order = async () => page.locator('.sidebar .sessions .s-title').allInnerTexts()
+  check('a pinned session goes to the top of its group', await until(page, async () => (await order())[0] === 'A shell'), (await order()).join(','))
+  check('with its pin, kept', (await until(page, async () => sessionOf('s_shell').pinned === true)) && (await row('A shell').locator('.s-pin').count()) === 1)
+
+  await shot('attention-3-pinned.png')
+  menu = await openMenu('A shell')
+  await menu.locator('.menu-item', { hasText: 'Rename…' }).click()
+  const edit = page.locator('.sidebar .session-edit')
+  await edit.fill('Renamed shell')
+  await edit.press('Enter')
+  check('renaming in place changes the title', await until(page, async () => sessionOf('s_shell').title === 'Renamed shell'))
+
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Mark as unread' }).click()
+  check('marking it unread makes it bold', await until(page, async () => (await row('Renamed shell').getAttribute('class')).includes('unread')))
+  check('and counts it', await until(page, async () => (await badge()) === 1))
+
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Archive' }).click()
+  check('archiving takes it out of the list', await until(page, async () => !(await order()).includes('Renamed shell')))
+  check('and out of the workbench', await until(page, async () => !(saved().workbenches[0].layout.tabs ?? []).includes('s_shell')))
+  check('and it is no longer counted', await until(page, async () => (await badge()) === 0))
+  const archivedHead = page.locator('.project.archived .project-toggle')
+  check('archived sessions are folded at the end', (await archivedHead.innerText()).includes('Archived (1)'))
+  await archivedHead.click()
+  await shot('attention-2-archived.png')
+  await page.locator('.project.archived .session', { hasText: 'Renamed shell' }).click()
+  check('clicking an archived session brings it back and shows it', await until(page, async () => !sessionOf('s_shell').archived && (saved().workbenches[0].layout.tabs ?? []).includes('s_shell')))
+  check('and the archived group goes', (await page.locator('.project.archived').count()) === 0)
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

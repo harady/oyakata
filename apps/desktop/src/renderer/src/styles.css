@@ -647,3 +647,13 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .palette-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .palette-digit { margin-left: auto; flex-shrink: 0; }
 .palette-empty { padding: 10px 16px; color: var(--muted); }
+
+/* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */
+.session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }
+/* Pinned sessions stay at the top of their group; the pin says why. */
+.s-pin { flex-shrink: 0; color: var(--muted); }
+/* Renaming a session in place, as a workbench is renamed. */
+.session-edit { width: 100%; }
+/* Archived sessions, folded at the end of the list. */
+.project.archived .session { opacity: .75; }
+.setting .checks { display: flex; flex-direction: column; gap: 4px; }

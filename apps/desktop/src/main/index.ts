@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -86,6 +86,8 @@ const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+/** Notifications on screen, kept so they are not collected before they are clicked. */
+const shownNotifications = new Set<Notification>()
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
@@ -383,6 +385,47 @@ function registerIpc(): void {
       // Without the file, a turn cut off by a restart is simply not continued.
     }
   })
+  // A session finished or needs the user: the computer's own notification. Clicking it shows
+  // the window and the session. A test run keeps them in the app instead.
+  ipcMain.on('notify:show', (_e, note: unknown) => {
+    const n = (note ?? {}) as { sessionId?: unknown; title?: unknown; body?: unknown }
+    if (typeof n.sessionId !== 'string' || typeof n.title !== 'string') return
+    const sessionId = n.sessionId
+    const title = n.title.slice(0, 200)
+    const body = typeof n.body === 'string' ? n.body.slice(0, 400) : ''
+    if (hiddenWindow) {
+      const shown = globalThis as { oyakataTestNotifications?: unknown[] }
+      shown.oyakataTestNotifications = [...(shown.oyakataTestNotifications ?? []), { sessionId, title, body }]
+      return
+    }
+    if (!Notification.isSupported()) return
+    const notification = new Notification({ title, body })
+    // Kept until it goes, or it may be collected before it is clicked.
+    shownNotifications.add(notification)
+    notification.on('close', () => shownNotifications.delete(notification))
+    notification.on('click', () => {
+      shownNotifications.delete(notification)
+      if (!mainWindow) return
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+      send('notify:clicked', sessionId)
+    })
+    notification.show()
+  })
+  // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
+  ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
+    const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0
+    if (hiddenWindow) {
+      ;(globalThis as { oyakataTestBadge?: number }).oyakataTestBadge = n
+      return
+    }
+    if (process.platform === 'darwin') app.dock?.setBadge(n ? String(n) : '')
+    else if (process.platform === 'win32') {
+      const image = n && typeof overlay === 'string' && overlay.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(overlay) : null
+      mainWindow?.setOverlayIcon(image, n && typeof description === 'string' ? description.slice(0, 100) : '')
+    } else app.setBadgeCount(n)
+  })
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
     if (typeof text !== 'string') return
     // A test run must not replace what the user has on the clipboard (text, an image, files).
@@ -641,6 +684,8 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   if (!isFirstInstance) return
+  // Windows names notifications by this ID; the installer's shortcut carries the same one.
+  if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   // Settings files left behind by a crash point at a port that no longer exists.
   rmSync(hooksDir(), { recursive: true, force: true })
   try {

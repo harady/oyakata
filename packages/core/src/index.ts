@@ -55,6 +55,12 @@ export interface Session {
    * are not listed in the sidebar and are not kept across restarts.
    */
   draft?: true
+  /** Pinned to the top of its group in the sidebar. */
+  pinned?: true
+  /** It finished or asked for the user while they were not looking: bold, and counted on the taskbar. */
+  unread?: true
+  /** Put away: not listed with the others and in no workbench, kept to come back to. */
+  archived?: true
 }
 
 export type SessionView = 'terminal' | 'chat'
@@ -74,6 +80,7 @@ export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
 export * from './keyboardShortcuts.ts'
 export * from './jumpPalette.ts'
+export * from './sessionFlags.ts'
 export * from './chatQuote.ts'
 export * from './layout.ts'
 export * from './launch.ts'
@@ -419,8 +426,14 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, ...rest } = x
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, pinned, unread, archived, ...rest } = x
     const out: Session = rest
+    // Flags are kept only as they are written: true.
+    if (archived === true) out.archived = true
+    else {
+      if (pinned === true) out.pinned = true
+      if (unread === true) out.unread = true
+    }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
