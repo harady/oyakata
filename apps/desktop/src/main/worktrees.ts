@@ -8,13 +8,17 @@
 // there is no remote. Files the repository's `.worktreeinclude` names, of
 // those git ignores (`.env` and the like), are copied in: the same file, read
 // the same way, as Claude Code's.
+//
+// A session can also start in a worktree that is there already: those of a
+// repository are listed for the New session page, made by git, by another
+// tool or for another session.
 
 import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName } from '@oyakata/core'
-import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeState } from '../shared/api'
+import { takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
+import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 
 interface GitResult {
   ok: boolean
@@ -61,6 +65,48 @@ export async function repositoryRoot(folder: string): Promise<string | null> {
   const gitDir = normalize(common.out.trim())
   // A bare repository (or a submodule's) has no main folder to work in.
   return basename(gitDir) === '.git' ? dirname(gitDir) : null
+}
+
+/**
+ * The worktrees of the repository a folder is in, but its main folder: each with its branch
+ * ('' on none). Ones whose folder is gone, and bare ones, are left out. Null outside git.
+ */
+export async function listWorktrees(folder: string): Promise<WorktreeList | null> {
+  const root = await repositoryRoot(folder)
+  if (!root) return null
+  const listed = await git(root, ['worktree', 'list', '--porcelain'], 15_000)
+  if (!listed.ok) return { root, worktrees: [] }
+  const worktrees: WorktreeList['worktrees'] = []
+  for (const block of listed.out.split(/\r?\n\r?\n/)) {
+    const lines = block.split(/\r?\n/).filter(Boolean)
+    const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length)
+    if (!path) continue
+    const full = normalize(path)
+    if (sameFolder(full, root) || lines.includes('bare') || lines.some((l) => l.startsWith('prunable')) || !existsSync(full)) continue
+    const branch = lines.find((l) => l.startsWith('branch '))?.slice('branch '.length).replace(/^refs\/heads\//, '') ?? ''
+    worktrees.push({ path: full, branch })
+  }
+  return { root, worktrees }
+}
+
+/**
+ * The worktree a folder is in, when it is one of a repository's other worktrees (not its main
+ * folder): a session started there keeps which repository and branch it is, and never deletes it.
+ */
+export async function worktreeOf(folder: string): Promise<SessionWorktree | null> {
+  const root = await repositoryRoot(folder)
+  if (!root) return null
+  const top = await git(folder, ['rev-parse', '--show-toplevel'], 10_000)
+  if (!top.ok) return null
+  const path = normalize(top.out.trim())
+  if (sameFolder(path, root)) return null
+  const head = await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
+  return { root, path, branch: head.ok ? head.out.trim() : '', existing: true }
+}
+
+/** Of these folders, the ones that are not there (taken away outside the app). */
+export function missingFolders(folders: readonly string[]): string[] {
+  return folders.filter((f) => !existsSync(f))
 }
 
 /** Whether git has a worktree at `path` on its list; null when git could not say. */

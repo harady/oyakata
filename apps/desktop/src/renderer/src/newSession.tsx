@@ -6,11 +6,12 @@
 // The first message, if any, is sent once the agent has started, with any files
 // dropped on the page or pasted into the box, as in the chat.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   folderName,
   hasChatView,
   hasLaunchOptions,
+  isFolderIn,
   VENDORS,
   vendorById,
   type ChatAttachment,
@@ -19,10 +20,11 @@ import {
   type SessionView,
   type VendorId,
 } from '@oyakata/core'
-import { SessionOptionsChips, useAgentCheck } from './agents'
+import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop } from './attachments'
 import { t } from './i18n'
+import type { WorktreeList } from '../../shared/api'
 
 export function NewSessionPage(props: {
   session: Session
@@ -59,16 +61,17 @@ export function NewSessionPage(props: {
   }, [shell])
   // Started while a pasted image is still being saved: it starts once the file is in.
   const [queued, setQueued] = useState<SessionView | null>(null)
-  // A worktree is offered for a folder in a git repository (undefined while that is being found out).
-  const [repository, setRepository] = useState<string | null | undefined>(undefined)
-  useEffect(() => {
-    let live = true
-    setRepository(undefined)
-    if (session.cwd) void window.oyakata.repositoryRoot(session.cwd).then((root) => live && setRepository(root))
-    return () => {
-      live = false
-    }
-  }, [session.cwd])
+  // A worktree is offered for a folder in a git repository: a new one, or one there already
+  // (undefined while that is being found out, null outside git).
+  const [trees, setTrees] = useState<WorktreeList | null | undefined>(undefined)
+  const listed = useRef(0)
+  const listTrees = useCallback((cwd: string | undefined, clear: boolean) => {
+    const asked = ++listed.current
+    if (clear) setTrees(cwd ? undefined : null)
+    if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => asked === listed.current && setTrees(list))
+  }, [])
+  useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
+  const repository = trees === undefined ? undefined : (trees?.root ?? null)
   const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
   const { useWorktree } = session
@@ -76,6 +79,8 @@ export function NewSessionPage(props: {
   useEffect(() => {
     if (repository === null && useWorktree) onToggleWorktree(false)
   }, [repository, useWorktree, onToggleWorktree])
+  // The worktree there already that the chosen folder is in, if any.
+  const inTree = !worktree && session.cwd ? trees?.worktrees.find((w) => isFolderIn(session.cwd, w.path)) : undefined
   // Making the worktree takes a moment (the default branch is fetched first).
   const [starting, setStarting] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -218,19 +223,61 @@ export function NewSessionPage(props: {
           {!ready && <span className="new-note">{t('Choose a folder to start in.')}</span>}
           <span className="new-chips">
             {/* Its own folder and branch, so agents working on one repository do not step on each other. */}
-            <button
-              className={`options-chip worktree-chip ${worktree ? 'on' : ''}`}
-              aria-pressed={worktree}
+            <ChipMenu
+              className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
               disabled={!repository || starting}
-              title={
-                repository
-                  ? t('Start in a new worktree of {repo}: a folder and a branch of its own, made from the default branch', { repo: folderName(repository) })
-                  : t('A worktree needs a folder in a git repository')
+              title={repository === null ? t('A worktree needs a folder in a git repository') : t('Worktree')}
+              label={
+                <>
+                  <BranchIcon /> {worktree ? t('New worktree') : inTree ? folderName(inTree.path) : t('Worktree')}
+                </>
               }
-              onClick={() => props.onToggleWorktree(!worktree)}
+              onOpen={() => listTrees(session.cwd, false)}
             >
-              <BranchIcon /> {t('Worktree')}
-            </button>
+              {(close) =>
+                trees && (
+                  <MenuList>
+                    <MenuItem
+                      label={t('None')}
+                      detail={t('In {repo} itself', { repo: folderName(trees.root) })}
+                      digit={1}
+                      checked={!worktree && !inTree}
+                      onPick={() => {
+                        if (inTree) props.onPickFolder(trees.root)
+                        props.onToggleWorktree(false)
+                        close()
+                      }}
+                    />
+                    <MenuItem
+                      label={t('New worktree')}
+                      detail={t('A folder and a branch of its own, made from the default branch')}
+                      digit={2}
+                      checked={worktree}
+                      onPick={() => {
+                        if (inTree) props.onPickFolder(trees.root)
+                        props.onToggleWorktree(true)
+                        close()
+                      }}
+                    />
+                    {trees.worktrees.length > 0 && <p className="menu-heading">{t('Worktrees there already')}</p>}
+                    {trees.worktrees.map((w, i) => (
+                      <MenuItem
+                        key={w.path}
+                        label={folderName(w.path)}
+                        detail={w.branch || t('On no branch (detached HEAD)')}
+                        digit={i + 3}
+                        checked={inTree?.path === w.path}
+                        onPick={() => {
+                          props.onToggleWorktree(false)
+                          props.onPickFolder(w.path)
+                          close()
+                        }}
+                      />
+                    ))}
+                  </MenuList>
+                )
+              }
+            </ChipMenu>
             {hasLaunchOptions(session.vendor) && (
               <SessionOptionsChips
                 session={session}

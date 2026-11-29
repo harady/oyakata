@@ -178,7 +178,8 @@ function countBadge(count: number): string | null {
 function removeQuestion(state: AppState, session: Session): string {
   const tree = worktreeToDelete(state.sessions, session)
   if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
-  if (session.worktree) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
+  // One there already is left as it is.
+  if (session.worktree && !session.worktree.existing) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
   return t('Stop and remove "{title}"?', { title: session.title })
 }
 
@@ -187,6 +188,9 @@ function fileList(files: readonly string[]): string {
   const shown = files.slice(0, 3).join(', ')
   return files.length > 3 ? t('{files} and {count} more', { files: shown, count: files.length - 3 }) : shown
 }
+
+/** How often the worktrees of sessions are looked for, to notice one taken away outside the app. */
+const WORKTREE_LOOK_MS = 5000
 
 /** Statuses that mean the session just did something. */
 const ACTIVE_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
@@ -228,6 +232,31 @@ export function App() {
   }, [state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // Worktrees of sessions taken away outside the app (`git worktree remove`): looked for at the
+  // start, whenever the window comes back to the front, and every few seconds.
+  const [goneTrees, setGoneTrees] = useState<ReadonlySet<string>>(new Set())
+  const treePaths = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree && !s.draft ? [s.worktree.path] : [])))].sort().join('\n') : ''
+  useEffect(() => {
+    const paths = treePaths ? treePaths.split('\n') : []
+    let live = true
+    const look = () =>
+      void window.oyakata.missingFolders(paths).then((gone) => {
+        if (!live) return
+        setGoneTrees((before) => (before.size === gone.length && gone.every((g) => before.has(g)) ? before : new Set(gone)))
+      })
+    look()
+    if (!paths.length) return
+    const timer = setInterval(look, WORKTREE_LOOK_MS)
+    window.addEventListener('focus', look)
+    const stop = terminals.onStatus((_id, status) => status === 'exited' && look())
+    return () => {
+      live = false
+      clearInterval(timer)
+      window.removeEventListener('focus', look)
+      stop()
+    }
+  }, [treePaths])
+  const treeGone = useCallback((s: Session) => Boolean(s.worktree && goneTrees.has(s.worktree.path)), [goneTrees])
   // Each session's last status, to tell what a change calls for (finished, needs you).
   const lastStatuses = useRef(new Map<string, SessionStatus>()).current
   const attentionRef = useRef<(id: string, reason: Attention) => void>(() => {})
@@ -431,6 +460,11 @@ export function App() {
           return null
         }
         worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch }
+      } else {
+        // A folder in a worktree there already: the session keeps which repository and branch it is
+        // (it never deletes that worktree).
+        const found = await window.oyakata.worktreeOf(session.cwd)
+        if (found) worktree = { ...found, cwd: session.cwd }
       }
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
@@ -439,6 +473,10 @@ export function App() {
       return null
     },
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
+    treeGone,
+    onRemove: (session: Session) => {
+      if (confirm(removeQuestion(state, session))) void removeWithWorktree(session.id)
+    },
     statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
     focusedId,
     drag,
@@ -673,6 +711,7 @@ export function App() {
             update((s) => archiveSession(s, id))
           }}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
+          treeGone={treeGone}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -703,6 +742,10 @@ type PaneProps = {
   onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
+  /** Whether a session's worktree was taken away outside the app. */
+  treeGone: (session: Session) => boolean
+  /** Asks, then removes a session (with its worktree when it was made for it). */
+  onRemove: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
   drag: DragSource | null
@@ -771,6 +814,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
+        treeGone={session ? props.treeGone(session) : false}
+        onRemove={props.onRemove}
       />
     )
   }
@@ -1024,6 +1069,8 @@ function AttentionDot(props: { sessions: Session[]; statuses: Record<string, Ses
 function Sidebar(props: {
   state: AppState
   statuses: Record<string, SessionStatus>
+  /** Whether a session's worktree was taken away outside the app. */
+  treeGone: (session: Session) => boolean
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
   onShow: (id: string) => void
@@ -1255,7 +1302,13 @@ function Sidebar(props: {
                                   <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
                                 </svg>
                               )}
-                              <StatusBadge status={status} short />
+                              {props.treeGone(s) ? (
+                                <span className="status st-gone" title={t('Its worktree {path} is gone', { path: s.worktree!.path })}>
+                                  {t('Worktree gone')}
+                                </span>
+                              ) : (
+                                <StatusBadge status={status} short />
+                              )}
                             </button>
                             <button
                               className="row-action s-remove"
@@ -1557,7 +1610,7 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {props.session.worktree && (
+        {props.session.worktree?.branch && (
           <>
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
             <hr />
@@ -1619,6 +1672,21 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
   return distance < 0.25 ? side : 'center'
 }
 
+/** In a pane, a session whose worktree was taken away outside the app: what happened, and removing it. */
+function WorktreeGone(props: { session: Session; onRemove: () => void }) {
+  const tree = props.session.worktree!
+  return (
+    <div className="pane-gone" role="status">
+      <h3>{t('This session’s worktree is gone')}</h3>
+      <p>{t('{path} was taken away outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
+      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}.', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
+      <button className="mini" onClick={props.onRemove}>
+        {t('Remove the session')}
+      </button>
+    </div>
+  )
+}
+
 function Pane(props: {
   paneId: string
   session: Session | null
@@ -1653,6 +1721,9 @@ function Pane(props: {
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  /** The shown session's worktree was taken away outside the app. */
+  treeGone: boolean
+  onRemove: (session: Session) => void
 }) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLElement>(null)
@@ -1669,13 +1740,16 @@ function Pane(props: {
   const tabbed = props.tabs.length > 1
   // The New session page: nothing runs until it is started.
   const isDraft = session?.draft === true
+  // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
+  // so. One still running goes on as it is.
+  const gone = Boolean(session && !isDraft && props.treeGone && (props.status === 'not-started' || props.status === 'exited'))
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
   // activity, its options following the agent).
   const sessionRef = useRef(session)
   sessionRef.current = session
-  const shownId = session && !session.draft ? session.id : null
+  const shownId = session && !session.draft && !gone ? session.id : null
   useEffect(() => {
     const el = bodyRef.current
     const shown = sessionRef.current
@@ -1854,7 +1928,7 @@ function Pane(props: {
                     <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('A worktree of {repo}, on {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
                       {session.worktree ? (
                         <>
-                          {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch}
+                          {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
                         </>
                       ) : (
                         folderName(session.cwd)
@@ -1886,7 +1960,8 @@ function Pane(props: {
               />
             )}
             {!isDraft && <StatusBadge status={props.status} short />}
-            {props.status === 'exited' && (
+            {/* Not while its worktree is gone: it would not start (its pane says why). */}
+            {props.status === 'exited' && !gone && (
               <button
                 className="mini"
                 title={session.vendorSessionId ? t('Start again and resume the conversation') : t('Start again')}
@@ -1928,14 +2003,15 @@ function Pane(props: {
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}
+          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
-          {!isDraft && !chat && props.searchRequest > 0 && (
+          {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
-          {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-          {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
-          {!isDraft && hasLaunchOptions(session.vendor) && (
+          {!isDraft && !gone && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
+          {chat && !gone && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
+          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
               <SessionOptionsChips
                 session={session}

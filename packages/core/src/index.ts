@@ -57,7 +57,7 @@ export interface Session {
   draft?: true
   /** On the New session page: start in a new worktree of the folder's repository. */
   useWorktree?: true
-  /** The worktree the session runs in (its folder is `cwd`), made for it when it started. */
+  /** The worktree the session runs in (its folder is `cwd`): made for it when it started, or one there already. */
   worktree?: SessionWorktree
   /** Pinned to the top of its group in the sidebar. */
   pinned?: true

@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, ChatEntry, ChosenName, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -14,6 +14,13 @@ export interface AgentCheck {
   /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
   defaults: AgentDefaults
   detail?: string
+}
+
+/** A repository's worktrees other than its main folder, each with its branch ('' on none). */
+export interface WorktreeList {
+  /** The repository's main folder. */
+  root: string
+  worktrees: { path: string; branch: string }[]
 }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
@@ -53,6 +60,8 @@ export interface SpawnRequest {
   findVendorSession?: boolean
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
+  /** Not started when its folder is not there (a session in a worktree), instead of in the home folder. */
+  needsFolder?: boolean
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
   fastMode?: boolean
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
@@ -129,6 +138,12 @@ export interface OyakataApi {
   openFile(path: string, cwd?: string): Promise<string>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
+  /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
+  listWorktrees(folder: string): Promise<WorktreeList | null>
+  /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
+  worktreeOf(folder: string): Promise<SessionWorktree | null>
+  /** Of these folders, the ones that are not there. */
+  missingFolders(folders: string[]): Promise<string[]>
   /** Makes a worktree for a new session started in a folder of a repository. */
   createWorktree(folder: string): Promise<CreateWorktreeResult>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */

@@ -58,6 +58,33 @@ test('a session in a worktree is listed with its repository', () => {
   assert.deepEqual(groups.map((g) => [g.label, g.detail, g.sessions.map((s) => s.id)]), [['app', '/work/app', ['b', 'a']]])
 })
 
+test('a session in a folder of a worktree is listed with that folder of the repository', () => {
+  const tree = { root: 'C:\\work\\app', path: 'C:\\work\\app\\.claude\\worktrees\\dev', branch: 'feature/x', existing: true as const }
+  const sessions = [
+    { id: 'a', vendor: 'shell' as const, cwd: 'C:\\work\\app\\web', title: 'a', createdAt: 1 },
+    { id: 'b', vendor: 'shell' as const, cwd: 'C:\\work\\app\\.claude\\worktrees\\dev\\web\\', title: 'b', createdAt: 2, worktree: tree },
+    { id: 'c', vendor: 'shell' as const, cwd: 'C:\\work\\app\\.claude\\worktrees\\dev', title: 'c', createdAt: 3, worktree: tree },
+  ]
+  const groups = groupSessions(sessions, { groupBy: 'folder', sortBy: 'created', ascending: false }, { platform: 'win32', statusOf: () => 'running', startOfToday: 0 })
+  assert.deepEqual(groups.map((g) => [g.label, g.detail, g.sessions.map((s) => s.id)]).sort(), [['app', 'C:\\work\\app', ['c']], ['web', 'C:\\work\\app\\web', ['b', 'a']]])
+})
+
+test('a session started in a worktree that was there already keeps it, never deleting it', () => {
+  const opened = openDraft(createInitialState(), { vendor: 'shell', cwd: '/work/app/.claude/worktrees/dev' })
+  const id = opened.session.id
+  const tree = { root: '/work/app', path: '/work/app/.claude/worktrees/dev', branch: 'feature/x', existing: true as const }
+  const state = startDraft(opened.state, id, { worktree: { ...tree, cwd: '/work/app/.claude/worktrees/dev' } })
+  const s = state.sessions.find((x) => x.id === id)!
+  assert.deepEqual(s.worktree, tree)
+  assert.equal(worktreeToDelete(state.sessions, s), null)
+  // Kept across a restart, a detached one too (on no branch).
+  const saved = JSON.parse(JSON.stringify(state))
+  assert.deepEqual(parseState(saved)!.sessions.find((x) => x.id === id)?.worktree, tree)
+  assert.deepEqual(cleanWorktree({ ...tree, branch: '' }), { ...tree, branch: '' })
+  // Only an existing one may be on no branch.
+  assert.equal(cleanWorktree({ root: '/work/app', path: '/w', branch: '' }), undefined)
+})
+
 test('a worktree made for a session is deleted with it, unless another session works in it', () => {
   const tree = { root: 'C:\\work\\app', path: 'C:\\work\\app\\.claude\\worktrees\\calm-fox', branch: 'worktree-calm-fox' }
   const a = { id: 'a', cwd: tree.path, worktree: tree }

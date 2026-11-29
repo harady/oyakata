@@ -1,6 +1,8 @@
 // End-to-end check of sessions in a worktree of their own: started from the
-// New session page with its Worktree switch, run in a git worktree on a branch
-// of its own, and taken away with the branch when the session is removed.
+// New session page with its Worktree chip, run in a git worktree on a branch
+// of its own, and taken away with the branch when the session is removed; and
+// of sessions started in a worktree there already (never deleted with them),
+// and of a worktree taken away outside the app.
 //
 //   pnpm build && node e2e/worktree.e2e.mjs
 //
@@ -115,7 +117,15 @@ const newSessionIn = async (title) => {
 }
 const worktreeChip = page.locator('.new-page .worktree-chip')
 /** A session in a worktree made here (not the one set up for the hand-off). */
-const mine = (s) => Boolean(s.worktree) && s.cwd !== handed
+const mine = (s) => Boolean(s.worktree) && s.cwd !== handed && !s.worktree.existing
+const worktreeMenu = page.locator('.options-menu[aria-label="Worktree"]')
+/** Picks an item of the Worktree chip's menu. */
+const pickWorktree = async (label) => {
+  await worktreeChip.click()
+  await worktreeMenu.waitFor({ timeout: 5000 })
+  await worktreeMenu.locator('.menu-item', { hasText: label }).first().click()
+}
+const chipOn = async () => (await worktreeChip.getAttribute('class')).split(/\s+/).includes('on')
 /** The × on a session's row in the sidebar, which shows when the pointer is on the row. */
 const removeSessionRow = async (title) => {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -136,9 +146,12 @@ try {
 
   // In the repository: switched on, the session starts in a worktree of its own.
   await newSessionIn('In the repository')
-  check('a folder in a repository offers one, off at first', await until(page, async () => (await worktreeChip.isEnabled()) && (await worktreeChip.getAttribute('aria-pressed')) === 'false'))
+  check('a folder in a repository offers one, off at first', await until(page, async () => (await worktreeChip.isEnabled()) && !(await chipOn())))
   await worktreeChip.click()
-  check('the switch turns on', (await worktreeChip.getAttribute('aria-pressed')) === 'true')
+  const offered = await worktreeMenu.locator('.menu-item .mi-label').allInnerTexts()
+  check('its menu offers none, a new worktree, and the worktrees there already', offered.slice(0, 2).join(',') === 'None,New worktree' && offered.includes('handed'), offered.join(','))
+  await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+  check('a new worktree is chosen', await until(page, async () => (await chipOn()) && (await worktreeChip.innerText()).includes('New worktree')))
   await shot('worktree-1-new.png')
   await page.locator('.new-page .start').click()
   check('the session starts in a worktree', await until(page, async () => saved().sessions.some(mine)))
@@ -187,7 +200,7 @@ try {
 
   // With changes and a commit of its own: asked about each, before anything stops.
   await newSessionIn('In the repository')
-  await worktreeChip.click()
+  await pickWorktree('New worktree')
   await page.locator('.new-page .start').click()
   await until(page, async () => saved().sessions.filter(mine).length === 1)
   const second = saved().sessions.find(mine)
@@ -211,7 +224,7 @@ try {
 
   // Only a file git ignores changed in it (its .env): asked about too, as it would be lost.
   await newSessionIn('In the repository')
-  await worktreeChip.click()
+  await pickWorktree('New worktree')
   await page.locator('.new-page .start').click()
   await until(page, async () => saved().sessions.some((s) => mine(s) && s.id !== second.id))
   const third = saved().sessions.find((s) => mine(s) && s.id !== second.id)
@@ -228,14 +241,16 @@ try {
 
   // Switched on, then a folder outside git chosen: it is off, and the session starts there.
   await newSessionIn('In the repository')
-  await worktreeChip.click()
+  await pickWorktree('New worktree')
   await page.locator('.new-page .pick-item[title]', { hasText: 'plain' }).click()
-  check('a folder outside git switches it off', await until(page, async () => (await worktreeChip.isDisabled()) && (await worktreeChip.getAttribute('aria-pressed')) === 'false'))
+  // Once found to be outside git (the chip says so).
+  const outsideGit = async () => (await worktreeChip.isDisabled()) && (await worktreeChip.getAttribute('title')).includes('git repository')
+  check('a folder outside git switches it off', await until(page, async () => (await outsideGit()) && !(await chipOn())))
   // Off, not only out of reach: back in the repository, it stays off.
   await page.locator('.new-page .pick-item[title]').filter({ has: page.locator('.pi-label', { hasText: /^app$/ }) }).click()
-  check('and it stays off back in a repository', await until(page, async () => (await worktreeChip.isEnabled()) && (await worktreeChip.getAttribute('aria-pressed')) === 'false'))
+  check('and it stays off back in a repository', await until(page, async () => (await worktreeChip.isEnabled()) && !(await chipOn())), `${await worktreeChip.getAttribute('class')} ${await worktreeChip.innerText()}`)
   await page.locator('.new-page .pick-item[title]', { hasText: 'plain' }).click()
-  await until(page, async () => worktreeChip.isDisabled())
+  await until(page, outsideGit)
   await page.locator('.new-page .start').click()
   check('the session starts in the folder outside git, with no worktree', await until(page, async () => saved().sessions.some((s) => s.cwd === plain && !s.draft && !s.worktree && s.id !== 's_plain')), JSON.stringify(saved().sessions.map((s) => [s.id, s.cwd === plain, s.draft, Boolean(s.worktree)])))
 
@@ -243,7 +258,7 @@ try {
   // kept; once let go of, removing it again finishes the job.
   if (process.platform === 'win32') {
     await newSessionIn('In the repository')
-    await worktreeChip.click()
+    await pickWorktree('New worktree')
     await page.locator('.new-page .start').click()
     await until(page, async () => saved().sessions.some(mine))
     const held = saved().sessions.find(mine)
@@ -273,6 +288,50 @@ try {
   dialogs.length = 0
   await removeSessionRow(codex.title)
   check('removing the last of them takes the worktree and its branch', await until(page, async () => dialogs.some((m) => m.includes('deleted too')) && !existsSync(handed) && !branches().includes('worktree-handed'), 30000), dialogs.join(' | '))
+
+  // A worktree made outside the app (as a lane's, with git): listed, picked, kept.
+  const lane = join(repo, '.claude', 'worktrees', 'lane')
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/lane', lane, 'main')
+  await newSessionIn('In the repository')
+  await worktreeChip.click()
+  await worktreeMenu.locator('.menu-item').first().waitFor({ timeout: 5000 })
+  const listed = await worktreeMenu.locator('.menu-item').allInnerTexts()
+  check('worktrees there already are offered, with their branches', listed.some((l) => l.includes('lane') && l.includes('feature/lane')), listed.join(' | ').replace(/\s+/g, ' '))
+  await worktreeMenu.locator('.menu-item', { hasText: 'feature/lane' }).click()
+  check('picked, the chip names it', await until(page, async () => (await chipOn()) && (await worktreeChip.innerText()).includes('lane')), await worktreeChip.innerText())
+  await shot('worktree-3-existing.png')
+  await page.locator('.new-page .start').click()
+  check('the session starts in it, keeping it as one there already', await until(page, async () => saved().sessions.some((s) => s.cwd === lane && s.worktree?.existing === true && s.worktree.branch === 'feature/lane' && s.worktree.root === repo)), JSON.stringify(saved().sessions.map((s) => s.worktree)))
+  const inLane = saved().sessions.find((s) => s.cwd === lane)
+  const laneHeader = await page.locator('.pane', { hasText: inLane.title }).locator('.p-folder').innerText()
+  check('its pane names the repository and the branch', laneHeader.replace(/\s+/g, ' ').trim() === 'app feature/lane', laneHeader)
+  dialogs.length = 0
+  await removeSessionRow(inLane.title)
+  check('removing it does not speak of deleting its worktree', await until(page, async () => dialogs.length > 0) && !dialogs.some((m) => m.includes('deleted too')), dialogs.join(' | '))
+  await until(page, async () => !saved().sessions.some((s) => s.id === inLane.id))
+  await page.waitForTimeout(1500)
+  check('and its worktree and branch stay', existsSync(join(lane, 'README.md')) && git(repo, 'branch', '--list', 'feature/lane') !== '')
+
+  // A worktree taken away outside the app: the session says so, and does not start elsewhere.
+  await newSessionIn('In the repository')
+  await pickWorktree('New worktree')
+  await page.locator('.new-page .start').click()
+  await until(page, async () => saved().sessions.some((s) => s.worktree && !s.worktree.existing))
+  const doomed = saved().sessions.find((s) => s.worktree && !s.worktree.existing)
+  // Its shell ends, so nothing holds the folder.
+  const doomedPane = page.locator('.pane', { hasText: doomed.title })
+  await doomedPane.locator('.xterm').click()
+  await page.keyboard.type('exit')
+  await page.keyboard.press('Enter')
+  const doomedRow = page.locator('.sidebar .session', { hasText: doomed.title })
+  await until(page, async () => (await doomedRow.innerText()).includes('Exited'))
+  git(repo, 'worktree', 'remove', '--force', doomed.worktree.path)
+  check('the sidebar notices its worktree is gone', await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone')), await doomedRow.innerText())
+  check('its pane says so instead of a terminal', await until(page, async () => (await doomedPane.locator('.pane-gone').count()) === 1 && (await doomedPane.locator('.pane-body').count()) === 0))
+  await shot('worktree-4-gone.png')
+  dialogs.length = 0
+  await doomedPane.locator('.pane-gone .mini', { hasText: 'Remove the session' }).click()
+  check('removed from there, its branch goes too', await until(page, async () => !saved().sessions.some((s) => s.id === doomed.id) && !branches().includes(doomed.worktree.branch)), dialogs.join(' | '))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder.
