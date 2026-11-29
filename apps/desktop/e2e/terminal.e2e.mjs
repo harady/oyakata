@@ -288,7 +288,8 @@ try {
       await page.keyboard.press(key)
       await menu.waitFor({ timeout: 5000 })
     }
-    await until(page, () => page.evaluate(() => document.activeElement?.closest('.options-menu') !== null), 3000)
+    const focused = await until(page, () => page.evaluate(() => document.activeElement?.closest('.options-menu') !== null), 3000)
+    if (!focused) console.log(`NOTE the keyboard did not move into the ${label} menu: ${await page.evaluate(() => document.activeElement?.className ?? '')} items=${await menu.locator('.menu-item').count()}`)
     return menu
   }
   await openByKey('Control+Shift+KeyM', 'Permission mode')
@@ -307,7 +308,12 @@ try {
   check('the fast mode switch is in the model menu, on', (await modelMenu.locator('.menu-item[role="menuitemcheckbox"][aria-checked="true"]', { hasText: 'Fast mode' }).count()) === 1)
   await modelMenu.locator('.menu-item', { hasText: 'Fast mode' }).click()
   check('switching it off restarts the agent without it', await until(page, async () => launchOf('s_claude').fast === false && !(await modelChip.innerText()).includes('Fast')), await modelChip.innerText())
-  await openByKey('Control+Shift+KeyI', 'Model and effort')
+  // Just after the restart the menu may still be reading the models: 2 is pressed once the
+  // second one is there and the keyboard is in the menu, so it can only mean that model.
+  const pickMenu = await openByKey('Control+Shift+KeyI', 'Model and effort')
+  await pickMenu.locator('.menu-item[data-digit="2"]').waitFor({ timeout: 10_000 })
+  const ready = await until(page, () => page.evaluate(() => document.activeElement?.closest('.options-menu') !== null), 5000)
+  if (!ready) console.log(`NOTE the keyboard is not in the model menu: ${await page.evaluate(() => document.activeElement?.className ?? '')}`)
   await page.keyboard.press('2')
   check('2 in the model menu picks the second model', await until(page, async () => launchOf('s_claude').model === 'opus'), JSON.stringify(launchOf('s_claude')))
 } finally {

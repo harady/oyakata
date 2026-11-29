@@ -23,6 +23,8 @@ export interface ChatUser {
    * is all typed, or all one paste (as a message sent from the chat's box is).
    */
   parts?: ChatUserPart[]
+  /** When it was recorded (ms since 1970), when the conversation file says. */
+  at?: number
 }
 /** Typed or pasted text in a user's message. */
 export interface ChatUserPart {
@@ -60,6 +62,8 @@ export interface ChatNotice {
   text: string
   /** Set when the agent answers it, as a turn of its own: a background task's report, a scheduled run. */
   startsTurn?: true
+  /** When it was recorded (ms since 1970), for an interruption: to tell the app's own from the user's. */
+  at?: number
 }
 /**
  * What a command the agent runs itself printed, such as "/rename": not the agent's
@@ -269,6 +273,16 @@ function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
 }
 
 /**
+ * Interruptions and the user's messages keep the time they were recorded, so the app can
+ * tell an interruption it caused (Send now) and the message it brought in from the user's own.
+ */
+function stamped(entries: ChatEntry[], line: Record<string, unknown>): ChatEntry[] {
+  const at = Date.parse(str(line.timestamp))
+  if (Number.isNaN(at)) return entries
+  return entries.map((e) => (e.kind === 'user' || (e.kind === 'notice' && e.text === 'Interrupted') ? { ...e, at } : e))
+}
+
+/**
  * A message the user sent while the agent was working. Claude Code queues it
  * and, when the agent takes it in during the turn, records it as an
  * attachment instead of a user turn. Queued task notifications and messages
@@ -304,7 +318,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   if (!entry || typeof entry !== 'object') return []
   if (entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return []
   const type = entry.type
-  if (type === 'attachment') return queuedPrompt(entry)
+  if (type === 'attachment') return stamped(queuedPrompt(entry), entry)
   const uuid = str(entry.uuid) || 'line'
   // Newer Claude Code records a command it runs itself (/rename, /model, …) and what the
   // command printed as two system lines, the second naming the command; older versions
@@ -334,12 +348,8 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       const results = Array.isArray(content) ? userBlocks(uuid, content as Block[]).filter((e) => e.kind === 'tool-result') : []
       return [{ kind: 'notice', id: uuid, text, startsTurn: true }, ...results]
     }
-    if (typeof content === 'string') {
-      const e = userText(uuid, content)
-      return e ? [e] : []
-    }
-    if (!Array.isArray(content)) return []
-    return userBlocks(uuid, content as Block[])
+    const entries = typeof content === 'string' ? [userText(uuid, content)].filter((e) => e !== null) : Array.isArray(content) ? userBlocks(uuid, content as Block[]) : []
+    return stamped(entries, entry)
   }
 
   if (!Array.isArray(content)) return []
@@ -385,6 +395,45 @@ export function parseTodos(input: unknown): ChatTodo[] | undefined {
 /** A task list in a few words, for its tool row: "2 of 5 done". */
 export function todoSummary(todos: readonly ChatTodo[]): string {
   return `${todos.filter((t) => t.status === 'completed').length} of ${todos.length} done`
+}
+
+/**
+ * How soon after the app pressed Esc to steer the agent records the interruption (it does
+ * so at once; the margin is for a busy computer), and how early it may seem to (clocks).
+ */
+const STEER_RECORDED_WITHIN_MS = 3_000
+const STEER_CLOCK_SLACK_MS = 1_000
+
+/** How soon after the interruption the message Send now brought in is recorded. */
+const STEERED_MESSAGE_WITHIN_MS = 5_000
+
+/**
+ * Send now steers a message in by pressing Esc in the agent, which records the turn as
+ * interrupted. Given the times the app did so, the interruptions it caused, which are not
+ * shown, and the messages each brought in, which are shown as sent now. An interruption
+ * counts as the app's only when it was recorded just after one of its Esc presses and a
+ * message of the user's came in right after it (nothing else between, within seconds): an
+ * Esc that stopped nothing, or brought nothing in, leaves the interruption shown. One the
+ * user caused, with Esc of their own, is neither.
+ */
+export function steeredIn(items: readonly ChatItem[], steeredAt: readonly number[]): { interruptions: Set<string>; messages: Set<string> } {
+  const interruptions = new Set<string>()
+  const messages = new Set<string>()
+  if (!steeredAt.length) return { interruptions, messages }
+  // Each Esc the app pressed accounts for one interruption: the first recorded after it.
+  const unmatched = [...steeredAt].sort((a, b) => a - b)
+  items.forEach((item, i) => {
+    if (item.kind !== 'notice' || item.text !== 'Interrupted' || item.at === undefined) return
+    const at = item.at
+    const which = unmatched.findIndex((s) => at >= s - STEER_CLOCK_SLACK_MS && at <= s + STEER_RECORDED_WITHIN_MS)
+    if (which < 0) return
+    const next = items[i + 1]
+    if (next?.kind !== 'user' || next.at === undefined || next.at < at || next.at > at + STEERED_MESSAGE_WITHIN_MS) return
+    unmatched.splice(which, 1)
+    interruptions.add(item.id)
+    messages.add(next.id)
+  })
+  return { interruptions, messages }
 }
 
 /** The agent's latest task list in the conversation, or null when it has none. */

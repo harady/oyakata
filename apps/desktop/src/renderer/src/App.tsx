@@ -30,6 +30,7 @@ import {
   paneHolding,
   tabsOf,
   type JumpItem,
+  type SessionWorktree,
   type ShortcutId,
   groupSessions,
   DEFAULT_LIST_VIEW,
@@ -57,6 +58,7 @@ import {
   panesOf,
   parseState,
   removeSession,
+  worktreeToDelete,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -92,7 +94,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, SHOW_TERMINAL_EVENT } from './agents'
 import { NewSessionPage } from './newSession'
-import { AgentMark, STATUS_ICON } from './agentMark'
+import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, ShortcutSheet } from './palettes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
@@ -170,6 +172,20 @@ function countBadge(count: number): string | null {
   g.textBaseline = 'middle'
   g.fillText(text, size / 2, size / 2 + 1)
   return canvas.toDataURL('image/png')
+}
+
+/** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
+function removeQuestion(state: AppState, session: Session): string {
+  const tree = worktreeToDelete(state.sessions, session)
+  if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
+  if (session.worktree) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
+  return t('Stop and remove "{title}"?', { title: session.title })
+}
+
+/** A few file names for a question, and how many more. */
+function fileList(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join(', ')
+  return files.length > 3 ? t('{files} and {count} more', { files: shown, count: files.length - 3 }) : shown
 }
 
 /** Statuses that mean the session just did something. */
@@ -401,12 +417,26 @@ export function App() {
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
-    onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => {
-      if (!session.cwd) return
-      update((s) => startDraft(s, session.id, { message, view }))
+    onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
+    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean): Promise<string | null> => {
+      if (!session.cwd) return null
+      // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
+      let worktree: (SessionWorktree & { cwd: string }) | undefined
+      if (useWorktree) {
+        const made = await window.oyakata.createWorktree(session.cwd)
+        if (!made.ok) return made.error
+        // Closed while it was being made: nothing of it is left behind.
+        if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
+          void window.oyakata.removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true })
+          return null
+        }
+        worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch }
+      }
+      update((s) => startDraft(s, session.id, { message, view, worktree }))
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
       if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
+      return null
     },
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
@@ -499,6 +529,59 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' })
   }
 
+  /**
+   * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
+   * with it, unless another session works there. What that would lose (changes not committed, a
+   * changed ignored file, commits in no other branch) is asked about first, before anything stops:
+   * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
+   * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
+   * commit made while the question was open), and when in doubt the worktree or branch is kept.
+   */
+  const removeWithWorktree = async (id: string) => {
+    const session = state.sessions.find((s) => s.id === id)
+    if (!session) return
+    const first = worktreeToDelete(state.sessions, session)
+    if (!first) {
+      terminals.dispose(id)
+      update((s) => removeSession(s, id))
+      return
+    }
+    const askChanges = (files: string[]) =>
+      confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
+    const askBranch = () => confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
+    const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
+    const changed = [...before.changes, ...before.ignored]
+    if (changed.length && !askChanges(changed)) return
+    const branchAgreed = before.unmerged === true && askBranch()
+    // Its process ends first: Windows will not delete a folder in use.
+    await terminals.disposeWhenStopped(id)
+    // As things are now: another session may have come into the worktree meanwhile.
+    const now = stateRef.current
+    const tree = now ? worktreeToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : null
+    if (!tree) {
+      update((s) => removeSession(s, id))
+      return
+    }
+    const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+    const changedNow = [...lost.changes, ...lost.ignored]
+    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
+    if (changedNow.some((f) => !changed.includes(f)) && !askChanges(changedNow)) return
+    // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
+    const dropBranch = lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch()))
+    let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
+    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
+    if (!removed.ok && removed.reason === 'changes') {
+      const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+      if (!askChanges([...again.changes, ...again.ignored])) return
+      removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
+    }
+    if (!removed.ok) {
+      alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
+      return
+    }
+    update((s) => removeSession(s, id))
+  }
+
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem) => {
     const id = item.session.id
@@ -581,10 +664,7 @@ export function App() {
               changeLayout((l) => setPaneSession(l, focusedId, id))
             }
           }}
-          onRemove={(id) => {
-            terminals.dispose(id)
-            update((s) => removeSession(s, id))
-          }}
+          onRemove={(id) => void removeWithWorktree(id)}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
             const title = state.sessions.find((s) => s.id === id)?.title ?? ''
@@ -619,7 +699,9 @@ type PaneProps = {
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => void
+  /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
+  onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
@@ -650,7 +732,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -1180,7 +1262,7 @@ function Sidebar(props: {
                               aria-label={t('Remove {title}', { title: s.title })}
                               title={t('Stop and remove this session')}
                               onClick={() => {
-                                if (confirm(t('Stop and remove "{title}"?', { title: s.title }))) props.onRemove(s.id)
+                                if (confirm(removeQuestion(props.state, s))) props.onRemove(s.id)
                               }}
                             >
                               ×
@@ -1241,7 +1323,7 @@ function Sidebar(props: {
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
           onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive(menuSession.id))}
           onRemove={() => {
-            if (confirm(t('Stop and remove "{title}"?', { title: menuSession.title }))) props.onRemove(menuSession.id)
+            if (confirm(removeQuestion(props.state, menuSession))) props.onRemove(menuSession.id)
           }}
           onClose={closeRowMenu}
         />
@@ -1472,6 +1554,12 @@ function TabMenu(props: {
         {messageName && (
           <>
             <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />
+            <hr />
+          </>
+        )}
+        {props.session.worktree && (
+          <>
+            <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
             <hr />
           </>
         )}
@@ -1763,8 +1851,14 @@ function Pane(props: {
                 <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
                   {newButton}
                   {session.cwd && (
-                    <span className="p-folder" title={session.cwd}>
-                      {folderName(session.cwd)}
+                    <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('A worktree of {repo}, on {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
+                      {session.worktree ? (
+                        <>
+                          {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch}
+                        </>
+                      ) : (
+                        folderName(session.cwd)
+                      )}
                     </span>
                   )}
                 </div>
@@ -1830,7 +1924,8 @@ function Pane(props: {
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
-              onStart={(message, view, attachments) => props.draft.onDraftStart(session, message, view, attachments)}
+              onStart={(message, view, attachments, useWorktree) => props.draft.onDraftStart(session, message, view, attachments, useWorktree)}
+              onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}
           {/* Placed before the terminal, so it sits over its top right corner. */}
