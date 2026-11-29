@@ -281,6 +281,31 @@ function flatten(n: SplitNode): SplitNode {
 }
 
 /**
+ * The same size for every pane, once (sizes dragged later stay as dragged): along each split,
+ * each child gets a share by how many panes it lays side by side in that direction, so panes in
+ * a row are as wide as each other however they are nested, and panes in a column as tall.
+ */
+export function evenLayout(node: LayoutNode): LayoutNode {
+  if (node.kind === 'pane') return node
+  const children = node.children.map(evenLayout)
+  const weights = children.map((c) => across(c, node.direction))
+  const total = weights.reduce((a, b) => a + b, 0)
+  return { ...node, children, sizes: weights.map((w) => w / total) }
+}
+
+/** How many panes a node lays side by side in a direction: its widest run of them. */
+function across(node: LayoutNode, direction: 'row' | 'column'): number {
+  if (node.kind === 'pane') return 1
+  const counts = node.children.map((c) => across(c, direction))
+  return node.direction === direction ? counts.reduce((a, b) => a + b, 0) : Math.max(...counts)
+}
+
+/** Whether a layout has more than one pane (so there is something to even out). */
+export function hasSeveralPanes(node: LayoutNode): boolean {
+  return node.kind === 'split' && node.children.length > 1
+}
+
+/**
  * Moves the border after child `index` of a split by `delta` (a fraction of
  * the split). Neither neighbor gets smaller than MIN_FRACTION.
  */
