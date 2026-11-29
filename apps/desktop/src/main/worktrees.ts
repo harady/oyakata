@@ -18,7 +18,7 @@ import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 
 interface GitResult {
@@ -243,6 +243,38 @@ async function startingPoint(root: string): Promise<string> {
   return (await git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], 10_000)).ok ? `origin/${branch}` : 'HEAD'
 }
 
+/**
+ * A branch the user chose to start from: a remote's branch is fetched first (best effort, as for
+ * the default one). Null when there is no such branch.
+ */
+async function chosenStartingPoint(root: string, ref: string): Promise<string | null> {
+  const remote = /^([\w.-]+)\/(.+)$/.exec(ref)
+  if (remote && (await git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/${ref}`], 10_000)).ok) {
+    await git(root, ['fetch', '--quiet', remote[1]!, remote[2]!], 30_000)
+  }
+  return (await git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], 10_000)).ok ? ref : null
+}
+
+/**
+ * The branches a new worktree of the repository may start from, newest first (the local ones and
+ * the remotes'), and the one it starts from unless another is picked. Nothing is fetched.
+ */
+export async function startingPoints(folder: string): Promise<{ default: string | null; branches: string[] } | null> {
+  const root = await repositoryRoot(folder)
+  if (!root) return null
+  const listed = await git(root, ['for-each-ref', '--sort=-committerdate', '--count=500', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 20_000)
+  const branches = listed.out
+    .split(/\r?\n/)
+    .map((b) => b.trim())
+    // A remote's HEAD only points at one of its branches.
+    .filter((b) => b && !b.endsWith('/HEAD'))
+    .map((b) => b.replace(/^refs\/(heads|remotes)\//, ''))
+  const head = await git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], 10_000)
+  const noted = head.ok ? head.out.trim() : ''
+  const fallback = ['origin/main', 'origin/master'].find((b) => branches.includes(b)) ?? null
+  return { default: noted.startsWith('origin/') ? noted : fallback, branches }
+}
+
 /** Keeps the worktrees out of the repository's own `git status`, in its local exclude file (never committed). */
 async function excludeWorktrees(root: string, sample: string): Promise<void> {
   const ignored = await git(root, ['check-ignore', '--quiet', '--no-index', sample], 10_000)
@@ -288,6 +320,10 @@ export interface WorktreeOptions {
   /** A folder of the user's own; the worktree goes in `<folder>/<repository>/<name>`. */
   folder?: string
   branchPrefix?: string
+  /** Its name, as the user chose it (made plain); unset, one is chosen. */
+  name?: string
+  /** The branch it starts from, as the user chose it; unset, the remote's default branch. */
+  from?: string
 }
 
 /**
@@ -364,6 +400,10 @@ export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   if (typeof o.folder === 'string' && isAbsolute(o.folder) && !/[\0\r\n]/.test(o.folder)) out.folder = o.folder
   const prefix = cleanBranchPrefix(o.branchPrefix)
   if (prefix !== undefined) out.branchPrefix = prefix
+  const name = worktreeNameFrom(o.name)
+  if (name) out.name = name
+  const from = cleanStartingPoint(o.from)
+  if (from) out.from = from
   return out
 }
 
@@ -381,13 +421,17 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   const prefix = cleanBranchPrefix(options.branchPrefix) ?? DEFAULT_BRANCH_PREFIX
   // A name taken by a folder, or by a branch alone (one kept when its worktree went), is not used.
   const branches = await git(root, ['branch', '--list', `${prefix}*`, '--format=%(refname:short)'], 10_000)
-  const name = worktreeName(takenWorktreeNames(existsSync(dir) ? readdirSync(dir) : [], branches.out.split(/\r?\n/), prefix))
+  const taken = takenWorktreeNames(existsSync(dir) ? readdirSync(dir) : [], branches.out.split(/\r?\n/), prefix)
+  // A name the user chose is used as it is, or refused when it is taken; else one is chosen.
+  if (options.name && taken.includes(options.name)) return { ok: false, error: `The name ${options.name} is taken. Please choose another.` }
+  const name = options.name ?? worktreeName(taken)
   const path = join(dir, name)
   const branch = worktreeBranch(name, prefix)
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
   }
-  const base = await startingPoint(root)
+  const base = options.from ? await chosenStartingPoint(root, options.from) : await startingPoint(root)
+  if (!base) return { ok: false, error: `There is no branch ${options.from} to start from.` }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, path, base], 120_000)
   if (!made.ok) {

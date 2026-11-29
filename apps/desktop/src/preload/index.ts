@@ -66,6 +66,7 @@ const api: OyakataApi = {
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
+  worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
