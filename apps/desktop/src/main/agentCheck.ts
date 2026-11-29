@@ -1,7 +1,7 @@
 // Checks whether a vendor CLI is installed and signed in, and reads the model
 // lists and default settings the vendors keep on disk. Only read-only
 // commands are run (`claude auth status`, `codex login status`, `grok models`,
-// `agy --version`), in the same shell the sessions use, so PATH resolves the
+// `agy models`), in the same shell the sessions use, so PATH resolves the
 // same way.
 
 import { spawn } from 'node:child_process'
@@ -13,6 +13,7 @@ import {
   claudeDefaults,
   codexDefaults,
   grokDefaults,
+  parseAgyModels,
   parseClaudeAuth,
   parseClaudeModelCatalog,
   parseCodexModelsCache,
@@ -130,6 +131,8 @@ function readVendorFiles(vendor: VendorId, output: string, cwd: string | undefin
     return { models: parseGrokModelsCache(readText(join(home, 'models_cache.json'))), defaults: grokDefaults(output) }
   }
   if (vendor === 'claude') return readClaude(output, cwd)
+  // Antigravity's models are the ones `agy models` listed (the sign-in check runs it).
+  if (vendor === 'antigravity') return { models: parseAgyModels(output), defaults: {} }
   return { models: builtInModels(vendor), defaults: {} }
 }
 

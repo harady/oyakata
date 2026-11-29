@@ -7,6 +7,8 @@
 //   Claude Code  `claude --resume <id>`  (ID from its hooks, once a prompt was sent)
 //   Codex        `codex resume <id>`     (ID from the session file Codex writes)
 //   Grok Build   `grok --resume <id>`    (ID assigned by the app with `--session-id`)
+//   Antigravity  `agy --continue`        (the latest conversation in the session's folder,
+//                                         once the session has worked: no ID to know)
 //
 // Vendors without a resume command always start fresh.
 
@@ -62,9 +64,19 @@ function planResume(session: Session, newId: string, base: string): LaunchPlan {
       if (id) return { command: `${base} --resume ${id}`, resumed: true }
       if (!isValidVendorSessionId(newId)) return { command: base, resumed: false }
       return { command: `${base} --session-id ${newId}`, resumed: false, assignedId: newId }
+    case 'antigravity':
+      // Antigravity continues the latest conversation of the folder it runs in (checked with
+      // Antigravity CLI 1.5.20), and starts one when there is none.
+      return session.lastActiveAt ? { command: `${base} --continue`, resumed: true } : { command: base, resumed: false }
     default:
       return { command: base, resumed: false }
   }
+}
+
+/** Whether starting the session again continues its conversation rather than a new one. */
+export function continuesConversation(session: Session): boolean {
+  if (session.vendor === 'antigravity') return Boolean(session.lastActiveAt)
+  return Boolean(session.vendorSessionId) && canResume(session.vendor)
 }
 
 /**

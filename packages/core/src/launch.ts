@@ -136,12 +136,20 @@ const LAUNCH_SPECS: Partial<Record<VendorId, LaunchSpec>> = {
       permissionMode('bypassPermissions', 'Bypass permissions', 'Never asks. Use only in a sandbox'),
     ],
   },
+  // Checked against Antigravity CLI 1.5.20 (`agy --help`): its agent modes, and a switch that
+  // asks for nothing. With none chosen it starts in its own default (auto).
   antigravity: {
     modelArgs: (m) => ['--model', m],
     effortArgs: (e) => ['--effort', e],
-    efforts: ['low', 'medium', 'high'],
+    // The efforts its models list; each model offers its own (see parseAgyModels).
+    efforts: ['low', 'medium', 'high', 'xhigh'],
     models: [],
-    permissions: [],
+    permissions: [
+      { id: 'acceptEdits', label: 'Accept edits', detail: 'Edits files without asking', args: ['--mode', 'accept-edits'] },
+      { id: 'auto', label: 'Auto', detail: 'Edits and safe commands without asking', args: ['--mode', 'auto'] },
+      { id: 'plan', label: 'Plan mode', detail: 'Explores and plans, changes nothing', args: ['--mode', 'plan'] },
+      { id: 'bypassPermissions', label: 'Bypass permissions', detail: 'Never asks. Use only in a sandbox', args: ['--dangerously-skip-permissions'] },
+    ],
   },
 }
 
@@ -267,6 +275,10 @@ export function signInCheckArgs(vendor: VendorId): string[] | null {
     case 'grok':
       // Grok has no status command; `models` starts with "You are logged in with ...".
       return ['models']
+    case 'antigravity':
+      // Antigravity has none either; `agy models` lists the models only when signed in (and
+      // asks nothing, so it is safe to run unseen).
+      return ['models']
     default:
       return null
   }
@@ -289,6 +301,10 @@ export function parseSignIn(vendor: VendorId, output: string): SignInState {
   if (vendor === 'codex' || vendor === 'grok') {
     if (/not (logged|signed) in|(log|sign) ?in first|please (log|sign) ?in/i.test(output)) return 'signed-out'
     if (/(logged|signed) in (using|with|as)/i.test(output)) return 'signed-in'
+  }
+  if (vendor === 'antigravity') {
+    if (/not (logged|signed) in|(log|sign) ?in (first|required)|please (log|sign) ?in|unauthenticated/i.test(output)) return 'signed-out'
+    if (parseAgyModels(output).length) return 'signed-in'
   }
   return 'unknown'
 }
@@ -320,6 +336,32 @@ export function parseCodexModelsCache(text: string): ModelChoice[] {
 }
 
 /** Grok Build's `$GROK_HOME/models_cache.json`. */
+const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * The models `agy models` lists, one a line as "<id><tab><name>" (Antigravity CLI 1.5.20), after
+ * a line saying it is fetching them. It lists a model once for each effort it takes
+ * ("gemini-3.8-flash-low", "Gemini 3.8 Flash (Low)"); such an ID with another `--effort` is
+ * refused, so a model is offered once, by its name without the effort, with the efforts it
+ * listed, and the effort goes with `--effort`.
+ */
+export function parseAgyModels(output: string): ModelChoice[] {
+  const out: ModelChoice[] = []
+  for (const line of output.split(/\r?\n/)) {
+    const m = /^([A-Za-z0-9][\w.:-]{0,120})\t+(\S.{0,160}?)\s*$/.exec(line)
+    if (!m) continue
+    const effort = AGY_EFFORTS.find((e) => m[1]!.endsWith(`-${e}`))
+    const id = effort ? m[1]!.slice(0, -effort.length - 1) : m[1]!
+    const label = effort ? m[2]!.replace(/\s*\([^)]*\)\s*$/, '') : m[2]!
+    const seen = out.find((x) => x.id === id)
+    if (!seen) out.push({ id, label, ...(effort ? { efforts: [effort] } : {}) })
+    else if (effort && seen.efforts && !seen.efforts.includes(effort)) seen.efforts.push(effort)
+  }
+  // Each model's efforts in their usual order.
+  for (const m of out) m.efforts?.sort((a, b) => AGY_EFFORTS.indexOf(a) - AGY_EFFORTS.indexOf(b))
+  return out
+}
+
 export function parseGrokModelsCache(text: string): ModelChoice[] {
   let json: unknown
   try {
