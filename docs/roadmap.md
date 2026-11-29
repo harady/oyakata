@@ -355,6 +355,12 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - So with the window closed (to the notification area), or its page gone, sessions still notify, turn unread and keep the computer awake.
 - `e2e/attention.e2e.mjs` checks the session the closed window showed notifying when it needs the person, and a crashed page: a session still notifying and kept unread, shown unread by the page loaded again. `e2e/keep-awake.e2e.mjs` now drives a stand-in agent's hooks, and checks a reload keeping the hold.
 
+## Done (working in the background)
+
+- A Claude Code turn that ends while work its agent started in the background goes on (a command or a subagent run with `run_in_background`) is **Working in background** (**In background** where there is little room), not done: the agent will carry on by itself once that work ends. Read from its record of the conversation, which its hooks name (`src/shared/backgroundWork.ts`): a tool call made to run in the background starts some, and the `<task-notification>` naming that call ends it. Only what is written to the record after the app first hears of it is read, a little at a time; while a session works in the background, it is looked at again every three seconds.
+- Meanwhile nothing says it finished, and it is not unread; it keeps the computer awake, counts as working when quitting asks first, and is asked to go on after a restart (its work ends with the app). It takes a prompt as ever. Once the work ends, the agent is told and carries on: working, then done as its turn ends, which is said as usual.
+- `e2e/background.e2e.mjs` checks it with a stand-in that writes its record: working in the background, nothing said, kept awake, on the list to go on; then working, done and said.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

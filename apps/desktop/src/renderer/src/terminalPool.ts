@@ -816,11 +816,12 @@ function forgetWorking(id: string): void {
 }
 
 /**
- * The sessions whose agent says (by its hooks) that it is working or waiting on the user's
- * answer: quitting would cut them off. An estimate from the terminal's output does not count.
+ * The sessions whose agent says (by its hooks) that it is working, waiting on the user's answer,
+ * or working in the background: quitting would cut them off. An estimate from the terminal's
+ * output does not count.
  */
 export function workingByHooks(): string[] {
-  return [...entries].flatMap(([id, e]) => (e.statusSource === 'hooks' && (e.status === 'working' || e.status === 'needs-approval') ? [id] : []))
+  return [...entries].flatMap(([id, e]) => (e.statusSource === 'hooks' && (e.status === 'working' || e.status === 'needs-approval' || e.status === 'background') ? [id] : []))
 }
 
 /**

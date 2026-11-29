@@ -146,7 +146,7 @@ button { cursor: pointer; }
 .st-icon { font-size: 10px; line-height: 1; }
 /* Idle is grey: only what is working, needs you or is done gets a color. */
 .st-running { background: var(--off-soft); color: var(--muted); }
-.st-working { background: var(--work-soft); color: var(--work); }
+.st-working, .st-background { background: var(--work-soft); color: var(--work); }
 .st-needs-approval { background: var(--ask); color: var(--on-accent); }
 .st-waiting, .st-quiet { background: var(--done-soft); color: var(--done); }
 .st-exited, .st-not-started { background: var(--off-soft); color: var(--off); }
@@ -489,7 +489,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tab-edit { width: 14em; min-width: 6em; border: 1px solid var(--focus); border-radius: 5px; padding: 1px 5px; background: var(--field); color: var(--ink); font: inherit; }
 .tab-status { font-size: 11px; font-weight: 800; }
 .ts-needs-approval { color: var(--ask); }
-.ts-working { color: var(--work); }
+.ts-working, .ts-background { color: var(--work); }
 .ts-waiting, .ts-quiet { color: var(--done); }
 .ts-exited { color: var(--off); }
 .tab-x { border: 0; background: transparent; color: var(--muted); padding: 0 3px; border-radius: 4px; line-height: 16px; visibility: hidden; }
@@ -798,7 +798,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .side-section .sessions, .workbench-list { animation: list-in .16s ease-out; }
 @keyframes list-in { from { opacity: 0; transform: translateY(-4px); } }
 /* The working marks turn: in the sidebar, on tabs, in the pane header and in the chat. */
-.st-working .st-icon, .tab-status.ts-working { display: inline-block; }
+.st-working .st-icon, .st-background .st-icon, .tab-status.ts-working, .tab-status.ts-background { display: inline-block; }
 /* Turned a quarter at a time by one clock (see spin.ts), not by the browser on every frame. */
 @media (prefers-reduced-motion: reduce) {
   .pane.pane-new, .side-section .sessions, .workbench-list { animation: none; }

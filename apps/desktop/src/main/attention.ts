@@ -28,7 +28,7 @@ export interface AttentionNote {
 }
 
 /** Statuses that count as activity, for "Last updated". */
-const ACTIVE: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
+const ACTIVE: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting', 'background']
 /** Each session is notified at most once in this long. */
 const NOTIFY_AGAIN_AFTER_MS = 5000
 

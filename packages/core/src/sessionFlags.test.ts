@@ -93,6 +93,9 @@ test('finishing a turn and asking for the user call for the user; other changes 
   assert.equal(attentionFrom('needs-approval', 'working'), null)
   assert.equal(attentionFrom('running', 'waiting'), null)
   assert.equal(attentionFrom('working', 'exited'), null)
+  // A turn that leaves work going on in the background has not finished: the agent carries on.
+  assert.equal(attentionFrom('working', 'background'), null)
+  assert.equal(attentionFrom('background', 'working'), null)
 })
 
 test('the marks kept apart from the state decide which sessions are unread and when each was last active', () => {

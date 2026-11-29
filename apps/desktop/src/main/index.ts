@@ -1248,12 +1248,13 @@ function showNotification(note: AttentionNote): void {
   notification.show()
 }
 
-// Sessions whose agent is in the middle of a turn (working, or waiting for an answer), written at
+// Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
+// the background: its work ends with the app, and it is asked to go on again), written at
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 const workingNow = new Set<string>()
 function noteWorking(sessionId: string, status: SessionStatus): void {
-  if (status === 'working' || status === 'needs-approval') workingNow.add(sessionId)
+  if (status === 'working' || status === 'needs-approval' || status === 'background') workingNow.add(sessionId)
   else if (status !== 'exited') workingNow.delete(sessionId)
   else return agentsWorkingChanged()
   saveWorking()
@@ -1278,9 +1279,9 @@ function saveWorking(): void {
     // Without the file, a turn cut off by a restart is simply not continued.
   }
 }
-/** Sessions whose agent is working now keep the computer awake (one waiting for an answer does not). */
+/** Sessions whose agent is working now, in the background too, keep the computer awake (one waiting for an answer does not). */
 function agentsWorkingChanged(): void {
-  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' ? [id] : [])))
+  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
 }
 
 /** Brings the window back: from the notification area, a notification, or the app started again. */

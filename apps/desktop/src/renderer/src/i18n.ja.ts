@@ -61,6 +61,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Not started': '未起動',
   Idle: '待機中',
   Working: '作業中',
+  'Working in background': '裏で作業中',
+  'In background': '裏で作業中',
   'Needs you': '要対応',
   Exited: '終了',
   // A tool call in the chat that has not finished yet.

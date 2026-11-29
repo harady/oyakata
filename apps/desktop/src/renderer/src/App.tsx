@@ -2002,7 +2002,7 @@ function Pane(props: {
   const branchFolder = session && !isDraft && !gone && session.worktree ? session.cwd : null
   const changesShown = useChangesOpen(session?.id ?? '') && branchFolder !== null
   // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
-  const branchBusy = props.status === 'working' || props.status === 'needs-approval'
+  const branchBusy = props.status === 'working' || props.status === 'needs-approval' || props.status === 'background'
   // The branch its folder is on now (an agent may switch it), for the header.
   const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 
