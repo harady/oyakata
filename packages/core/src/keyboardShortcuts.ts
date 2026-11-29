@@ -26,6 +26,7 @@ export type ShortcutId =
   | 'closePane'
   | 'splitRight'
   | 'splitDown'
+  | 'evenPanes'
   | 'nextTab'
   | 'previousTab'
   | 'recentTab'
@@ -67,6 +68,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
+  { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the terminal', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session (its branch)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
@@ -132,6 +134,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (shift && letter(e, 'e')) return 'effortMenu'
   if (shift && letter(e, 'm')) return 'permissionMenu'
   if (shift && letter(e, 'd')) return 'changes'
+  if (shift && letter(e, 'b')) return 'evenPanes'
   if (!shift && e.key === ',') return 'settings'
   if (e.key === '=' || e.key === '+') return 'zoomIn'
   if (!shift && e.key === '-') return 'zoomOut'
