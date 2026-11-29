@@ -394,6 +394,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
 .composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
+.composer-box .send.stop { font-size: 11px; }
+/* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
+.chat-working { color: var(--muted); font-size: 12px; margin: 4px 0 8px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.chat-working-mark { display: inline-block; animation: chat-working-spin 1.2s linear infinite; }
+.chat-working-time { font-variant-numeric: tabular-nums; }
+.chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@keyframes chat-working-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .chat-working-mark { animation: none; } }
 
 /* Option chips at the bottom right of a pane */
 .pane-foot { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }

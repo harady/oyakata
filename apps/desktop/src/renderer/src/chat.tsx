@@ -294,6 +294,43 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
   )
 })
 
+/**
+ * At the end of the conversation while the agent works: how long its turn has run, and what it
+ * is doing now (the call still running, or thinking). Counted from when the app saw the turn
+ * start; the count moves once a second, and only while the turn goes on.
+ */
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
+  // From the message that started the turn, when its time is recorded; else from now.
+  const [shownAt] = useState(() => Date.now())
+  const start = [...props.items].reverse().find((i) => i.kind === 'user' || (i.kind === 'notice' && i.startsTurn))
+  const startedAt = start && 'at' in start && typeof start.at === 'number' ? start.at : undefined
+  const since = startedAt && startedAt <= shownAt ? startedAt : shownAt
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const last = props.items[props.items.length - 1]
+  const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
+  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  return (
+    <p className="chat-working" role="status">
+      <span className="chat-working-mark" aria-hidden="true">
+        ◐
+      </span>
+      <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span>
+    </p>
+  )
+}
+
+/** 7s, 1m 05s, 1h 02m: short, as the turn's time is shown while it runs. */
+function elapsedText(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  const m = Math.floor(seconds / 60)
+  if (m < 60) return `${m}m ${String(seconds % 60).padStart(2, '0')}s`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
 function ToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
@@ -885,6 +922,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         ) : (
           foldFinishedTurns(groupToolRuns(shownItems), busy).map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
+        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
       </div>
       <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
       {dropping && (
@@ -1107,14 +1145,6 @@ function Composer(props: {
           </button>
         </div>
       )}
-      {status === 'working' && !approval && !choosing && (
-        <div className="composer-note work" role="status">
-          <span>◐ {t('Working…')}</span>
-          <button className="mini" title={t('Press Esc in the agent: stops the current turn')} onClick={() => terminals.sendEscape(session.id)}>
-            {t('Stop')}
-          </button>
-        </div>
-      )}
       {!running && status !== 'not-started' && (
         <div className="composer-note" role="status">
           ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
@@ -1164,7 +1194,7 @@ function Composer(props: {
           ref={ref}
           rows={1}
           value={text}
-          placeholder={running ? t('Message {agent}…', { agent: label }) : t('{agent} is not running', { agent: label })}
+          placeholder={!running ? t('{agent} is not running', { agent: label }) : working ? t('Add a message to the queue…') : t('Message {agent}…', { agent: label })}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
@@ -1175,9 +1205,16 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
-          ↑
-        </button>
+        {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
+        {working && !hasMessage ? (
+          <button className="primary send stop" onClick={() => terminals.sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
+            ■
+          </button>
+        ) : (
+          <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
+            ↑
+          </button>
+        )}
       </div>
     </div>
   )
