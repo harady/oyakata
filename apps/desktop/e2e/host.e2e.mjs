@@ -114,13 +114,15 @@ try {
   check('a session’s shell runs in the host', await waitForText(new RegExp(`PARENT=${firstHost}=END`)), (await terminalText()).slice(-200))
   const shell = Number(/SELF=(\d+)=END/.exec(await terminalText())?.[1] ?? 0)
 
-  // It runs on the app's own Node, named as the app's, from its copy (the installed app's is outside
-  // its installation folder), and holds none of the app's files: an update can replace them.
+  // It runs on the app's own Node, unchanged (still signed) with its licence beside it, from its copy
+  // (the installed app's is outside its installation folder), and holds none of the app's files: an
+  // update can replace them.
   check('the build has the host’s own runtime (pnpm build makes it)', shipped)
   if (shipped && process.platform === 'win32') {
     const exe = programOf(firstHost)
     check('the host runs on its own runtime, from its copy', lower(exe).startsWith(lower(hostHome)) && /[\\/]runtime-[^\\/]+[\\/]oyakata-host\.exe$/i.test(exe), exe)
-    check('named as the app’s (as the Task Manager shows it)', ps(`(Get-Item -LiteralPath '${exe}').VersionInfo.FileDescription`) === 'Oyakata Host')
+    check('Node as it is, still signed', ps(`(Get-AuthenticodeSignature -LiteralPath '${exe}').Status`) === 'Valid', ps(`(Get-AuthenticodeSignature -LiteralPath '${exe}').Status`))
+    check('with its licence beside it', existsSync(join(dirname(exe), 'LICENSE.node.txt')))
     const loaded = loadedBy(firstHost)
     const parts = loaded.filter((m) => /\.node$/i.test(m))
     check('its terminal library is its copy’s', parts.length > 0 && parts.every((m) => lower(m).startsWith(lower(hostHome))), parts.join(' | '))

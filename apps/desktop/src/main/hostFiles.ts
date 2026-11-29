@@ -1,7 +1,9 @@
 // The session host runs from a copy of what it needs, outside the app's installation folder, on a
 // Node runtime the app ships for it (`oyakata-host.exe`, made by scripts/host-runtime.cjs). An
 // update's installer then finds none of the app's files held, and can replace them while the host
-// runs on with its sessions.
+// runs on with its sessions. Uninstalling the app leaves the copy in place (at most one runtime and
+// the host's code, as old ones are removed), as the updater leaves its cache: the uninstaller is
+// also run, quietly, by each update, while the host runs on from this copy.
 //
 // Each copy is made once, in a folder named after what it holds, written under another name first
 // and renamed when whole: `runtime-<Node's version>-<hash>` holds the runtime, and `<the host's
@@ -20,6 +22,8 @@ export interface HostRuntime {
   node: string
   file: string
   sha256: string
+  /** Node's licence, shipped beside it and copied with it. */
+  license?: string
 }
 
 /** Where a copy of the host is: the program to run, its script and its folder. */
@@ -36,7 +40,8 @@ export function shippedRuntime(dir: string): HostRuntime | null {
     if (m.platform !== process.platform || m.arch !== process.arch) return null
     if (typeof m.node !== 'string' || typeof m.file !== 'string' || typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(m.sha256)) return null
     if (basename(m.file) !== m.file || !existsSync(join(dir, m.file))) return null
-    return { dir, node: m.node, file: m.file, sha256: m.sha256 }
+    const license = typeof m.license === 'string' && basename(m.license) === m.license && existsSync(join(dir, m.license)) ? m.license : undefined
+    return { dir, node: m.node, file: m.file, sha256: m.sha256, ...(license ? { license } : {}) }
   } catch {
     return null
   }
@@ -96,6 +101,7 @@ function ptyFilter(from: string): (src: string) => boolean {
 export async function copyHostFiles(o: { home: string; runtime: HostRuntime; script: string; ptyDir: string; fingerprint: string; linkRuntime: boolean }): Promise<HostFiles> {
   await mkdir(o.home, { recursive: true })
   const runtimeDir = await made(join(o.home, runtimeFolder(o.runtime)), async (to) => {
+    if (o.runtime.license) await copyFile(join(o.runtime.dir, o.runtime.license), join(to, o.runtime.license))
     const from = join(o.runtime.dir, o.runtime.file)
     const target = join(to, o.runtime.file)
     if (o.linkRuntime) {
