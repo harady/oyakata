@@ -88,7 +88,7 @@ export function sideWidth(s: Side): number {
 export function SideToggle() {
   const { open } = useSide()
   return (
-    <button className="side-toggle" aria-pressed={open} aria-label={t('Files and changes')} title={t('Files and changes')} onClick={toggleSide}>
+    <button className="side-toggle" aria-pressed={open} aria-label={t('Files and changes')} title={`${t('Files and changes')} (Ctrl+Shift+L)`} onClick={toggleSide}>
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
         <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
         <path d="M10 3v10" stroke="currentColor" />

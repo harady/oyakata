@@ -13,8 +13,13 @@ import { folderOk, gitIn, repoOf } from './changes'
 
 /** Most rows one folder shows; a bigger one says there are more. */
 const ENTRIES_MAX = 5000
-/** Changes coming close together are told once, this long after the last. */
+/** A change is told this long after it, with the ones coming meanwhile. */
 const SETTLE_MS = 250
+/**
+ * At most one telling this often: an agent building or testing writes and stops again and
+ * again, and each telling has the list read its open folders and ask git again.
+ */
+const GAP_MS = 2000
 /** Folders watched at once, at most (one per list shown). */
 const WATCHES_MAX = 16
 
@@ -58,6 +63,8 @@ interface Watch {
   /** The pages that asked, each told when something changes. */
   pages: Set<WebContents>
   timer: ReturnType<typeof setTimeout> | null
+  /** When it was last told. */
+  toldAt: number
 }
 const watches = new Map<string, Watch>()
 
@@ -72,6 +79,7 @@ function tell(folder: string): void {
   const w = watches.get(folder)
   if (!w) return
   w.timer = null
+  w.toldAt = Date.now()
   for (const page of w.pages) if (!page.isDestroyed()) page.send('files:changed', folder)
 }
 
@@ -110,12 +118,13 @@ export function watchFolder(folder: unknown, page: WebContents): boolean {
   } catch {
     return false
   }
-  const w: Watch = { watcher, pages: new Set([page]), timer: null }
+  const w: Watch = { watcher, pages: new Set([page]), timer: null, toldAt: 0 }
   watches.set(folder, w)
   watcher.on('change', (_kind, name) => {
     if (!shown(typeof name === 'string' ? name : null)) return
-    if (w.timer) clearTimeout(w.timer)
-    w.timer = setTimeout(() => tell(folder), SETTLE_MS)
+    // One telling on its way takes this change too.
+    if (w.timer) return
+    w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
   })
   // The folder taken away: told once more (the list shows it is gone), then no longer watched.
   watcher.on('error', () => {

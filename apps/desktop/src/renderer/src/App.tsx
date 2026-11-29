@@ -118,7 +118,7 @@ import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
-import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSideTab, useSide } from './rightSidebar'
+import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -851,6 +851,7 @@ export function App() {
       paneProps.onActivate(focusedId, back)
       focusView(back)
     },
+    sideBar: toggleSide,
     changes: () => {
       if (shownSession && !shownSession.draft) toggleChangesOf(shownSession.id)
     },

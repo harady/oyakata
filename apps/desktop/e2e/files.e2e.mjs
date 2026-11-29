@@ -137,15 +137,39 @@ try {
   check('the Changes tab shows the folder’s changes', await until(page, async () => (await side.locator('.changes-name', { hasText: 'main.ts' }).count()) === 1))
   await side.getByRole('tab', { name: 'Files' }).click()
 
+  // Writing on and on (an agent building or testing) is told at most once every 2 seconds.
+  await page.evaluate((folder) => {
+    window.__told = []
+    window.oyakata.onFolderChanged((f) => f === folder && window.__told.push(Date.now()))
+  }, repo)
+  for (let i = 0; i < 40; i++) {
+    writeFileSync(join(repo, 'src', 'busy.log'), `line ${i}\n`)
+    await page.waitForTimeout(125)
+  }
+  await page.waitForTimeout(2500)
+  const told = await page.evaluate(() => window.__told)
+  const gaps = told.slice(1).map((at, i) => at - told[i])
+  // 5 s of writing: told as it goes (not only once it stops), never twice within 2 seconds.
+  check('writing on and on is told at most once every 2 seconds', told.length >= 2 && gaps.every((g) => g >= 1950), `${told.length} times, gaps ${gaps.join(',')}ms`)
+  check('and the last writing is told too', await until(page, async () => (await row('src/busy.log').count()) === 1))
+
   // Only a session's own folders, and nothing out of them.
   const listed = (folder, sub) => page.evaluate(([f, s]) => window.oyakata.folderEntries(f, s), [folder, sub])
   check('a path out of the folder is refused', (await listed(repo, '../plain')) === null)
   check('a folder that is no session’s is not read', (await listed(userData, '')) === null)
 
-  // Closed, nothing of it shows, and it is remembered.
+  // Closed, nothing of it shows, and it is remembered. Ctrl+Shift+L and the menu do it as well.
   await toggle.click()
   check('the button closes it again', await side.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
-  await toggle.click()
+  await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
+  await page.keyboard.press('Control+Shift+L')
+  check('Ctrl+Shift+L opens it, from a terminal too', await side.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Shift+L')
+  check('and closes it', await side.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
+  await page.locator('.app-menu-button').click()
+  await page.getByRole('menuitem', { name: 'View' }).click()
+  await page.locator('.app-menu-sub').getByRole('menuitem', { name: /Files and changes/ }).click()
+  check('the menu’s View › Files and changes opens it', await side.waitFor({ timeout: 3000 }).then(() => true, () => false))
   await page.reload()
   await page.waitForSelector('.pane .xterm')
   check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
