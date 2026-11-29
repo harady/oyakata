@@ -866,6 +866,8 @@ function Sidebar(props: {
                       setEditingWb(null)
                     }}
                     onKeyDown={(e) => {
+                      // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return
                       if (e.key === 'Enter') e.currentTarget.blur()
                       if (e.key === 'Escape') setEditingWb(null)
                     }}
@@ -1380,6 +1382,12 @@ function Pane(props: {
                       onDragStart={(e) => startDrag(e, tab.id)}
                       onDragEnd={props.onDragEnd}
                       onClick={() => props.onActivate(tab.id)}
+                      onDoubleClick={(e) => {
+                        // Anywhere on the tab, as on a workbench; not on its close button or the box itself.
+                        if (tab.draft || renaming === tab.id || (e.target as HTMLElement).closest('.tab-x')) return
+                        // After the clicks' own move of focus to the terminal, which would close the box at once.
+                        setTimeout(() => setRenaming(tab.id), 0)
+                      }}
                       onMouseDown={(e) => {
                         // Middle click closes the tab.
                         if (e.button === 1) {
@@ -1404,24 +1412,20 @@ function Pane(props: {
                             setRenaming(null)
                           }}
                           onKeyDown={(e) => {
-                            // Kept from the terminal and the app's shortcuts while typing.
+                            // Kept from the terminal behind it. The app's own shortcuts (Ctrl+W and
+                            // the like) still act first, as in every other box.
                             e.stopPropagation()
+                            // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
+                            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                            if (e.key !== 'Enter' && e.key !== 'Escape') return
                             if (e.key === 'Enter') e.currentTarget.blur()
-                            if (e.key === 'Escape') setRenaming(null)
+                            else setRenaming(null)
+                            // The keyboard goes back to the session, as after any click on its tab.
+                            setTimeout(() => terminals.focusSession(tab.id), 0)
                           }}
                         />
                       ) : (
-                        <span
-                          className="tab-title"
-                          onDoubleClick={(e) => {
-                            if (tab.draft) return
-                            e.stopPropagation()
-                            // After the clicks' own move of focus to the terminal, which would close the box at once.
-                            setTimeout(() => setRenaming(tab.id), 0)
-                          }}
-                        >
-                          {tab.draft ? t('New session') : tab.title}
-                        </span>
+                        <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
                       )}
                       <TabStatus status={st} />
                       <button

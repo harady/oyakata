@@ -139,6 +139,44 @@ try {
   await edit.press('Enter')
   await page.waitForTimeout(800)
   check('Rename… in the tab menu edits the name in place', (await tabTitle.textContent()) === 'From the menu' && shellSaved().title === 'From the menu')
+
+  // Japanese input: Enter and Esc while a conversion is open belong to the conversion.
+  const imeKey = (locator, key) =>
+    locator.evaluate((el, k) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, isComposing: true, keyCode: 229, bubbles: true, cancelable: true })), key)
+  // Anywhere on the tab opens the box, here its left edge, off the name.
+  await page.locator('.pane .tab').first().dblclick({ position: { x: 4, y: 8 } })
+  check('double-clicking anywhere on the tab opens its name', await edit.waitFor({ timeout: 2_000 }).then(() => true, () => false))
+  await edit.fill('りりーす')
+  await imeKey(edit, 'Enter')
+  await imeKey(edit, 'Escape')
+  await page.waitForTimeout(300)
+  check('Enter and Esc during a Japanese conversion leave the box open', (await edit.isVisible()) && (await edit.inputValue()) === 'りりーす')
+  await edit.press('Enter')
+  await page.waitForTimeout(800)
+  check('the Japanese name is kept', shellSaved().title === 'りりーす', shellSaved().title)
+  check('the keyboard goes back to the session', await page.evaluate(() => !!document.activeElement?.closest('.xterm')))
+  // An empty name is not a name; a click elsewhere keeps what was typed, as on a workbench.
+  await tabTitle.dblclick()
+  await edit.fill('   ')
+  await edit.press('Enter')
+  await page.waitForTimeout(800)
+  check('an empty name leaves the old one', shellSaved().title === 'りりーす' && (await tabTitle.textContent()) === 'りりーす')
+  await tabTitle.dblclick()
+  await edit.fill('Clicked away')
+  await page.locator('.sidebar, .side').first().click({ position: { x: 20, y: 400 } })
+  await page.waitForTimeout(800)
+  check('a click elsewhere keeps the new name', shellSaved().title === 'Clicked away', shellSaved().title)
+
+  // The workbench's name box takes the same care with Japanese input.
+  await page.locator('.workbench', { hasText: 'Main' }).dblclick()
+  const wbEdit = page.getByRole('textbox', { name: 'Workbench name' })
+  await wbEdit.fill('作業台')
+  await imeKey(wbEdit, 'Enter')
+  await page.waitForTimeout(300)
+  check('a workbench name stays open on Enter during a Japanese conversion', await wbEdit.isVisible())
+  await wbEdit.press('Enter')
+  await page.waitForTimeout(800)
+  check('and keeps the name on the next Enter', saved().workbenches.some((w) => w.name === '作業台'), saved().workbenches.map((w) => w.name).join(','))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
