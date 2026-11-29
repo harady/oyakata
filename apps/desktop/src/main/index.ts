@@ -155,6 +155,20 @@ function sessionHooksDir(sessionId: string): string {
   return join(hooksDir(), sessionId.replace(/[^\w-]/g, '_'))
 }
 
+/**
+ * Removes a file or folder of the app's own, if it can. A folder an agent still has a file
+ * open in cannot always be removed at once on Windows (EBUSY, ENOTEMPTY): it is tried a few
+ * more times, then left for the next start, which clears it again. It never throws, so
+ * starting or quitting the app does not fail over a leftover file.
+ */
+function removeQuietly(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+  } catch (err) {
+    console.warn(`Oyakata could not remove ${path}:`, err)
+  }
+}
+
 const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
 
 /** Claude Code sessions, whose permission prompts the chat view can answer. */
@@ -345,12 +359,12 @@ function installGrokHooks(): void {
 /** Stops the Grok relay from posting to this app. Other running Oyakatas keep their own files. */
 function removeGrokEndpoint(): void {
   if (!grokEndpointWritten) return
-  rmSync(grokEndpointWritten, { force: true })
+  removeQuietly(grokEndpointWritten)
   grokEndpointWritten = null
 }
 
 function removeHookSettings(sessionId: string): void {
-  rmSync(sessionHooksDir(sessionId), { recursive: true, force: true })
+  removeQuietly(sessionHooksDir(sessionId))
 }
 
 function send(channel: string, ...args: unknown[]): void {
@@ -864,7 +878,7 @@ app.whenReady().then(async () => {
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   // Settings files left behind by a crash point at a port that no longer exists.
-  rmSync(hooksDir(), { recursive: true, force: true })
+  removeQuietly(hooksDir())
   try {
     hookServer = await startHookServer((event: AgentEvent) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
@@ -919,7 +933,7 @@ app.on('before-quit', () => {
   removeGrokEndpoint()
   stopUpdater()
   stopKeepAwake()
-  rmSync(hooksDir(), { recursive: true, force: true })
+  removeQuietly(hooksDir())
 })
 
 app.on('window-all-closed', () => {
