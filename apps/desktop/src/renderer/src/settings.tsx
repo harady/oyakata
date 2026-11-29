@@ -23,6 +23,7 @@ import {
   themeSetting,
   updateSettings,
   vendorById,
+  vendorProgram,
   vendorCommand,
   VENDORS,
   type AppSettings,
@@ -417,7 +418,7 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
         rows={2}
         placeholder="NAME=value"
         spellCheck={false}
-        aria-label={t('Environment variables for {agent}', { agent: vendorById(props.vendor).label })}
+        aria-label={t('Environment variables for {agent}', { agent: vendorProgram(props.vendor) })}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => props.update((s) => setVendorEnv(s, props.vendor, draft))}
       />
@@ -433,7 +434,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
   return (
     <li className="agent-row">
       <label>
-        <span className="agent-name">{vendorById(vendor).label}</span>
+        <span className="agent-name">{vendorProgram(vendor)}</span>
         <input
           value={draft}
           placeholder={vendorById(vendor).command}
@@ -486,7 +487,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   return (
     <li className="agent-row">
       <label>
-        <span className="agent-name">{vendorById(vendor).label}</span>
+        <span className="agent-name">{vendorProgram(vendor)}</span>
         <input
           value={draft}
           placeholder={vendorById(vendor).command}

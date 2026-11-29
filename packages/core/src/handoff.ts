@@ -46,7 +46,7 @@ function itemLine(item: ChatItem, from: string): string | null {
 }
 
 export interface HandoffInput {
-  /** The label of the vendor the conversation comes from, for example "Claude Code". */
+  /** The label of the vendor the conversation comes from, for example "Claude". */
   from: string
   items: readonly ChatItem[]
   /** The source conversation file, which the receiving agent may read for more. */

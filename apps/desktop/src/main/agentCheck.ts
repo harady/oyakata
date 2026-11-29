@@ -25,8 +25,10 @@ import {
   type ModelChoice,
   type SignInState,
   type VendorId,
+  vendorById,
 } from '@oyakata/core'
 import type { AgentCheck } from '../shared/api'
+import { canStart, isTestRun, runHidden } from './hiddenRun'
 
 const CHECK_TIMEOUT_MS = 20_000
 
@@ -60,8 +62,12 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
 
 async function runProbe(vendor: VendorId, command: string): Promise<Probe> {
   if (!command) return { installed: null, signIn: 'unknown', output: '' }
+  // A test run checks only stand-ins, never the agent's own CLI (see isTestRun).
+  if (isTestRun() && command === vendorById(vendor).command) return { installed: null, signIn: 'unknown', output: '' }
+  // A program that is not here is not started: the shell's own message for it is in the system's language.
+  if (!canStart(command)) return { installed: false, signIn: 'unknown', output: '' }
   const args = signInCheckArgs(vendor) ?? ['--version']
-  const { output, code, timedOut } = await runInShell([command, ...args].join(' '))
+  const { output, code, timedOut } = await runAgentCommand([command, ...args].join(' '))
   if (timedOut) return { installed: null, signIn: 'unknown', detail: 'The check timed out.', output: '' }
   if (looksNotFound(output, code)) return { installed: false, signIn: 'unknown', output: '' }
   return { installed: true, signIn: parseSignIn(vendor, output), output }
@@ -92,9 +98,29 @@ export function findCommands(commands: readonly unknown[], force = false): Promi
   return result
 }
 
-/** PowerShell and POSIX shells word this differently. */
+/** Runs an agent's own command, its output and errors together, with no window ever showing (see hiddenRun.ts). */
+function runAgentCommand(commandLine: string): Promise<{ output: string; code: number | null; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    let output = ''
+    let timedOut = false
+    const run = runHidden(commandLine, { stderr: true, env: { ...process.env, NO_COLOR: '1' } })
+    const timer = setTimeout(() => {
+      timedOut = true
+      run.kill()
+    }, CHECK_TIMEOUT_MS)
+    run.onData((chunk) => {
+      if (output.length < 64_000) output += chunk.toString('utf8')
+    })
+    run.onExit((code) => {
+      clearTimeout(timer)
+      resolve({ output, code, timedOut })
+    })
+  })
+}
+
+/** PowerShell, cmd.exe and POSIX shells word this differently. */
 function looksNotFound(output: string, code: number | null): boolean {
-  return code === 127 || /is not recognized as (the )?name of a cmdlet|is not recognized as an internal or external command|command not found|CommandNotFoundException/i.test(output)
+  return code === 127 || /is not recognized as (the )?name of a cmdlet|is not recognized as an internal or external command|command not found|CommandNotFoundException|cannot find the path specified/i.test(output)
 }
 
 function runInShell(commandLine: string): Promise<{ output: string; code: number | null; timedOut: boolean }> {

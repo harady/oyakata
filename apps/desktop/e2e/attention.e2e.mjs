@@ -159,7 +159,7 @@ try {
   cue('s_other', 'turn')
   check('an agent that finishes out of sight notifies', await until(page, async () => (await notifications()).length === 1))
   const [finished] = await notifications()
-  check('saying which session and that it finished', finished?.sessionId === 's_other' && finished.title === 'Other work - Claude Code finished', JSON.stringify(finished))
+  check('saying which session and that it finished', finished?.sessionId === 's_other' && finished.title === 'Other work - Claude finished', JSON.stringify(finished))
   check('the session is unread: bold in the list and on its tab', await until(page, async () => (await row('Other work').getAttribute('class')).includes('unread') && (await tab('Other work').getAttribute('class')).includes('unread')))
   check('and counted on the taskbar', (await badge()) === 1, String(await badge()))
   check('kept across a restart', await until(page, async () => sessionOf('s_other').unread === true))
@@ -169,7 +169,7 @@ try {
   await page.waitForTimeout(5200)
   cue('s_other', 'ask')
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
-  check('saying so', (await notifications())[1]?.title === 'Other work - Claude Code needs you', JSON.stringify((await notifications())[1]))
+  check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
 
   // Looking at it reads it.
   await tab('Other work').click()
