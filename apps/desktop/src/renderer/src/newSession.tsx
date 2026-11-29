@@ -124,6 +124,8 @@ export function NewSessionPage(props: {
     takeFiles(pasted)
   }
   const chooseFolder = () => void window.oyakata.pickFolder().then((p) => p && props.onPickFolder(p))
+  const foundExtras = useFoundExtras(props.commandFor)
+  const missingExtras = foundExtras ? VENDORS.filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
 
   return (
     <div className={`new-page${dropping ? ' dropping' : ''}`} {...dropHandlers}>
@@ -132,7 +134,7 @@ export function NewSessionPage(props: {
           <section className="new-card" aria-label={t('Agent')}>
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
-              {VENDORS.map((v) => (
+              {VENDORS.filter((v) => !v.extra || foundExtras?.has(v.id) || v.id === session.vendor).map((v) => (
                 <AgentOption
                   key={v.id}
                   vendor={v.id}
@@ -142,6 +144,23 @@ export function NewSessionPage(props: {
                 />
               ))}
             </div>
+            {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
+            {missingExtras.length > 0 && (
+              <details className="other-agents">
+                <summary>{t('Other agents')}</summary>
+                <ul>
+                  {missingExtras.map((v) => (
+                    <li key={v.id} className="pick-item agent missing" title={t('Runs {command}', { command: props.commandFor(v.id) })}>
+                      <AgentMark vendor={v.id} size={16} />
+                      <span className="pi-text">
+                        <span className="pi-label">{v.label}</span>
+                      </span>
+                      <span className="pi-hint">{t('Not installed')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </section>
           <section className="new-card" aria-label={t('Folder')}>
             <h3>{t('Folder')}</h3>
@@ -294,6 +313,29 @@ export function NewSessionPage(props: {
 }
 
 /** One agent in the list, with whether it is installed and signed in, in words. */
+/**
+ * The other well-known agents whose program is here (by the command each starts with), looked
+ * for all at once; null until known.
+ */
+function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<VendorId> | null {
+  const extras = VENDORS.filter((v) => v.extra)
+  const key = extras.map((v) => commandFor(v.id)).join('\n')
+  const [found, setFound] = useState<ReadonlySet<VendorId> | null>(null)
+  useEffect(() => {
+    let live = true
+    const commands = key.split('\n')
+    void window.oyakata.findAgents(commands).then((names) => {
+      if (!live) return
+      const first = (c: string) => c.trim().split(/\s+/)[0] ?? ''
+      setFound(new Set(VENDORS.filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
+    })
+    return () => {
+      live = false
+    }
+  }, [key])
+  return found
+}
+
 function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; onPick: () => void }) {
   const { check } = useAgentCheck(props.vendor, props.command)
   const v = vendorById(props.vendor)

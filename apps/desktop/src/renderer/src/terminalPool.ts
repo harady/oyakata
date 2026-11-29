@@ -29,6 +29,7 @@ import {
   type LaunchOptions,
   selectorOpen,
   vendorCommand,
+  vendorEnv,
   type AppSettings,
   type Session,
   type SessionStatus,
@@ -461,6 +462,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
     shell: session.vendor === 'shell' ? shellLaunch(settingsSource()) : undefined,
+    env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
     e.statusSource = res.statusSource

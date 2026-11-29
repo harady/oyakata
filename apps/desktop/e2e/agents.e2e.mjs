@@ -1,0 +1,113 @@
+// End-to-end check of the other well-known agents: those found here are offered on the New
+// session page beside the agents known well, the rest folded under "Other agents"; one started
+// runs in a terminal and is given the first message. Drives a build of the app with Playwright.
+//
+//   pnpm build && pnpm e2e
+//
+// Runs hidden like layout.e2e.mjs. GitHub Copilot's command is set to a stand-in run with node,
+// so it is found; Muse Code, which has no Windows build, is not.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const work = join(userData, 'work')
+mkdirSync(work)
+// A stand-in for GitHub Copilot: it says it is ready, and repeats what it is given.
+const fake = join(userData, 'fake-copilot.mjs')
+writeFileSync(
+  fake,
+  "process.stdout.write('copilot stand-in ready, greeting=' + process.env.GREETING + ', hook=' + (process.env.OYAKATA_HOOK_URL === 'nope' ? 'replaced' : 'kept') + '\\r\\n> ')\nprocess.stdin.setEncoding('utf8')\nlet typed = ''\nprocess.stdin.on('data', (d) => { typed += d; if (typed.includes('\\r')) { process.stdout.write('\\r\\ngot: ' + typed.replace(/\\x1b\\[20[01]~/g, '').trim() + '\\r\\n> '); typed = '' } })\n",
+)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
+    activeWorkbenchId: 'wb',
+    // A variable of its own, and one of the app's that it may not replace.
+    settings: { commands: { copilot: `node "${fake}"` }, agentEnv: { copilot: 'GREETING=hello-from-settings\nOYAKATA_HOOK_URL=nope' } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  await page.waitForSelector('.pane .xterm')
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  const agents = draft.getByRole('radiogroup', { name: 'Agent' })
+  const copilot = agents.getByRole('radio', { name: /GitHub Copilot/ })
+  check('an agent found here is offered with the others', await copilot.waitFor({ timeout: 20000 }).then(() => true, () => false))
+  const names = await agents.locator('.pi-label').allTextContents()
+  check('after the agents known well, before Shell', names.indexOf('GitHub Copilot') > names.indexOf('Antigravity') && names.indexOf('GitHub Copilot') < names.indexOf('Shell'), names.join(','))
+  const others = draft.locator('details.other-agents')
+  check('the rest are folded under Other agents', (await others.locator('summary').textContent()) === 'Other agents' && !(await others.locator('li').first().isVisible()))
+  await others.locator('summary').click()
+  const muse = others.locator('li', { hasText: 'Muse Code' })
+  check('each saying it is not installed', (await muse.count()) === 1 && (await muse.textContent()).includes('Not installed'))
+  check('and not offered to start', (await others.getByRole('radio').count()) === 0 && (await agents.getByRole('radio', { name: /Muse Code/ }).count()) === 0)
+  await shot('agents-1-new-session.png')
+
+  // Started, it runs in a terminal and is given the first message.
+  await copilot.click()
+  await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+  await draft.getByRole('textbox').first().fill('hello copilot')
+  await page.locator('.new-page .start').click()
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows > div')].map((d) => d.textContent.trim()).filter(Boolean).join('\n'))
+  let screen = ''
+  for (let i = 0; i < 40 && !screen.includes('got: hello copilot'); i++) {
+    await page.waitForTimeout(500)
+    screen = await rows()
+  }
+  check('started, it runs in a terminal', screen.includes('copilot stand-in ready'), screen.slice(-200))
+  check('with the variables set for it, but not over the app’s own', screen.includes('greeting=hello-from-settings, hook=kept'), screen.slice(-200))
+  check('and is given the first message', screen.includes('got: hello copilot'), screen.slice(-200))
+
+  // Settings: the command each starts with, and whether it is found, folded under Other agents.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const modal = page.locator('.modal.settings')
+  await modal.waitFor()
+  await modal.locator('.settings-nav button', { hasText: 'Agents' }).click()
+  const fold = modal.locator('details.other-agents')
+  await fold.locator('> summary').click()
+  const row = (name) => fold.locator('.agent-row', { hasText: name })
+  check('settings list the other agents, each with its command', (await row('GitHub Copilot').locator('input').inputValue()).includes('fake-copilot'))
+  check('saying which are found', await row('GitHub Copilot').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false))
+  check('and which are not', (await row('Muse Code').textContent()).includes('Not installed'))
+  const env = row('GitHub Copilot').locator('details.agent-env')
+  check('its variables are shown, unfolded once set', (await env.getAttribute('open')) !== null && (await env.locator('textarea').inputValue()).startsWith('GREETING=hello-from-settings'))
+  check('an agent with none keeps them folded', (await row('Muse Code').locator('details.agent-env').getAttribute('open')) === null)
+  await shot('agents-2-settings.png')
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

@@ -5,13 +5,40 @@
 // session IDs, see layout.ts). Switching workbenches re-arranges views. It never restarts or
 // stops a session, and one session may appear in several workbenches.
 
-export type VendorId = 'claude' | 'codex' | 'grok' | 'antigravity' | 'shell'
+/** The agents Oyakata knows well (status, options, resume), then other well-known CLIs, and a shell. */
+export type VendorId =
+  | 'claude'
+  | 'codex'
+  | 'grok'
+  | 'antigravity'
+  | 'copilot'
+  | 'opencode'
+  | 'gemini'
+  | 'cursor'
+  | 'goose'
+  | 'kilo'
+  | 'qwen'
+  | 'kimi'
+  | 'amp'
+  | 'aider'
+  | 'crush'
+  | 'cline'
+  | 'droid'
+  | 'kiro'
+  | 'auggie'
+  | 'muse'
+  | 'shell'
 
 export interface Vendor {
   id: VendorId
   label: string
   /** Command started in the session's folder. Empty means a plain shell. */
   command: string
+  /**
+   * A CLI the app only starts in a terminal: its status is told from the terminal, it is not
+   * continued after a restart, and it has no chat view or options. Offered once it is found.
+   */
+  extra?: true
 }
 
 export const VENDORS: readonly Vendor[] = [
@@ -19,6 +46,22 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'codex', label: 'Codex', command: 'codex' },
   { id: 'grok', label: 'Grok Build', command: 'grok' },
   { id: 'antigravity', label: 'Antigravity', command: 'agy' },
+  { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
+  { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
+  { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
+  { id: 'cursor', label: 'Cursor', command: 'cursor-agent', extra: true },
+  { id: 'goose', label: 'Goose', command: 'goose', extra: true },
+  { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
+  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true },
+  { id: 'kimi', label: 'Kimi', command: 'kimi', extra: true },
+  { id: 'amp', label: 'Amp', command: 'amp', extra: true },
+  { id: 'aider', label: 'Aider', command: 'aider', extra: true },
+  { id: 'crush', label: 'Crush', command: 'crush', extra: true },
+  { id: 'cline', label: 'Cline', command: 'cline', extra: true },
+  { id: 'droid', label: 'Droid', command: 'droid', extra: true },
+  { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true },
+  { id: 'auggie', label: 'Auggie', command: 'auggie', extra: true },
+  { id: 'muse', label: 'Muse Code', command: 'muse', extra: true },
   { id: 'shell', label: 'Shell', command: '' },
 ]
 

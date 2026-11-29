@@ -28,7 +28,8 @@ export function HandOffButton(props: { session: Session; onPick: (vendor: Vendor
       window.removeEventListener('mousedown', onDown, true)
     }
   }, [at])
-  const others = VENDORS.filter((v) => v.id !== 'shell' && v.id !== props.session.vendor)
+  // Handed to the agents known well, which read a brief; the others are started from the New session page.
+  const others = VENDORS.filter((v) => v.id !== 'shell' && !v.extra && v.id !== props.session.vendor)
   return (
     <div className="chip-wrap" ref={ref} onMouseDown={(e) => e.stopPropagation()}>
       <button
