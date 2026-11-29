@@ -8,6 +8,7 @@ import {
   claudePlanAnswerLine,
   claudeStreamAnswerLine,
   claudeStreamApproval,
+  parseState,
   permissionReply,
   claudeStreamPlan,
   usesClaudeStream,
@@ -23,6 +24,7 @@ import {
   reduceStreamingReply,
   streamingReplyText,
   type ChatItem,
+  type Session,
   type ClaudeStreamEvent,
 } from './index.ts'
 
@@ -307,12 +309,18 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(permissionReply(q, { behavior: 'answer', selections: [] }), '{}')
 })
 
-test('a Claude session shown as a chat runs in the stream mode, and starts with its conversation', () => {
+test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {
   const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 0 }
-  assert.equal(usesClaudeStream({ ...base, view: 'chat' }), true)
-  assert.equal(usesClaudeStream({ ...base, view: 'terminal' }), false)
+  assert.equal(usesClaudeStream({ ...base, chatOnly: true }), true)
+  // A chat view over a terminal still runs the terminal.
+  assert.equal(usesClaudeStream({ ...base, view: 'chat' } as Session), false)
   assert.equal(usesClaudeStream(base), false)
-  assert.equal(usesClaudeStream({ ...base, vendor: 'codex', view: 'chat' }), false)
+  assert.equal(usesClaudeStream({ ...base, vendor: 'codex', chatOnly: true }), false)
+  // Kept through a save and load, for Claude only.
+  const saved = (s: object) => parseState({ version: 2, sessions: [s], workbenches: [{ id: 'w', name: 'W', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'w' })!.sessions[0]!
+  assert.equal(saved({ ...base, chatOnly: true }).chatOnly, true)
+  assert.equal(saved({ ...base, chatOnly: 'yes' }).chatOnly, undefined)
+  assert.equal(saved({ ...base, vendor: 'codex', chatOnly: true }).chatOnly, undefined)
   const id = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
   assert.deepEqual(claudeStreamPlan({ ...base, view: 'chat', vendorSessionId: id }, 'x'), { start: { resume: id }, resumed: true })
   const fresh = claudeStreamPlan({ ...base, view: 'chat', launch: { model: 'opus' } }, id)

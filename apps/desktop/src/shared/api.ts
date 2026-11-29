@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatEntry, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatAttachment, ChatEntry, ClaudeStreamEvent, ClaudeStreamStart, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -77,6 +77,11 @@ export interface SpawnRequest {
    * starting one; the reply is not ok when there is none any more.
    */
   adopt?: boolean
+  /**
+   * Claude Code in its stream mode (`claude -p`, a chat with no terminal): how it starts. The
+   * command is then only the program, found and started with no shell.
+   */
+  stream?: Omit<ClaudeStreamStart, 'settingsFile'>
 }
 
 /**
@@ -263,7 +268,14 @@ export interface OyakataApi {
   /** Stops a session's process, resolving once it has ended (or after a few seconds). */
   stopProcess(sessionId: string): Promise<void>
   onData(listener: (sessionId: string, data: string) => void): () => void
-  onExit(listener: (sessionId: string, exitCode: number) => void): () => void
+  /** `error`: why a stream-mode session's process failed, when it said. */
+  onExit(listener: (sessionId: string, exitCode: number, error?: string) => void): () => void
+  /** A message from the chat to a stream-mode session. False when it is not running. */
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  /** Stops a stream-mode session's turn. */
+  streamInterrupt(sessionId: string): Promise<boolean>
+  /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
+  onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
   onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void

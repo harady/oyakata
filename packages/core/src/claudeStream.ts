@@ -394,12 +394,11 @@ export function claudePlanAnswerLine(
 // --- Which sessions run this way ---
 
 /**
- * Whether a session runs Claude Code in its stream mode: a Claude session shown as a chat. One
- * shown as a terminal runs the interactive `claude`; switching the view starts it again the other
- * way, continuing the conversation.
+ * Whether a session runs Claude Code in its stream mode: a Claude session started as a chat with
+ * no terminal (`chatOnly`). Any other runs in a terminal, which its chat view reads.
  */
-export function usesClaudeStream(session: Pick<Session, 'vendor' | 'view'>): boolean {
-  return session.vendor === 'claude' && session.view === 'chat'
+export function usesClaudeStream(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
+  return session.vendor === 'claude' && session.chatOnly === true
 }
 
 /**

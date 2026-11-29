@@ -104,6 +104,11 @@ export interface Session {
   launch?: LaunchOptions
   /** 'chat' when the pane shows the conversation as a chat. Unset means the terminal. */
   view?: SessionView
+  /**
+   * Runs as a chat with no terminal: Claude Code in its stream mode (see claudeStream.ts), which
+   * has no terminal to show. Unset runs the agent in a terminal, which the pane shows or reads.
+   */
+  chatOnly?: true
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
   lastActiveAt?: number
   /**
@@ -561,7 +566,7 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, startedBy, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, startedBy, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
     }
     const out: Session = rest
@@ -585,6 +590,7 @@ export function parseState(raw: unknown): AppState | null {
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
+    if (chatOnly === true && out.vendor === 'claude') out.chatOnly = true
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
