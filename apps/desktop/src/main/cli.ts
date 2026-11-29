@@ -36,12 +36,14 @@ const waiting = new Map<string, (reply: CliReply) => void>()
  */
 export function handleCli(
   payload: unknown,
+  /** The session the request's token belongs to (see hookServer.ts); the body cannot name another. */
+  sessionId: string,
   isSession: (sessionId: string) => boolean,
   ask: (id: string, sessionId: string, request: CliRequest) => boolean,
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown }
-  const sessionId = typeof body.session === 'string' ? body.session : ''
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
+  if (body.session !== undefined && body.session !== sessionId) return Promise.resolve({ ok: false, message: 'oyakata: a session can only change itself' })
   const parsed = parseCliArgs(Array.isArray(body.args) ? body.args : [])
   if ('ok' in parsed) return Promise.resolve(parsed)
   const id = randomBytes(8).toString('hex')

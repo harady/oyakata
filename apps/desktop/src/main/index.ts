@@ -233,7 +233,7 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
     readText(join(cwd, '.claude', 'settings.local.json')),
   ])
   const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
-  const relay = claudeStatusLineRelay(`${hookServer.usageEndpoint()}?session=${encodeURIComponent(sessionId)}`, user, files)
+  const relay = claudeStatusLineRelay(hookServer.usageEndpoint(sessionId), user, files)
   if (!relay) return
   writeFileSync(files.script, relay.script, 'utf8')
   if (relay.userScript) writeFileSync(files.userScript, relay.userScript, 'utf8')
@@ -364,7 +364,7 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
   delete env[CLI_URL_VAR]
   delete env[CLI_RUNTIME_VAR]
   if (!hookServer || !cliBinDir) return env
-  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(), runtime: process.execPath, binDir: cliBinDir, delimiter })
+  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: cliBinDir, delimiter })
 }
 
 function registerIpc(): void {
@@ -823,8 +823,8 @@ app.whenReady().then(async () => {
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
-    }, onStatusLine, (payload) =>
-      handleCli(payload, (id) => ptys.has(id), (id, sessionId, request) => {
+    }, onStatusLine, (payload, caller) =>
+      handleCli(payload, caller, (id) => ptys.has(id), (id, sessionId, request) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false
         send('cli:request', id, sessionId, request)
         return true

@@ -98,6 +98,19 @@ try {
   await run('oyakata help')
   check('help lists the commands', await waitForText(/workbench rename <name>/))
 
+  // A session's address works only for that session: its token cannot speak for another.
+  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await waitForText(/URL=http\S+=END/)
+  const cliUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
+  check('the session’s address carries its own token and ID', /\/cli\/[0-9a-f]{64}\?session=s_cli$/.test(cliUrl), cliUrl)
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
+  check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
+  const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())
+  check('naming another session in the body is refused', inBody.ok === false && inBody.message === 'oyakata: a session can only change itself', JSON.stringify(inBody))
+  await page.waitForTimeout(500)
+  check('the other session keeps its name', saved().sessions.find((s) => s.id === 's_claude').title === 'Claude Code')
+
   // Claude Code's `/rename`: a name the person gave shows; the name it makes up from the folder does not.
   const claudeTitle = () => saved().sessions.find((s) => s.id === 's_claude').title
   claudeFile({ name: 'oyakata-3c', nameSource: 'derived', nameSince: Date.now() })
