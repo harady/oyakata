@@ -619,9 +619,10 @@ function registerIpc(): void {
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest) => {
     if (ptys.has(req.sessionId)) return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
-    // A session in a worktree runs there or not at all: never in another folder, its work elsewhere.
-    if (req.needsFolder && !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
-    const cwd = existsSync(req.cwd) ? req.cwd : homedir()
+    // A session runs in its folder or not at all: never in another one (the home folder), where
+    // its agent would work on other files. Its pane says why, and offers to choose the folder.
+    if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
+    const cwd = req.cwd
     const { command, statusSource } = withStatusHooks(req)
     const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     try {
