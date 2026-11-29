@@ -267,6 +267,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-list > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+/* A message Send now brought into the agent's turn. */
+.chat-sent-now-label { font-size: 11px; color: var(--muted); }
 .chat-user-text { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
 /* Text pasted beside typed words: a card with its first lines, opened in full on a click. */
 .chat-pasted { display: flex; flex-direction: column; gap: 4px; width: min(85%, 420px); padding: 7px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; }
@@ -677,6 +679,10 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .options-chip.context-chip.filling { color: var(--warn); }
 .options-chip.context-chip.full { color: var(--ask); }
 
+/* The New session page's switch for a worktree of its own: on, it reads as chosen. */
+.options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.branch-icon { vertical-align: -1px; }
+.options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
 /* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */
 .session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }
 /* Pinned sessions stay at the top of their group; the pin says why. */

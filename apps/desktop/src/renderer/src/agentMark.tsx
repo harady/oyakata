@@ -35,3 +35,16 @@ export function AgentMark(props: { vendor: VendorId; size?: number }) {
     </svg>
   )
 }
+
+/** A branch, for a session's worktree: on the New session page's switch and by its folder in the pane. */
+export function BranchIcon(props: { size?: number }) {
+  const size = props.size ?? 11
+  return (
+    <svg className="branch-icon" width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="4.5" cy="3.5" r="1.8" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="4.5" cy="12.5" r="1.8" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="11.5" cy="5.5" r="1.8" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M4.5 5.3v5.4M11.5 7.3c0 2.7-7 1.7-7 3.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}

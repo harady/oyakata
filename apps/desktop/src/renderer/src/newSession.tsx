@@ -20,7 +20,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import { SessionOptionsChips, useAgentCheck } from './agents'
-import { AgentMark } from './agentMark'
+import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop } from './attachments'
 import { t } from './i18n'
 
@@ -32,7 +32,9 @@ export function NewSessionPage(props: {
   onPickVendor: (vendor: VendorId) => void
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
-  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[]) => void
+  /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
+  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
+  onToggleWorktree: (on: boolean) => void
 }) {
   const { session } = props
   const [text, setText] = useState('')
@@ -57,6 +59,26 @@ export function NewSessionPage(props: {
   }, [shell])
   // Started while a pasted image is still being saved: it starts once the file is in.
   const [queued, setQueued] = useState<SessionView | null>(null)
+  // A worktree is offered for a folder in a git repository (undefined while that is being found out).
+  const [repository, setRepository] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    setRepository(undefined)
+    if (session.cwd) void window.oyakata.repositoryRoot(session.cwd).then((root) => live && setRepository(root))
+    return () => {
+      live = false
+    }
+  }, [session.cwd])
+  const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
+  // A folder outside git switches it off: it would read as off, yet be tried on starting.
+  const { useWorktree } = session
+  const { onToggleWorktree } = props
+  useEffect(() => {
+    if (repository === null && useWorktree) onToggleWorktree(false)
+  }, [repository, useWorktree, onToggleWorktree])
+  // Making the worktree takes a moment (the default branch is fetched first).
+  const [starting, setStarting] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
 
   useEffect(() => ref.current?.focus(), [])
   useLayoutEffect(() => {
@@ -67,9 +89,16 @@ export function NewSessionPage(props: {
   }, [text])
 
   const start = (view: SessionView) => {
-    if (!ready) return
-    if (loading && !shell) setQueued(view)
-    else props.onStart(text, view, files)
+    if (!ready || starting) return
+    // Switched on, and whether the folder is in git is still being found out: not yet.
+    if (session.useWorktree && repository === undefined) return
+    if (loading && !shell) return setQueued(view)
+    setFailed(null)
+    setStarting(true)
+    void props.onStart(text, view, files, worktree).then((error) => {
+      setStarting(false)
+      if (error) setFailed(error)
+    })
   }
   useEffect(() => {
     if (queued === null || loading) return
@@ -152,6 +181,11 @@ export function NewSessionPage(props: {
             {t('Files cannot be attached to a shell.')}
           </div>
         )}
+        {failed && (
+          <div className="composer-note ask" role="alert">
+            {t('The worktree could not be made: {error}', { error: failed })}
+          </div>
+        )}
         <div className="composer-box">
           <AttachmentList attachments={files} onRemove={remove} />
           <textarea
@@ -166,11 +200,11 @@ export function NewSessionPage(props: {
           />
           <button
             className="primary start"
-            disabled={!ready}
+            disabled={!ready || starting}
             title={ready ? undefined : t('Choose a folder first')}
             onClick={() => start(chat ? 'chat' : 'terminal')}
           >
-            {chat ? t('Start chat') : t('Start')} <kbd>↵</kbd>
+            {starting && worktree ? t('Making a worktree…') : chat ? t('Start chat') : t('Start')} {!starting && <kbd>↵</kbd>}
           </button>
         </div>
         <div className="new-foot">
@@ -183,6 +217,20 @@ export function NewSessionPage(props: {
           )}
           {!ready && <span className="new-note">{t('Choose a folder to start in.')}</span>}
           <span className="new-chips">
+            {/* Its own folder and branch, so agents working on one repository do not step on each other. */}
+            <button
+              className={`options-chip worktree-chip ${worktree ? 'on' : ''}`}
+              aria-pressed={worktree}
+              disabled={!repository || starting}
+              title={
+                repository
+                  ? t('Start in a new worktree of {repo}: a folder and a branch of its own, made from the default branch', { repo: folderName(repository) })
+                  : t('A worktree needs a folder in a git repository')
+              }
+              onClick={() => props.onToggleWorktree(!worktree)}
+            >
+              <BranchIcon /> {t('Worktree')}
+            </button>
             {hasLaunchOptions(session.vendor) && (
               <SessionOptionsChips
                 session={session}
