@@ -401,6 +401,8 @@ export const ja: Readonly<Record<string, string>> = {
   Interrupted: '中断',
   'A background task reported back': 'バックグラウンドの作業から知らせが届きました',
   'A scheduled task ran': '予約した作業が動きました',
+  'A message from {name}': '{name} から知らせが届きました',
+  'A message from another session': 'ほかのセッションから知らせが届きました',
   'Yes, and auto-accept edits': 'はい、以後の編集は自動承認',
   'Yes, and stop asking': 'はい、以後は確認しない',
   'Yes, and switch to plan mode': 'はい、プランモードに切り替え',
