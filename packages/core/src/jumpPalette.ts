@@ -2,7 +2,7 @@
 // With nothing typed it lists the few sessions most worth going to: those
 // waiting on the user first, then those done, then those working, then idle.
 
-import { vendorById, type AppState, type Session } from './index.ts'
+import { vendorById, vendorProgram, type AppState, type Session } from './index.ts'
 import { sessionsInLayout } from './layout.ts'
 import type { SessionStatus } from './status.ts'
 
@@ -62,7 +62,8 @@ export function jumpItems(
   }
   const score = (i: JumpItem) => {
     if (i.session.title.toLowerCase().includes(q)) return 0
-    if (vendorById(i.session.vendor).label.toLowerCase().includes(q)) return 1
+    // The program's name finds it too: 'code' still finds a Claude session.
+    if (vendorById(i.session.vendor).label.toLowerCase().includes(q) || vendorProgram(i.session.vendor).toLowerCase().includes(q)) return 1
     if (folderName(i.session.cwd).toLowerCase().includes(q)) return 1
     return -1
   }

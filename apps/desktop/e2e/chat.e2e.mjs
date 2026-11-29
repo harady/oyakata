@@ -1356,7 +1356,7 @@ try {
   await dropOnDraft()
   const shellNote = draft.locator('.composer-note', { hasText: 'Files cannot be attached to a shell.' })
   check('a shell refuses dropped files, and says so', (await shellNote.waitFor({ timeout: 3_000 }).then(() => true, () => false)) && (await draft.locator('.composer-attachments').count()) === 0)
-  await draft.getByRole('radio', { name: /Claude Code/ }).click()
+  await draft.getByRole('radio', { name: /^Claude/ }).click()
   check('and the note goes with another agent', await soon(async () => (await shellNote.count()) === 0))
   await page.locator('.pane', { has: draft }).getByRole('button', { name: 'Cancel' }).click()
 

@@ -144,7 +144,7 @@ try {
   await draft.waitFor()
   const agents = await draft.locator('[role=radiogroup][aria-label="Agent"] .pi-label').allInnerTexts()
   // Other agents found on this computer come between the ones known well and the shell (see agents.e2e.mjs).
-  check('the page lists every agent and a plain shell', agents.slice(0, 4).join(',') === 'Claude Code,Codex,Grok Build,Antigravity' && agents.at(-1) === 'Shell', agents.join(','))
+  check('the page lists every agent and a plain shell', agents.slice(0, 4).join(',') === 'Claude,Codex,Grok Build,Antigravity' && agents.at(-1) === 'Shell', agents.join(','))
   check('the page is not listed in the sidebar', (await page.locator('.sidebar .session').count()) === 0)
   check('without a folder it cannot start', await draft.getByRole('button', { name: /Start chat/ }).isDisabled())
   await draft.getByRole('radio', { name: /Codex/ }).click()
@@ -153,7 +153,7 @@ try {
   const codexModels = await page.locator('.options-menu .menu-list > .menu-item').count()
   console.log(`     Codex models offered from its cache: ${codexModels - 1}`)
   await page.keyboard.press('Escape')
-  await draft.getByRole('radio', { name: /Claude Code/ }).click()
+  await draft.getByRole('radio', { name: /^Claude/ }).click()
   // With nothing chosen, the chips name what Claude Code starts with: its account's model, and its own settings.
   await page.waitForFunction(() => document.querySelector('.new-page .model-chip')?.textContent === 'Opus 5.5 · xhigh', null, { timeout: 30_000 }).catch(() => {})
   check('the model chip names the default model and its effort', (await draft.locator('.model-chip').innerText()) === 'Opus 5.5 · xhigh', await draft.locator('.model-chip').innerText())
