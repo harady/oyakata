@@ -29,8 +29,8 @@ export const KEEP_AWAKE_CHOICES: readonly { id: KeepAwakeMode; label: string }[]
   { id: 'off', label: 'Off' },
 ]
 
-/** Runs are often left going unattended, so the computer stays awake while agents work unless turned off. */
-export const DEFAULT_KEEP_AWAKE: KeepAwakeMode = 'agent'
+/** Off until the user turns it on: holding a computer awake is the user's choice, as is usual for such a setting. */
+export const DEFAULT_KEEP_AWAKE: KeepAwakeMode = 'off'
 
 export function keepAwakeMode(settings: AppSettings | undefined): KeepAwakeMode {
   return settings?.keepAwake ?? DEFAULT_KEEP_AWAKE

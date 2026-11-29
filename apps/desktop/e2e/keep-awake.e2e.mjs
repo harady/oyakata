@@ -83,9 +83,13 @@ try {
   await page.waitForSelector('.pane .xterm-rows')
   await page.waitForTimeout(800)
 
-  check('the chip is at the right end of the bottom bar and says Agent by default', (await chip().textContent())?.includes('Agent'), await chip().textContent())
-  check('with no agent working, the computer is not held awake', (await status()).mode === 'agent' && (await activeIs(false)))
+  check('the chip is at the right end of the bottom bar and says Off by default', (await chip().textContent())?.includes('Off'), await chip().textContent())
+  await working(['s_shell'])
+  check('Off by default: not held awake even while an agent works', (await status()).mode === 'off' && (await activeIs(false)))
+  await working([])
 
+  await pick('Agent')
+  check('with no agent working, Agent does not hold the computer awake', (await status()).mode === 'agent' && (await activeIs(false)))
   await working(['s_shell'])
   check('Agent: held awake while an agent is working', await activeIs(true))
   check('the chip shows it is holding', await chip().evaluate((el) => el.classList.contains('active')))
@@ -103,6 +107,7 @@ try {
   check('Agent: a session waiting for an answer does not hold the computer awake', await activeIs(false))
 
   // A reload starts the list over, so a page that went away leaves nothing behind.
+  await inTurn([])
   await working(['s_shell'])
   await activeIs(true)
   await page.reload()
@@ -117,6 +122,8 @@ try {
   await pick('Off')
   await working(['s_shell'])
   check('Off: not held awake even while an agent works', await activeIs(false))
+  await page.waitForTimeout(600)
+  check('Off, the default, is not stored', saved().settings?.keepAwake === undefined, JSON.stringify(saved().settings))
 
   // Settings shows the same choice and changes it.
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -126,7 +133,7 @@ try {
   check('choosing Agent in Settings holds again, as an agent is still working', await activeIs(true))
   await page.keyboard.press('Escape')
   await page.waitForTimeout(600)
-  check('Agent, the default, is not stored', saved().settings?.keepAwake === undefined, JSON.stringify(saved().settings))
+  check('Agent is stored, as it is not the default', saved().settings?.keepAwake === 'agent', JSON.stringify(saved().settings))
 
   // A session whose process ends no longer counts, even if the list still names it.
   await page.locator('.pane .xterm').click()

@@ -20,17 +20,17 @@ import {
   keepAwakeBlocker,
 } from './index.ts'
 
-test('keep awake: agents-only by default, stored only when changed, and read back', () => {
+test('keep awake: off by default, stored only when changed, and read back', () => {
   const fresh = createInitialState()
-  assert.equal(keepAwakeMode(fresh.settings), 'agent')
+  assert.equal(keepAwakeMode(fresh.settings), 'off')
   const on = updateSettings(fresh, { keepAwake: 'on' })
   assert.equal(keepAwakeMode(on.settings), 'on')
   assert.equal(keepAwakeMode(parseSettings(on.settings)), 'on')
-  const off = updateSettings(on, { keepAwake: 'off' })
-  assert.equal(keepAwakeMode(parseSettings(JSON.parse(JSON.stringify(off.settings)))), 'off')
-  const back = updateSettings(off, { keepAwake: 'agent' })
+  const agent = updateSettings(on, { keepAwake: 'agent' })
+  assert.equal(keepAwakeMode(parseSettings(JSON.parse(JSON.stringify(agent.settings)))), 'agent')
+  const back = updateSettings(agent, { keepAwake: 'off' })
   assert.equal('keepAwake' in back.settings!, false, 'the default is not stored')
-  assert.equal(keepAwakeMode(parseSettings({ keepAwake: 'always' })), 'agent')
+  assert.equal(keepAwakeMode(parseSettings({ keepAwake: 'always' })), 'off')
 })
 
 test('keep awake holds the computer always, only while agents work, or never', () => {
