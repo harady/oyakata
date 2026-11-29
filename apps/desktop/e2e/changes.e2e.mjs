@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +22,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // A repository with its remote, and a worktree on a branch of its own: one file committed there,
 // one changed and one new not committed yet.
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
 const repo = join(userData, 'app')
 mkdirSync(repo)
 git(repo, 'init', '-q', '-b', 'main')
@@ -40,16 +40,50 @@ git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'feature')
 writeFileSync(join(tree, 'README.md'), '# app\n\nOne line, changed.\n')
 writeFileSync(join(tree, 'notes.md'), 'first note\nsecond note\n')
+// An ignored file, never to be read for the page.
+writeFileSync(join(repo, '.git', 'info', 'exclude'), '.env\n')
+writeFileSync(join(tree, '.env'), 'SECRET=1\n')
+// A repository received from anyone can name commands for git to run: a file system monitor, and
+// a program to turn files into text for diffs. Each leaves a mark if it runs; none must.
+const marks = join(userData, 'marks')
+mkdirSync(marks)
+const marker = join(userData, 'mark.cjs')
+writeFileSync(marker, "require('fs').writeFileSync(require('path').join(process.argv[2], process.argv[3]), 'ran')\n")
+const slash = (p) => p.replace(/\\/g, '/')
+git(repo, 'config', 'core.fsmonitor', `node '${slash(marker)}' '${slash(marks)}' fsmonitor`)
+git(repo, 'config', 'diff.mark.textconv', `node '${slash(marker)}' '${slash(marks)}' textconv`)
+writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.ts diff=mark\n*.md diff=mark\n')
+// A link to a file outside the folder, not yet known to git: its contents must not be read.
+writeFileSync(join(userData, 'outside.txt'), 'TOP SECRET\n')
+let linked = true
+try {
+  symlinkSync(join(userData, 'outside.txt'), join(tree, 'linked.txt'), 'file')
+} catch {
+  linked = false // Making links needs a privilege this computer may not give.
+}
+// A repository with no remote: what its branch committed counts from its own main.
+const local = join(userData, 'local')
+mkdirSync(local)
+git(local, 'init', '-q', '-b', 'main')
+writeFileSync(join(local, 'a.txt'), 'a\n')
+git(local, 'add', 'a.txt')
+git(local, 'commit', '-q', '-m', 'first')
+const localTree = join(local, '.claude', 'worktrees', 'side')
+git(local, 'worktree', 'add', '-q', '-b', 'side', localTree, 'main')
+writeFileSync(join(localTree, 'b.txt'), 'b\n')
+git(localTree, 'add', 'b.txt')
+git(localTree, 'commit', '-q', '-m', 'side')
 
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
     sessions: [
-      { id: 's_tree', vendor: 'shell', cwd: tree, title: 'In the worktree', createdAt: 1, lastActiveAt: 2, existingWorktree: { root: repo, path: tree, branch: 'feature/changes' } },
-      { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 1 },
+      { id: 's_tree', vendor: 'shell', cwd: tree, title: 'In the worktree', createdAt: 1, lastActiveAt: 3, existingWorktree: { root: repo, path: tree, branch: 'feature/changes' } },
+      { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 2 },
+      { id: 's_local', vendor: 'shell', cwd: localTree, title: 'No remote', createdAt: 3, lastActiveAt: 1, existingWorktree: { root: local, path: localTree, branch: 'side' } },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_tree', tabs: ['s_tree', 's_repo'] } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_tree', tabs: ['s_tree', 's_repo', 's_local'] } }],
     activeWorkbenchId: 'wb_main',
   }),
 )
@@ -82,7 +116,7 @@ try {
   check('a session on a branch of its own says what it changed, in its header', await chip.waitFor({ timeout: 15000 }).then(() => true, () => false))
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups', (await chip.textContent()).replace(/\s+/g, ' ').trim() === '+6 −1', await chip.textContent())
-  check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === '3 files changed: 6 lines added, 1 removed', await chip.getAttribute('aria-label'))
+  check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
 
   await chip.click()
   const frame = page.locator('.changes-frame')
@@ -90,7 +124,7 @@ try {
   const group = (name) => frame.locator('.changes-group', { has: page.locator('h3', { hasText: name }) })
   const uncommitted = group('Not committed')
   const committed = group('Committed on this branch')
-  check('what is not committed yet, the new file too', (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === 'README.md,notes.md', (await uncommitted.locator('.changes-name').allTextContents()).join(','))
+  check('what is not committed yet, the new file too', (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === (linked ? 'README.md,linked.txt,notes.md' : 'README.md,notes.md'), (await uncommitted.locator('.changes-name').allTextContents()).join(','))
   check('apart from what the branch has committed, since its base', (await committed.locator('.changes-name').allTextContents()).join(',') === 'feature.ts' && (await committed.locator('h3').textContent()).includes('origin/main'), await committed.locator('h3').textContent())
   check('each with its lines added and removed', (await uncommitted.locator('.changes-file', { hasText: 'README.md' }).locator('.changes-nums').textContent()).replace(/\s+/g, ' ').trim() === '+1 −1')
 
@@ -111,10 +145,12 @@ try {
   git(tree, 'add', 'notes.md')
   git(tree, 'commit', '-q', '-m', 'notes')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
+  // The window coming back looks again at most every few seconds.
+  await page.waitForTimeout(5500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check(
     'looked at again when the window comes back',
-    await until(page, async () => (await committed.locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md' && (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === 'README.md,feature.ts'),
+    await until(page, async () => (await committed.locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md' && (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === (linked ? 'README.md,feature.ts,linked.txt' : 'README.md,feature.ts')),
     (await committed.locator('.changes-name').allTextContents()).join(',') + ' / ' + (await uncommitted.locator('.changes-name').allTextContents()).join(','),
   )
 
@@ -125,6 +161,33 @@ try {
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click({ button: 'right' })
   await page.locator('.tab-menu .menu-item', { hasText: 'Show changes' }).click()
   check('the tab’s menu shows them again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
+
+  // A repository's own commands never run, though its files were counted and diffed.
+  check('no command the repository names is run (a file system monitor, a diff converter)', readdirSync(marks).length === 0, readdirSync(marks).join(','))
+  // Nothing outside the folder is read: not through a link, not an ignored file, not elsewhere.
+  if (linked) {
+    const link = uncommitted.locator('.changes-file', { hasText: 'linked.txt' })
+    check('a link to a file outside the folder is listed, but not counted', (await link.locator('.changes-nums').textContent()).trim() === '?', await link.locator('.changes-nums').textContent())
+    await link.locator('.changes-file-row').click()
+    check('nor shown', await link.getByText('This change cannot be shown line by line').waitFor({ timeout: 5000 }).then(async () => !(await link.textContent()).includes('TOP SECRET'), () => false))
+  } else console.log('SKIP a link to a file outside the folder (this computer does not let the test make links)')
+  const asked = (folder, path) => page.evaluate(([f, p]) => window.oyakata.changeDiff(f, 'uncommitted', p), [folder, path])
+  check('an ignored file is not read for the page', (await asked(tree, '.env')) === null)
+  check('a path out of the folder is refused', (await asked(tree, '../outside.txt')) === null)
+  check('a folder on the network is refused', (await asked('\\\\server\\share\\app', 'README.md')) === null)
+  const elsewhere = await page.evaluate((f) => window.oyakata.branchChanges(f), join(userData, 'other'))
+  check('a folder that is no session’s is not looked at', elsewhere.uncommitted.length === 0 && elsewhere.committed.length === 0)
+
+  // A repository with no remote counts what its branch committed from its own main.
+  await page.locator('.pane .tab', { hasText: 'No remote' }).click()
+  await page.locator('.pane-head .changes-chip').waitFor({ timeout: 10000 })
+  await page.locator('.pane-head .changes-chip').click()
+  const localCommitted = frame.locator('.changes-group', { has: page.locator('h3', { hasText: 'Committed on this branch' }) })
+  check(
+    'a repository with no remote counts from its own main',
+    await until(page, async () => (await localCommitted.count()) === 1 && (await localCommitted.locator('h3').textContent()).includes('since main') && (await localCommitted.locator('.changes-name').allTextContents()).join(',') === 'b.txt'),
+    (await frame.count()) ? await frame.textContent() : 'no frame',
+  )
 
   // A session not on a branch of its own shows none.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()

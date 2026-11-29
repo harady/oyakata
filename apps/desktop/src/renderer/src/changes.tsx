@@ -14,19 +14,33 @@ const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
 const found = new Map<string, BranchChanges>()
 const listeners = new Set<() => void>()
 const looking = new Set<string>()
+/** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
+const askedAgain = new Set<string>()
+const lookedAt = new Map<string, number>()
+/** The window coming back looks again at most this often (it can come back many times a minute). */
+const BACK_GAP_MS = 5000
 
-/** Looks again at a folder's changes (one look at a time per folder). */
-export function refreshChanges(folder: string): void {
-  if (looking.has(folder)) return
+/**
+ * Looks again at a folder's changes, one look at a time per folder. `unlessWithin` skips it when
+ * the folder was looked at that recently.
+ */
+export function refreshChanges(folder: string, unlessWithin = 0): void {
+  if (unlessWithin && Date.now() - (lookedAt.get(folder) ?? 0) < unlessWithin) return
+  if (looking.has(folder)) {
+    askedAgain.add(folder)
+    return
+  }
   looking.add(folder)
-  void window.oyakata.branchChanges(folder).then(
-    (changes) => {
-      looking.delete(folder)
-      found.set(folder, changes)
-      for (const l of listeners) l()
-    },
-    () => looking.delete(folder),
-  )
+  lookedAt.set(folder, Date.now())
+  const done = () => {
+    looking.delete(folder)
+    if (askedAgain.delete(folder)) refreshChanges(folder)
+  }
+  void window.oyakata.branchChanges(folder).then((changes) => {
+    found.set(folder, changes)
+    for (const l of listeners) l()
+    done()
+  }, done)
 }
 
 function useChanges(folder: string): BranchChanges {
@@ -45,7 +59,7 @@ function useLookAgain(folder: string, trigger: unknown): void {
     refreshChanges(folder)
   }, [folder, trigger])
   useEffect(() => {
-    const onBack = () => !document.hidden && refreshChanges(folder)
+    const onBack = () => !document.hidden && refreshChanges(folder, BACK_GAP_MS)
     window.addEventListener('focus', onBack)
     document.addEventListener('visibilitychange', onBack)
     return () => {
@@ -117,23 +131,25 @@ export function ChangesView(props: { folder: string; trigger: unknown }) {
   return (
     <div className="changes-view">
       {empty && <p className="changes-none">{t('No changes')}</p>}
-      <ChangeGroupList folder={props.folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} />
+      <ChangeGroupList folder={props.folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} />
       <ChangeGroupList
         folder={props.folder}
         group="committed"
         title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')}
         files={changes.committed}
       />
+      {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
+      {!changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
     </div>
   )
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: string; files: readonly BranchFile[] }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: string; files: readonly BranchFile[]; more?: boolean }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
       <h3>
-        {props.title} <span className="changes-count">{props.files.length}</span>
+        {props.title} <span className="changes-count">{props.more ? `${props.files.length}+` : props.files.length}</span>
       </h3>
       <ul>
         {props.files.map((f) => (
@@ -169,7 +185,9 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: Branc
         {file.untracked && <span className="changes-tag">{t('New')}</span>}
         {file.oldPath && <span className="changes-tag">{t('Moved')}</span>}
         <span className="changes-nums">
-          {file.binary ? (
+          {file.uncounted ? (
+            <span title={t('Too large to count its lines')}>?</span>
+          ) : file.binary ? (
             t('Binary')
           ) : (
             <>

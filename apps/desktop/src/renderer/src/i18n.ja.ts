@@ -223,6 +223,8 @@ export const ja: Readonly<Record<string, string>> = {
   Moved: '移動',
   Binary: 'バイナリ',
   'This change cannot be shown line by line': 'この変更は行ごとには出せません',
+  'Too large to count its lines': '大きすぎて行を数えていません',
+  'What the branch committed cannot be told: no base branch to compare with was found': 'ブランチでコミットしたものは出せません：比べる元のブランチが見つかりませんでした',
   'Pull request #{number}: {state}': 'プルリクエスト #{number}：{state}',
   'Open pull request #{number}': 'プルリクエスト #{number} を開く',
   'Open for review': 'オープン',

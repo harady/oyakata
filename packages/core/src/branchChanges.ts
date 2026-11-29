@@ -13,6 +13,8 @@ export interface BranchFile {
   added: number
   removed: number
   binary?: true
+  /** Its lines could not be counted (too large, or not read). */
+  uncounted?: true
   /** New and not yet known to git. */
   untracked?: true
 }
@@ -25,6 +27,8 @@ export interface BranchChanges {
   committed: BranchFile[]
   /** What the committed ones are counted from (as `origin/main`), or null when there is none. */
   base: string | null
+  /** More new files than are listed. */
+  more?: true
 }
 
 /** Which of the two groups a file's change is in. */
