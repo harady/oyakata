@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shel
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
 import {
@@ -49,6 +49,7 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
+import { createWorktree, removeWorktree, repositoryRoot } from './worktrees'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -463,6 +464,23 @@ function registerIpc(): void {
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
+  // Worktrees for sessions (see worktrees.ts).
+  ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  ipcMain.handle('worktree:create', (_e, folder: unknown) =>
+    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder) : { ok: false, error: 'No folder' },
+  )
+  ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
+    if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) {
+      return { ok: false, reason: 'error', error: 'No worktree' }
+    }
+    // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
+    const inPlace = relative(join(root, '.claude', 'worktrees'), path)
+    if (!inPlace || inPlace.startsWith('..') || isAbsolute(inPlace) || !/^[\w./-]{1,200}$/.test(branch)) {
+      return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
+    }
+    const o = (options ?? {}) as { discardChanges?: unknown; dropUnmergedBranch?: unknown }
+    return removeWorktree(root, path, branch, { discardChanges: o.discardChanges === true, dropUnmergedBranch: o.dropUnmergedBranch === true })
+  })
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'

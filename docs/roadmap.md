@@ -259,6 +259,15 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - A pane no longer moves its terminal when the session changes (its last activity, its options): that took the keyboard away from the terminal while an agent worked.
 - `e2e/terminal.e2e.mjs` checks the shell setting, the search box, file and web links and their menu, the chips following a stand-in Claude Code (status line and permission line), the context chip, fast mode and picking menu items by number; `e2e/codex-chat.e2e.mjs` the chips following Codex.
 
+## Done (sessions in a worktree of their own)
+
+- The New session page has a **Worktree** switch (off at first), for a folder in a git repository. On, the session starts in a git worktree of its own, so several agents can work on one repository without stepping on each other's files. It goes where Claude Code puts its own: `<repository>/.claude/worktrees/<name>`, with a three-word name (`brave-hopping-panda`), on the branch `worktree-<name>`, made from the remote's default branch (fetched first, never asking for a password) or, without a remote, from the current commit. A folder chosen inside the repository is the same folder inside the worktree. From inside another worktree, the new one still goes in the main repository.
+- Files the repository's `.worktreeinclude` names (in `.gitignore`'s syntax), of those git ignores (`.env` and the like), are copied in, as Claude Code does.
+- The worktrees are kept out of the repository's own `git status` with a line in its local exclude file (`.git/info/exclude`), which is never committed.
+- The session is listed with its repository in the sidebar; its pane names the repository and the branch; the tab's menu copies the branch's name.
+- **Removing the session takes its worktree and its branch with it** (the question says so). A worktree with changes not committed, or a branch with commits that are in no other branch, is kept unless the user agrees to lose them, each asked on its own.
+- `e2e/worktree.e2e.mjs` makes a repository and checks the switch (and that a folder outside git offers none), the worktree and its branch, the copied file, a clean status, where it is listed, copying the branch's name, and removing it, with changes and an unmerged commit asked about.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.

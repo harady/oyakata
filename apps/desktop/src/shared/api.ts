@@ -16,6 +16,19 @@ export interface AgentCheck {
   detail?: string
 }
 
+/** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
+export type CreateWorktreeResult =
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[] }
+  | { ok: false; error: string }
+
+/**
+ * A session's worktree taken away: its branch deleted, kept (it has commits merged nowhere),
+ * or gone already. Not done when the worktree has changes not committed, unless asked.
+ */
+export type RemoveWorktreeResult =
+  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' }
+  | { ok: false; reason: 'changes' | 'error'; error?: string }
+
 export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
@@ -100,6 +113,12 @@ export interface OyakataApi {
   imagePreview(path: string): Promise<string | null>
   /** Opens a file (relative paths from the folder given). Resolves to why it could not, or '' when it did. */
   openFile(path: string, cwd?: string): Promise<string>
+  /** The main folder of the git repository a folder is in, or null when it is in none. */
+  repositoryRoot(folder: string): Promise<string | null>
+  /** Makes a worktree for a new session started in a folder of a repository. */
+  createWorktree(folder: string): Promise<CreateWorktreeResult>
+  /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
+  removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropUnmergedBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
   /** An agent's commands and skills on disk, for the user and for a folder. */

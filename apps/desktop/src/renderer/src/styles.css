@@ -661,3 +661,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .context-ring .ring-fill { stroke: currentColor; }
 .options-chip.context-chip.filling { color: var(--warn); }
 .options-chip.context-chip.full { color: var(--ask); }
+
+/* The New session page's switch for a worktree of its own: on, it reads as chosen. */
+.options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.branch-icon { vertical-align: -1px; }
+.options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
