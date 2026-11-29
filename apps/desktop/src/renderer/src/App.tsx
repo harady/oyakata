@@ -43,6 +43,7 @@ import {
   defaultVendor,
   hasChatView,
   hasLaunchOptions,
+  SHORTCUTS,
   newSessionDefaults,
   resolvedTheme,
   resolvedLanguage,
@@ -175,6 +176,9 @@ function countBadge(count: number): string | null {
   g.fillText(text, size / 2, size / 2 + 1)
   return canvas.toDataURL('image/png')
 }
+
+/** The keys that switch a session between its chat and its terminal, as the shortcuts list them. */
+const TOGGLE_VIEW_KEYS = SHORTCUTS.find((s) => s.id === 'toggleView')?.keys ?? ''
 
 /** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
 function removeQuestion(state: AppState, session: Session): string {
@@ -2020,7 +2024,7 @@ function Pane(props: {
               {hasChatView(session.vendor) && !chat && (
                 <button
                   className="mini back-to-chat"
-                  title={t('Show this session as a chat again ({keys})', { keys: 'Ctrl+Shift+F11' })}
+                  title={t('Show this session as a chat again ({keys})', { keys: TOGGLE_VIEW_KEYS })}
                   onClick={() => props.onSetView(session, 'chat')}
                 >
                   ← {t('Back to chat')}
@@ -2028,10 +2032,10 @@ function Pane(props: {
               )}
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips
-                session={session}
-                status={props.status}
-                command={props.commandFor(session.vendor)}
-                onApply={(launch, restart) => props.onApplyOptions(session, launch, restart)}
+                  session={session}
+                  status={props.status}
+                  command={props.commandFor(session.vendor)}
+                  onApply={(launch, restart) => props.onApplyOptions(session, launch, restart)}
                 />
               )}
             </footer>
