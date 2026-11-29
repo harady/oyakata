@@ -452,7 +452,7 @@ export function App() {
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
       </div>
-      <UsageBar state={state} />
+      <UsageBar state={state} update={update} />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {overlay === 'jump' && (
         <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
