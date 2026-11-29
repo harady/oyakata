@@ -25,6 +25,7 @@ import {
   unreadCount,
   type Attention,
   followAgentChange,
+  followedWithinChosen,
   cycleTab,
   moveTab,
   paneHolding,
@@ -378,14 +379,15 @@ export function App() {
   // A name given in the app also goes to the Claude Code conversation, between turns.
   useEffect(() => startAgentRenames(() => stateRef.current, () => claudeNamesRef.current.current), [])
   // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
-  // session's launch option: the chips show it, and a restart starts the agent the same way.
+  // session's launch option: the chips show it, and a restart starts the agent the same way. A
+  // permission mode looser than a person chose is not followed (see followedWithinChosen).
   useEffect(
     () =>
       terminals.onInfo((id, info, before) => {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
         const next = session ? followAgentChange(session.launch, before, info) : null
-        if (next) update((s) => setLaunchOptions(s, id, next))
+        if (next && session) update((s) => setLaunchOptions(s, id, followedWithinChosen(session, next)))
       }),
     [update],
   )

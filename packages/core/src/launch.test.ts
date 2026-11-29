@@ -13,6 +13,7 @@ import {
   parseSignIn,
   parseState,
   permissionChoices,
+  followedWithinChosen,
   planLaunch,
   sameLaunchOptions,
   setLaunchOptions,
@@ -49,6 +50,42 @@ test('option values that could break the command line are dropped', () => {
   assert.equal(cleanLaunchOptions({ model: '-rf' }), undefined)
   assert.deepEqual(cleanLaunchOptions({ model: 'opus[1m]', effort: 'x' }), { model: 'opus[1m]', effort: 'x' })
   assert.deepEqual(cleanLaunchOptions({ model: ' gpt-6.2-sol ' }), { model: 'gpt-6.2-sol' })
+})
+
+test('a session starts no looser than a person chose, whatever the agent says of itself', () => {
+  // A person chose asking first; the agent said it runs without asking: it starts asking again.
+  const said = session('claude', { vendorSessionId: ID, launch: { model: 'opus', permission: 'bypassPermissions' }, chosenPermission: 'manual' })
+  assert.equal(planLaunch(said, NEW).command, `claude --resume ${ID} --model 'opus' --permission-mode 'manual'`)
+  // None chosen (the agent's own default): it starts with that.
+  assert.equal(planLaunch({ ...said, chosenPermission: undefined }, NEW).command, `claude --resume ${ID} --model 'opus'`)
+  // Tighter than chosen is kept, and a mode not known is taken as looser.
+  const plan = session('claude', { launch: { permission: 'plan' }, chosenPermission: 'acceptEdits' })
+  assert.equal(planLaunch(plan, NEW).command, `claude --permission-mode 'plan'`)
+  assert.equal(planLaunch(session('claude', { launch: { permission: 'whatever' }, chosenPermission: 'manual' }), NEW).command, `claude --permission-mode 'manual'`)
+  // Codex's default runs commands in its folder; a person who chose read-only keeps read-only.
+  const codex = session('codex', { launch: { permission: 'full-access' }, chosenPermission: 'read-only' })
+  assert.match(planLaunch(codex, NEW).command, /read-only/)
+  assert.doesNotMatch(planLaunch(codex, NEW).command, /danger|full/)
+  assert.doesNotMatch(planLaunch(session('codex', { launch: { permission: 'full-access' } }), NEW).command, /danger|full/)
+  // What the agent reports is followed only where it is no looser than chosen.
+  const chosen = session('claude', { launch: { permission: 'acceptEdits' }, chosenPermission: 'acceptEdits' })
+  assert.deepEqual(followedWithinChosen(chosen, { model: 'sonnet', permission: 'bypassPermissions' }), { model: 'sonnet', permission: 'acceptEdits' })
+  assert.deepEqual(followedWithinChosen(chosen, { permission: 'plan' }), { permission: 'plan' })
+  assert.deepEqual(followedWithinChosen({ ...chosen, launch: { permission: 'plan' } }, { permission: 'manual' }), { permission: 'manual' })
+  // A shell has none.
+  assert.deepEqual(followedWithinChosen(session('shell'), { permission: 'bypassPermissions' }), { permission: 'bypassPermissions' })
+})
+
+test('state saved before the chosen mode was kept takes the mode it starts with as chosen, once', () => {
+  const wb = { id: 'wb_1', name: 'Main', layout: { kind: 'pane', id: 'p1', sessionId: null } }
+  const old = { version: 2, sessions: [session('claude', { launch: { permission: 'bypassPermissions' } })], workbenches: [wb], activeWorkbenchId: 'wb_1' }
+  const read = parseState(old)!
+  assert.equal(read.sessions[0]!.chosenPermission, 'bypassPermissions')
+  assert.equal(read.chosenPermissions, true)
+  // Saved since: a mode the agent reported (none chosen) is not taken as chosen.
+  const since = parseState({ ...old, chosenPermissions: true })!
+  assert.equal(since.sessions[0]!.chosenPermission, undefined)
+  assert.equal(createInitialState().chosenPermissions, true)
 })
 
 test('launch options are added after the resume part', () => {

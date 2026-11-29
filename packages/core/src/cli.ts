@@ -9,7 +9,7 @@
 import { defaultTitle, renameSession, renameWorkbench, updateLayout, type AppState, type Session, type VendorId, type Workbench } from './index.ts'
 import { cleanName, NAME_MAX } from './names.ts'
 import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
-import { permissionChoices, type LaunchOptions } from './launch.ts'
+import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 
@@ -153,26 +153,6 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
 }
 
 /**
- * How much a permission choice lets an agent do without asking: 0 changes nothing, 1 asks
- * before edits and commands, 2 edits unasked, 3 decides itself what to ask, 4 never asks.
- */
-const PERMISSION_LEVELS: Readonly<Record<string, number>> = {
-  plan: 0,
-  manual: 1,
-  default: 1,
-  'read-only': 1,
-  acceptEdits: 2,
-  // Edits and runs commands in its folder unasked.
-  'workspace-write': 3,
-  auto: 3,
-  bypassPermissions: 4,
-  'full-access': 4,
-}
-
-/** What an agent does with no permission choice given: its own default. */
-const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: 'manual', grok: 'default', codex: 'workspace-write' }
-
-/**
  * How much the session running a command may do. An agent: what its permission mode lets it,
  * at most as a person chose it (`chosenPermission`; what the agent reports of itself only
  * lowers it, as anything can report to it), and at most as it runs now. A mode not known
@@ -182,7 +162,7 @@ const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: '
 export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): number {
   if (session.vendor === 'shell') return 1
   const level = (id: string | undefined) => (id !== undefined ? PERMISSION_LEVELS[id] : undefined) ?? 1
-  // None chosen (a session from before this was kept): asking first, whatever the agent's own default.
+  // None chosen (the agent's own default): asking first, whatever that default lets it do.
   return Math.min(level(session.chosenPermission), level(session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]))
 }
 
