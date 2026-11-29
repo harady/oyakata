@@ -65,6 +65,8 @@ export interface Session {
   unread?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
+  /** The session that started it with `oyakata session new`, by its name then. */
+  startedBy?: string
 }
 
 export type SessionView = 'terminal' | 'chat'
@@ -411,7 +413,8 @@ export function folderName(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
-function defaultTitle(vendor: VendorId, cwd: string): string {
+/** A session's title before it has one of its own: its agent and its folder. */
+export function defaultTitle(vendor: VendorId, cwd: string): string {
   return `${vendorById(vendor).label} · ${folderName(cwd)}`
 }
 
@@ -466,7 +469,7 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, ...rest } = x as Session & {
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, startedBy, ...rest } = x as Session & {
       existingWorktree?: unknown
     }
     const out: Session = rest
@@ -482,6 +485,7 @@ export function parseState(raw: unknown): AppState | null {
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
+    if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch

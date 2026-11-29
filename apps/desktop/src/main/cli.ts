@@ -7,7 +7,8 @@
 
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
-import { join } from 'node:path'
+import { stat } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
 import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, parseCliArgs, type CliReply, type CliRequest } from '@oyakata/core'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -28,6 +29,8 @@ export function installCli(userData: string, platform: string): string | null {
 }
 
 const ANSWER_MS = 5000
+/** Starting a session may make a worktree first, which fetches the default branch. */
+const SESSION_NEW_ANSWER_MS = 140_000
 const waiting = new Map<string, (reply: CliReply) => void>()
 
 /**
@@ -41,21 +44,44 @@ export function handleCli(
   isSession: (sessionId: string) => boolean,
   ask: (id: string, sessionId: string, request: CliRequest) => boolean,
 ): Promise<CliReply> {
-  const body = (payload ?? {}) as { session?: unknown; args?: unknown }
+  const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
   if (body.session !== undefined && body.session !== sessionId) return Promise.resolve({ ok: false, message: 'oyakata: a session can only change itself' })
   const parsed = parseCliArgs(Array.isArray(body.args) ? body.args : [])
   if ('ok' in parsed) return Promise.resolve(parsed)
+  if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
+    // A folder given as it is typed in a shell: from where the command runs. It must be there.
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    if (!isAbsolute(parsed.cwd) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
+    const folder = isAbsolute(parsed.cwd) ? resolve(parsed.cwd) : resolve(from!, parsed.cwd)
+    return isFolder(folder).then((there) =>
+      there ? askWindow({ ...parsed, cwd: folder }, sessionId, ask) : { ok: false, message: `oyakata: the folder is not there: ${folder}` },
+    )
+  }
+  return askWindow(parsed, sessionId, ask)
+}
+
+/** Whether a path is a folder that is there. */
+async function isFolder(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** Hands a request to the window and waits for its answer, for a while. */
+function askWindow(request: CliRequest, sessionId: string, ask: (id: string, sessionId: string, request: CliRequest) => boolean): Promise<CliReply> {
   const id = randomBytes(8).toString('hex')
   return new Promise((resolve) => {
-    const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), ANSWER_MS)
+    const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? SESSION_NEW_ANSWER_MS : ANSWER_MS)
     const finish = (reply: CliReply) => {
       clearTimeout(timer)
       waiting.delete(id)
       resolve(reply)
     }
     waiting.set(id, finish)
-    if (!ask(id, sessionId, parsed)) finish({ ok: false, message: 'oyakata: the app window is not open' })
+    if (!ask(id, sessionId, request)) finish({ ok: false, message: 'oyakata: the app window is not open' })
   })
 }
 

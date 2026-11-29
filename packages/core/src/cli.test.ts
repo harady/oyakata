@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addSession,
+  addStartedSession,
   addWorkbench,
   applyCliRequest,
   CLI_HELP,
@@ -9,8 +10,13 @@ import {
   NAME_MAX,
   cliLauncherFiles,
   createInitialState,
+  paneHolding,
   parseCliArgs,
+  sessionNewPermission,
+  sessionNewRefusal,
+  sessionPermissionLevel,
   setActiveWorkbench,
+  tabsOf,
   withCliEnv,
   workbenchForSession,
   type AppState,
@@ -92,4 +98,75 @@ test('withCliEnv adds the variables and puts the folder first on the existing PA
   assert.equal(env.OYAKATA_CLI_RUNTIME, 'C:\\アプリ\\Oyakata.exe')
   // Run from a session of another app: its folder is not added twice.
   assert.equal(withCliEnv({ PATH: '/cli:/bin' }, { ...input, binDir: '/cli', delimiter: ':' }).PATH, '/cli:/bin')
+})
+
+test('parseCliArgs reads session new, with each option once', () => {
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'claude', '--cwd', '../docs', '--name', 'Docs  review', '--message=Look at the README', '--worktree', 'new']), {
+    kind: 'session-new',
+    agent: 'claude',
+    cwd: '../docs',
+    name: 'Docs review',
+    message: 'Look at the README',
+    worktree: 'new',
+  })
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent=shell']), { kind: 'session-new', agent: 'shell' })
+  const fails = (args: string[], words: string) => {
+    const r = parseCliArgs(args)
+    assert.ok('ok' in r && !r.ok && r.message.includes(words), `${args.join(' ')} → ${JSON.stringify(r)}`)
+  }
+  fails(['session', 'new'], '--agent')
+  fails(['session', 'new', '--agent', 'antigravity'], '--agent')
+  fails(['session', 'new', '--agent', 'claude', 'extra'], 'unexpected')
+  fails(['session', 'new', '--agent', 'claude', '--color', 'red'], 'unknown option')
+  fails(['session', 'new', '--agent', 'claude', '--name'], 'needs a value')
+  fails(['session', 'new', '--agent', 'claude', '--name', 'a', '--name', 'b'], 'once')
+  fails(['session', 'new', '--agent', 'claude', '--message', 'x'.repeat(20001)], 'longer')
+  fails(['session', 'new', '--agent', 'claude', '--permission', 'a b'], 'permission')
+  assert.ok(CLI_HELP.includes('session new --agent'))
+})
+
+test('a session never starts one looser than itself', () => {
+  const claude = (permission?: string) => ({ vendor: 'claude' as const, launch: permission ? { permission } : undefined })
+  assert.deepEqual([undefined, 'plan', 'manual', 'acceptEdits', 'auto', 'bypassPermissions'].map((p) => sessionPermissionLevel(claude(p))), [1, 0, 1, 2, 3, 4])
+  assert.equal(sessionPermissionLevel({ vendor: 'shell' }), 4)
+  // Asked for: refused when looser, kept when not.
+  assert.ok('error' in sessionNewPermission(claude('manual'), { agent: 'claude', permission: 'bypassPermissions' }, {}))
+  assert.ok('error' in sessionNewPermission(claude('acceptEdits'), { agent: 'codex', permission: 'full-access' }, {}))
+  assert.deepEqual(sessionNewPermission(claude('auto'), { agent: 'claude', permission: 'acceptEdits' }, {}), { permission: 'acceptEdits' })
+  assert.ok('error' in sessionNewPermission(claude('auto'), { agent: 'claude', permission: 'sideways' }, {}))
+  // Not asked for: the default, or brought down to the caller's, and said so.
+  assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'claude' }, {}), { permission: 'manual' })
+  const down = sessionNewPermission(claude('acceptEdits'), { agent: 'claude' }, { permission: 'bypassPermissions' })
+  assert.ok('permission' in down && down.permission === 'acceptEdits' && down.note?.includes('Bypass permissions'), JSON.stringify(down))
+  const codex = sessionNewPermission(claude('manual'), { agent: 'codex' }, {})
+  assert.ok('permission' in codex && codex.permission === 'read-only', JSON.stringify(codex))
+  assert.deepEqual(sessionNewPermission(claude('plan'), { agent: 'grok' }, {}), { permission: 'plan', note: 'in Plan mode, not the default Ask permissions, which would let it do more than this session may' })
+  assert.ok('error' in sessionNewPermission(claude('plan'), { agent: 'codex' }, {}))
+  // A shell runs its command unasked: only a caller that may do anything gives it one.
+  assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'shell' }, {}), {})
+  assert.ok('error' in sessionNewPermission(claude('auto'), { agent: 'shell', message: 'npm test' }, {}))
+  assert.deepEqual(sessionNewPermission(claude('bypassPermissions'), { agent: 'shell', message: 'npm test' }, {}), {})
+  assert.deepEqual(sessionNewPermission({ vendor: 'shell' }, { agent: 'shell', message: 'npm test' }, {}), {})
+})
+
+test('a session starts at most 3 others a minute, and all of them together 5', () => {
+  const t0 = 1_000_000
+  const by = (who: string, ...ats: number[]) => ats.map((at) => ({ at, by: who }))
+  assert.equal(sessionNewRefusal(by('a', t0, t0 + 1), 'a', t0 + 2), null)
+  assert.ok(sessionNewRefusal(by('a', t0, t0 + 1, t0 + 2), 'a', t0 + 3)?.includes('3 sessions'))
+  assert.equal(sessionNewRefusal(by('a', t0, t0 + 1, t0 + 2), 'a', t0 + 60_000), null)
+  assert.ok(sessionNewRefusal([...by('a', t0, t0), ...by('b', t0, t0, t0)], 'c', t0 + 5)?.includes('5 sessions'))
+})
+
+test('a session started from another is a tab beside it, unread, and what is shown stays', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Lead' }).state
+  const lead = state.sessions[0]!
+  const r = addStartedSession(state, lead.id, { id: 's_new', vendor: 'codex', cwd: '/work/app', title: 'Helper', launch: { permission: 'read-only' }, now: 5 })
+  assert.deepEqual([r.session.unread, r.session.startedBy, r.session.launch, r.session.title], [true, 'Lead', { permission: 'read-only' }, 'Helper'])
+  const holder = paneHolding(r.state.workbenches[0]!.layout, lead.id)!
+  assert.deepEqual([holder.sessionId, tabsOf(holder)], [lead.id, [lead.id, 's_new']])
+  // Without a name, it is named as any new session is; a shell keeps no launch options.
+  const shell = addStartedSession(state, lead.id, { id: 's_sh', vendor: 'shell', cwd: '/work/web', launch: { permission: 'x' }, now: 6 }).session
+  assert.deepEqual([shell.title, shell.launch], ['Shell · web', undefined])
 })

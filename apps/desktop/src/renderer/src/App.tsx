@@ -65,6 +65,13 @@ import {
   renameSession,
   cleanName,
   applyCliRequest,
+  addStartedSession,
+  isFolderIn,
+  permissionChoices,
+  sessionNewPermission,
+  sessionNewRefusal,
+  type CliReply,
+  type SessionNewRequest,
   applyChosenNames,
   type ChosenName,
   resizeSplit,
@@ -349,6 +356,13 @@ export function App() {
   useEffect(
     () =>
       window.oyakata.onCliRequest((id, sessionId, request) => {
+        if (request.kind === 'session-new') {
+          void startFromCliRef.current(request, sessionId).then(
+            (reply) => window.oyakata.answerCli(id, reply),
+            (e: unknown) => window.oyakata.answerCli(id, { ok: false, message: `oyakata: the session could not be started (${e instanceof Error ? e.message : String(e)})` }),
+          )
+          return
+        }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
         const now = Date.now()
@@ -358,6 +372,66 @@ export function App() {
       }),
     [update],
   )
+  // `oyakata session new`: who started a session lately (for the limit on how many), and the handler.
+  const recentStarts = useRef<{ at: number; by: string }[]>([]).current
+  const startFromCliRef = useRef<(request: SessionNewRequest, callerId: string) => Promise<CliReply>>(async () => ({ ok: false, message: 'oyakata: the app is still loading' }))
+  /**
+   * A session started from another (`oyakata session new`): checked against the rules (how many
+   * lately, how loose), made in its folder (in a new worktree, or one there already), added as a
+   * tab beside its caller without changing what is shown, unread, and started at once.
+   */
+  startFromCliRef.current = async (request, callerId) => {
+    const current = stateRef.current
+    if (!current) return { ok: false, message: 'oyakata: the app is still loading' }
+    const caller = current.sessions.find((s) => s.id === callerId)
+    if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+    const at = Date.now()
+    const refusal = sessionNewRefusal(recentStarts, callerId, at)
+    if (refusal) return { ok: false, message: refusal }
+    const vendor = request.agent
+    const defaults = newSessionDefaults(current.settings, vendor)
+    const permission = sessionNewPermission(caller, request, defaults)
+    if ('error' in permission) return { ok: false, message: permission.error }
+    let cwd = request.cwd ?? caller.cwd
+    // One given with --cwd was found there already; the caller's own may have gone since.
+    if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
+    // Counted from here, so requests sent together while a worktree is made count too.
+    recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), { at, by: callerId })
+    let worktree: SessionWorktree | undefined
+    if (request.worktree === 'new') {
+      const made = await window.oyakata.createWorktree(cwd)
+      if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
+      worktree = { root: made.root, path: made.path, branch: made.branch }
+      cwd = made.cwd
+    } else if (request.worktree) {
+      const want = request.worktree
+      const list = await window.oyakata.listWorktrees(cwd)
+      const found = list?.worktrees.find((w) => folderName(w.path) === want || (isFolderIn(want, w.path) && isFolderIn(w.path, want)))
+      if (!list || !found) {
+        const there = list?.worktrees.map((w) => folderName(w.path)).join(', ')
+        return { ok: false, message: `oyakata: no worktree "${want}" in the repository of ${cwd}${there ? ` (there are: ${there})` : ''}` }
+      }
+      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true }
+      cwd = found.path
+    } else {
+      // A folder in a worktree there already: kept as such, never deleted with the session.
+      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+    }
+    const launch = vendor === 'shell' ? undefined : { ...defaults, ...(permission.permission ? { permission: permission.permission } : {}) }
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now() }
+    const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
+    update((s) => addStartedSession(s, callerId, input).state)
+    terminals.startHidden(session)
+    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
+    // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
+    if (!document.hasFocus()) {
+      window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })
+    }
+    const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
+    const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
+    const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}` }
+  }
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
   const [chosenNames, setChosenNames] = useState<ChosenName[]>([])
   useEffect(() => {
@@ -1296,7 +1370,7 @@ function Sidebar(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
                               }}
-                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
+                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)

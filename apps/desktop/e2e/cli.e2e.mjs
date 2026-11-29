@@ -1,6 +1,6 @@
 // End-to-end check of the `oyakata` command inside a session: it renames the
-// session it runs in and the workbench on screen that shows it. Drives a build
-// of the app with Playwright.
+// session it runs in and the workbench on screen that shows it, and starts
+// another session beside it. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e
 //
@@ -190,6 +190,32 @@ try {
   await wbEdit.press('Enter')
   await page.waitForTimeout(800)
   check('and keeps the name on the next Enter', saved().workbenches.some((w) => w.name === '作業台'), saved().workbenches.map((w) => w.name).join(','))
+
+  // Another session started from this one: a tab beside it, unread, started at once (its first
+  // command runs), while this one stays shown.
+  const helperDir = join(userData, 'helper')
+  mkdirSync(helperDir)
+  await run(`oyakata session new --agent shell --cwd "${helperDir}" --name Helper --message "Write-Output ('started' + '-by-cli')"`)
+  check('session new says it started the session', await waitForText(/Started "Helper" \(Shell\) in /), (await terminalText()).slice(-300))
+  const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
+  check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
+  check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)
+  await page.waitForTimeout(800)
+  const helper = saved().sessions.find((s) => s.title === 'Helper')
+  check('saying who started it', helper?.startedBy === 'Clicked away' && helper.cwd === helperDir, JSON.stringify(helper))
+  await helperTab.click()
+  check('it was started at once, and ran its first command', await waitForText(/started-by-cli/), (await terminalText()).slice(-300))
+  await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  // A folder that is not there is refused; one session starts at most 3 in a minute.
+  await run('oyakata session new --agent shell --cwd ./no-such-folder')
+  check('a folder that is not there is refused', await waitForText(/the folder is not there/), (await terminalText()).slice(-300))
+  await run(`oyakata session new --agent shell --cwd "${helperDir}" --name Second`)
+  await waitForText(/Started "Second"/)
+  await run(`oyakata session new --agent shell --cwd "${helperDir}" --name Third`)
+  await waitForText(/Started "Third"/)
+  await run(`oyakata session new --agent shell --cwd "${helperDir}" --name Fourth`)
+  check('a fourth within a minute is refused', await waitForText(/started 3 sessions in the last minute/), (await terminalText()).slice(-300))
+  check('and is not made', !saved().sessions.some((s) => s.title === 'Fourth'))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

@@ -430,6 +430,19 @@ export function attach(session: Session, container: HTMLElement): void {
   if (e.status === 'not-started') void start(session, e)
 }
 
+/**
+ * Starts a session that is not shown (a tab behind another), in the hidden pool, so it runs
+ * and takes its first message at once. Showing it later moves the same terminal into its pane.
+ */
+export function startHidden(session: Session): void {
+  const e = ensure(session)
+  if (!e.opened) {
+    e.term.open(e.host)
+    e.opened = true
+  }
+  if (e.status === 'not-started') void start(session, e)
+}
+
 /** Parks a session's terminal in the hidden pool. The process keeps running. */
 export function detach(sessionId: string): void {
   const e = entries.get(sessionId)
