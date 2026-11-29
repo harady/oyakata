@@ -743,12 +743,14 @@ function runMenuAction(action: unknown): void {
  */
 function loadPage(win: BrowserWindow): void {
   const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  // A test run's page asks its questions without windows of the system's (see main.tsx).
+  const query: Record<string, string> = hiddenWindow ? { theme, test: '1' } : { theme }
   if (process.env.ELECTRON_RENDERER_URL) {
     const url = new URL(process.env.ELECTRON_RENDERER_URL)
-    url.searchParams.set('theme', theme)
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
     void win.loadURL(url.toString())
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), { query: { theme } })
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
   }
 }
 
