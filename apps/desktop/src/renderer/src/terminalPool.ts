@@ -907,8 +907,18 @@ export function onStatus(listener: StatusListener): () => void {
   return () => statusListeners.delete(listener)
 }
 
+/**
+ * While a border is dragged, terminals keep their size: each change would have the agent draw
+ * its whole screen again (Claude Code does), many times a second. They fit once it is let go.
+ */
+let holdingSizes = false
+export function holdTerminalSizes(hold: boolean): void {
+  holdingSizes = hold
+  if (!hold) for (const e of entries.values()) safeFit(e)
+}
+
 function safeFit(e: Entry): void {
-  if (!e.opened || e.host.parentElement === pool) return
+  if (holdingSizes || !e.opened || e.host.parentElement === pool) return
   // A terminal behind the chat view is hidden: it keeps its last size, rather than being
   // squeezed to a few columns, which would make the agent draw its screens that narrow.
   if (e.host.offsetParent === null) return
