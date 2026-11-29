@@ -55,6 +55,33 @@ process.stdin.on('data', (d) => {
 const quitter = join(userData, 'quitter.mjs')
 writeFileSync(quitter, "process.stdout.write('codex stand-in done\\r\\n')\n")
 
+// Stand-ins for the vendors' CLIs that `oyakata ask` runs by name, first on PATH: each answers with
+// how it was started and the question it read on stdin (a question saying "slowly" takes long).
+const askBin = join(userData, 'ask-bin')
+mkdirSync(askBin)
+const askStandIn = join(askBin, 'stand-in.mjs')
+writeFileSync(
+  askStandIn,
+  `let input = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => (input += d))
+process.stdin.on('end', () => {
+  const [vendor, ...args] = process.argv.slice(2)
+  const answer = 'answered by ' + vendor + ' [' + args.join(' ') + '] in ' + process.cwd() + ': ' + input
+  const reply = () => {
+    if (vendor === 'agy') {
+      const question = JSON.parse(input.trim()).message.content[0].text
+      process.stdout.write(JSON.stringify({ event: 'init' }) + '\\n' + JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'answered by agy [' + args.join(' ') + ']: ' + question } }) + '\\n')
+    } else process.stdout.write(answer)
+  }
+  if (input.includes('slowly')) setTimeout(reply, 60_000)
+  else reply()
+})
+`,
+)
+for (const vendor of ['codex', 'grok', 'agy']) writeFileSync(join(askBin, `${vendor}.cmd`), `@node "%~dp0stand-in.mjs" ${vendor} %*\r\n`)
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+
 // The session is shown in both workbenches; "Review" is on screen, so it is the one renamed.
 // The Claude Code session is in no workbench, so it is listed but never started.
 const pane = (id) => ({ kind: 'pane', id, sessionId: 's_cli' })
@@ -87,7 +114,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
+  env: { ...process.env, [pathKey]: `${askBin};${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
 })
 const page = await app.firstWindow()
 const terminalText = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
@@ -292,6 +319,22 @@ try {
     `${JSON.stringify(receivedIn(trustDir2)())} answered=${answered} status=${answeredStatus} ${JSON.stringify((await terminalText()).slice(-200))}`,
   )
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  // oyakata ask: the vendor's own CLI, only reading, the question on stdin, its answer printed.
+  // (Windows PowerShell drops the double quotes inside an argument it hands a program, so the
+  // question typed here has none; the ones below reach the app as given.)
+  await run(`oyakata ask --agent codex 'Is this kept as typed, $HOME too?'`)
+  check(
+    'ask runs Codex only reading, and prints its answer to the question as typed',
+    await waitForText(/answered by codex \[exec --sandbox read-only --skip-git-repo-check --color never -\] in .+: Is this kept as typed, \$HOME too\?/),
+    (await terminalText()).slice(-400),
+  )
+  const grokAsked = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'grok', '日本語の "質問" です; & $(x)'] }).then((r) => r.json())
+  check('Grok in plan mode, from where the command runs, the question as given', grokAsked.ok && grokAsked.message === `answered by grok [-p --permission-mode plan] in ${helperDir}: 日本語の "質問" です; & $(x)`, JSON.stringify(grokAsked))
+  const agyAsked = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'antigravity', 'What is $x?'] }).then((r) => r.json())
+  check('Antigravity in plan mode, its answer read from its result', agyAsked.ok && /^answered by agy \[--mode plan --input-format stream-json --output-format stream-json --print=\]: What is \$x\?$/.test(agyAsked.message), JSON.stringify(agyAsked))
+  const fourth = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'codex', 'One more'] }).then((r) => r.json())
+  check('a session asks at most 3 questions a minute', fourth.ok === false && /asked 3 questions in the last minute/.test(fourth.message), JSON.stringify(fourth))
+
   // A folder that is not there is refused (and not counted).
   await run('oyakata session new --agent shell --cwd ./no-such-folder')
   check('a folder that is not there is refused', await waitForText(/the folder is not there/), (await terminalText()).slice(-300))
@@ -317,6 +360,9 @@ try {
   const endedUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
   const direct = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['session', 'new', '--agent', 'codex', '--cwd', helperDir, '--permission', 'workspace-write'] }).then((r) => r.json())
   check('nor when the address is asked directly', direct.ok === false && /cannot start a looser session/.test(direct.message), JSON.stringify(direct))
+  // A question not answered in time: the command says so (and the vendor's CLI is stopped).
+  const slow = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['ask', '--agent', 'codex', '--timeout', '3', 'Answer slowly'] }).then((r) => r.json())
+  check('ask gives up after its time limit', slow.ok === false && /did not answer within 3 seconds/.test(slow.message), JSON.stringify(slow))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

@@ -65,6 +65,7 @@ import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { cliAnswered, handleCli, installCli } from './cli'
+import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
@@ -1138,6 +1139,7 @@ app.on('before-quit', (e) => {
   removeGrokEndpoint()
   stopUpdater()
   stopKeepAwake()
+  stopAsks()
   removeQuietly(hooksDir())
 })
 

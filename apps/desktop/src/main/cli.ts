@@ -9,7 +9,8 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, isNetworkPath, parseCliArgs, type CliReply, type CliRequest } from '@oyakata/core'
+import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, isNetworkPath, parseCliArgs, type AskRequest, type CliReply, type CliRequest } from '@oyakata/core'
+import { runAsk } from './ask'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
 export function installCli(userData: string, platform: string): string | null {
@@ -42,7 +43,7 @@ export function handleCli(
   /** The session the request's token belongs to (see hookServer.ts); the body cannot name another. */
   sessionId: string,
   isSession: (sessionId: string) => boolean,
-  ask: (id: string, sessionId: string, request: CliRequest) => boolean,
+  ask: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => boolean,
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded: (sessionId: string) => boolean = () => false,
 ): Promise<CliReply> {
@@ -51,8 +52,17 @@ export function handleCli(
   if (body.session !== undefined && body.session !== sessionId) return Promise.resolve({ ok: false, message: 'oyakata: a session can only change itself' })
   const read = parseCliArgs(Array.isArray(body.args) ? body.args : [])
   if ('ok' in read) return Promise.resolve(read)
+  if (read.kind === 'ask') {
+    // Answered here, in the folder the command runs in (or --cwd from there); the window is not asked.
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    if (read.cwd === undefined && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
+    if (read.cwd !== undefined && !isAbsolute(read.cwd) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
+    const folder = read.cwd === undefined ? resolve(from!) : isAbsolute(read.cwd) ? resolve(read.cwd) : resolve(from!, read.cwd)
+    if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: the folder cannot be on the network' })
+    return isFolder(folder).then((there) => (there ? runAsk({ ...read, cwd: folder }, sessionId) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
+  }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
-  const parsed: CliRequest = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
+  const parsed: Exclude<CliRequest, AskRequest> = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
@@ -77,7 +87,7 @@ async function isFolder(path: string): Promise<boolean> {
 }
 
 /** Hands a request to the window and waits for its answer, for a while. */
-function askWindow(request: CliRequest, sessionId: string, ask: (id: string, sessionId: string, request: CliRequest) => boolean): Promise<CliReply> {
+function askWindow(request: Exclude<CliRequest, AskRequest>, sessionId: string, ask: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => boolean): Promise<CliReply> {
   const id = randomBytes(8).toString('hex')
   return new Promise((resolve) => {
     const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? SESSION_NEW_ANSWER_MS : ANSWER_MS)

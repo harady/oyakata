@@ -296,6 +296,18 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
   - **Only in a folder that is there**, and not one on the network.
 - `e2e/cli.e2e.mjs` checks it from a shell (a shell gives no command and starts nothing looser than asking; the tab beside, what is shown kept, unread, who started it, the first message reaching a stand-in Claude Code started unseen, and waiting while it asks to trust its folder; a missing folder refused; requests sent together held to the allowance); `e2e/worktree.e2e.mjs` the new worktree and one there already by name; the unit tests the rules for permission modes.
 
+## Done (a question to another vendor's agent: `oyakata ask`)
+
+- `oyakata ask --agent <codex|grok|antigravity> [--cwd <folder>] [--timeout <seconds>] <question>`, run inside a session, puts the question to that vendor's agent and prints its answer, so an agent can ask the vendor that knows best. It is answered once, in the vendor's own print mode: `codex exec --sandbox read-only`, `grok -p --permission-mode plan`, `agy --mode plan --print` (its question and answer as JSON lines).
+- Held in:
+  - **Only reading**, whatever the asking session may do: the vendor's agent may look at the folder's files, never change them or run commands.
+  - **The question never reaches a shell.** The command line is fixed (run by the shell the sessions use, so the command is found as installed there, an npm script among them); the question goes in on stdin.
+  - **The vendor's CLI as installed**, unchanged, signed in as it is: the app never reads or touches its sign-in.
+  - **A time limit** (10 minutes by default, at most 30), after which the vendor's CLI is stopped with what it started; and stopped too when the app quits.
+  - **Not many at once.** A session asks at most 3 questions a minute, and all sessions together 5.
+  - **Only in a folder that is there**, and not one on the network; where the command runs by default.
+- `e2e/cli.e2e.mjs` checks it with stand-ins for the three CLIs first on PATH: typed in a shell, the command line each is run with, the question reaching it as given (quotes, `$`, `;`, Japanese), the folder, Antigravity's answer read from its result, the limit a minute, and the time limit. Each vendor's print mode was checked by hand: it reads the question from stdin and prints only its answer.
+
 ## Done (what fills the context, in the chat)
 
 - **See what fills it**, in the context chip's menu, sends Claude Code's `/context` and leaves the session as it is shown: it no longer switches to the terminal on its own. In the chat, the report shows in the conversation: Claude Code writes it there in Markdown, with tables, after what it prints for the terminal, and the chat shows it as a report with its tables, in place of the printed lines (or the printed lines, without the terminal's colors, where no report follows).
