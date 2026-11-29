@@ -96,3 +96,31 @@ test('a line read twice is shown once, and broken lines are skipped', () => {
   assert.deepEqual(parseCodexRolloutLine('{not json'), [])
   assert.deepEqual(parseCodexRolloutLine(item({ type: 'message', role: 'user', content: 'odd' })), [])
 })
+
+test('an image a tool gave is kept with the call, not as "[image]" in its output', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+  const [tool] = read(
+    item({ type: 'custom_tool_call', call_id: 'c1', name: 'exec', input: 'generatedImage(await tools.image_gen__imagegen({prompt: "a girl jumping"}))' }),
+    item({
+      type: 'custom_tool_call_output',
+      call_id: 'c1',
+      output: [
+        { type: 'input_text', text: 'Script completed' },
+        { type: 'input_image', image_url: png, detail: 'original' },
+        { type: 'input_image', image_url: 'https://example.com/x.png' },
+      ],
+    }),
+  )
+  assert.ok(tool?.kind === 'tool')
+  assert.equal(tool.name, 'Image generation')
+  assert.deepEqual(tool.images, [png])
+  // One that is not an image's data still says it was there.
+  assert.equal(tool.result, 'Script completed\n[image]')
+})
+
+test("an image generation call's own image is kept", () => {
+  const [tool] = read(item({ type: 'image_generation_call', id: 'ig', status: 'completed', revised_prompt: 'a girl', result: 'iVBORw0KGgo=' }))
+  assert.ok(tool?.kind === 'tool' && tool.images?.[0] === 'data:image/png;base64,iVBORw0KGgo=')
+  const [bad] = read(item({ type: 'image_generation_call', id: 'ig', status: 'completed', revised_prompt: 'a girl', result: 'not base64!' }))
+  assert.ok(bad?.kind === 'tool' && bad.images === undefined)
+})

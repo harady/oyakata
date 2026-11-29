@@ -87,7 +87,7 @@ export function toolsIn(blocks: readonly ChatBlock[]): ChatTool[] {
   return blocks.flatMap((b) => (b.kind === 'tool' ? [b] : b.kind === 'tool-run' ? b.tools : []))
 }
 
-export type ToolKind = 'read' | 'search' | 'edit' | 'run' | 'fetch' | 'agent' | 'other'
+export type ToolKind = 'read' | 'search' | 'edit' | 'run' | 'fetch' | 'agent' | 'image' | 'other'
 
 const KINDS: Readonly<Record<string, ToolKind>> = {
   Read: 'read',
@@ -110,6 +110,7 @@ const KINDS: Readonly<Record<string, ToolKind>> = {
   WebFetch: 'fetch',
   Agent: 'agent',
   Task: 'agent',
+  'Image generation': 'image',
 }
 
 export function toolKind(name: string): ToolKind {
@@ -118,7 +119,7 @@ export function toolKind(name: string): ToolKind {
 
 /** What a run did, by kind of call, in a fixed order, and how many calls failed. */
 export function summarizeToolRun(tools: readonly ChatTool[]): { kinds: { kind: ToolKind; count: number }[]; failed: number; running: ChatTool | null } {
-  const order: ToolKind[] = ['read', 'search', 'edit', 'run', 'fetch', 'agent', 'other']
+  const order: ToolKind[] = ['read', 'search', 'edit', 'run', 'fetch', 'agent', 'image', 'other']
   const counts = new Map<ToolKind, number>()
   for (const t of tools) counts.set(toolKind(t.name), (counts.get(toolKind(t.name)) ?? 0) + 1)
   return {

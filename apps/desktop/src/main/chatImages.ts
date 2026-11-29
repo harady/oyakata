@@ -1,0 +1,173 @@
+// Images in the chat that an agent's tools gave (an image made, a screenshot, an image file
+// read). A conversation file holds each as a data URL of a few megabytes; passed to the page
+// as it is, every update of the chat would carry it again, and the page would keep it in
+// memory for as long as the conversation is open. So each is written once to a file of its
+// own, named by its content, and the page is given an address that the app serves from that
+// folder only (`oyakata-image://chat/<hash>.<type>`).
+//
+// An image Codex made is also saved by Codex itself (`<CODEX_HOME>/generated_images/<conversation>/`);
+// when that file is there, it is shown from there and nothing is written
+// (`oyakata-image://codex/<conversation>/<file>`). Only images that are nowhere but in the
+// conversation are written. Those can always be made again from it, so the ones not shown for a
+// month go, and the oldest beyond 512 MB.
+
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync, utimesSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, dirname, join, relative, sep } from 'node:path'
+import type { ChatEntry } from '@oyakata/core'
+
+export const CHAT_IMAGE_SCHEME = 'oyakata-image'
+
+const DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/
+const FILE_NAME = /^[0-9a-f]{64}\.(png|jpeg|gif|webp)$/
+/** A file Codex saved an image it made to: `<conversation id>/<name>`. */
+const CODEX_FOLDER = /^[0-9a-f-]{8,64}$/
+const CODEX_FILE = /^[\w.-]{1,128}\.(png|jpe?g|gif|webp)$/i
+const TYPES: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+/** An image larger than this (as base64) is not shown. */
+const MAX_BASE64 = 40 * 1024 * 1024
+/** Files not shown for this long are removed, and the oldest beyond the total. */
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000
+const KEEP_BYTES = 512 * 1024 * 1024
+
+let folder: string | null = null
+/** Files being written: an address asked for before its file is there waits for it. */
+const writing = new Map<string, Promise<void>>()
+/** Files known to be there, so a conversation read again does not write them again. */
+const written = new Set<string>()
+
+/** Where the files go; called once the app knows its data folder. */
+export function setChatImageFolder(path: string): void {
+  folder = path
+  mkdirSync(folder, { recursive: true })
+}
+
+/** The address for an image given as a data URL, written to its file if it is not there yet. */
+export function chatImageAddress(url: string): string | null {
+  if (!folder || url.length > MAX_BASE64) return null
+  const m = DATA_URL.exec(url)
+  if (!m) return null
+  const name = `${createHash('sha256').update(m[2]!).digest('hex')}.${m[1]}`
+  if (!written.has(name) && !writing.has(name)) {
+    const file = join(folder, name)
+    const done = (async () => {
+      try {
+        // Already there from an earlier run: marked as shown, so it is kept.
+        const now = new Date()
+        utimesSync(file, now, now)
+      } catch {
+        await writeFile(file, Buffer.from(m[2]!, 'base64'))
+      }
+      written.add(name)
+    })()
+      .catch(() => {})
+      .finally(() => writing.delete(name))
+    writing.set(name, done)
+  }
+  return `${CHAT_IMAGE_SCHEME}://chat/${name}`
+}
+
+/** Where Codex saves the images it makes. */
+function codexImagesFolder(): string {
+  return join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images')
+}
+
+/**
+ * The address of a file Codex saved an image to, when it is one of Codex's own (in its folder of
+ * generated images, under a conversation's folder) and is there; null otherwise.
+ */
+export function codexImageAddress(file: string): string | null {
+  if (!file) return null
+  const root = codexImagesFolder()
+  const inside = relative(root, file)
+  const [folder, name, ...more] = inside.split(sep)
+  if (more.length || !folder || !name || !CODEX_FOLDER.test(folder) || !CODEX_FILE.test(name)) return null
+  if (!existsSync(join(root, folder, name))) return null
+  return `${CHAT_IMAGE_SCHEME}://codex/${folder}/${name}`
+}
+
+/**
+ * The entries with each image a tool gave as an address rather than its data: the file the agent
+ * saved it to, or else the app's own copy. One that can be neither is left out.
+ */
+export function withImageAddresses(entries: ChatEntry[]): ChatEntry[] {
+  return entries.map((e) => {
+    if (e.kind !== 'tool-result' || !e.images?.length) return e
+    const { imageFiles, ...rest } = e
+    const images = e.images.map((url, i) => codexImageAddress(imageFiles?.[i] ?? '') ?? chatImageAddress(url)).filter((a): a is string => a !== null)
+    return { ...rest, images }
+  })
+}
+
+/** The file behind an address: in the app's folder, or in Codex's folder of generated images. */
+function fileOf(url: string): string | null {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  const path = decodeURIComponent(u.pathname).replace(/^\//, '')
+  if (u.host === 'chat') return folder && FILE_NAME.test(path) ? join(folder, path) : null
+  if (u.host !== 'codex') return null
+  const [dir, name, ...more] = path.split('/')
+  if (more.length || !dir || !name || !CODEX_FOLDER.test(dir) || !CODEX_FILE.test(name)) return null
+  const root = codexImagesFolder()
+  const file = join(root, dir, name)
+  // A link that leads out of Codex's folder is not followed.
+  try {
+    const real = realpathSync(file)
+    if (dirname(dirname(real)) !== realpathSync(root) || basename(real) !== name) return null
+  } catch {
+    return null
+  }
+  return file
+}
+
+/** What the app answers for an address: the image, from the folder only. */
+export async function serveChatImage(url: string): Promise<Response> {
+  const file = fileOf(url)
+  if (!file) return new Response(null, { status: 404 })
+  await writing.get(basename(file))
+  try {
+    const data = await readFile(file)
+    const type = TYPES[file.split('.').pop()!.toLowerCase()]!
+    return new Response(data, { headers: { 'content-type': type, 'cache-control': 'max-age=31536000, immutable' } })
+  } catch {
+    return new Response(null, { status: 404 })
+  }
+}
+
+/** The file behind an address of ours, to open in another program; null for anything else. */
+export function chatImageFile(address: unknown): string | null {
+  return typeof address === 'string' && address.startsWith(`${CHAT_IMAGE_SCHEME}://`) ? fileOf(address) : null
+}
+
+/** Removes the files not shown for a month, then the oldest beyond the total. */
+export function pruneChatImages(): void {
+  if (!folder) return
+  const files: { file: string; time: number; size: number }[] = []
+  for (const name of readdirSync(folder)) {
+    if (!FILE_NAME.test(name)) continue
+    try {
+      const s = statSync(join(folder, name))
+      files.push({ file: join(folder, name), time: s.mtimeMs, size: s.size })
+    } catch {
+      // Gone already.
+    }
+  }
+  files.sort((a, b) => b.time - a.time)
+  let total = 0
+  for (const f of files) {
+    total += f.size
+    if (Date.now() - f.time > KEEP_MS || total > KEEP_BYTES) {
+      try {
+        unlinkSync(f.file)
+      } catch {
+        // In use or gone.
+      }
+    }
+  }
+}

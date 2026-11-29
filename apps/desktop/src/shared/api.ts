@@ -154,6 +154,8 @@ export interface OyakataApi {
    * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
    */
   openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor'): Promise<string>
+  /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
+  openChatImage(address: string): Promise<string>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
