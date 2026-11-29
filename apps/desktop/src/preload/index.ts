@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AgentInfo, ApprovalRequest, ChatEntry, ChosenName, CliRequest, VendorUsage } from '@oyakata/core'
+import type { AgentInfo, ApprovalRequest, ChatEntry, ClaudeNames, CliRequest, VendorUsage } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -59,6 +59,8 @@ const api: OyakataApi = {
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
+  pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
+  openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
   removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
@@ -131,9 +133,9 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('cli:request', handler)
   },
   answerCli: (id, reply) => ipcRenderer.send('cli:reply', id, reply),
-  chosenNames: () => ipcRenderer.invoke('claude:names'),
-  onChosenNames: (listener) => {
-    const handler = (_e: IpcRendererEvent, names: ChosenName[]) => listener(names)
+  claudeNames: () => ipcRenderer.invoke('claude:names'),
+  onClaudeNames: (listener) => {
+    const handler = (_e: IpcRendererEvent, names: ClaudeNames) => listener(names)
     ipcRenderer.on('claude:names', handler)
     return () => ipcRenderer.removeListener('claude:names', handler)
   },

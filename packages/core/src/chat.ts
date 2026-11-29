@@ -10,7 +10,7 @@
 // The file's format is Claude Code's own and is not documented, so everything
 // here is defensive: a line that cannot be understood is skipped, never fatal.
 
-import { claudeEdits, type FileEdit } from './fileChanges.ts'
+import { claudeEdits, recordedPatch, type FileEdit, type RecordedPatch } from './fileChanges.ts'
 
 export interface ChatUser {
   kind: 'user'
@@ -62,6 +62,8 @@ export interface ChatNotice {
   text: string
   /** Set when the agent answers it, as a turn of its own: a background task's report, a scheduled run. */
   startsTurn?: true
+  /** Who sent it, for a message from another agent session; `text` holds `{name}` for it. */
+  from?: string
   /** When it was recorded (ms since 1970), for an interruption: to tell the app's own from the user's. */
   at?: number
 }
@@ -87,6 +89,8 @@ export interface ChatToolResult {
   toolId: string
   text: string
   isError: boolean
+  /** An edit's lines with their numbers in the file, as Claude Code recorded the change. */
+  patch?: RecordedPatch
 }
 export type ChatEntry = ChatItem | ChatToolResult
 
@@ -337,7 +341,10 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     const report = contextReport(str(entry.uuid) || 'line', (entry.message as { content?: unknown } | undefined)?.content)
     if (report) return [report]
   }
-  if (entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return []
+  // Claude Code marks a message from another session as meta (the user did not type it), but
+  // the agent answers it as a turn of its own: dropped, that answer joined the turn before.
+  const fromPeer = (entry.origin as { kind?: unknown } | undefined)?.kind === 'peer'
+  if (entry.isSidechain === true || (entry.isMeta === true && !fromPeer) || entry.isCompactSummary === true) return []
   const type = entry.type
   if (type === 'attachment') return stamped(queuedPrompt(entry), entry)
   const uuid = str(entry.uuid) || 'line'
@@ -363,14 +370,24 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     // A turn Claude Code started itself (a background task's or a scheduled task's
     // notification) is not the user's words: it shows as a one-line notice, which still
     // starts a turn, and only the tool results it may carry are read.
-    const origin = entry.origin as { kind?: unknown; subkind?: unknown } | undefined
+    const origin = entry.origin as { kind?: unknown; subkind?: unknown; name?: unknown } | undefined
     if (origin?.kind !== undefined && origin.kind !== 'human') {
+      if (origin.kind === 'peer') {
+        const name = str(origin.name).trim()
+        const notice: ChatNotice = name
+          ? { kind: 'notice', id: uuid, text: 'A message from {name}', from: name, startsTurn: true }
+          : { kind: 'notice', id: uuid, text: 'A message from another session', startsTurn: true }
+        return stamped([notice], entry)
+      }
       const text = origin.subkind === 'scheduled-trigger' ? 'A scheduled task ran' : 'A background task reported back'
       const results = Array.isArray(content) ? userBlocks(uuid, content as Block[]).filter((e) => e.kind === 'tool-result') : []
       return [{ kind: 'notice', id: uuid, text, startsTurn: true }, ...results]
     }
     const entries = typeof content === 'string' ? [userText(uuid, content)].filter((e) => e !== null) : Array.isArray(content) ? userBlocks(uuid, content as Block[]) : []
-    return stamped(entries, entry)
+    // An edit's result: Claude Code also records where in the file the change went.
+    const patch = recordedPatch((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch)
+    const withPatch = patch && entries.filter((e) => e.kind === 'tool-result').length === 1 ? entries.map((e) => (e.kind === 'tool-result' ? { ...e, patch } : e)) : entries
+    return stamped(withPatch, entry)
   }
 
   if (!Array.isArray(content)) return []
@@ -474,7 +491,12 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
   for (const e of entries) {
     if (e.kind === 'tool-result') {
       const at = next.findLastIndex((i) => i.kind === 'tool' && i.id === e.toolId)
-      if (at >= 0) next[at] = { ...(next[at] as ChatTool), result: e.text, isError: e.isError }
+      if (at >= 0) {
+        const tool = next[at] as ChatTool
+        // A single edit is shown with its line numbers once its result says where it went.
+        const edits = e.patch && tool.edits?.length === 1 ? [{ ...tool.edits[0]!, ...e.patch }] : tool.edits
+        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}) }
+      }
       continue
     }
     // A line read twice (for example after the file was reopened) is not shown twice.

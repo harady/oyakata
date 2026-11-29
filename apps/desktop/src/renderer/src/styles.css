@@ -326,6 +326,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .code-copy { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .code-copy:hover { background: var(--line); color: var(--ink); }
 .code-copy.copied { color: var(--done); }
+/* A diagram drawn from a code block, in place of its code. */
+.diagram { padding: 10px 12px; overflow-x: auto; text-align: center; }
+.diagram svg { max-width: 100%; height: auto; }
 .md blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
 .md a { color: var(--accent); }
 .md img { max-width: 100%; border-radius: 6px; }
@@ -522,6 +525,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane-gone h3 { margin: 0; font-size: 14px; color: var(--ink); }
 .pane-gone p { margin: 0; max-width: 520px; overflow-wrap: anywhere; }
 .pane-gone .mini { margin-top: 8px; }
+.pane-gone-actions { display: flex; gap: 8px; }
 .pane-empty { flex-direction: column; }
 
 /* Tabs even for one session: the agent's mark, the title, then ＋ for a new session in this pane */
@@ -637,11 +641,21 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .line-counts { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
 .line-counts .added { color: var(--done); }
 .line-counts .removed { color: var(--ask); }
-.diff { margin: 4px 0 4px 18px; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); line-height: 1.5; }
+.diff-box { margin: 4px 0 4px 18px; }
+.diff-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
+.diff-tools .diff-count { margin-right: auto; }
+.diff-tools .mini { min-width: 24px; padding: 0 6px; font-family: 'Cascadia Mono', Consolas, monospace; }
+.diff-tools .mini[aria-pressed='true'] { background: var(--off-soft); color: var(--ink); border-color: var(--line); }
+.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); line-height: 1.5; }
+.diff:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .diff-line { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff.nowrap .diff-line { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
 .diff-line.add { background: color-mix(in srgb, var(--done) 14%, transparent); }
 .diff-line.del { background: color-mix(in srgb, var(--ask) 14%, transparent); }
 .diff-line.ctx { color: var(--muted); }
+.diff-line.gap { color: var(--muted); text-align: center; }
+.diff-line.current { box-shadow: inset 3px 0 0 var(--focus); }
+.diff-no { display: inline-block; min-width: 3.5ch; margin-right: 6px; text-align: right; color: var(--muted); opacity: .8; user-select: none; }
 .turn-changes { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: var(--chat-text, 13px); }
 .turn-changes > summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; }
 .turn-changes > summary::-webkit-details-marker { display: none; }
@@ -649,7 +663,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .changed-file { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .changed-file-name { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; padding: 0; color: var(--ink); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .changed-file-name:hover { text-decoration: underline; }
-.changed-files .diff { margin-left: 0; }
+.changed-files .diff-box { margin-left: 0; }
 
 /* The shortcut sheet (Ctrl+/) and the jump palette (Ctrl+Shift+J), over the app. */
 .palette-overlay { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; background: rgba(0, 0, 0, .18); }
@@ -698,6 +712,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }
 /* Pinned sessions stay at the top of their group; the pin says why. */
 .s-pin { flex-shrink: 0; color: var(--muted); }
+/* The pull request of a session's branch: its number, in the color of its state. */
+.s-pr { flex-shrink: 0; display: inline-flex; align-items: center; gap: 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.s-pr.pr-open { color: var(--done); }
+.s-pr.pr-draft { color: var(--muted); }
+.s-pr.pr-merged { color: var(--work); }
+.s-pr.pr-closed { color: var(--ask); }
 /* Renaming a session in place, as a workbench is renamed. */
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */

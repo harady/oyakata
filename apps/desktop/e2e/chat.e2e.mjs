@@ -56,7 +56,8 @@ const id = at >= 0 ? args[at + 1] : 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
-if (!existsSync(file)) copyFileSync(process.env.OYAKATA_E2E_HISTORY, file)
+const fresh = !existsSync(file)
+if (fresh) copyFileSync(process.env.OYAKATA_E2E_HISTORY, file)
 // Claude Code's file for a running session, with the name other sessions send messages to.
 mkdirSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions'), { recursive: true })
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: 'oyakata-e2e-f4', updatedAt: Date.now() }))
@@ -80,11 +81,22 @@ if (statusUrl) {
 const post = (name, body) =>
   fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) })
 const say = (text) => appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'text', text }] } }) + '\\n')
-// Claude Code's input box between two rules; when empty, its example is drawn faint.
+// Claude Code's input box between two rules; when empty, its example is drawn faint. Each rule
+// runs the full width with no line break after it, as Claude Code draws them, so the terminal
+// takes the next line for its continuation.
+// Once the conversation has a name, it is drawn into the top rule, which then ends short of the
+// edge, so the prompt goes on a line of its own.
+let boxName = ''
 const box = (typed) => {
-  const rule = '\\u2500'.repeat(40)
-  process.stdout.write(rule + '\\r\\n\\u276f ' + (typed || '\\x1b[2mTry "fix typecheck errors"\\x1b[22m') + '\\r\\n' + rule + '\\r\\n  [model]\\r\\n')
+  const width = process.stdout.columns || 80
+  const rule = '\\u2500'.repeat(width)
+  const top = boxName ? '\\u2500'.repeat(Math.max(8, width - boxName.length - 3)) + ' ' + boxName + ' \\r\\n' : rule
+  process.stdout.write('\\r\\n' + top + '\\u276f ' + (typed || '\\x1b[2mTry "fix typecheck errors"\\x1b[22m') + '\\r\\n' + rule + '  [model]\\r\\n')
 }
+// Claude Code shows its empty box as soon as it starts. Drawn when a conversation of this
+// test is resumed (after the app restarted), as a menu here is written below the box rather
+// than in its place.
+if (!fresh) box('')
 // 'write <name>' asks for permission like Claude Code: the terminal prompt and the hook at the same time.
 let asking = false
 async function ask(name) {
@@ -228,7 +240,7 @@ process.stdin.on('data', (d) => {
       line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-read-' + (n - 1), content: '# Readme' }] } })
       // An edit of a file that is not there, so Open is checked without opening anything.
       line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-edit-' + n, name: 'Edit', input: { file_path: join(process.cwd(), 'docs', 'e2e-missing.md'), old_string: 'old line', new_string: 'new line\\nsecond line' } }] } })
-      line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-edit-' + (n - 1), content: 'The file has been updated.' }] } })
+      line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-edit-' + (n - 1), content: 'The file has been updated.' }] }, toolUseResult: { structuredPatch: [{ oldStart: 12, oldLines: 2, newStart: 12, newLines: 2, lines: [' keep', '-old line', '+new line'] }, { oldStart: 40, oldLines: 25, newStart: 40, newLines: 26, lines: [...Array.from({ length: 25 }, (_, i) => ' context ' + i), '+second line'] }] } })
       say('Looked at the readme; now the tests.')
       line({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'w-run-' + n, name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } })
       line({ type: 'user', uuid: 'r' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'w-run-' + (n - 1), content: 'all passed' }] } })
@@ -248,6 +260,7 @@ process.stdin.on('data', (d) => {
         const now = Date.now()
         writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: args, nameSource: 'user', nameSince: now, updatedAt: now }))
         appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'renames.log'), args + '\\n')
+        boxName = args
       }
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
@@ -276,6 +289,17 @@ process.stdin.on('data', (d) => {
     if (text === '/pick-color') {
       selector = 'menu'
       process.stdout.write('\\r\\n Pick a color\\r\\n\\r\\n ❯ 1. Red\\r\\n   2. Blue\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
+      continue
+    }
+    // 'diagram': an answer with a diagram, and one that cannot be drawn.
+    if (text === 'diagram') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('The flow:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A[Start] --> B[Done]\\n\`\`\`\\n\\nNot finished:\\n\\n\`\`\`mermaid\\ngraph TD\\n  A -->\\n\`\`\`' +
+        '\\n\\nOther kinds:\\n\\n\`\`\`mermaid\\nsequenceDiagram\\n  Alice->>Bob: Hello\\n  Bob-->>Alice: Hi\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\nclassDiagram\\n  class Pane\\n  class Session\\n  Pane --> Session\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\nstateDiagram-v2\\n  [*] --> Working\\n  Working --> Done\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\ngantt\\n  dateFormat YYYY-MM-DD\\n  section Work\\n  Build :a1, 2026-11-01, 3d\\n\`\`\`' +
+        '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
       continue
     }
     if (text === 'ask color' || text === 'make a plan') {
@@ -332,11 +356,11 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
-const launch = () =>
+const launch = (extra = {}) =>
   electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
   })
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
@@ -761,6 +785,29 @@ try {
   check('typing narrows the list', (await picker.locator('.picker-label').first().innerText()) === '/compact')
   await input.press('Enter')
   check('Enter puts the command in the box instead of sending', (await input.inputValue()) === '/compact ' && (await picker.count()) === 0, await input.inputValue())
+  // /rename is offered; part of it typed, Enter completes it in the box.
+  await input.fill('')
+  await input.type('/rena')
+  await picker.waitFor({ timeout: 5_000 })
+  check('/rename is offered', (await picker.locator('.picker-label').first().innerText()) === '/rename')
+  await input.press('Enter')
+  check('and Enter completes it in the box', (await input.inputValue()) === '/rename ', await input.inputValue())
+  // A command found only by a word inside its name is not what Enter picks: what was typed is sent.
+  await input.fill('')
+  await input.type('/review')
+  await picker.waitFor({ timeout: 5_000 })
+  const reviewFirst = await picker.locator('.picker-label').first().innerText()
+  await input.press('Enter')
+  check('Enter does not turn /review into another command; it sends what was typed', reviewFirst === '/code-review' && (await input.inputValue()) === '', `${reviewFirst} → ${JSON.stringify(await input.inputValue())}`)
+  await chat.getByText('Echo: /review').waitFor({ timeout: 10_000 }).catch(() => {})
+  // But one chosen with the arrows is what Enter picks, as Tab does.
+  await input.type('/review')
+  await picker.waitFor({ timeout: 5_000 })
+  await input.press('ArrowDown')
+  const chosenLabel = await picker.locator('[aria-selected="true"] .picker-label').innerText()
+  await input.press('Enter')
+  check('a command chosen with the arrows is what Enter picks', chosenLabel !== '/review' && (await input.inputValue()) === `${chosenLabel} `, `${chosenLabel} → ${JSON.stringify(await input.inputValue())}`)
+  await input.fill('')
   // A skill can follow other words; a command cannot.
   await input.fill('')
   await input.type('please use /voi')
@@ -895,9 +942,57 @@ try {
   check('a finished turn says which files it changed', changesHead === 'Changed 1 file +2 −1', changesHead)
   await changes.locator('summary').click()
   await changes.getByRole('button', { name: 'docs/e2e-missing.md' }).click()
-  const diffText = (await changes.locator('.diff').innerText()).split('\n').map((s) => s.trim()).filter(Boolean)
-  check('a file opens to its changes', diffText.join(' | ') === '− old line | + new line | + second line', diffText.join(' | '))
+  // Each line as [old number, new number, text], the numbers as Claude Code recorded them with the edit's result.
+  const diffRows = () =>
+    changes.locator('.diff .diff-line').evaluateAll((rows) =>
+      rows.map((r) => {
+        const nos = [...r.querySelectorAll('.diff-no')].map((n) => n.textContent || '·')
+        const text = [...r.childNodes].filter((n) => !(n instanceof Element && n.classList.contains('diff-no'))).map((n) => n.textContent).join('').trim()
+        return [...nos, text].join(' ')
+      }),
+    )
+  // Two parts of the file, 25 lines apart: a gap between them.
+  const rows = await diffRows()
+  const diffShown = [...rows.slice(0, 5), rows.at(-1)].join(' | ')
+  check(
+    'a file opens to its changes, with their line numbers in the file',
+    diffShown === '12 12 keep | 13 · − old line | · 13 + new line | ⋯ | 40 40 context 0 | · 65 + second line' && rows.length === 30,
+    `${diffShown} (${rows.length} rows)`,
+  )
+  check('its counts come from what changed', (await changes.locator('.changed-file .line-counts').innerText()).replace(/\s+/g, ' ') === '+2 −1')
   await shot('chat-18-changes.png')
+  // The diff's bar: the changes counted, stepped through, and line numbers and wrapping turned off and on.
+  const bar = changes.locator('.diff-tools')
+  const count = () => bar.locator('.diff-count').innerText()
+  const scrolled = () => changes.locator('.diff').evaluate((el) => el.scrollTop)
+  check('the bar counts the changes', (await count()) === '2 changes', await count())
+  await bar.getByRole('button', { name: 'Next change' }).click()
+  check('Next marks the first change', (await count()) === '1 of 2' && (await changes.locator('.diff-line.current').count()) === 2, await count())
+  await bar.getByRole('button', { name: 'Next change' }).click()
+  check('then the second, and the diff scrolls down to it', (await count()) === '2 of 2' && (await scrolled()) > 100, `${await count()} at ${await scrolled()}`)
+  await changes.locator('.diff').scrollIntoViewIfNeeded()
+  await shot('chat-18b-diff.png')
+  await bar.getByRole('button', { name: 'Next change' }).click()
+  check('past the last it comes round to the first, and scrolls back up', (await count()) === '1 of 2' && (await scrolled()) < 100, `${await count()} at ${await scrolled()}`)
+  await changes.locator('.diff').focus()
+  await page.keyboard.press('Shift+F7')
+  check('Shift+F7 in the diff steps back, round to the last', (await count()) === '2 of 2', await count())
+  await page.keyboard.press('F7')
+  check('and F7 forward', (await count()) === '1 of 2', await count())
+  await bar.getByRole('button', { name: 'Line numbers' }).click()
+  check('line numbers turn off', (await changes.locator('.diff .diff-no').count()) === 0)
+  await bar.getByRole('button', { name: 'Line numbers' }).click()
+  check('and on again', (await changes.locator('.diff .diff-no').count()) === 58)
+  await bar.getByRole('button', { name: 'Wrap long lines' }).click()
+  check('wrapping turns off', await changes.locator('.diff').evaluate((el) => el.classList.contains('nowrap')))
+  await page.reload()
+  await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
+  const kept = await page.evaluate(() => localStorage.getItem('oyakata.diffView'))
+  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false }), String(kept))
+  await page.evaluate(() => localStorage.removeItem('oyakata.diffView'))
+  await page.reload()
+  await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
+  await chat.locator('.turn-changes').last().locator('summary').click()
   await changes.getByRole('button', { name: 'Open', exact: true }).click()
   check('Open says when the file is not there', await changes.getByText('docs/e2e-missing.md: The file is not there').waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
@@ -982,6 +1077,32 @@ try {
   await page.getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
 
+  // A diagram in a reply is drawn; one that cannot be drawn shows as its code.
+  await showAs('Chat')
+  await box.fill('diagram')
+  await box.press('Enter')
+  const diagramReply = chat.locator('.md', { hasText: 'The flow:' }).last()
+  await diagramReply.waitFor({ timeout: 10_000 })
+  const drawn = await diagramReply.locator('.diagram svg').first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  check('a mermaid block in a reply is drawn as a diagram', drawn && (await diagramReply.locator('.diagram').first().innerText()).includes('Start'))
+  // Other kinds draw too, under the app's content rules (no eval).
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat .md')].find((m) => m.textContent.includes('The flow:'))?.querySelectorAll('.diagram svg').length === 6, null, { timeout: 20_000 }).catch(() => {})
+  const kinds = await diagramReply.locator('.diagram svg').evaluateAll((svgs) => svgs.map((s) => s.getAttribute('aria-roledescription')))
+  check('sequence, class, state, gantt and pie diagrams are drawn as well', ['sequence', 'class', 'state', 'gantt', 'pie'].every((k) => kinds.some((r) => r?.startsWith(k))), kinds.join(', '))
+  check('one that cannot be drawn shows as its code', (await diagramReply.locator('pre', { hasText: 'A -->' }).count()) === 1)
+  await diagramReply.locator('.code-block').first().getByRole('button', { name: 'Copy code' }).click()
+  check('the copy button copies the diagram’s code, not the picture', (await copiedText()).replace(/\r\n/g, '\n') === 'graph TD\n  A[Start] --> B[Done]', JSON.stringify(await copiedText()))
+  await shot('chat-27-diagram.png')
+  // The color a box of the first diagram is drawn with, to see the theme change it.
+  const boxColor = () =>
+    page.evaluate(() => {
+      const d = [...document.querySelectorAll('.chat .md')].find((m) => m.textContent.includes('The flow:'))?.querySelector('.diagram .node rect, .diagram .node polygon')
+      if (!d) return null
+      const s = getComputedStyle(d)
+      return `${s.fill} ${s.stroke}`
+    })
+  const lightBox = await boxColor()
+
   // Dark theme, for the report.
   await showAs('Chat')
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -989,6 +1110,14 @@ try {
   await page.keyboard.press('Escape')
   await chat.locator('.md table').first().waitFor()
   await shot('chat-3-dark.png')
+  let darkBox = null
+  for (let i = 0; i < 40 && (darkBox === null || darkBox === lightBox); i++) {
+    await page.waitForTimeout(250)
+    darkBox = await boxColor()
+  }
+  check('the diagram is drawn again in the dark theme, in its colors', lightBox !== null && darkBox !== null && darkBox !== lightBox, `${lightBox} → ${darkBox}`)
+  await diagramReply.scrollIntoViewIfNeeded()
+  await shot('chat-28-diagram-dark.png')
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.
@@ -1042,6 +1171,7 @@ try {
   await box.fill('busy')
   await box.press('Enter')
   await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  const renamesBeforeRestart = renames().length
   await app.close()
   app = await launch()
   page = await app.firstWindow()
@@ -1052,6 +1182,7 @@ try {
     .then(() => true, () => false)
   check('an agent cut off by a restart is asked to continue once it is resumed', asked)
   await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 }).catch(() => {})
+  const renamesBeforeSecondRestart = renames().length
   await app.close()
   app = await launch()
   page = await app.firstWindow()
@@ -1059,6 +1190,25 @@ try {
   await page.waitForTimeout(4000)
   const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
   check('an agent that had finished is not asked again', asks === 1, String(asks))
+  // Each restart resumes the conversation under the name Claude Code makes up from the folder,
+  // though the tab's name was sent before: it is sent again, with nothing typed in this run.
+  const resentAt = Date.now()
+  while (renames().length <= renamesBeforeSecondRestart && Date.now() - resentAt < 45_000) await page.waitForTimeout(500)
+  await page.waitForTimeout(7000)
+  check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
+  check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
+  check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
+  // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
+  // nothing is typed, though the names differ again (the resumed conversation's made-up name).
+  await app.close()
+  app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
+  page = await app.firstWindow()
+  const unhookedFrom = renames().length
+  await page.waitForTimeout(25_000)
+  check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
 
   // The New session page takes files too: dropped on the page or pasted into its box, shown
   // as in the chat, and given to the agent with the first message.

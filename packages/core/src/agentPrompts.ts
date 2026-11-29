@@ -113,6 +113,32 @@ export function screenChoices(lines: readonly string[]): { number: number; label
 /** A line of Claude Code's input box: the rule drawn above and below the prompt. */
 const INPUT_RULE = /^\s*─{8,}\s*$/
 /**
+ * A rule of the input box as the screen reads it (Claude Code 2.1.332): bare, with the
+ * conversation's name drawn into it once it has one ("──── docs-review"), or with the line
+ * under the box joined to it (see `apartFromRules`).
+ */
+const BOX_RULE = /^\s*─{8,}(?:\s+[^─❯>\s][^❯>]*?)?\s*─*\s*$/
+/** The box's prompt; not a menu's chosen row, as in "❯ 1. Default". */
+const PROMPT = /^\s*[❯>](?!\s*\d+\.)/
+const RULE_THEN_PROMPT = /^(\s*─{8,}[^❯>]*?)(\s*[❯>].*)$/
+
+/**
+ * The screen's lines with the box's prompt on a line of its own. Claude Code draws its input
+ * box's rules the full width of the terminal, so the line after one counts as its continuation
+ * and a screen that joins wrapped lines reads "────…❯" as one line.
+ */
+function apartFromRules(lines: readonly string[]): string[] {
+  return lines.flatMap((l) => {
+    const m = RULE_THEN_PROMPT.exec(l)
+    return m && BOX_RULE.test(m[1]!) ? [m[1]!, m[2]!] : [l]
+  })
+}
+
+/** Whether the bottom of the screen shows Claude Code's input box: a rule, then its prompt. */
+function inputBoxShown(bottom: readonly string[]): boolean {
+  return bottom.some((l, i) => BOX_RULE.test(l) && PROMPT.test(bottom[i + 1] ?? ''))
+}
+/**
  * The hint a selector shows on its last lines, its keys parted by "·": Claude Code's
  * "Enter to select · Esc to close", Codex's "enter continue · esc back". Only keys that
  * answer or leave a selector count: "esc to interrupt" is a turn being worked on.
@@ -130,7 +156,7 @@ const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back
  */
 export function selectorOpen(lines: readonly string[]): boolean {
   const bottom = lines.filter((l) => l.trim()).slice(-8)
-  if (bottom.some((l) => INPUT_RULE.test(l))) return false
+  if (bottom.some((l) => INPUT_RULE.test(l)) || inputBoxShown(apartFromRules(bottom))) return false
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
 
@@ -141,8 +167,8 @@ export function selectorOpen(lines: readonly string[]): boolean {
  * selector, a dialog, output still coming), so nothing should be typed.
  */
 export function claudeInputEmpty(lines: readonly string[]): boolean | null {
-  const bottom = lines.filter((l) => l.trim()).slice(-12)
-  const rules = bottom.flatMap((l, i) => (INPUT_RULE.test(l) ? [i] : []))
+  const bottom = apartFromRules(lines).filter((l) => l.trim()).slice(-12)
+  const rules = bottom.flatMap((l, i) => (BOX_RULE.test(l) ? [i] : []))
   if (rules.length < 2) return null
   const [top, under] = rules.slice(-2) as [number, number]
   const inside = bottom.slice(top + 1, under)

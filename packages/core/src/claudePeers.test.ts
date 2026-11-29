@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   applyChosenNames,
   chosenNames,
+  claudeNames,
   createInitialState,
   namesToSendToAgent,
   parseClaudePeer,
@@ -18,17 +19,59 @@ test('a name given in the app is sent to Claude Code until its own name agrees',
     ...createInitialState(),
     sessions: [
       { id: 'a', vendor: 'claude', cwd: '/w', title: 'Login fix', titleSince: 5, createdAt: 1, vendorSessionId: 'c1' },
-      { id: 'b', vendor: 'claude', cwd: '/w', title: 'Docs', titleSince: 5, chosenName: 'Docs', createdAt: 1 },
-      { id: 'c', vendor: 'claude', cwd: '/w', title: 'Claude Code - w', createdAt: 1 },
-      { id: 'd', vendor: 'codex', cwd: '/w', title: 'Named', titleSince: 5, createdAt: 1 },
+      { id: 'b', vendor: 'claude', cwd: '/w', title: 'Docs', titleSince: 5, createdAt: 1, vendorSessionId: 'c2' },
+      { id: 'c', vendor: 'claude', cwd: '/w', title: 'Claude Code - w', createdAt: 1, vendorSessionId: 'c3' },
+      { id: 'd', vendor: 'codex', cwd: '/w', title: 'Named', titleSince: 5, createdAt: 1, vendorSessionId: 'x1' },
+      // Not started yet: no conversation to tell.
+      { id: 'e', vendor: 'claude', cwd: '/w', title: 'Later', titleSince: 5, createdAt: 1 },
     ],
   }
-  assert.deepEqual(namesToSendToAgent(state), [{ sessionId: 'a', name: 'Login fix' }])
+  const current = [
+    { sessionId: 'c1', name: 'w-f4' },
+    { sessionId: 'c2', name: 'Docs' },
+    { sessionId: 'c3', name: 'w-9a' },
+    { sessionId: 'x1', name: 'w-11' },
+  ]
+  assert.deepEqual(namesToSendToAgent(state, current), [{ sessionId: 'a', name: 'Login fix' }])
   // Claude Code reports the name back after /rename: nothing is left to send.
   const agreed = applyChosenNames(state, [{ sessionId: 'c1', name: 'Login fix', since: 9 }])
-  assert.deepEqual(namesToSendToAgent(agreed), [])
+  assert.deepEqual(namesToSendToAgent(agreed, [...current.slice(1), { sessionId: 'c1', name: 'Login fix' }]), [])
   assert.equal(agreed.sessions[0]!.title, 'Login fix')
+  // A conversation without a file (it has ended) is not sent to.
+  assert.deepEqual(namesToSendToAgent(state, current.slice(1)), [])
   assert.equal(renameCommand('Login fix'), '/rename Login fix')
+})
+
+test('after a restart the name is sent again, though it was given with /rename before', () => {
+  // The tab's name came from /rename last run; the resumed conversation is back to a made-up name.
+  const state: AppState = {
+    ...createInitialState(),
+    sessions: [{ id: 'a', vendor: 'claude', cwd: '/w', title: 'Lead', titleSince: 5, chosenName: 'Lead', createdAt: 1, vendorSessionId: 'c1' }],
+  }
+  const files = [
+    JSON.stringify({ pid: 1, sessionId: 'c1', name: 'Lead', nameSource: 'user', nameSince: 5, updatedAt: 100 }),
+    JSON.stringify({ pid: 2, sessionId: 'c1', name: 'w-ff', nameSource: 'derived', updatedAt: 200 }),
+  ]
+  const names = claudeNames(files)
+  assert.deepEqual(names.current, [{ sessionId: 'c1', name: 'w-ff' }])
+  assert.deepEqual(names.chosen, [])
+  assert.deepEqual(namesToSendToAgent(applyChosenNames(state, names.chosen), names.current), [{ sessionId: 'a', name: 'Lead' }])
+})
+
+test("each conversation's name now comes from its own files, never another's in the same folder", () => {
+  const files = [
+    JSON.stringify({ pid: 1, sessionId: 'c1', cwd: '/w', name: 'w-aa', nameSource: 'derived', updatedAt: 300 }),
+    JSON.stringify({ pid: 2, sessionId: 'c2', cwd: '/w', name: 'Docs', nameSource: 'user', nameSince: 4, updatedAt: 400 }),
+    JSON.stringify({ pid: 3, sessionId: 'c1', cwd: '/w', name: 'old', nameSource: 'user', nameSince: 2, updatedAt: 100 }),
+  ]
+  const { current } = claudeNames(files)
+  assert.deepEqual(
+    current.sort((x, y) => x.sessionId.localeCompare(y.sessionId)),
+    [
+      { sessionId: 'c1', name: 'w-aa' },
+      { sessionId: 'c2', name: 'Docs' },
+    ],
+  )
 })
 
 test('a Claude Code session file gives the conversation and the name messages use', () => {

@@ -53,11 +53,12 @@ import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { cliAnswered, handleCli, installCli } from './cli'
-import { currentChosenNames, stopWatchingChosenNames, watchChosenNames } from './claudeNames'
+import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
@@ -153,6 +154,20 @@ function hooksDir(): string {
 /** Each session's hook files live in a folder of their own. */
 function sessionHooksDir(sessionId: string): string {
   return join(hooksDir(), sessionId.replace(/[^\w-]/g, '_'))
+}
+
+/**
+ * Removes a file or folder of the app's own, if it can. A folder an agent still has a file
+ * open in cannot always be removed at once on Windows (EBUSY, ENOTEMPTY): it is tried a few
+ * more times, then left for the next start, which clears it again. It never throws, so
+ * starting or quitting the app does not fail over a leftover file.
+ */
+function removeQuietly(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+  } catch (err) {
+    console.warn(`Oyakata could not remove ${path}:`, err)
+  }
 }
 
 const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -345,12 +360,12 @@ function installGrokHooks(): void {
 /** Stops the Grok relay from posting to this app. Other running Oyakatas keep their own files. */
 function removeGrokEndpoint(): void {
   if (!grokEndpointWritten) return
-  rmSync(grokEndpointWritten, { force: true })
+  removeQuietly(grokEndpointWritten)
   grokEndpointWritten = null
 }
 
 function removeHookSettings(sessionId: string): void {
-  rmSync(sessionHooksDir(sessionId), { recursive: true, force: true })
+  removeQuietly(sessionHooksDir(sessionId))
 }
 
 function send(channel: string, ...args: unknown[]): void {
@@ -519,6 +534,15 @@ function registerIpc(): void {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
+  // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
+  // one the app looked up itself, never an address from the page.
+  ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
+  ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
+    const page = pullRequestPage(root, branch)
+    if (!page) return false
+    void shell.openExternal(page)
+    return true
+  })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
   ipcMain.handle('worktree:create', (_e, folder: unknown) =>
@@ -605,9 +629,10 @@ function registerIpc(): void {
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest) => {
     if (ptys.has(req.sessionId)) return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
-    // A session in a worktree runs there or not at all: never in another folder, its work elsewhere.
-    if (req.needsFolder && !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
-    const cwd = existsSync(req.cwd) ? req.cwd : homedir()
+    // A session runs in its folder or not at all: never in another one (the home folder), where
+    // its agent would work on other files. Its pane says why, and offers to choose the folder.
+    if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
+    const cwd = req.cwd
     const { command, statusSource } = withStatusHooks(req)
     const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     try {
@@ -650,7 +675,7 @@ function registerIpc(): void {
   })
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
-  ipcMain.handle('claude:names', () => currentChosenNames())
+  ipcMain.handle('claude:names', () => currentClaudeNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
@@ -864,7 +889,7 @@ app.whenReady().then(async () => {
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   // Settings files left behind by a crash point at a port that no longer exists.
-  rmSync(hooksDir(), { recursive: true, force: true })
+  removeQuietly(hooksDir())
   try {
     hookServer = await startHookServer((event: AgentEvent) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
@@ -895,7 +920,7 @@ app.whenReady().then(async () => {
     console.error('Could not start the status hook server:', err)
   }
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
-  watchChosenNames((names) => send('claude:names', names))
+  watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
   registerIpc()
   createWindow()
@@ -914,12 +939,12 @@ app.on('before-quit', () => {
   releaseAll()
   hookServer?.close()
   stopAllCodexWatches()
-  stopWatchingChosenNames()
+  stopWatchingClaudeNames()
   unwatchAllChats()
   removeGrokEndpoint()
   stopUpdater()
   stopKeepAwake()
-  rmSync(hooksDir(), { recursive: true, force: true })
+  removeQuietly(hooksDir())
 })
 
 app.on('window-all-closed', () => {
