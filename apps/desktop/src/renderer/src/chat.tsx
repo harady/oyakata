@@ -302,19 +302,51 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
 function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
-  const start = [...props.items].reverse().find((i) => i.kind === 'user' || (i.kind === 'notice' && i.startsTurn))
-  const startedAt = start && 'at' in start && typeof start.at === 'number' ? start.at : undefined
+  // Looked for again only when the conversation changes, from its end.
+  const startedAt = useMemo(() => {
+    for (let i = props.items.length - 1; i >= 0; i--) {
+      const item = props.items[i]!
+      if (item.kind === 'user' || (item.kind === 'notice' && item.startsTurn)) return 'at' in item && typeof item.at === 'number' ? item.at : undefined
+    }
+    return undefined
+  }, [props.items])
   const since = startedAt && startedAt <= shownAt ? startedAt : shownAt
+  // The count moves only while the row can be seen: not in a pane in the back (another tab or
+  // workbench) or with the window hidden. Seen again, it shows the time from the start.
+  const ref = useRef<HTMLParagraphElement>(null)
   const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
-    const timer = setInterval(tick, 1000)
-    return () => clearInterval(timer)
+    const el = ref.current
+    if (!el) return
+    let onScreen = false
+    let timer: ReturnType<typeof setInterval> | null = null
+    const update = () => {
+      const run = onScreen && !document.hidden
+      if (run && !timer) {
+        tick()
+        timer = setInterval(tick, 1000)
+      } else if (!run && timer) {
+        clearInterval(timer)
+        timer = null
+      }
+    }
+    const seen = new IntersectionObserver((entries) => {
+      onScreen = entries.some((e) => e.isIntersecting)
+      update()
+    })
+    seen.observe(el)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      seen.disconnect()
+      document.removeEventListener('visibilitychange', update)
+      if (timer) clearInterval(timer)
+    }
   }, [])
   const last = props.items[props.items.length - 1]
   const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
   return (
-    <p className="chat-working" role="status">
+    <p className="chat-working" role="status" ref={ref}>
       <span className="chat-working-mark" aria-hidden="true">
         ◐
       </span>
