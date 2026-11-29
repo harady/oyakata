@@ -5,14 +5,14 @@
 // is there (an npm-installed CLI is a script the system cannot start by itself); the question
 // never reaches the shell. The vendor's sign-in is its own: nothing of it is read here.
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { canStart, runHidden, type HiddenRun } from './hiddenRun'
 import { askCommand, askRefusal, sessionEnv, type AskRequest, type CliReply } from '@oyakata/core'
 
 /** The most of a vendor's output kept: an answer longer than this is cut. */
 const OUTPUT_MAX = 2 * 1024 * 1024
 
 const recentAsks: { at: number; by: string }[] = []
-const running = new Set<ChildProcess>()
+const running = new Set<HiddenRun>()
 
 /** Asks, from the session `by`, in `cwd` (a folder found to be there). */
 export async function runAsk(request: AskRequest & { cwd: string }, by: string): Promise<CliReply> {
@@ -32,51 +32,38 @@ export async function runAsk(request: AskRequest & { cwd: string }, by: string):
 
 /** Stops every question still waiting for an answer (the app is quitting). */
 export function stopAsks(): void {
-  for (const child of running) stopTree(child)
+  for (const child of running) child.kill()
   running.clear()
 }
 
 function run(line: string, input: string, cwd: string, timeoutMs: number): Promise<{ stdout: string; stderr: string; timedOut: boolean; notFound: boolean }> {
-  const [file, args] =
-    process.platform === 'win32'
-      ? ['powershell.exe', ['-NoLogo', '-NonInteractive', '-NoProfile', '-Command', line]]
-      : [process.env.SHELL || '/bin/sh', ['-l', '-c', line]]
+  // A program that is not here is not started (the shell would say so in the system's language).
+  if (!canStart(line)) return Promise.resolve({ stdout: '', stderr: '', timedOut: false, notFound: true })
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
     let timedOut = false
     // The app's own variables are left out, as for the sessions (one that says it runs inside
-    // another agent would change how the vendor's CLI behaves).
-    const child = spawn(file, args, { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
+    // another agent would change how the vendor's CLI behaves). No window shows (see hiddenRun.ts).
+    const child = runHidden(line, { cwd, input: true, stderr: 'apart', env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
     running.add(child)
     const timer = setTimeout(() => {
       timedOut = true
-      stopTree(child)
+      child.kill()
     }, timeoutMs)
-    child.stdout?.setEncoding('utf8')
-    child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (d: string) => {
-      if (stdout.length < OUTPUT_MAX) stdout += d
+    child.onData((d) => {
+      if (stdout.length < OUTPUT_MAX) stdout += d.toString('utf8')
     })
-    child.stderr?.on('data', (d: string) => {
-      if (stderr.length < OUTPUT_MAX) stderr += d
+    child.onErrorData((d) => {
+      if (stderr.length < OUTPUT_MAX) stderr += d.toString('utf8')
     })
-    const done = (code: number | null) => {
+    child.onExit((code) => {
       clearTimeout(timer)
       running.delete(child)
       const notFound = code !== 0 && /is not recognized as (the )?name of a cmdlet|CommandNotFoundException|command not found/i.test(stderr)
       resolve({ stdout, stderr, timedOut, notFound })
-    }
-    child.on('error', () => done(127))
-    child.on('close', done)
-    child.stdin?.on('error', () => {})
-    child.stdin?.end(Buffer.from(input, 'utf8'))
+    })
+    child.write(input)
+    child.end()
   })
-}
-
-/** Stops a command and what it started (on Windows, the shell's children too). */
-function stopTree(child: ChildProcess): void {
-  if (child.pid === undefined || child.exitCode !== null) return
-  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }).on('error', () => {})
-  else child.kill()
 }
