@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   canHandOffFrom,
@@ -1155,6 +1155,8 @@ function Sidebar(props: {
   /** A workbench was switched or added; the focused pane is forgotten. */
   onSwitch: () => void
 }) {
+  // The subagents running under each session: listed under it.
+  useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
   const open = () => props.onNew()
   /** The ＋ on a project: the New session page, with that folder chosen. */
   const openIn = (folder: string) => props.onNew(folder)
@@ -1347,7 +1349,8 @@ function Sidebar(props: {
                           )
                         }
                         return (
-                          <li key={s.id}>
+                          <Fragment key={s.id}>
+                          <li>
                             <button
                               className={`session ${s.unread ? 'unread' : ''}`}
                               data-vendor={s.vendor}
@@ -1397,6 +1400,14 @@ function Sidebar(props: {
                               ×
                             </button>
                           </li>
+                          {terminals.childrenOf(s.id).map((c) => (
+                            <li key={c.id} className="subagent" title={c.type ? t('A subagent ({type}) is working', { type: c.type }) : t('A subagent is working')}>
+                              <span className="subagent-mark" aria-hidden="true">↳</span>
+                              <span className="subagent-title">{c.description || c.type || t('Subagent')}</span>
+                              <StatusBadge status="working" short />
+                            </li>
+                          ))}
+                          </Fragment>
                         )
                       })}
                     </ul>

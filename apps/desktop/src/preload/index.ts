@@ -109,6 +109,11 @@ const api: OyakataApi = {
     ipcRenderer.on('agent:event', handler)
     return () => ipcRenderer.removeListener('agent:event', handler)
   },
+  onAgentChildDescribed: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionId: string, agentId: string, description: string) => listener(sessionId, agentId, description)
+    ipcRenderer.on('agent:child-described', handler)
+    return () => ipcRenderer.removeListener('agent:child-described', handler)
+  },
   notify: (note) => ipcRenderer.send('notify:show', note),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onNotificationClick: (listener) => {

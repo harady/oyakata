@@ -77,6 +77,11 @@ export interface AgentHookEvent {
   reason?: string
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
   permissionMode?: string
+  /** Claude Code's `SubagentStart` and `SubagentStop` name the subagent and its kind. */
+  agentId?: string
+  agentType?: string
+  /** Where Claude Code keeps the conversation; a subagent's record is beside it. */
+  transcriptPath?: string
 }
 
 /** Pure transition function. Unknown events leave the status unchanged. */

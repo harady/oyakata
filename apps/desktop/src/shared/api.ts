@@ -219,6 +219,8 @@ export interface OyakataApi {
   onData(listener: (sessionId: string, data: string) => void): () => void
   onExit(listener: (sessionId: string, exitCode: number) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
+  /** What a subagent that started is doing, read from its record (see core's subagents). */
+  onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void
   /** The vendor conversation ID of a session was found (Codex). */
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */
