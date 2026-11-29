@@ -126,10 +126,21 @@ function openSelector(kind, text) {
 function closeSelector(words) {
   selector = null
   planWords = null
+  // The selector's four lines are taken off the screen once answered, as Claude Code redraws it.
+  process.stdout.write('\\x1b[4A\\r\\x1b[J')
   say(words)
   void post('PostToolUse', { tool_name: 'AskUserQuestion' }).then(() => post('Stop', {}))
 }
 process.stdin.on('data', (d) => {
+  // A command's own menu (as /model or /chrome open), waiting in the terminal; Esc closes it.
+  if (selector === 'menu') {
+    if (d === '\\x1b') {
+      selector = null
+      // The menu's seven lines are taken off the screen, as the agent redraws it.
+      process.stdout.write('\\x1b[7A\\r\\x1b[J' + 'menu closed\\r\\n')
+    }
+    return
+  }
   if (asking && d === '1') {
     asking = false
     say('Decision: answered in the terminal')
@@ -198,6 +209,11 @@ process.stdin.on('data', (d) => {
       line({ type: 'user', uuid: 'u' + ++n, origin: { kind: 'human' }, message: { role: 'user', content: text + '\\n\\n' + pasted } })
       line({ type: 'user', uuid: 'n' + ++n, origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\\n<task-id>b1</task-id>\\n<status>completed</status>\\n</task-notification>' } })
       say('It fails at one.')
+      continue
+    }
+    if (text === '/pick-color') {
+      selector = 'menu'
+      process.stdout.write('\\r\\n Pick a color\\r\\n\\r\\n ❯ 1. Red\\r\\n   2. Blue\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
       continue
     }
     if (text === 'ask color' || text === 'make a plan') {
@@ -516,6 +532,39 @@ try {
   check('a reporting command’s result is shown in the conversation', await recap.waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
   await shot('chat-21-command-output.png')
+
+  // A command that opens a menu of the agent's own, not one the app knows: the chat sees the
+  // menu waiting on the terminal's screen, says so, and sends nothing until it is answered.
+  await box.fill('/pick-color')
+  await box.press('Enter')
+  const waitingNote = chat.locator('.composer-note', { hasText: 'Waiting for a choice in the terminal' })
+  check('a menu waiting in the terminal is shown in the chat', await waitingNote.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  await box.fill('Is this taken in?')
+  await box.press('Enter')
+  await page.waitForTimeout(300)
+  check('a message is not sent while it waits, and stays in the box', (await box.inputValue()) === 'Is this taken in?' && (await chat.getByRole('button', { name: 'Send', exact: true }).isDisabled()))
+  await shot('chat-24-terminal-menu.png')
+  await waitingNote.getByRole('button', { name: 'Show terminal' }).click()
+  check('Show terminal shows the terminal', (await page.locator('.chat').count()) === 0)
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('menu closed'), null, { timeout: 5_000 })
+  await showAs('Chat')
+  check('once it is answered, the note goes', await chat.locator('.composer-note', { hasText: 'Waiting for a choice in the terminal' }).waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  await chat.getByRole('textbox').press('Enter')
+  check('and the held message can be sent', await chat.getByText('Echo: Is this taken in?').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  // When the screen is misread, Send anyway sends all the same.
+  await box.fill('/pick-color')
+  await box.press('Enter')
+  await waitingNote.waitFor({ timeout: 5_000 })
+  await box.fill('Sent anyway')
+  await waitingNote.getByRole('button', { name: 'Send anyway' }).click()
+  check('Send anyway sends the message although a menu seems to wait', (await box.inputValue()) === '')
+  await showAs('Terminal')
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/menu closed/g) ?? []).length >= 2, null, { timeout: 5_000 })
+  await showAs('Chat')
 
   // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
   await box.fill('Why does this paste fail?')
