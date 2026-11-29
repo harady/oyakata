@@ -1,0 +1,223 @@
+// Runs an agent's own command (a sign-in check, a usage reading) without a window ever showing.
+//
+// On Windows a console program started by the app gets no console of its own (the app starts
+// it hidden); a console program that one starts in turn (the CLI a shell starts, the binary a
+// CLI's launcher starts) is then given a new console, and on current Windows a new console
+// opens in the terminal app, which shows it: a window flashes up and goes. So the command runs
+// in a pseudoconsole, as sessions do, which never has a window and which everything it starts
+// shares. Its output does not come through the pseudoconsole (that draws a screen: tabs and long
+// lines would not come back as written) but through named pipes, byte for byte: the command line
+// redirects its input and output to them.
+//
+// Elsewhere, and for a command that needs neither, it is a plain child process.
+
+import { spawn as spawnChild } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { createServer, type Server, type Socket } from 'node:net'
+import { EventEmitter } from 'node:events'
+import { statSync } from 'node:fs'
+import { join } from 'node:path'
+
+export interface HiddenRun {
+  /** What it wrote, as it comes (its errors too, unless kept apart). */
+  onData(listener: (chunk: Buffer) => void): void
+  /** What it wrote as errors, when kept apart (`stderr: 'apart'`). */
+  onErrorData(listener: (chunk: Buffer) => void): void
+  /** It ended: its exit code (null when stopped or not started). */
+  onExit(listener: (code: number | null) => void): void
+  /** Writes to its input (only when started with `input`). */
+  write(text: string): void
+  /** Closes its input: a command that reads until its input ends then ends. */
+  end(): void
+  kill(): void
+}
+
+/**
+ * A screen check or a measurement: the app is driven by a test (`OYAKATA_HIDDEN`). It never runs
+ * an agent's own command then, only a stand-in a test set in place of one: a test must not use
+ * the user's subscriptions, and dozens of runs would start the real CLIs dozens of times.
+ */
+export function isTestRun(): boolean {
+  return process.env.OYAKATA_HIDDEN === '1'
+}
+
+/**
+ * Whether the program a command line starts with is here, looked for as Windows' shell looks for
+ * it: as written (a path), or in each folder of PATH with each of PATHEXT's endings. Elsewhere the
+ * shell says so itself (exit code 127), so it is taken to be here.
+ */
+export function canStart(commandLine: string): boolean {
+  if (process.platform !== 'win32') return true
+  const quoted = /^"([^"]+)"/.exec(commandLine.trim())
+  const name = quoted ? quoted[1]! : (commandLine.trim().split(/\s+/)[0] ?? '')
+  if (!name) return false
+  const endings = ['', ...(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)]
+  const isFile = (path: string) => {
+    try {
+      return statSync(path).isFile()
+    } catch {
+      return false
+    }
+  }
+  if (/[\\/]/.test(name)) return endings.some((e) => isFile(name + e))
+  const folders = (process.env.PATH || '').split(';').filter(Boolean)
+  return folders.some((folder) => endings.some((e) => isFile(join(folder.replace(/^"|"$/g, ''), name + e))))
+}
+
+
+export interface HiddenRunOptions {
+  cwd?: string
+  env?: NodeJS.ProcessEnv
+  /** Its input is given through `write`; otherwise it reads nothing. */
+  input?: boolean
+  /** Its error output: with its output (a sign-in check reads both), apart, or left out (unset). */
+  stderr?: boolean | 'apart'
+}
+
+/**
+ * Starts `commandLine` in the shell the platform runs such lines with (cmd.exe on Windows, the
+ * login shell elsewhere). The line is the user's own setting or a fixed one: it is not built
+ * from anything the page or a file says.
+ */
+export function runHidden(commandLine: string, options: HiddenRunOptions = {}): HiddenRun {
+  return process.platform === 'win32' ? runInPseudoconsole(commandLine, options) : runAsChild(commandLine, options)
+}
+
+function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
+  const events = new EventEmitter()
+  const child = spawnChild(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${commandLine}`], {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: [options.input ? 'pipe' : 'ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'],
+  })
+  child.stdout?.on('data', (d: Buffer) => events.emit('data', d))
+  child.stderr?.on('data', (d: Buffer) => events.emit(options.stderr === 'apart' ? 'error-data' : 'data', d))
+  child.on('error', () => events.emit('exit', null))
+  child.on('close', (code) => events.emit('exit', code))
+  return {
+    onData: (l) => void events.on('data', l),
+    onErrorData: (l) => void events.on('error-data', l),
+    onExit: (l) => void events.once('exit', l),
+    write: (text) => void child.stdin?.write(text),
+    end: () => void child.stdin?.end(),
+    kill: () => void child.kill(),
+  }
+}
+
+function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): HiddenRun {
+  const events = new EventEmitter()
+  const name = `\\\\.\\pipe\\oyakata-run-${process.pid}-${randomBytes(6).toString('hex')}`
+  const servers: Server[] = []
+  let input: Socket | null = null
+  const pendingInput: string[] = []
+  let closeInput = false
+  let ended = false
+  let exitCode: number | null = null
+  let outputDone = false
+  let processDone = false
+  // Ends once both the command has ended and its output has all come.
+  const finish = () => {
+    if (ended || !processDone || !outputDone) return
+    ended = true
+    for (const s of servers) s.close()
+    events.emit('exit', exitCode)
+  }
+  const listen = (suffix: string, onConnect: (socket: Socket) => void) => {
+    const server = createServer(onConnect)
+    server.on('error', () => {
+      outputDone = true
+      processDone = true
+      finish()
+    })
+    server.listen(`${name}-${suffix}`)
+    servers.push(server)
+  }
+  let opened = false
+  // Errors apart come through a pipe of their own; the run ends once both are done.
+  let errorsDone = options.stderr !== 'apart'
+  listen('out', (socket) => {
+    opened = true
+    socket.on('data', (d: Buffer) => events.emit('data', d))
+    socket.on('close', () => {
+      outputDone = errorsDone
+      outputClosed = true
+      finish()
+    })
+  })
+  let outputClosed = false
+  if (options.stderr === 'apart') {
+    listen('err', (socket) => {
+      socket.on('data', (d: Buffer) => events.emit('error-data', d))
+      socket.on('close', () => {
+        errorsDone = true
+        outputDone = outputClosed
+        finish()
+      })
+    })
+  }
+  if (options.input) {
+    listen('in', (socket) => {
+      input = socket
+      socket.on('error', () => {})
+      for (const text of pendingInput.splice(0)) socket.write(text)
+      if (closeInput) socket.end()
+    })
+  }
+  const errors = options.stderr === 'apart' ? ` 2> ${name}-err` : options.stderr ? ' 2>&1' : ' 2>NUL'
+  const redirect = `${options.input ? ` < ${name}-in` : ' < NUL'} > ${name}-out${errors}`
+  let term: import('node-pty').IPty | null = null
+  // Loaded when first needed: the main process starts no pseudoconsole otherwise.
+  void import('node-pty')
+    .then((pty) => {
+      if (ended) return
+      term = pty.spawn(process.env.ComSpec || 'cmd.exe', // As one command line: given a list, each part would be quoted again.
+        `/d /s /c "${commandLine}${redirect}"`, {
+        name: 'xterm',
+        cols: 200,
+        rows: 30,
+        cwd: options.cwd,
+        env: options.env as Record<string, string>,
+      })
+      // What it draws is not read: its output comes through the pipe.
+      term.onData(() => {})
+      term.onExit(({ exitCode: code }) => {
+        exitCode = code
+        processDone = true
+        // A command line that never opened its output (it could not start) has none to wait for.
+        setTimeout(() => {
+          if (opened) return
+          outputDone = true
+          finish()
+        }, 300)
+        finish()
+      })
+    })
+    .catch(() => {
+      processDone = true
+      outputDone = true
+      finish()
+    })
+  return {
+    onData: (l) => void events.on('data', l),
+    onErrorData: (l) => void events.on('error-data', l),
+    onExit: (l) => void events.once('exit', l),
+    write: (text) => {
+      if (input) input.write(text)
+      else pendingInput.push(text)
+    },
+    end: () => {
+      if (input) input.end()
+      else closeInput = true
+    },
+    kill: () => {
+      try {
+        term?.kill()
+      } catch {
+        // Gone already.
+      }
+      processDone = true
+      outputDone = true
+      finish()
+    },
+  }
+}
