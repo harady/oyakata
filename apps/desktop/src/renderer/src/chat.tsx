@@ -1053,7 +1053,8 @@ function Composer(props: {
       setText(value)
       requestAnimationFrame(() => {
         const box = ref.current
-        if (!box) return
+        // Changed since (the frame can come late): what was done in the box is left as it is.
+        if (!box || box.value !== value) return
         box.focus()
         box.setSelectionRange(value.length, value.length)
         box.scrollTop = box.scrollHeight
@@ -1217,8 +1218,10 @@ function Composer(props: {
             // can be held back for long (a window the system sees as hidden gets none).
             picker.caretAt(value.length)
             requestAnimationFrame(() => {
-              ref.current?.focus()
-              ref.current?.setSelectionRange(value.length, value.length)
+              // Changed since (the frame can come late): what was done in the box is left as it is.
+              if (ref.current?.value !== value) return
+              ref.current.focus()
+              ref.current.setSelectionRange(value.length, value.length)
             })
           }}
         />

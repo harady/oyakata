@@ -3,7 +3,7 @@
 // Enter or Tab picks, Esc closes. The ＋ menu attaches files or starts either
 // picker. The lists come from the main process and are kept while the box is shown.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { applyPick, builtInCommands, enterPicksCommand, pickerTrigger, rankCommands, rankFiles, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 
@@ -82,11 +82,19 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const next = applyPick(text, caret, trigger, item.token)
     setText(next.text)
     setCaret(next.caret)
-    requestAnimationFrame(() => {
-      box.current?.focus()
-      box.current?.setSelectionRange(next.caret, next.caret)
-    })
+    // The caret goes after the pick as the box shows it, not on a later frame: a frame can be
+    // held back for long, and the caret moved then would undo what was done in the box meanwhile
+    // (text selected to delete it would be left in place).
+    caretAfterRender.current = next.caret
   }
+  const caretAfterRender = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const at = caretAfterRender.current
+    if (at === null) return
+    caretAfterRender.current = null
+    box.current?.focus()
+    box.current?.setSelectionRange(at, at)
+  })
 
   return {
     trigger: open ? trigger : null,
