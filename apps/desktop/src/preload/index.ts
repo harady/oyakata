@@ -15,6 +15,12 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  onQuitAsked: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('app:quit-asked', handler)
+    return () => ipcRenderer.removeListener('app:quit-asked', handler)
+  },
+  answerQuit: (answer) => ipcRenderer.send('app:quit-answer', answer),
   checkForUpdates: () => ipcRenderer.send('update:check'),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),
@@ -51,13 +57,14 @@ const api: OyakataApi = {
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
-  openFile: (path, cwd) => ipcRenderer.invoke('file:open', path, cwd),
+  openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder) => ipcRenderer.invoke('worktree:create', folder),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
+  gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
   changeDiff: (folder, group, path, oldPath) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath),
@@ -110,6 +117,11 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, event: AgentEvent) => listener(event)
     ipcRenderer.on('agent:event', handler)
     return () => ipcRenderer.removeListener('agent:event', handler)
+  },
+  onAgentChildDescribed: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionId: string, agentId: string, description: string) => listener(sessionId, agentId, description)
+    ipcRenderer.on('agent:child-described', handler)
+    return () => ipcRenderer.removeListener('agent:child-described', handler)
   },
   notify: (note) => ipcRenderer.send('notify:show', note),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),

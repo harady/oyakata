@@ -58,6 +58,13 @@ setInterval(() => {
     void hook('UserPromptSubmit')
     setTimeout(() => void hook('Notification', { notification_type: 'permission_prompt' }), 400)
   }
+  // A turn that leaves a subagent working in the background, and that subagent finishing.
+  if (what === 'subagent') {
+    void hook('UserPromptSubmit')
+    setTimeout(() => void hook('SubagentStart', { agent_id: 'a1', agent_type: 'general-purpose', transcript_path: ${JSON.stringify(join(userData, 'conv', 'stand-in.jsonl'))} }), 200)
+    setTimeout(() => void hook('Stop'), 500)
+  }
+  if (what === 'subagent-done') void hook('SubagentStop', { agent_id: 'a1', agent_type: 'general-purpose' })
   // A turn that goes on (until the agent is stopped).
   if (what === 'busy') void hook('UserPromptSubmit')
 }, 150)
@@ -239,10 +246,32 @@ try {
   check('a notification switches to the workbench holding its session', await until(page, async () => saved().activeWorkbenchId === 'wb_docs'))
   await page.locator('.workbench', { hasText: 'Main' }).click()
 
+  // A subagent left working after its session's turn: listed under the session, with what it
+  // was asked to do (from its record beside the conversation), until it stops.
+  mkdirSync(join(userData, 'conv', 'stand-in', 'subagents'), { recursive: true })
+  writeFileSync(join(userData, 'conv', 'stand-in', 'subagents', 'agent-a1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Survey the docs', finished: false }))
+  cue('s_other', 'subagent')
+  const child = page.locator('.sidebar li.subagent', { hasText: 'Survey the docs' })
+  check('a subagent working in the background is listed under its session', await until(page, async () => (await child.count()) === 1), await page.locator('.sidebar .sessions').innerText())
+  check('while the session itself reads as done', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
+  check('the subagent’s row says it is working', (await child.innerText()).includes('Working'), await child.innerText())
+  await shot('attention-3-subagent.png')
+  cue('s_other', 'subagent-done')
+  check('once it stops, its row goes', await until(page, async () => (await page.locator('.sidebar li.subagent').count()) === 0))
+
   // Archiving a working session asks, and it is not continued at the next start.
   await tab('Other work').click()
   cue('s_other', 'busy')
   check('a working session is noted as working', await until(page, async () => workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
+  // Closing the window while it works asks first; a no keeps the app and the agent.
+  await questions.clear()
+  await questions.sayNoTo('Quit anyway')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  check('closing the window while a session works asks first', await until(page, async () => (await questions.asked()).some((m) => m.startsWith('1 session is working. Quit anyway?'))), (await questions.asked()).join(' | '))
+  await page.waitForTimeout(4000)
+  const stillOpen = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+  check('a no keeps the app open, and the agent working', stillOpen === 1 && workingSessions().includes('s_other') && (await row('Other work').innerText()).includes('Working'), `${stillOpen} ${await row('Other work').innerText()}`)
+  await questions.sayNoTo(null)
   await questions.clear()
   menu = await openMenu('Other work')
   await menu.locator('.menu-item', { hasText: 'Archive' }).click()

@@ -337,6 +337,20 @@ try {
   const inLane = saved().sessions.find((s) => s.cwd === lane)
   const laneHeader = await page.locator('.pane', { hasText: inLane.title }).locator('.p-folder').innerText()
   check('its pane names the repository and the branch', laneHeader.replace(/\s+/g, ' ').trim() === 'app feature/lane', laneHeader)
+  // Left with no branch (as an agent may leave it, waiting at main): the header follows, and
+  // says where it is, then the branch again once it is back on one. It is read again when the
+  // window comes back to the front (or the session's status changes), never on a timer.
+  const laneFolder = page.locator('.pane', { hasText: inLane.title }).locator('.p-folder')
+  const branchAt = git(lane, 'rev-parse', '--abbrev-ref', 'HEAD')
+  git(lane, 'checkout', '--quiet', '--detach', 'main')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const detachedShown = await until(page, async () => (await laneFolder.innerText()).replace(/\s+/g, ' ').trim() === 'app main (no branch)', 30_000)
+  check('a folder with no branch checked out says where it is', detachedShown, await laneFolder.innerText())
+  await shot('worktree-3b-no-branch.png')
+  git(lane, 'checkout', '--quiet', branchAt)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const backShown = await until(page, async () => (await laneFolder.innerText()).replace(/\s+/g, ' ').trim() === 'app feature/lane', 30_000)
+  check('and the branch again once it is back on one', backShown, await laneFolder.innerText())
   await questions.clear()
   await removeSessionRow(inLane.title)
   check('removing it does not speak of deleting its worktree', await until(page, async () => (await questions.asked()).length > 0) && !(await questions.asked()).some((m) => m.includes('deleted too')), (await questions.asked()).join(' | '))
