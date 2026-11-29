@@ -731,6 +731,11 @@ export function inputWithin(sessionId: string, ms: number): boolean {
   return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
 }
 
+/** Whether a message waits to be sent once the agent is ready (see sendWhenReady). */
+export function messagePending(sessionId: string): boolean {
+  return firstMessages.has(sessionId)
+}
+
 export function statusOf(sessionId: string): SessionStatus {
   return entries.get(sessionId)?.status ?? 'not-started'
 }

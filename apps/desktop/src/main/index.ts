@@ -57,7 +57,7 @@ import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { cliAnswered, handleCli, installCli } from './cli'
-import { currentChosenNames, stopWatchingChosenNames, watchChosenNames } from './claudeNames'
+import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateStatus } from './updater'
@@ -637,7 +637,7 @@ function registerIpc(): void {
   })
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
-  ipcMain.handle('claude:names', () => currentChosenNames())
+  ipcMain.handle('claude:names', () => currentClaudeNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
@@ -880,7 +880,7 @@ app.whenReady().then(async () => {
     console.error('Could not start the status hook server:', err)
   }
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
-  watchChosenNames((names) => send('claude:names', names))
+  watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
   registerIpc()
   createWindow()
@@ -899,7 +899,7 @@ app.on('before-quit', () => {
   releaseAll()
   hookServer?.close()
   stopAllCodexWatches()
-  stopWatchingChosenNames()
+  stopWatchingClaudeNames()
   unwatchAllChats()
   removeGrokEndpoint()
   stopUpdater()

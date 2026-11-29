@@ -65,7 +65,7 @@ import {
   cleanName,
   applyCliRequest,
   applyChosenNames,
-  type ChosenName,
+  type ClaudeNames,
   resizeSplit,
   setActiveWorkbench,
   setPaneSession,
@@ -284,7 +284,7 @@ export function App() {
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
-  useEffect(() => startAgentRenames(() => stateRef.current), [])
+  useEffect(() => startAgentRenames(() => stateRef.current, () => claudeNamesRef.current.current), [])
   // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
   // session's launch option: the chips show it, and a restart starts the agent the same way.
   useEffect(
@@ -320,16 +320,18 @@ export function App() {
     [update],
   )
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
-  const [chosenNames, setChosenNames] = useState<ChosenName[]>([])
+  const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })
+  const claudeNamesRef = useRef(claudeNames)
+  claudeNamesRef.current = claudeNames
   useEffect(() => {
-    void window.oyakata.chosenNames().then(setChosenNames)
-    return window.oyakata.onChosenNames(setChosenNames)
+    void window.oyakata.claudeNames().then(setClaudeNames)
+    return window.oyakata.onClaudeNames(setClaudeNames)
   }, [])
   // Also when a session learns its conversation ID, after the names arrived.
   const conversationKey = state?.sessions.map((s) => s.vendorSessionId ?? '').join(',')
   useEffect(() => {
-    if (conversationKey !== undefined) update((s) => applyChosenNames(s, chosenNames))
-  }, [chosenNames, conversationKey, update])
+    if (conversationKey !== undefined) update((s) => applyChosenNames(s, claudeNames.chosen))
+  }, [claudeNames, conversationKey, update])
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
   // comes after the chat's own uses of Esc (closing a picker), which mark the key as taken, and

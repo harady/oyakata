@@ -1,10 +1,12 @@
 // Watches Claude Code's session files for names people give conversations
-// with `/rename`, so the tabs can show them (see `chosenNames` in @oyakata/core).
+// with `/rename`, so the tabs can show them, and for each conversation's name
+// now, so a name given in the app can be sent again when Claude Code has
+// another (see `claudeNames` in @oyakata/core).
 
 import { readdirSync, readFileSync, watch, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { chosenNames, type ChosenName } from '@oyakata/core'
+import { claudeNames, type ClaudeNames } from '@oyakata/core'
 
 const SETTLE_MS = 400
 const RETRY_MS = 30_000
@@ -12,14 +14,15 @@ const RETRY_MS = 30_000
 let watcher: FSWatcher | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 let retry: ReturnType<typeof setInterval> | null = null
-let last: ChosenName[] = []
-let lastKey = '[]'
+const NONE: ClaudeNames = { chosen: [], current: [] }
+let last: ClaudeNames = NONE
+let lastKey = JSON.stringify(NONE)
 
 function sessionsDir(): string {
   return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
 }
 
-function readNames(): ChosenName[] {
+function readNames(): ClaudeNames {
   const dir = sessionsDir()
   const texts: string[] = []
   try {
@@ -32,18 +35,18 @@ function readNames(): ChosenName[] {
       }
     }
   } catch {
-    return []
+    return NONE
   }
-  return chosenNames(texts)
+  return claudeNames(texts)
 }
 
 /** The names found so far, for a window that just opened. */
-export function currentChosenNames(): ChosenName[] {
+export function currentClaudeNames(): ClaudeNames {
   return last
 }
 
-/** Calls `onChange` whenever the chosen names change. */
-export function watchChosenNames(onChange: (names: ChosenName[]) => void): void {
+/** Calls `onChange` whenever the names change. */
+export function watchClaudeNames(onChange: (names: ClaudeNames) => void): void {
   const refresh = () => {
     timer = null
     const names = readNames()
@@ -84,7 +87,7 @@ export function watchChosenNames(onChange: (names: ChosenName[]) => void): void 
   if (!start()) retryLater()
 }
 
-export function stopWatchingChosenNames(): void {
+export function stopWatchingClaudeNames(): void {
   watcher?.close()
   watcher = null
   if (timer) clearTimeout(timer)

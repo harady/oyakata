@@ -69,6 +69,43 @@ test("Claude Code's input box is read without its faint example", () => {
   assert.equal(claudeInputEmpty(['  Select model', '  Enter to confirm · Esc to exit']), null)
   assert.equal(claudeInputEmpty([]), null)
 })
+
+test('an input box whose rules run the full width is read as well', () => {
+  // A rule as wide as the terminal makes the next line its continuation, and the screen
+  // joins the two (Claude Code 2.1.332, at any width).
+  for (const width of [40, 80, 147]) {
+    const wide = '─'.repeat(width)
+    const box = (typed: string) => ['● OK', '✻ Worked for 2s', `${wide}❯${typed}`, `${wide}  [Opus 5.5] ctx: 7%`, '  ⏵⏵ bypass permissions on (shift+tab to cycle)']
+    assert.equal(claudeInputEmpty(box(' ')), true, `empty at ${width}`)
+    assert.equal(claudeInputEmpty(box('')), true, `empty at ${width}`)
+    assert.equal(claudeInputEmpty(box(' fix the login')), false, `half-typed at ${width}`)
+    // Typed text long enough to wrap is joined to the prompt line as well.
+    assert.equal(claudeInputEmpty(['', `${wide}❯ ${'x'.repeat(width)}more`, wide]), false, `wrapped at ${width}`)
+    // Some rows of the box drawn apart, some joined.
+    assert.equal(claudeInputEmpty(['', wide, '❯ ', `${wide}  [Opus 5.5]`]), true, `mixed at ${width}`)
+  }
+  // Not a prompt after the rule (a dialog drawn under a line): no box, so nothing is typed.
+  assert.equal(claudeInputEmpty(['', `${rule}  Do you trust this folder?`, '  1. Yes', `${rule}  Enter to confirm · Esc to exit`]), null)
+  // Once the conversation has a name, Claude Code draws it into the box's top rule.
+  const named = [
+    '❯ /rename docs-review',
+    '  ⎿  Session renamed to: docs-review',
+    `${'─'.repeat(120)} docs-review `,
+    '❯',
+    `${'─'.repeat(147)}  [Opus 5.5] ctx: 7%`,
+    '  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 1 agent',
+  ]
+  assert.equal(claudeInputEmpty(named), true)
+  assert.equal(claudeInputEmpty(named.map((l) => (l === '❯' ? '❯ half typed' : l))), false)
+  assert.equal(claudeInputEmpty(['', `${'─'.repeat(60)} docs-review ${'─'.repeat(4)}❯ `, `${'─'.repeat(80)}  [Opus 5.5]`]), true)
+  assert.equal(selectorOpen(['  Select model', '  Enter to confirm · Esc to exit', ...named.slice(2)]), false)
+  // A menu stays open even with its frame joined to its lines, or to its chosen row.
+  assert.equal(selectorOpen(['', `${rule}  Select model`, '  1. Default', '  Enter to confirm · Esc to exit']), true)
+  assert.equal(selectorOpen(['', 'Select model', `${rule}❯ 1. Default`, '  2. Sonnet', '  Enter to confirm · Esc to exit']), true)
+  // A menu that has closed, its hint still above the box: the box is back, so none is open.
+  const wide = '─'.repeat(147)
+  assert.equal(selectorOpen(['  Select model', '  Enter to confirm · Esc to exit', `${wide}❯ `, `${wide}  [model]`]), false)
+})
 const SCREENS = {
   idle: ['', ...inputBox('❯ Try "refactor <filepath>"')],
   model: [
