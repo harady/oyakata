@@ -38,6 +38,15 @@ export function worktreeName(taken: readonly string[] = [], random: () => number
   return `${pick(ADJECTIVES)}-${pick(VERBS)}-${pick(NOUNS)}-${Math.floor(random() * 10000)}`
 }
 
+/**
+ * The names a new worktree must not take: those of the worktree folder's folders, and those of
+ * `worktree-*` branches (one kept when its worktree went is taken all the same).
+ */
+export function takenWorktreeNames(folders: readonly string[], branches: readonly string[]): string[] {
+  const prefix = worktreeBranch('')
+  return [...folders, ...branches.map((b) => b.trim()).filter((b) => b.startsWith(prefix)).map((b) => b.slice(prefix.length))]
+}
+
 /** The branch a worktree gets, named as `claude --worktree` names its own. */
 export function worktreeBranch(name: string): string {
   return `worktree-${name}`
@@ -58,13 +67,16 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   return { root, path, branch }
 }
 
-/** A folder's path to compare: one kind of slash, no slash at the end, and Windows' paths in one case. */
+/**
+ * A folder's path to compare: one kind of slash, no slash at the end, in one case. In one case
+ * always, so that when in doubt (a case-sensitive disk) two folders read as one: what this decides
+ * is whether a worktree is kept for a session in it, and keeping is the safe side.
+ */
 function comparable(folder: string): string {
-  const p = folder.replace(/\\/g, '/').replace(/\/+$/, '')
-  return /^[a-zA-Z]:/.test(p) ? p.toLowerCase() : p
+  return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
-/** Whether `folder` is `parent` or a folder in it. */
+/** Whether `folder` is `parent` or a folder in it (leaning to yes; see comparable). */
 export function isFolderIn(folder: string, parent: string): boolean {
   const f = comparable(folder)
   const p = comparable(parent)

@@ -524,7 +524,7 @@ function registerIpc(): void {
   }
   ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = sessionWorktree(root, path, branch)
-    return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: false }
+    return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
     const tree = sessionWorktree(root, path, branch)

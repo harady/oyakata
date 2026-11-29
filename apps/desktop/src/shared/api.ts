@@ -29,7 +29,8 @@ export type CreateWorktreeResult =
 export interface WorktreeState {
   changes: string[]
   ignored: string[]
-  unmerged: boolean
+  /** Null when it could not be found out. */
+  unmerged: boolean | null
 }
 
 /**

@@ -7,7 +7,7 @@
 // Runs hidden like layout.e2e.mjs, on a git repository made for the test.
 
 import { _electron as electron } from 'playwright-core'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -26,7 +26,7 @@ mkdirSync(repo)
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
 git(repo, 'init', '-q', '-b', 'main')
 writeFileSync(join(repo, 'README.md'), '# app\n')
-writeFileSync(join(repo, '.gitignore'), '.env\n')
+writeFileSync(join(repo, '.gitignore'), '.env\ndata/\n')
 writeFileSync(join(repo, '.worktreeinclude'), '.env\n')
 writeFileSync(join(repo, '.env'), 'SECRET=1\n')
 git(repo, 'add', 'README.md', '.gitignore', '.worktreeinclude')
@@ -45,6 +45,16 @@ git(other, 'push', '-q', 'origin', 'main')
 // A folder that is no repository.
 const plain = join(userData, 'plain')
 mkdirSync(plain)
+// A Claude Code session in a worktree made for it, with a conversation to hand off; stand-ins
+// for the agents, which only wait.
+const handed = join(repo, '.claude', 'worktrees', 'handed')
+git(repo, 'worktree', 'add', '-q', '-b', 'worktree-handed', handed, 'main')
+const ID = '6f1e2d3c-4b5a-4987-8765-0123456789ab'
+const projectDir = join(userData, 'claude-home', 'projects', 'e2e-project')
+mkdirSync(projectDir, { recursive: true })
+writeFileSync(join(projectDir, `${ID}.jsonl`), JSON.stringify({ type: 'user', uuid: 'h1', message: { role: 'user', content: 'Tidy the README' } }) + '\n')
+const standIn = join(userData, 'stand-in.mjs')
+writeFileSync(standIn, "process.stdout.write('stand-in ready\\r\\n> ')\nprocess.stdin.resume()\n")
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -53,10 +63,11 @@ writeFileSync(
     sessions: [
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain folder', createdAt: 1, lastActiveAt: 101 },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 102 },
+      { id: 's_claude', vendor: 'claude', cwd: handed, title: 'Handed work', createdAt: 3, lastActiveAt: 90, vendorSessionId: ID, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo', tabs: ['s_plain', 's_repo'] } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo', tabs: ['s_plain', 's_repo', 's_claude'] } }],
     activeWorkbenchId: 'wb_main',
-    settings: { defaultVendor: 'shell' },
+    settings: { defaultVendor: 'shell', commands: { claude: `node '${standIn}'`, codex: `node '${standIn}'` } },
   }),
 )
 
@@ -103,9 +114,13 @@ const newSessionIn = async (title) => {
   await page.locator('.new-page').waitFor({ timeout: 5000 })
 }
 const worktreeChip = page.locator('.new-page .worktree-chip')
+/** A session in a worktree made here (not the one set up for the hand-off). */
+const mine = (s) => Boolean(s.worktree) && s.cwd !== handed
 /** The × on a session's row in the sidebar, which shows when the pointer is on the row. */
 const removeSessionRow = async (title) => {
-  const row = page.locator('.sidebar li', { has: page.locator('.session', { hasText: title }) }).filter({ hasNot: page.locator('.session', { hasText: 'In the repository' }) })
+  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const exactly = new RegExp('^' + escaped + '$')
+  const row = page.locator('.sidebar li', { has: page.locator('.s-title', { hasText: exactly }) })
   await row.hover()
   await row.locator('.s-remove').click()
 }
@@ -126,8 +141,8 @@ try {
   check('the switch turns on', (await worktreeChip.getAttribute('aria-pressed')) === 'true')
   await shot('worktree-1-new.png')
   await page.locator('.new-page .start').click()
-  check('the session starts in a worktree', await until(page, async () => saved().sessions.some((s) => s.worktree)))
-  const started = saved().sessions.find((s) => s.worktree)
+  check('the session starts in a worktree', await until(page, async () => saved().sessions.some(mine)))
+  const started = saved().sessions.find(mine)
   const tree = started?.worktree ?? {}
   check(
     'in the repository’s .claude/worktrees, on a branch of its own',
@@ -149,7 +164,7 @@ try {
   const header = await page.locator('.pane .p-folder').first().innerText()
   check('the pane names the repository and the branch', header.replace(/\s+/g, ' ').trim() === `app ${tree.branch}`, header)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
-  check('the sidebar lists it with its repository', group.length === 2, group.join(','))
+  check('the sidebar lists it with its repository', group.includes(started.title) && group.includes('In the repository'), group.join(','))
   await page.locator('.pane .tab.on').click({ button: 'right' })
   await page.locator('.tab-menu .menu-item', { hasText: 'Copy branch name' }).click()
   check('the tab’s menu copies the branch name', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch)
@@ -174,8 +189,8 @@ try {
   await newSessionIn('In the repository')
   await worktreeChip.click()
   await page.locator('.new-page .start').click()
-  await until(page, async () => saved().sessions.filter((s) => s.worktree).length === 1)
-  const second = saved().sessions.find((s) => s.worktree)
+  await until(page, async () => saved().sessions.filter(mine).length === 1)
+  const second = saved().sessions.find(mine)
   writeFileSync(join(second.worktree.path, 'work.txt'), 'done\n')
   git(second.worktree.path, 'add', 'work.txt')
   git(second.worktree.path, 'commit', '-q', '-m', 'work')
@@ -198,13 +213,15 @@ try {
   await newSessionIn('In the repository')
   await worktreeChip.click()
   await page.locator('.new-page .start').click()
-  await until(page, async () => saved().sessions.some((s) => s.worktree && s.id !== second.id))
-  const third = saved().sessions.find((s) => s.worktree && s.id !== second.id)
+  await until(page, async () => saved().sessions.some((s) => mine(s) && s.id !== second.id))
+  const third = saved().sessions.find((s) => mine(s) && s.id !== second.id)
   writeFileSync(join(third.worktree.path, '.env'), 'SECRET=2\n')
+  mkdirSync(join(third.worktree.path, 'data'))
+  writeFileSync(join(third.worktree.path, 'data', 'rows.csv'), '1,2\n')
   dialogs.length = 0
   await removeSessionRow(third.title)
   check('removing it asks, naming its worktree and branch', await until(page, async () => dialogs.some((m) => m.includes(third.worktree.branch))), dialogs.join(' | '))
-  check('a changed ignored file is asked about', await until(page, async () => dialogs.some((m) => m.includes('not committed') && m.includes('.env'))), dialogs.join(' | '))
+  check('a changed ignored file is asked about, and an ignored folder only it has', await until(page, async () => dialogs.some((m) => m.includes('not committed') && m.includes('.env') && m.includes('data/'))), dialogs.join(' | '))
   check('the worktree goes', await until(page, async () => !existsSync(third.worktree.path)))
   check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch)) && !dialogs.some((m) => m.includes('in no other branch')), branches().join(','))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === third.id)))
@@ -221,6 +238,41 @@ try {
   await until(page, async () => worktreeChip.isDisabled())
   await page.locator('.new-page .start').click()
   check('the session starts in the folder outside git, with no worktree', await until(page, async () => saved().sessions.some((s) => s.cwd === plain && !s.draft && !s.worktree && s.id !== 's_plain')), JSON.stringify(saved().sessions.map((s) => [s.id, s.cwd === plain, s.draft, Boolean(s.worktree)])))
+
+  // Its folder still in use (another program working in it): said so, the session and branch
+  // kept; once let go of, removing it again finishes the job.
+  if (process.platform === 'win32') {
+    await newSessionIn('In the repository')
+    await worktreeChip.click()
+    await page.locator('.new-page .start').click()
+    await until(page, async () => saved().sessions.some(mine))
+    const held = saved().sessions.find(mine)
+    const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held.worktree.path, stdio: 'ignore' })
+    await page.waitForTimeout(500)
+    dialogs.length = 0
+    await removeSessionRow(held.title)
+    check('a worktree in use is said not to be deleted', await until(page, async () => dialogs.some((m) => m.includes('could not be deleted')), 30000), dialogs.join(' | '))
+    check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
+    holder.kill()
+    await page.waitForTimeout(1000)
+    await removeSessionRow(held.title)
+    check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), 30000), dialogs.join(' | '))
+  }
+
+  // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
+  await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
+  await page.getByRole('button', { name: 'Hand off' }).click()
+  await page.getByRole('menu', { name: 'Hand off to' }).getByRole('menuitem', { name: 'Codex' }).click()
+  check('the session handed off to works in the same worktree', await until(page, async () => saved().sessions.some((s) => s.vendor === 'codex' && s.cwd === handed && s.worktree?.path === handed)), JSON.stringify(saved().sessions.map((s) => [s.vendor, s.cwd === handed, s.worktree?.path === handed])))
+  const codex = saved().sessions.find((s) => s.vendor === 'codex' && s.cwd === handed)
+  dialogs.length = 0
+  await removeSessionRow('Handed work')
+  check('removing the first keeps its worktree for the other', await until(page, async () => dialogs.some((m) => m.includes('another session works in it')) && !saved().sessions.some((s) => s.id === 's_claude')), dialogs.join(' | '))
+  await page.waitForTimeout(1000)
+  check('which is still there', existsSync(join(handed, 'README.md')) && branches().includes('worktree-handed'))
+  dialogs.length = 0
+  await removeSessionRow(codex.title)
+  check('removing the last of them takes the worktree and its branch', await until(page, async () => dialogs.some((m) => m.includes('deleted too')) && !existsSync(handed) && !branches().includes('worktree-handed'), 30000), dialogs.join(' | '))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder.

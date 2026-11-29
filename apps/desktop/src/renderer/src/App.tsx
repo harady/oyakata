@@ -530,26 +530,42 @@ export function App() {
    * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
    * with it, unless another session works there. What that would lose (changes not committed, a
    * changed ignored file, commits in no other branch) is asked about first, before anything stops:
-   * a no to the changes leaves the session as it was; a no to the commits keeps the branch.
+   * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
+   * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
+   * commit made while the question was open), and when in doubt the worktree or branch is kept.
    */
   const removeWithWorktree = async (id: string) => {
     const session = state.sessions.find((s) => s.id === id)
     if (!session) return
-    const tree = worktreeToDelete(state.sessions, session)
-    if (!tree) {
+    const first = worktreeToDelete(state.sessions, session)
+    if (!first) {
       terminals.dispose(id)
       update((s) => removeSession(s, id))
       return
     }
     const askChanges = (files: string[]) =>
       confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
-    const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-    const changed = [...lost.changes, ...lost.ignored]
+    const askBranch = () => confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
+    const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
+    const changed = [...before.changes, ...before.ignored]
     if (changed.length && !askChanges(changed)) return
-    const dropBranch = !lost.unmerged || confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: tree.branch }))
+    const branchAgreed = before.unmerged === true && askBranch()
     // Its process ends first: Windows will not delete a folder in use.
     await terminals.disposeWhenStopped(id)
-    let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changed.length > 0, dropBranch })
+    // As things are now: another session may have come into the worktree meanwhile.
+    const now = stateRef.current
+    const tree = now ? worktreeToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : null
+    if (!tree) {
+      update((s) => removeSession(s, id))
+      return
+    }
+    const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+    const changedNow = [...lost.changes, ...lost.ignored]
+    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
+    if (changedNow.some((f) => !changed.includes(f)) && !askChanges(changedNow)) return
+    // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
+    const dropBranch = lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch()))
+    let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
     if (!removed.ok && removed.reason === 'changes') {
       const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)

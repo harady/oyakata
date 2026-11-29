@@ -6,6 +6,7 @@ import {
   handOffSession,
   isFolderIn,
   isWorktreeName,
+  takenWorktreeNames,
   openDraft,
   parseState,
   startDraft,
@@ -26,6 +27,8 @@ test('a worktree gets a three-word name, none taken, and a branch named after it
   n = 0
   assert.notEqual(worktreeName([first], sequence), first)
   assert.equal(worktreeBranch('bright-running-fox'), 'worktree-bright-running-fox')
+  // A branch kept when its worktree went takes its name too.
+  assert.deepEqual(takenWorktreeNames(['calm-fox'], ['worktree-quiet-owl', ' main', 'feature/x', '']), ['calm-fox', 'quiet-owl'])
   assert.equal(isWorktreeName('../etc'), false)
 })
 

@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { WORKTREES_DIR, worktreeBranch, worktreeName } from '@oyakata/core'
+import { takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName } from '@oyakata/core'
 import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeState } from '../shared/api'
 
 interface GitResult {
@@ -143,16 +143,20 @@ export async function createWorktree(folder: string): Promise<CreateWorktreeResu
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   const dir = join(root, ...WORKTREES_DIR.split('/'))
-  const taken = existsSync(dir) ? readdirSync(dir) : []
-  const name = worktreeName(taken)
+  // A name taken by a folder, or by a branch alone (one kept when its worktree went), is not used.
+  const branches = await git(root, ['branch', '--list', 'worktree-*', '--format=%(refname:short)'], 10_000)
+  const name = worktreeName(takenWorktreeNames(existsSync(dir) ? readdirSync(dir) : [], branches.out.split(/\r?\n/)))
   const path = join(dir, name)
   const branch = worktreeBranch(name)
+  if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
+    return { ok: false, error: `The name ${name} is taken. Please try again.` }
+  }
   const base = await startingPoint(root)
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, path, base], 120_000)
   if (!made.ok) {
-    // Nothing half made is left behind: the folder and the branch were new.
-    await discardNew(root, path, branch)
+    // Nothing half made is left behind; a branch that was there already (made meanwhile) is left alone.
+    await discardNew(root, path, /already exists/i.test(made.err) ? null : branch)
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
   }
   await excludeWorktrees(root, `${WORKTREES_DIR}/${name}`)
@@ -162,12 +166,19 @@ export async function createWorktree(folder: string): Promise<CreateWorktreeResu
   return { ok: true, root, path, branch, cwd, copied }
 }
 
-/** Takes away a worktree just made, and its branch, with all in it (nothing of the user's is in it yet). */
-async function discardNew(root: string, path: string, branch: string): Promise<void> {
+/**
+ * Takes away what making a worktree left of itself: its folder (new: nothing of the user's is in
+ * it yet) and its branch, when that was made by it (`branch`; null leaves branches alone).
+ */
+async function discardNew(root: string, path: string, branch: string | null): Promise<void> {
   if ((await registered(root, path)) !== false) await git(root, ['worktree', 'remove', '--force', path], 60_000)
-  if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 })
+  try {
+    if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 })
+  } catch {
+    // A folder still in use is left; it holds nothing yet.
+  }
   await git(root, ['worktree', 'prune'], 30_000)
-  await git(root, ['branch', '-D', branch], 30_000)
+  if (branch) await git(root, ['branch', '-D', branch], 30_000)
 }
 
 /** Up to this many names of files are given in a question about losing them. */
@@ -175,12 +186,14 @@ const NAMED_FILES = 200
 
 /**
  * What removing a session's worktree would lose, to ask about first: changes not committed
- * (files changed, or not in git), files git ignores that are not as in the main folder (a `.env`
- * changed in it), and commits of its branch that are in no other branch.
+ * (files changed, or not in git), what git ignores that is not as in the main folder (a `.env`
+ * changed in it, a folder of data only it has), and commits of its branch that are in no other
+ * branch (null when that could not be found out: then the branch is kept unless merged).
  */
 export async function worktreeState(root: string, path: string, branch: string): Promise<WorktreeState> {
-  const state: WorktreeState = { changes: [], ignored: [], unmerged: false }
-  if (existsSync(path)) {
+  const state: WorktreeState = { changes: [], ignored: [], unmerged: null }
+  // Files left of one git has let go of are not looked at (git would read the main folder there).
+  if (existsSync(path) && (await registered(root, path)) !== false) {
     const status = await git(path, ['status', '--porcelain', '-z', '--ignored'], 30_000)
     const entries = status.out.split('\0')
     for (let i = 0; i < entries.length; i++) {
@@ -194,14 +207,25 @@ export async function worktreeState(root: string, path: string, branch: string):
         if (state.changes.length < NAMED_FILES) state.changes.push(file)
         continue
       }
-      // An ignored folder (built files, packages) is taken to be made again; a file is compared.
-      if (file.endsWith('/') || state.ignored.length >= NAMED_FILES) continue
-      if (!(await sameAsIn(root, path, file))) state.ignored.push(file)
+      if (state.ignored.length >= NAMED_FILES) continue
+      // An ignored folder the main folder has too (packages, built files) is taken to be made
+      // again; one only the worktree has, with something in it, is named. A file is compared.
+      const lost = file.endsWith('/') ? hasFiles(join(path, file)) && !existsSync(join(root, file)) : !(await sameAsIn(root, path, file))
+      if (lost) state.ignored.push(file)
     }
   }
   const unique = await git(root, ['rev-list', '-n', '1', `refs/heads/${branch}`, '--not', `--exclude=${branch}`, '--branches', '--remotes'], 30_000)
-  state.unmerged = unique.ok && unique.out.trim() !== ''
+  if (unique.ok) state.unmerged = unique.out.trim() !== ''
   return state
+}
+
+/** Whether a folder has anything in it. */
+function hasFiles(folder: string): boolean {
+  try {
+    return readdirSync(folder).length > 0
+  } catch {
+    return false
+  }
 }
 
 /** Whether a file of a worktree is the same in the repository's main folder (as copied in). */
@@ -228,19 +252,26 @@ export async function removeWorktree(
   options: { discardChanges?: boolean; dropBranch?: boolean } = {},
 ): Promise<RemoveWorktreeResult> {
   if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
-  if ((await registered(root, path)) !== false) {
+  // A folder deleted by hand is still on git's list: forgetting it (below) is all there is to do.
+  if (existsSync(path) && (await registered(root, path)) !== false) {
     for (let tries = 1; ; tries++) {
       const removed = await git(root, ['worktree', 'remove', ...(options.discardChanges ? ['--force'] : []), path], 60_000)
       if (removed.ok) break
       if (/modified or untracked files|contains modified|is dirty|use --force/i.test(removed.err)) return { ok: false, reason: 'changes' }
       // On Windows a file a process still holds is not deleted: git may have taken the worktree
-      // off its list all the same, the rest of its files left. What is left goes too.
-      if ((await registered(root, path)) === false) {
-        if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
-        break
-      }
+      // off its list all the same, with the rest of its files left (handled below).
+      if ((await registered(root, path)) === false) break
       if (tries >= 3) return { ok: false, reason: 'error', error: removed.err.trim() }
       await sleep(1000)
+    }
+  }
+  // Left behind by git, now or an earlier time: what git had begun to delete (having found it
+  // clean, or been told to) goes. Still in use, it is said so, and the branch is kept for the next try.
+  if (existsSync(path) && (await registered(root, path)) === false) {
+    try {
+      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+    } catch (e) {
+      return { ok: false, reason: 'error', error: `Some of its files are in use: ${e instanceof Error ? e.message : String(e)}` }
     }
   }
   // Taken away outside the app (or only in part): git forgets it.
