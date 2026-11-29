@@ -250,10 +250,11 @@ export function App() {
   // Load once, then save every change (debounced).
   useEffect(() => {
     void window.oyakata.loadState().then((raw) => {
-      const loaded = parseState(raw) ?? createInitialState()
-      // A session host left running ends the terminals of sessions this state does not have.
-      window.oyakata.keepOnlySessions(loaded.sessions.map((s) => s.id))
-      setState(loaded)
+      const read = parseState(raw)
+      // A session host left running ends the terminals of sessions this state does not have; a
+      // state that could not be read says nothing about them.
+      if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
+      setState(read ?? createInitialState())
     })
   }, [])
   useEffect(() => {

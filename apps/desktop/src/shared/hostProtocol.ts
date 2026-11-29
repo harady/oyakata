@@ -61,7 +61,10 @@ export type ToHost =
    * them runs (null), waiting for a client to come. Without it, the host ends with the client.
    */
   | { t: 'keep'; forMs: number | null }
-  /** The sessions the app has: a terminal of any other ends, with all it started. */
+  /**
+   * The sessions the app has: of the terminals the host told it of when it came, those of any
+   * other session end, with all they started.
+   */
   | { t: 'keep-only'; ids: string[] }
 
 /** From the host to the app. */

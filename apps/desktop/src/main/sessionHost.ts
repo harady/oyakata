@@ -11,7 +11,7 @@
 // again when the app starts, from the note it keeps in the app's data folder, and its terminals
 // are taken up (`adoptTerminal`) rather than started again.
 
-import { spawn as spawnProcess, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn as spawnProcess, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
@@ -333,7 +333,7 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
       rest = read.rest
       const answer = read.messages[0] as FromHost | undefined
       if (!answer) return
-      finish(answer.t === 'hello' && answer.protocol === HOST_PROTOCOL ? answer : null)
+      finish(answer.t === 'hello' ? answer : null)
     }
     socket.setEncoding('utf8')
     socket.on('data', onData)
@@ -351,9 +351,11 @@ function connectionOn(socket: Socket, terminals: HostTerminal[]): HostConnection
 }
 
 /**
- * A host left running when the app last went, if there is one that answers. One that is there but
- * does not answer as this app expects (another version's) is ended, with all its terminals: its
- * sessions start again, resuming their conversations.
+ * A host left running when the app last went, if there is one that answers. Only a host that
+ * proves itself (it knows the token, and gives its process ID) is ever ended: one of another
+ * version is asked to stop, with all its terminals, and its sessions start again, resuming their
+ * conversations. A note nothing answers for is only removed: its process ID may be another
+ * program's by now (the computer restarted, say).
  */
 async function findHost(): Promise<HostConnection | null> {
   let info: Partial<HostInfo>
@@ -363,20 +365,27 @@ async function findHost(): Promise<HostConnection | null> {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
-  if (!pid || !alive(pid)) return null
-  const found = foundProcess(pid)
-  if (typeof info.pipe === 'string' && typeof info.token === 'string' && info.protocol === HOST_PROTOCOL) {
-    const socket = connect(info.pipe)
-    const answer = await greet(socket, info.token, HOST_FIND_MS)
-    if (answer && answer.pid === pid) {
-      hostProcess = found
-      lastHost = found
-      return connectionOn(socket, answer.terminals ?? [])
-    }
-    socket.destroy()
+  const answer =
+    pid && alive(pid) && typeof info.pipe === 'string' && typeof info.token === 'string'
+      ? await (async () => {
+          const socket = connect(info.pipe as string)
+          const hello = await greet(socket, info.token as string, HOST_FIND_MS)
+          return hello && hello.pid === pid ? { socket, hello } : (socket.destroy(), null)
+        })()
+      : null
+  if (!answer) {
+    removeNote(pid)
+    return null
   }
-  if (process.platform === 'win32') spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 10_000 })
-  else found.kill()
+  const found = foundProcess(pid)
+  if (answer.hello.protocol === HOST_PROTOCOL) {
+    hostProcess = found
+    lastHost = found
+    return connectionOn(answer.socket, answer.hello.terminals ?? [])
+  }
+  answer.socket.write(messageLine({ t: 'stop' }))
+  await found.ended(HOST_FIND_MS)
+  answer.socket.destroy()
   removeNote(pid)
   return null
 }
@@ -418,7 +427,7 @@ function startHost(): Promise<HostConnection | null> {
       if (!text.includes('ready')) return
       const socket = connect(pipe)
       void greet(socket, token, HOST_START_MS).then((answer) => {
-        if (!answer) {
+        if (!answer || answer.protocol !== HOST_PROTOCOL) {
           socket.destroy()
           done(null)
           return
@@ -469,8 +478,17 @@ export async function adoptTerminal(id: string): Promise<{ terminal: Terminal; a
   return c?.adopt(id) ?? null
 }
 
-/** The sessions the app has: the terminals a host left running runs for any other end. */
+/** Told once: a page loaded again (or another window) does not end anything more. */
+let keptOnly = false
+
+/**
+ * The sessions the app has, from the state it read: of the terminals a host left running, those
+ * of any other session end. Only once, and only those the host had when the app found it, never
+ * one started since.
+ */
 export async function keepOnlySessions(ids: string[]): Promise<void> {
+  if (keptOnly) return
+  keptOnly = true
   const c = await host()
   if (!c) return
   const wanted = new Set(ids)

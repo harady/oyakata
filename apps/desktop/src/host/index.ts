@@ -61,6 +61,13 @@ interface Running {
 const infoFile = join(dataDir, HOST_INFO_FILE)
 const terminals = new Map<string, Running>()
 let client: Socket | null = null
+/**
+ * The terminals the client was told of when it came, running before it did: their output goes to
+ * it once it takes them up (from what they printed lately, so nothing comes twice), and only they
+ * may be ended as not the client's (`keep-only`), never one it started since.
+ */
+let toldOf = new Set<string>()
+let notTakenUp = new Set<string>()
 /** What the client that went asked for (see `keep`), and the end of the wait it set. */
 let keep: { forMs: number | null } | null = null
 let keepTimer: ReturnType<typeof setTimeout> | null = null
@@ -135,7 +142,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
       r.agentEnded = read.seen
       r.markTail = read.seen ? '' : read.tail
     }
-    send({ t: 'data', id, pid, data })
+    if (!notTakenUp.has(id)) send({ t: 'data', id, pid, data })
   })
   p.onExit(({ exitCode }) => {
     if (terminals.get(id) === r) terminals.delete(id)
@@ -149,6 +156,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
 function attach(id: string, pid: number): void {
   const r = terminals.get(id)
   if (!r || r.p.pid !== pid) return
+  notTakenUp.delete(id)
   send({ t: 'replay', id, pid, data: r.kept.text() })
   // A size changed and back makes the terminal draw its whole screen again.
   try {
@@ -182,6 +190,8 @@ function handle(socket: Socket, raw: unknown): void {
     if (keepTimer) clearTimeout(keepTimer)
     keepTimer = null
     const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded }))
+    toldOf = new Set(terminals.keys())
+    notTakenUp = new Set(terminals.keys())
     send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running })
     return
   }
@@ -227,7 +237,7 @@ function handle(socket: Socket, raw: unknown): void {
     case 'keep-only': {
       if (!Array.isArray(m.ids)) return
       const wanted = new Set(m.ids.filter((x): x is string => typeof x === 'string'))
-      const gone = [...terminals].filter(([id]) => !wanted.has(id))
+      const gone = [...terminals].filter(([id]) => toldOf.has(id) && !wanted.has(id))
       for (const [id] of gone) terminals.delete(id)
       endTrees(gone.map(([, r]) => r.p.pid))
       return

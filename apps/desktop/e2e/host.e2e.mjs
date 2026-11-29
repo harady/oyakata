@@ -305,6 +305,23 @@ let goneShell = 0
     `host ${keptHost} (${alive(keptHost)}) shells ${keptShell} (${alive(keptShell)}) ${goneShell} (${alive(goneShell)})`,
   )
 }
+// The state cannot be read when the app starts again (broken, say): it says nothing about the
+// sessions, so nothing the host runs is ended. (Left running again, for what follows.)
+writeFileSync(join(keptData, 'state.json'), '{ not json')
+{
+  const broken = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: keptData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
+  const page = await broken.firstWindow({ timeout: 20_000 })
+  await page.locator('.sidebar').waitFor({ timeout: 20_000 })
+  await page.waitForTimeout(3000)
+  check('a state that cannot be read ends none of the terminals left running', alive(keptShell) && alive(goneShell), `${keptShell} (${alive(keptShell)}) ${goneShell} (${alive(goneShell)})`)
+  const mainProcess =
+    process.platform === 'win32'
+      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${keptHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
+      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(keptHost)], { encoding: 'utf8' }).stdout.trim())
+  void broken.close().catch(() => {})
+  await until(() => !alive(mainProcess), 15_000)
+  await sleep(1000)
+}
 // One session is no more when the app starts again.
 writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])))
 {
@@ -331,6 +348,38 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   }
   await sleep(800)
   rmSync(keptData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+// A note left behind (the computer restarted, say) whose process ID is another program's now:
+// nothing answers on its pipe, so the note is only removed, and that program left alone.
+{
+  const staleData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  writeFileSync(
+    join(staleData, 'state.json'),
+    JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }], activeWorkbenchId: 'wb_main' }),
+  )
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], { stdio: 'ignore' })
+  const pipeName = process.platform === 'win32' ? '\\\\.\\pipe\\oyakata-host-not-there' : join(staleData, 'not-there.sock')
+  writeFileSync(join(staleData, 'session-host.json'), JSON.stringify({ pid: other.pid, pipe: pipeName, protocol: 1, token: 'stale' }))
+  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: staleData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+  try {
+    const page = await app.firstWindow({ timeout: 20_000 })
+    await page.locator('.sidebar').waitFor({ timeout: 20_000 })
+    const readPid = () => {
+      try {
+        return JSON.parse(readFileSync(join(staleData, 'session-host.json'), 'utf8')).pid
+      } catch {
+        return 0
+      }
+    }
+    check('a note nothing answers for is replaced by the app’s own host', await until(() => readPid() > 0 && readPid() !== other.pid), String(readPid()))
+    check('and the program its process ID names is left alone', alive(other.pid), String(other.pid))
+  } finally {
+    await app.close()
+    other.kill()
+    await sleep(500)
+    rmSync(staleData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
