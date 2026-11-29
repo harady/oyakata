@@ -70,6 +70,8 @@ pnpm test         # unit tests
 pnpm typecheck
 pnpm build
 pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
+pnpm dist:mac     # on a Mac: an unsigned dmg and zip (Apple silicon and Intel); not tried yet
+pnpm dist:linux   # on Linux: an AppImage; build node-pty first (see release.yml); not tried yet
 pnpm e2e          # drive a build through the layout and launch options with Playwright (run pnpm build first)
 ```
 
@@ -77,7 +79,7 @@ pnpm e2e          # drive a build through the layout and launch options with Pla
 
 `pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
 
-Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the installer and publishes it to GitHub Releases, where installed copies find it.
+Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the installers and publishes them to GitHub Releases, where installed copies find them. Run by hand, it only builds, for the systems chosen, and keeps the files with the run.
 
 If the app fails to start because the Electron binary is missing, run `node apps/desktop/node_modules/electron/install.js` once.
 

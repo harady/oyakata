@@ -54,6 +54,7 @@ import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
+import { STILL } from './spin'
 
 /**
  * A session's conversation as read so far, and the following of its file. Kept while its chat is
@@ -410,8 +411,9 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
   return (
     <p className="chat-working" role="status" ref={ref}>
+      {/* Twinkles from the page's one clock for it (spin.ts). */}
       <span className="chat-working-mark" aria-hidden="true">
-        ◐
+        {STILL}
       </span>
       <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span>
     </p>

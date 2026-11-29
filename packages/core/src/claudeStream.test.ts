@@ -1,0 +1,221 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  JsonLineSplitter,
+  claudeAllowLine,
+  claudeDenyLine,
+  claudeInterruptLine,
+  claudeQuestionAnswerLine,
+  claudeStreamArgs,
+  claudeStreamStatusEvent,
+  claudeUserMessageLine,
+  nextStatus,
+  parseClaudeStreamLine,
+  type ClaudeStreamEvent,
+} from './index.ts'
+
+// Lines as Claude Code 2.1.332 wrote them, cut down to the fields that matter (the real ones
+// carry more, such as the whole tool list), with IDs shortened.
+
+const INIT =
+  '{"type":"system","subtype":"init","cwd":"/work/app","session_id":"s-1","tools":["Bash","Read"],"model":"claude-haiku-5-5","permissionMode":"default","slash_commands":["compact","review"],"uuid":"u1"}'
+const HOOK_STARTED = '{"type":"system","subtype":"hook_started","hook_id":"h1","hook_name":"SessionStart:startup","hook_event":"SessionStart","session_id":"s-1"}'
+const MESSAGE_START =
+  '{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-haiku-5-5","id":"msg_1","type":"message","role":"assistant","content":[]}},"session_id":"s-1","parent_tool_use_id":null}'
+const TEXT_DELTA =
+  '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"still "}},"session_id":"s-1","parent_tool_use_id":null}'
+const TOOL_INPUT_DELTA =
+  '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"command\\""}},"session_id":"s-1"}'
+const ASK =
+  '{"type":"control_request","request_id":"r-ask","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","display_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red","description":"r"},{"label":"Blue","description":"b"},{"label":"Green","description":"g"}],"multiSelect":false}]},"tool_use_id":"toolu_a","requires_user_interaction":true}}'
+const CAN_USE_BASH =
+  '{"type":"control_request","request_id":"r-bash","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"echo hi > a.txt","description":"Write hi into a.txt"},"description":"Write hi into a.txt","permission_suggestions":[],"tool_use_id":"toolu_b"}}'
+const INTERRUPT_OK = '{"type":"control_response","response":{"subtype":"success","request_id":"int-1","response":{"still_queued":[]}}}'
+const RESULT_OK =
+  '{"duration_api_ms":3289,"stop_reason":"end_turn","session_id":"s-1","total_cost_usd":0.0088,"usage":{"input_tokens":4,"cache_creation_input_tokens":400,"cache_read_input_tokens":300,"output_tokens":309},"terminal_reason":"completed","is_error":false,"num_turns":2,"subtype":"success","result":"done","type":"result","duration_ms":4100}'
+const RESULT_INTERRUPTED =
+  '{"stop_reason":"end_turn","session_id":"s-1","terminal_reason":"aborted_streaming","is_error":true,"subtype":"error_during_execution","type":"result","duration_ms":1500}'
+const RESULT_FAILED = '{"session_id":"s-1","terminal_reason":"completed","is_error":true,"subtype":"error_max_turns","type":"result"}'
+const RATE_LIMIT =
+  '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796436000,"rateLimitType":"seven_day","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.38,"resetsAt":1796436000,"status":"allowed"}}},"session_id":"s-1"}'
+// What the conversation file also holds; the chat reads it from there.
+const ASSISTANT =
+  '{"type":"assistant","message":{"model":"claude-haiku-5-5","id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"still here"}]},"session_id":"s-1"}'
+
+const one = (line: string): ClaudeStreamEvent => {
+  const events = parseClaudeStreamLine(line)
+  assert.equal(events.length, 1, line)
+  return events[0]!
+}
+
+test('reads the session start', () => {
+  assert.deepEqual(one(INIT), {
+    kind: 'init',
+    sessionId: 's-1',
+    model: 'claude-haiku-5-5',
+    permissionMode: 'default',
+    slashCommands: ['compact', 'review'],
+  })
+})
+
+test('leaves out what the conversation file and the hooks already say', () => {
+  for (const line of [HOOK_STARTED, ASSISTANT, TOOL_INPUT_DELTA]) assert.deepEqual(parseClaudeStreamLine(line), [])
+})
+
+test('skips lines it cannot read instead of failing', () => {
+  for (const line of ['', 'not json', '[]', '42', 'null', '{"type":"result"', '{"type":"control_request","request":{}}'])
+    assert.deepEqual(parseClaudeStreamLine(line), [])
+})
+
+test('reads the reply as it is being written', () => {
+  assert.deepEqual(one(MESSAGE_START), { kind: 'message-start', messageId: 'msg_1' })
+  assert.deepEqual(one(TEXT_DELTA), { kind: 'text-delta', index: 0, text: 'still ' })
+})
+
+test('reads a question the user has to answer', () => {
+  const ask = one(ASK)
+  assert.equal(ask.kind, 'question')
+  if (ask.kind !== 'question') return
+  assert.equal(ask.requestId, 'r-ask')
+  assert.equal(ask.toolUseId, 'toolu_a')
+  assert.deepEqual(
+    ask.questions[0]!.options.map((o) => o.label),
+    ['Red', 'Blue', 'Green'],
+  )
+})
+
+test('answers a question with the chosen labels and the user’s own words', () => {
+  const ask = one(ASK)
+  if (ask.kind !== 'question') throw new Error('not a question')
+  const reply = JSON.parse(claudeQuestionAnswerLine(ask, [{ indices: [2] }]))
+  assert.deepEqual(reply, {
+    type: 'control_response',
+    response: {
+      subtype: 'success',
+      request_id: 'r-ask',
+      response: { behavior: 'allow', updatedInput: { ...ask.input, answers: { 'Which color?': 'Green' } } },
+    },
+  })
+  const several = JSON.parse(claudeQuestionAnswerLine(ask, [{ indices: [0, 1], other: ' teal ' }]))
+  assert.deepEqual(several.response.response.updatedInput.answers, { 'Which color?': 'Red, Blue, teal' })
+})
+
+test('reads any other tool asked about, and answers it', () => {
+  const bash = one(CAN_USE_BASH)
+  assert.equal(bash.kind, 'permission')
+  if (bash.kind !== 'permission') return
+  assert.equal(bash.toolName, 'Bash')
+  assert.deepEqual(JSON.parse(claudeAllowLine(bash)).response.response, { behavior: 'allow', updatedInput: bash.input })
+  assert.deepEqual(JSON.parse(claudeDenyLine('r-bash', 'No')).response, {
+    subtype: 'success',
+    request_id: 'r-bash',
+    response: { behavior: 'deny', message: 'No' },
+  })
+})
+
+test('reads the answer to a request', () => {
+  assert.deepEqual(one(INTERRUPT_OK), { kind: 'control-response', requestId: 'int-1', ok: true })
+  assert.deepEqual(one('{"type":"control_response","response":{"subtype":"error","request_id":"m-1","error":"Unknown model"}}'), {
+    kind: 'control-response',
+    requestId: 'm-1',
+    ok: false,
+    error: 'Unknown model',
+  })
+})
+
+test('reads the end of a turn', () => {
+  assert.deepEqual(one(RESULT_OK), {
+    kind: 'turn-end',
+    isError: false,
+    interrupted: false,
+    subtype: 'success',
+    sessionId: 's-1',
+    stopReason: 'end_turn',
+    durationMs: 4100,
+    costUsd: 0.0088,
+    inputTokens: 704,
+    outputTokens: 309,
+  })
+})
+
+test('an interrupted turn is not an error', () => {
+  const end = one(RESULT_INTERRUPTED)
+  assert.equal(end.kind === 'turn-end' && end.interrupted, true)
+  assert.equal(end.kind === 'turn-end' && end.isError, false)
+  const failed = one(RESULT_FAILED)
+  assert.equal(failed.kind === 'turn-end' && failed.isError, true)
+})
+
+test('reads a usage limit', () => {
+  assert.deepEqual(one(RATE_LIMIT), {
+    kind: 'rate-limit',
+    status: 'allowed',
+    window: 'seven_day',
+    resetsAt: 1796436000000,
+    utilization: 0.38,
+  })
+})
+
+test('gives the status events the hooks leave out', () => {
+  const status = (line: string) => claudeStreamStatusEvent(one(line))
+  assert.deepEqual(status(RESULT_OK), { name: 'Stop' })
+  assert.deepEqual(status(RESULT_INTERRUPTED), { name: 'Interrupt' })
+  assert.deepEqual(status(RESULT_FAILED), { name: 'StopFailure' })
+  assert.deepEqual(status(ASK), { name: 'Notification', notificationType: 'elicitation_dialog' })
+  assert.equal(status(TEXT_DELTA), null)
+  assert.equal(nextStatus('working', { kind: 'hook', hook: status(RESULT_INTERRUPTED)! }), 'waiting')
+  assert.equal(nextStatus('working', { kind: 'hook', hook: status(ASK)! }), 'needs-approval')
+})
+
+test('splits output into lines across chunks', () => {
+  const split = new JsonLineSplitter()
+  assert.deepEqual(split.push('{"a":1}\r\n{"b"'), ['{"a":1}'])
+  assert.deepEqual(split.push(':2}\n\n'), ['{"b":2}'])
+  assert.deepEqual(split.push(''), [])
+})
+
+test('starts Claude Code in its stream mode, with the session’s options', () => {
+  assert.deepEqual(claudeStreamArgs({ settingsFile: '/data/hooks.json', resume: 's-1', options: { model: 'opus', permission: 'acceptEdits' } }), [
+    '-p',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--include-partial-messages',
+    '--permission-prompt-tool',
+    'stdio',
+    '--settings',
+    '/data/hooks.json',
+    '--resume',
+    's-1',
+    '--model',
+    'opus',
+    '--permission-mode',
+    'acceptEdits',
+  ])
+  const fresh = claudeStreamArgs({ sessionId: 'new-id' })
+  assert.deepEqual(fresh.slice(-2), ['--session-id', 'new-id'])
+  // Values are not quoted: there is no shell in between.
+  assert.ok(claudeStreamArgs({ options: { model: 'claude-opus-5-5' } }).includes('claude-opus-5-5'))
+})
+
+test('sends a message with its images first', () => {
+  const line = JSON.parse(claudeUserMessageLine('What is this?', ['data:image/png;base64,iVBORw0KGgo=', 'data:text/plain;base64,aGk=']))
+  assert.deepEqual(line, {
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+        { type: 'text', text: 'What is this?' },
+      ],
+    },
+    parent_tool_use_id: null,
+    session_id: '',
+  })
+})
+
+test('sends an interrupt', () => {
+  assert.deepEqual(JSON.parse(claudeInterruptLine('int-1')), { type: 'control_request', request_id: 'int-1', request: { subtype: 'interrupt' } })
+})

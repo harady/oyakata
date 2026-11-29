@@ -1,0 +1,315 @@
+// Claude Code driven through its stream-json mode (`claude -p`), the way the Agent SDK drives it.
+//
+// The chat view does not need this stream for the conversation itself: with `-p`, Claude Code
+// still writes the same conversation file as the interactive `claude` does, and still runs the
+// hooks passed with `--settings` (checked with Claude Code 2.1.332). So the chat keeps reading
+// the file (chat.ts), and the status keeps coming from the hooks (claudeHooks.ts). The stream
+// only adds what neither of them says:
+//
+//   - the reply as it is being written (`--include-partial-messages`)
+//   - questions the user has to answer (AskUserQuestion), which Claude Code asks here even
+//     when a `PermissionRequest` hook has answered them
+//   - the end of a turn, its cost and why it stopped; usage limits
+//   - the answers to what was sent (an interrupt, a change of model or permission mode)
+//
+// Everything else is answered by the `PermissionRequest` hook, as for a session in a terminal,
+// so a permission prompt takes the same path in both.
+//
+// The format is Claude Code's own and changes between versions, so everything here is
+// defensive: a line that cannot be understood is skipped, never fatal.
+
+import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
+import type { AgentHookEvent } from './status.ts'
+import { launchOptionArgv, type LaunchOptions } from './launch.ts'
+
+/** What one line of Claude Code's stream-json output says, as far as the app needs. */
+export type ClaudeStreamEvent =
+  | {
+      kind: 'init'
+      sessionId: string
+      model?: string
+      permissionMode?: string
+      /** Commands the session takes, without the slash. */
+      slashCommands: string[]
+    }
+  /** A new reply message started: drop the text shown while the previous one was written. */
+  | { kind: 'message-start'; messageId?: string }
+  | { kind: 'text-delta'; index: number; text: string }
+  | { kind: 'thinking-delta'; index: number; text: string }
+  /** A question the user has to answer, asked through `can_use_tool`. */
+  | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
+  /**
+   * Any other tool Claude Code asks about through `can_use_tool`: one the `PermissionRequest`
+   * hook did not decide (for example because the app was not there to answer).
+   */
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown> }
+  | {
+      kind: 'turn-end'
+      sessionId?: string
+      isError: boolean
+      /**
+       * The turn was stopped by the user. Claude Code reports that as an error
+       * (`error_during_execution`, ended `aborted_streaming`); `isError` is false for it here.
+       */
+      interrupted: boolean
+      /** `success`, or the kind of error (`error_max_turns`, `error_during_execution`…). */
+      subtype: string
+      stopReason?: string
+      durationMs?: number
+      costUsd?: number
+      inputTokens?: number
+      outputTokens?: number
+    }
+  | { kind: 'rate-limit'; status: string; window?: string; resetsAt?: number; utilization?: number }
+  /** The answer to a request the app sent. */
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string }
+
+const MAX_LINE = 4_000_000
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
+/** Reads one line of the stream. Lines the app has no use for give nothing. */
+export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
+  if (!line || line.length > MAX_LINE) return []
+  let o: unknown
+  try {
+    o = JSON.parse(line)
+  } catch {
+    return []
+  }
+  if (!isRecord(o)) return []
+  switch (o.type) {
+    case 'system':
+      return o.subtype === 'init' ? initEvent(o) : []
+    case 'stream_event':
+      return streamEvent(o.event)
+    case 'control_request':
+      return controlRequest(o)
+    case 'control_response':
+      return controlResponse(o.response)
+    case 'result':
+      return [turnEnd(o)]
+    case 'rate_limit_event':
+      return rateLimit(o.rate_limit_info)
+    default:
+      return []
+  }
+}
+
+function initEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  const sessionId = str(o.session_id)
+  if (!sessionId) return []
+  const commands = Array.isArray(o.slash_commands) ? o.slash_commands.filter((c): c is string => typeof c === 'string') : []
+  const event: ClaudeStreamEvent = { kind: 'init', sessionId, slashCommands: commands }
+  const model = str(o.model)
+  if (model) event.model = model
+  const mode = str(o.permissionMode)
+  if (mode) event.permissionMode = mode
+  return [event]
+}
+
+function streamEvent(e: unknown): ClaudeStreamEvent[] {
+  if (!isRecord(e)) return []
+  if (e.type === 'message_start') {
+    const id = isRecord(e.message) ? str(e.message.id) : undefined
+    return [id ? { kind: 'message-start', messageId: id } : { kind: 'message-start' }]
+  }
+  if (e.type !== 'content_block_delta' || !isRecord(e.delta)) return []
+  const index = num(e.index) ?? 0
+  if (e.delta.type === 'text_delta') {
+    const text = str(e.delta.text)
+    return text ? [{ kind: 'text-delta', index, text }] : []
+  }
+  if (e.delta.type === 'thinking_delta') {
+    const text = str(e.delta.thinking)
+    return text ? [{ kind: 'thinking-delta', index, text }] : []
+  }
+  return []
+}
+
+function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  const requestId = str(o.request_id)
+  const r = o.request
+  if (!requestId || !isRecord(r) || r.subtype !== 'can_use_tool') return []
+  const toolName = str(r.tool_name)
+  const input = isRecord(r.input) ? r.input : {}
+  if (!toolName) return []
+  const toolUseId = str(r.tool_use_id)
+  if (toolName === 'AskUserQuestion') {
+    const questions = parseAskQuestions(input)
+    if (questions.length) return [{ kind: 'question', requestId, ...(toolUseId ? { toolUseId } : {}), input, questions }]
+  }
+  return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input }]
+}
+
+function controlResponse(r: unknown): ClaudeStreamEvent[] {
+  if (!isRecord(r)) return []
+  const requestId = str(r.request_id)
+  if (!requestId) return []
+  if (r.subtype === 'success') return [{ kind: 'control-response', requestId, ok: true }]
+  return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }]
+}
+
+function turnEnd(o: Record<string, unknown>): ClaudeStreamEvent {
+  const subtype = str(o.subtype) ?? 'success'
+  const interrupted = str(o.terminal_reason)?.startsWith('aborted') === true
+  const event: Extract<ClaudeStreamEvent, { kind: 'turn-end' }> = {
+    kind: 'turn-end',
+    isError: !interrupted && (o.is_error === true || subtype !== 'success'),
+    interrupted,
+    subtype,
+  }
+  const sessionId = str(o.session_id)
+  if (sessionId) event.sessionId = sessionId
+  const stopReason = str(o.stop_reason)
+  if (stopReason) event.stopReason = stopReason
+  const durationMs = num(o.duration_ms)
+  if (durationMs !== undefined) event.durationMs = durationMs
+  const costUsd = num(o.total_cost_usd)
+  if (costUsd !== undefined) event.costUsd = costUsd
+  if (isRecord(o.usage)) {
+    const input = num(o.usage.input_tokens)
+    const output = num(o.usage.output_tokens)
+    if (input !== undefined) event.inputTokens = input + (num(o.usage.cache_read_input_tokens) ?? 0) + (num(o.usage.cache_creation_input_tokens) ?? 0)
+    if (output !== undefined) event.outputTokens = output
+  }
+  return event
+}
+
+function rateLimit(info: unknown): ClaudeStreamEvent[] {
+  if (!isRecord(info)) return []
+  const status = str(info.status)
+  if (!status) return []
+  const event: Extract<ClaudeStreamEvent, { kind: 'rate-limit' }> = { kind: 'rate-limit', status }
+  const window = str(info.rateLimitType)
+  if (window) event.window = window
+  const resetsAt = num(info.resetsAt)
+  if (resetsAt !== undefined) event.resetsAt = resetsAt * 1000
+  const windows = info.unifiedWindows
+  if (window && isRecord(windows) && isRecord(windows[window])) {
+    const utilization = num(windows[window].utilization)
+    if (utilization !== undefined) event.utilization = utilization
+  }
+  return [event]
+}
+
+/**
+ * Splits a process's output into lines. Output comes in chunks that do not end where lines
+ * do, so the unfinished end is kept for the next chunk. A line that never ends is dropped once
+ * it passes the limit, so a stuck stream cannot grow the buffer without bound.
+ */
+export class JsonLineSplitter {
+  private rest = ''
+  push(chunk: string): string[] {
+    const parts = (this.rest + chunk).split('\n')
+    this.rest = parts.pop() ?? ''
+    if (this.rest.length > MAX_LINE) this.rest = ''
+    return parts.map((p) => (p.endsWith('\r') ? p.slice(0, -1) : p)).filter((p) => p.trim() !== '')
+  }
+}
+
+/**
+ * The status event a stream event stands for, in the shape the hooks report. The hooks already
+ * report the rest; these are what they leave out: a turn that ends in an error reports no
+ * `Stop`, and an interrupted turn reports nothing at all. A finished turn gives a `Stop` that
+ * the hook also gives; the status does not change twice.
+ */
+export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEvent | null {
+  if (event.kind === 'turn-end') return { name: event.interrupted ? 'Interrupt' : event.isError ? 'StopFailure' : 'Stop' }
+  if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
+  return null
+}
+
+// --- What the app sends ---
+
+export interface ClaudeStreamStart {
+  /** The settings file with the app's hooks (`claudeHookSettings`). */
+  settingsFile?: string
+  /** Continues this conversation. */
+  resume?: string
+  /** Starts a new conversation with this ID. Ignored with `resume`. */
+  sessionId?: string
+  options?: LaunchOptions
+}
+
+/**
+ * Arguments for `claude`, as separate strings for a process started without a shell. The
+ * permission prompt tool is `stdio` so that the questions the user has to answer reach the
+ * app; without it, Claude Code leaves AskUserQuestion out of its tools.
+ */
+export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
+  const args = [
+    '-p',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--include-partial-messages',
+    '--permission-prompt-tool',
+    'stdio',
+  ]
+  if (start.settingsFile) args.push('--settings', start.settingsFile)
+  if (start.resume) args.push('--resume', start.resume)
+  else if (start.sessionId) args.push('--session-id', start.sessionId)
+  args.push(...launchOptionArgv('claude', start.options))
+  return args
+}
+
+const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/
+
+/** A message from the user, with any pasted images (as data URLs) before the text. */
+export function claudeUserMessageLine(text: string, images: readonly string[] = []): string {
+  const content: Record<string, unknown>[] = []
+  for (const url of images) {
+    const m = IMAGE_DATA_URL.exec(url)
+    if (m) content.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } })
+  }
+  if (text) content.push({ type: 'text', text })
+  return JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' })
+}
+
+const controlLine = (requestId: string, request: Record<string, unknown>): string =>
+  JSON.stringify({ type: 'control_request', request_id: requestId, request })
+
+/** Says hello; Claude Code answers with the commands, models and account it has. */
+export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize' })
+/** Stops the turn, as Esc does in the terminal. */
+export const claudeInterruptLine = (requestId: string): string => controlLine(requestId, { subtype: 'interrupt' })
+export const claudeSetPermissionModeLine = (requestId: string, mode: string): string =>
+  controlLine(requestId, { subtype: 'set_permission_mode', mode })
+export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
+
+const controlAnswer = (requestId: string, response: Record<string, unknown>): string =>
+  JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } })
+
+/**
+ * The user's answers to a question. Claude Code takes them as the question's text mapped to the
+ * chosen labels (several joined with ", "), with the user's own words in place of a label.
+ */
+export function claudeQuestionAnswerLine(
+  event: Extract<ClaudeStreamEvent, { kind: 'question' }>,
+  selections: readonly AskSelection[],
+): string {
+  const answers: Record<string, string> = {}
+  event.questions.forEach((q, i) => {
+    const s = selections[i]
+    if (!s) return
+    const chosen = s.indices.map((n) => q.options[n]?.label).filter((l): l is string => !!l)
+    if (s.other?.trim()) chosen.push(s.other.trim())
+    if (chosen.length) answers[q.question] = chosen.join(', ')
+  })
+  return controlAnswer(event.requestId, { behavior: 'allow', updatedInput: { ...event.input, answers } })
+}
+
+/** Declines a question or a tool, with a message Claude Code passes on to the model. */
+export function claudeDenyLine(requestId: string, message: string): string {
+  return controlAnswer(requestId, { behavior: 'deny', message })
+}
+
+/** Allows a tool as asked. */
+export function claudeAllowLine(event: Extract<ClaudeStreamEvent, { kind: 'permission' }>): string {
+  return controlAnswer(event.requestId, { behavior: 'allow', updatedInput: event.input })
+}
