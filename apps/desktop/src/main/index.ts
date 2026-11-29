@@ -71,6 +71,7 @@ import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
+import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
   adoptable,
@@ -123,7 +124,8 @@ let cliBinDir: string | null = null
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
 //   OYAKATA_KEEP_SESSIONS=1  quitting leaves the session host and its terminals running, to be found again
 //   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
-//                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard
+//                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
+//                        no icon is put in the notification area (globalThis.oyakataTestTray stands in for it)
 
 /**
  * A development build has its own name and data folder, so it can run beside
@@ -140,6 +142,13 @@ const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+/**
+ * Closing the window leaves the app running, with its icon in the notification area (Windows)
+ * or the menu bar (macOS): the sessions go on, and so do their notifications and keeping the
+ * computer awake. Only quitting completely ends them. Linux, where such an icon often has no
+ * place to show, quits on closing as before.
+ */
+const closesToTray = process.platform === 'win32' || process.platform === 'darwin'
 /** Notifications shown lately, kept so they can be clicked (on screen or in the notification center). */
 const shownNotifications = new Set<Notification>()
 const KEPT_NOTIFICATIONS = 50
@@ -539,6 +548,7 @@ function registerIpc(): void {
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
     uiLanguage = language === 'ja' ? 'ja' : 'en'
+    setTrayWords(trayWords())
   })
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
@@ -585,9 +595,7 @@ function registerIpc(): void {
     notification.on('click', () => {
       shownNotifications.delete(notification)
       if (!mainWindow) return
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.show()
-      mainWindow.focus()
+      showWindow()
       send('notify:clicked', sessionId)
     })
     notification.show()
@@ -1103,11 +1111,13 @@ function createWindow(): void {
     })
   }
 
-  // Closing the window quits: the page is asked first whether agents are working.
+  // Closing the window leaves the app running by its icon (see closesToTray); where it has none,
+  // closing quits, and the page is asked first whether agents are working.
   mainWindow.on('close', (e) => {
     if (quitAgreed) return
     e.preventDefault()
-    askToQuit()
+    if (closesToTray && mainWindow) closeToTray(mainWindow)
+    else askToQuit()
   })
   // Windows is shutting down or signing out: it is not held up with a question.
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)
@@ -1124,11 +1134,54 @@ function createWindow(): void {
   })
 }
 
-app.on('second-instance', () => {
-  if (!mainWindow) return
+/** Brings the window back: from the notification area, a notification, or the app started again. */
+function showWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
+  // A test run never takes the focus (see hiddenWindow).
+  if (hiddenWindow) return mainWindow.showInactive()
+  mainWindow.show()
   mainWindow.focus()
-})
+}
+
+/** The words of the icon and its first note, in the app's language. */
+function trayWords(): TrayWords {
+  return uiLanguage === 'ja' ? { open: '開く', quit: '完全に終了' } : { open: 'Open', quit: 'Quit completely' }
+}
+
+/** Set once the person has been told where the app went when its window was first closed. */
+function trayToldFile(): string {
+  return join(app.getPath('userData'), 'told-of-tray')
+}
+
+/** The window closed: it goes, and the app runs on by its icon. The first time, it says so. */
+function closeToTray(w: BrowserWindow): void {
+  // macOS: a full-screen window leaves its space first, or an empty one stays behind.
+  if (w.isFullScreen()) {
+    w.once('leave-full-screen', () => w.hide())
+    w.setFullScreen(false)
+  } else w.hide()
+  if (existsSync(trayToldFile())) return
+  const ja = uiLanguage === 'ja'
+  const mac = process.platform === 'darwin'
+  tellFromTray(
+    ja ? '親方' : productName,
+    mac
+      ? ja
+        ? '親方はメニューバーで動き続けています。止めるときはアイコン → 完全に終了'
+        : `${productName} keeps running in the menu bar. To stop it, click its icon → Quit completely.`
+      : ja
+        ? '親方は右下で動き続けています。止めるときは右クリック → 完全に終了'
+        : `${productName} keeps running at the bottom right. To stop it, right-click its icon → Quit completely.`,
+  )
+  try {
+    writeFileSync(trayToldFile(), '')
+  } catch {
+    // Not kept: it is said again next time.
+  }
+}
+
+app.on('second-instance', () => showWindow())
 
 app.whenReady().then(async () => {
   if (!isFirstInstance) return
@@ -1206,11 +1259,15 @@ app.whenReady().then(async () => {
   cleanAttachments(app.getPath('userData'))
   registerIpc()
   createWindow()
+  if (closesToTray) {
+    void startTray({ title: mainWindow?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
+  }
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    else showWindow()
   })
 })
 
@@ -1248,10 +1305,16 @@ function forgetQuitQuestion(): void {
   quitAsked = false
 }
 
+// The page is about to ask: the app waits for the answer, and the window, which may be closed
+// to its icon, comes back to show the question.
+ipcMain.handle('app:quit-asking', () => {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  showWindow()
+})
 ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
   if (quitAskTimer) clearTimeout(quitAskTimer)
   quitAskTimer = null
-  if (answer === 'asking') return
   quitAsked = false
   if (answer === true) quitNow()
 })
@@ -1280,6 +1343,7 @@ app.on('before-quit', (e) => {
   }
   if (keepSessionsOnQuit) {
     // The host's endpoint stays with it: the Grok relay's note of it too.
+    stopTray()
     ptys.clear()
     releaseAll()
     ownHookServer?.close()
@@ -1298,6 +1362,7 @@ app.on('before-quit', (e) => {
     void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
     return
   }
+  stopTray()
   for (const p of ptys.values()) p.kill()
   ptys.clear()
   releaseAll()

@@ -315,7 +315,7 @@ export const ja: Readonly<Record<string, string>> = {
   // The ☰ menu
   File: 'ファイル',
   'Settings…': '設定…',
-  Quit: '終了',
+  'Quit completely': '完全に終了',
   Edit: '編集',
   Undo: '元に戻す',
   Redo: 'やり直す',

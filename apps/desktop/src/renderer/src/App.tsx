@@ -230,9 +230,9 @@ export function App() {
   // The app is about to quit, which stops every agent: asked once when some are working.
   useEffect(
     () =>
-      window.oyakata.onQuitAsked(() => {
+      window.oyakata.onQuitAsked(async () => {
         if (!terminals.workingByHooks().length) return window.oyakata.answerQuit(true)
-        window.oyakata.answerQuit('asking')
+        await window.oyakata.quitAsking()
         window.oyakata.answerQuit(terminals.agreeToStopWork())
       }),
     [],

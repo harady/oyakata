@@ -279,11 +279,20 @@ try {
   await page.waitForTimeout(1200)
   check('less motion asked for, it stops upright', still === '' && (await mark.evaluate((el) => el.style.transform)) === '', JSON.stringify(still))
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  // Closing the window while it works asks first; a no keeps the app and the agent.
+  // Closing the window while it works leaves the app running, and asks nothing (Linux quits, and asks).
+  const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()).join())
   await questions.clear()
   await questions.sayNoTo('Quit anyway')
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-  check('closing the window while a session works asks first', await until(page, async () => (await questions.asked()).some((m) => m.startsWith('1 session is working. Quit anyway?'))), (await questions.asked()).join(' | '))
+  if (process.platform !== 'linux') {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await until(page, async () => (await shown()) === 'false')
+    await page.waitForTimeout(1500)
+    check('closing the window while a session works asks nothing, and the agent works on', (await questions.asked()).length === 0 && workingSessions().includes('s_other'), `${(await questions.asked()).join(' | ')} ${workingSessions()}`)
+    // Quitting completely asks first, with the window shown again for the question.
+    await app.evaluate(() => globalThis.oyakataTestTray.quit())
+  } else await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  check('quitting while a session works asks first', await until(page, async () => (await questions.asked()).some((m) => m.startsWith('1 session is working. Quit anyway?'))), (await questions.asked()).join(' | '))
+  check('with the window shown', (await shown()) === 'true', await shown())
   await page.waitForTimeout(4000)
   const stillOpen = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
   check('a no keeps the app open, and the agent working', stillOpen === 1 && workingSessions().includes('s_other') && (await row('Other work').innerText()).includes('Working'), `${stillOpen} ${await row('Other work').innerText()}`)

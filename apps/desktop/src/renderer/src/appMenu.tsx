@@ -25,7 +25,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
         'separator',
         { label: t('Settings…'), keys: 'Ctrl+,', run: props.onSettings },
         'separator',
-        { label: t('Quit'), run: win('quit') },
+        { label: t('Quit completely'), run: win('quit') },
       ],
     },
     {

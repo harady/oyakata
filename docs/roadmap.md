@@ -322,9 +322,18 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - The host is started detached, so it can outlive the app's process (on Windows, a process started otherwise ends with the process that started it); it still ends itself when the app goes without asking it to stay.
 - `e2e/host.e2e.mjs` checks the host's note in the data folder, a shell running as the host's child, the host stopped (its sessions ended, their processes gone, a new host for the next session), the host gone with the app (an agent and what it started too, also when the app's main process is killed outright), and a host left running found again: the same shell taken up with what was set in it, drawn again, a session no longer had ended, and all gone once the app quits as usual.
 
+## Done (closing the window leaves the app running)
+
+- **Closing the window** (its ×, Alt+F4, **Close window** in the ☰ menu) hides it and takes its button off the taskbar; the app runs on, with its icon in the notification area (the menu bar on macOS). The sessions go on, and so do their notifications and keeping the computer awake. It is the same with no session running, so closing always does one thing. Minimizing is as before.
+- The icon opens the window again (a click on Windows; **Open** in its menu), as do a notification and starting the app again. Its menu's **Quit completely**, like the ☰ menu's (named so where it was **Quit**), ends the app with its sessions and the session host, asking first when an agent is working; the window comes back for the question.
+- The first time the window is closed, a note by the icon says where the app went and how to stop it, once only (it remembers that it said so in the data folder).
+- A hidden window draws nothing: the page reads as hidden, so the working marks stop turning, and the terminals take in what their agents print without drawing it.
+- Linux, where such an icon often has no place to show, quits on closing as before.
+- `e2e/tray.e2e.mjs` checks the window hidden and the app and its session running on, with no question; the note said once, also across a restart, in English and Japanese; the icon's words; the window back from the icon and from starting the app again; and quitting completely from the icon, the session host ending with it. `e2e/attention.e2e.mjs` checks that closing while an agent works asks nothing, and quitting completely then asks first, with the window shown.
+
 ## Next, in order
 
-1. **Sessions that run on with the app closed.** The host runs from a copy of what it needs outside the installation folder, so an update can be installed while it runs; an update that leaves the host's code as it is keeps it running (its sessions with it), and one that changes it shows a quiet mark, to start the sessions again on the new host when it suits. Then closing the window leaves the sessions running, and quitting completely stops them.
+1. **Sessions that run on with the app closed.** The host runs from a copy of what it needs outside the installation folder, on a Node runtime of its own, so an update can be installed while it runs; an update that leaves the host's code as it is keeps it running (its sessions with it), and one that changes it shows a quiet mark, to start the sessions again on the new host when it suits.
 2. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
 
 ## Known issues

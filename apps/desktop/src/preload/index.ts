@@ -20,6 +20,7 @@ const api: OyakataApi = {
     ipcRenderer.on('app:quit-asked', handler)
     return () => ipcRenderer.removeListener('app:quit-asked', handler)
   },
+  quitAsking: () => ipcRenderer.invoke('app:quit-asking'),
   answerQuit: (answer) => ipcRenderer.send('app:quit-answer', answer),
   checkForUpdates: () => ipcRenderer.send('update:check'),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
