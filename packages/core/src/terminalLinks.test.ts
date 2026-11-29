@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 import { findPathsInLine, runsWhenOpened } from './index.ts'
 
 test('files that run when opened are told apart from those that are only shown', () => {
-  for (const p of ['scripts/setup.cmd', 'C:\\tools\\a.EXE', 'x/run.ps1', 'a.lnk', 'b.url', 'c.hta', 'install.sh', 'App.app/']) assert.equal(runsWhenOpened(p), true, p)
+  for (const p of ['scripts/setup.cmd', 'C:\\tools\\a.EXE', 'x/run.ps1', 'a.lnk', 'b.url', 'c.hta', 'install.sh', 'App.app/', 'tools/build.py', 'gen.rb', 'x.pl', 'a.php', 'm.ahk']) {
+    assert.equal(runsWhenOpened(p), true, p)
+  }
   for (const p of ['src/app.ts', 'README.md', 'notes.txt', 'Makefile', '.bashrc', 'data.json']) assert.equal(runsWhenOpened(p), false, p)
+  // The extensions the computer runs (Windows' PATHEXT), with or without their dot.
+  assert.equal(runsWhenOpened('tool.oyk', ['.COM', '.OYK']), true)
+  assert.equal(runsWhenOpened('tool.oyk', ['.COM']), false)
 })
 
 const paths = (text: string) => findPathsInLine(text).map((p) => [text.slice(p.start, p.end), p.path, p.line, p.column])

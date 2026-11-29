@@ -95,6 +95,11 @@ process.stdin.on('data', (d) => {
 // A script a program's output might name: a link to it must not run it.
 const runnable = join(userData, process.platform === 'win32' ? 'setup.cmd' : 'setup.sh')
 writeFileSync(runnable, process.platform === 'win32' ? '@echo should never run\r\n' : 'echo should never run\n')
+// A script in a language that may be installed, and (on Windows) a kind the computer runs by its PATHEXT.
+const script = join(userData, 'tool.py')
+writeFileSync(script, 'print("should never run")\n')
+const pathExtFile = join(userData, 'thing.oyktest')
+writeFileSync(pathExtFile, 'should never run\n')
 const shellCommand = process.platform === 'win32' ? 'cmd.exe /k echo custom-shell-ready' : `sh -c "echo custom-shell-ready; exec sh"`
 writeFileSync(
   join(userData, 'state.json'),
@@ -126,7 +131,7 @@ const until = async (page, fn, timeout = 8000) => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: join(userData, 'codex-home') },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: join(userData, 'codex-home'), ...(process.platform === 'win32' ? { PATHEXT: `${process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD'};.OYKTEST` } : {}) },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -225,6 +230,17 @@ try {
   await until(page, async () => (await pointAt('setup', runnable)) !== null)
   const shown = await ctrlClick(await pointAt('setup', runnable))
   check('a script is only shown in its folder, never run', shown?.how === 'shown in its folder' && shown.path === runnable, JSON.stringify(shown))
+  for (const [file, name] of [
+    [script, 'a Python script'],
+    ...(process.platform === 'win32' ? [[pathExtFile, 'a kind of file Windows runs (PATHEXT)']] : []),
+  ]) {
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type(`echo ${file}\r`)
+    const needle = file.split(/[\\/]/).pop().split('.')[0]
+    await until(page, async () => (await pointAt(needle, file)) !== null)
+    const how = await ctrlClick(await pointAt(needle, file))
+    check(`${name} is only shown in its folder too`, how?.how === 'shown in its folder' && how.path === file, JSON.stringify(how))
+  }
 
   // The agent's chips follow what it reports about itself.
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()

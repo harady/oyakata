@@ -102,6 +102,12 @@ function savedSettings(): AppSettings {
   }
 }
 
+/** The extensions Windows runs as programs on this computer (PATHEXT), read each time it may have changed. */
+function runnableExtensions(): string[] {
+  if (process.platform !== 'win32') return []
+  return (process.env.PATHEXT ?? '').split(';').filter((e) => /^\.?\w{1,12}$/.test(e))
+}
+
 /**
  * A path a session names, made whole: `~/` from the home folder, a relative one from the
  * session's folder. Null for anything that is not a usable path.
@@ -460,7 +466,7 @@ function registerIpc(): void {
       return 'The file is not there'
     }
     const executable = process.platform !== 'win32' && (stat.mode & 0o111) !== 0
-    const onlyShow = stat.isFile() && (runsWhenOpened(full) || executable)
+    const onlyShow = stat.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
     // A test run opens nothing on the computer; it notes what it would have done.
     if (hiddenWindow) {
       ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
