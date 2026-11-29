@@ -105,7 +105,7 @@ test("the user's status line is the one from the most important settings file", 
   assert.equal(pickClaudeStatusLine([]), null)
 })
 
-test("the relay runs the user's status line, then forwards usage to the app", () => {
+test("the relay runs the user's status line, then forwards every payload to the app", () => {
   const endpoint = 'http://127.0.0.1:5000/usage/abc?session=s-1'
   const files = { script: 'C:\\data\\s 1\\statusline.sh', userScript: "C:\\data\\it's\\user.sh" }
   const r = claudeStatusLineRelay(endpoint, { type: 'command', command: 'echo hi', padding: 2 }, files)!
@@ -113,7 +113,8 @@ test("the relay runs the user's status line, then forwards usage to the app", ()
   assert.equal(r.statusLine.padding, 2)
   assert.equal(r.userScript, 'echo hi\n')
   assert.match(r.script, /bash 'C:\/data\/it'\\''s\/user\.sh'/)
-  assert.match(r.script, /rate_limits/)
+  // Every payload goes: the session's model, effort and context are in each one, usage or not.
+  assert.ok(!r.script.includes('rate_limits'))
   assert.ok(r.script.indexOf('user.sh') < r.script.indexOf('curl'))
   assert.ok(r.script.includes(`'${endpoint}'`))
   const bare = claudeStatusLineRelay(endpoint, null, files)!

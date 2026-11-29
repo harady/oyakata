@@ -255,8 +255,9 @@ export interface StatusLineRelay {
 
 /**
  * A status line for Oyakata's Claude Code sessions: it runs the user's own
- * status line on the payload, then forwards the payload to the app when it
- * carries usage. With no status line of the user's, it prints nothing, as
+ * status line on the payload, then forwards the payload to the app, which
+ * reads the plan's usage and the session's model, effort, fast mode and
+ * context from it. With no status line of the user's, it prints nothing, as
  * Claude Code shows none.
  */
 export function claudeStatusLineRelay(
@@ -271,9 +272,7 @@ export function claudeStatusLineRelay(
   }
   // After the user's line is printed. The app answers at once, and the timeouts keep a stuck app from holding the line up.
   lines.push(
-    'case "$payload" in',
-    `  *'"rate_limits"'*) printf '%s' "$payload" | curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' >/dev/null 2>&1 ;;`,
-    'esac',
+    `printf '%s' "$payload" | curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' >/dev/null 2>&1`,
     'exit 0',
     '',
   )

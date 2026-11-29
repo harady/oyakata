@@ -15,6 +15,7 @@ import {
   closeOtherTabs,
   closeTab,
   closeTabsBeside,
+  followAgentChange,
   cycleTab,
   moveTab,
   paneHolding,
@@ -78,11 +79,12 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, SHOW_TERMINAL_EVENT } from './agents'
 import { NewSessionPage } from './newSession'
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, ShortcutSheet } from './palettes'
+import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
@@ -143,6 +145,15 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const [showSettings, setShowSettings] = useState(false)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
+  // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
+  const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  useEffect(() => {
+    const onMenu = (e: Event) => setLinkMenu((e as CustomEvent<{ link: terminals.TerminalLink; x: number; y: number }>).detail)
+    window.addEventListener(terminals.LINK_MENU_EVENT, onMenu)
+    return () => window.removeEventListener(terminals.LINK_MENU_EVENT, onMenu)
+  }, [])
+  const closeLinkMenu = useCallback(() => setLinkMenu(null), [])
   // What each keyboard shortcut does now; filled in below once the state is loaded.
   const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
   useAppShortcuts(shortcutActions)
@@ -180,6 +191,27 @@ export function App() {
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
+  }, [update])
+  // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
+  // session's launch option: the chips show it, and a restart starts the agent the same way.
+  useEffect(
+    () =>
+      terminals.onInfo((id, info, before) => {
+        if (!info) return
+        const session = stateRef.current?.sessions.find((s) => s.id === id)
+        const next = session ? followAgentChange(session.launch, before, info) : null
+        if (next) update((s) => setLaunchOptions(s, id, next))
+      }),
+    [update],
+  )
+  // A chip's command answers in the agent's terminal (Claude Code's /context): show it there.
+  useEffect(() => {
+    const onShow = (e: Event) => {
+      const id = (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId
+      if (id) update((s) => setSessionView(s, id, 'terminal'))
+    }
+    window.addEventListener(SHOW_TERMINAL_EVENT, onShow)
+    return () => window.removeEventListener(SHOW_TERMINAL_EVENT, onShow)
   }, [update])
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
@@ -353,6 +385,8 @@ export function App() {
       // The stored conversation is kept, so the restart resumes it with the new options.
       if (restart) terminals.restart(setLaunchOptions(state, session.id, launch).sessions.find((s) => s.id === session.id)!)
     },
+    search,
+    onCloseSearch: () => setSearch(null),
     onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
     onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
@@ -404,6 +438,10 @@ export function App() {
         focusView(shownSession.id)
       }
     },
+    findInTerminal:
+      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor))
+        ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
+        : undefined,
     modelMenu: openChip('model'),
     effortMenu: openChip('effort'),
     permissionMenu: openChip('permission'),
@@ -451,6 +489,7 @@ export function App() {
       </div>
       <UsageBar state={state} update={update} />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
+      {linkMenu && <TerminalLinkMenu {...linkMenu} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
         <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
       )}
@@ -484,6 +523,9 @@ type PaneProps = {
   onSetView: (session: Session, view: SessionView) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
+  /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
+  search: { sessionId: string; n: number } | null
+  onCloseSearch: () => void
   onCloseOtherTabs: (paneId: string, sessionId: string) => void
   onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => void
   /** Whether a pane can be closed (it is not the only one). */
@@ -516,6 +558,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
+        searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
+        onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
         onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
         canClosePane={props.canClosePane}
@@ -1224,6 +1268,9 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
+  /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
+  searchRequest: number
+  onCloseSearch: () => void
   onCloseOtherTabs: (sessionId: string) => void
   onCloseTabsBeside: (sessionId: string, side: 'left' | 'right') => void
   canClosePane: boolean
@@ -1252,18 +1299,24 @@ function Pane(props: {
   // The New session page: nothing runs until it is started.
   const isDraft = session?.draft === true
 
-  // Move the session's terminal into this pane while it is shown.
+  // Move the session's terminal into this pane while it is shown. Only another session moves it:
+  // moving it takes the keyboard from it, and the session changes often while it runs (its last
+  // activity, its options following the agent).
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const shownId = session && !session.draft ? session.id : null
   useEffect(() => {
     const el = bodyRef.current
-    if (!session || session.draft || !el) return
-    terminals.attach(session, el)
-    const ro = new ResizeObserver(() => terminals.fitSession(session.id))
+    const shown = sessionRef.current
+    if (!shownId || !shown || !el) return
+    terminals.attach(shown, el)
+    const ro = new ResizeObserver(() => terminals.fitSession(shownId))
     ro.observe(el)
     return () => {
       ro.disconnect()
-      terminals.detach(session.id)
+      terminals.detach(shownId)
     }
-  }, [session])
+  }, [shownId])
 
   useEffect(() => {
     if (!props.drag) {
@@ -1460,6 +1513,10 @@ function Pane(props: {
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
               onStart={(message, view, attachments) => props.draft.onDraftStart(session, message, view, attachments)}
             />
+          )}
+          {/* Placed before the terminal, so it sits over its top right corner. */}
+          {!isDraft && !chat && props.searchRequest > 0 && (
+            <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}

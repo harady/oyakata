@@ -75,6 +75,8 @@ export interface AgentHookEvent {
   notificationType?: string
   /** Claude Code `SessionEnd` events carry a reason such as `clear` or `exit`. */
   reason?: string
+  /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
+  permissionMode?: string
 }
 
 /** Pure transition function. Unknown events leave the status unchanged. */
