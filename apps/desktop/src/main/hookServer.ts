@@ -82,9 +82,12 @@ export async function startHookServer(
         if (payload) onStatusLine?.(payload, sessionId)
         return
       }
+      // Claude Code's hooks name the event in the URL; Codex's relay only in the payload.
+      const named = payload && typeof payload === 'object' ? (payload as { hook_event_name?: unknown }).hook_event_name : undefined
+      const eventName = url.searchParams.get('event') ?? (typeof named === 'string' ? named : null)
       const held =
         !tooBig &&
-        url.searchParams.get('event') === 'PermissionRequest' &&
+        eventName === 'PermissionRequest' &&
         !!holdPermission?.(
           sessionId,
           payload,

@@ -6,6 +6,12 @@
 // released with no decision when the session moves on (the user answered in
 // the terminal), when it stops, or after HOLD_MS, so Claude Code never waits
 // on the app.
+//
+// Codex answers the same way, but shows its own prompt only after the hook
+// has answered (`waitsForChat`). Such a question is held only while the
+// window says the session is shown as a chat (`setChatsShown`), and let go
+// (no decision) as soon as it is not, so the prompt then appears in the
+// terminal. A minimized window still counts as showing it.
 
 import { randomBytes } from 'node:crypto'
 import { parsePermissionRequest, permissionReply, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
@@ -26,6 +32,19 @@ export function onApprovals(handlers: NonNullable<typeof notify>): void {
   notify = handlers
 }
 
+/** Sessions the window shows as a chat now. */
+let chatsShown = new Set<string>()
+
+/**
+ * The window's list of sessions shown as a chat. Questions that only a chat
+ * shows (`waitsForChat`) are let go for the sessions no longer in it; an
+ * empty list (the window went away or reloaded) lets them all go.
+ */
+export function setChatsShown(sessionIds: readonly string[]): void {
+  chatsShown = new Set(sessionIds)
+  for (const [id, p] of pending) if (p.request.waitsForChat && !chatsShown.has(p.request.sessionId)) finish(id, null)
+}
+
 function finish(id: string, answer: ApprovalAnswer | null): boolean {
   const p = pending.get(id)
   if (!p) return false
@@ -40,10 +59,19 @@ function finish(id: string, answer: ApprovalAnswer | null): boolean {
  * Takes a permission request from the hook server. Returns false when it is
  * not one the chat can show; the server then answers at once with no decision.
  */
-export function holdApproval(sessionId: string, body: unknown, reply: (body: string) => void, gone: (cb: () => void) => void): boolean {
+export function holdApproval(
+  sessionId: string,
+  body: unknown,
+  reply: (body: string) => void,
+  gone: (cb: () => void) => void,
+  options: { waitsForChat?: boolean } = {},
+): boolean {
   if (!sessionId || !notify) return false
-  const request = parsePermissionRequest(randomBytes(8).toString('hex'), sessionId, body)
-  if (!request) return false
+  const parsed = parsePermissionRequest(randomBytes(8).toString('hex'), sessionId, body)
+  if (!parsed) return false
+  // Held only where a chat shows it; otherwise the agent's own prompt must appear in its terminal.
+  if (options.waitsForChat && (parsed.answerInTerminal || !chatsShown.has(sessionId))) return false
+  const request: ApprovalRequest = options.waitsForChat ? { ...parsed, waitsForChat: true } : parsed
   // A session asks one thing at a time; an older question is settled by now.
   releaseSession(sessionId)
   const timer = setTimeout(() => finish(request.id, null), HOLD_MS)
@@ -89,4 +117,6 @@ export const SETTLING_EVENTS = new Set([
   'Stop',
   'StopFailure',
   'SessionEnd',
+  // Codex: the turn was stopped (Esc, which also declines its approval prompt).
+  'Interrupt',
 ])

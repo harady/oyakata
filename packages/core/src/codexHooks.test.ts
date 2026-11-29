@@ -2,10 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
+  CODEX_PERMISSION_TIMEOUT_SEC,
   CODEX_STATUS_HOOKS,
   codexHookArgs,
   codexHookIdentity,
   codexHookRelay,
+  codexPermissionRelay,
   nextStatus,
   parseClaudeHookPayload,
   type SessionStatus,
@@ -39,6 +41,26 @@ test('hook args add one hook per event and trust each of them', () => {
   const stopHash = sha256Hex(codexHookIdentity('stop', 'C:\\data\\session-hooks\\s_1\\codex-hook.cmd'))
   assert.ok(state.includes(`'C:\\<session-flags>\\config.toml:stop:0:0'={trusted_hash='sha256:${stopHash}'}`))
   assert.ok(codexHookArgs('/home/u/.config/Oyakata/session-hooks/s_1/codex-hook.sh', 'linux', sha256Hex)?.at(-1)?.includes("'/<session-flags>/config.toml:interrupt:0:0'"))
+})
+
+test('PermissionRequest can go to a relay that waits for the chat, trusted with its own timeout', () => {
+  const relay = 'C:\\data\\session-hooks\\s_1\\codex-hook.cmd'
+  const waiting = 'C:\\data\\session-hooks\\s_1\\codex-permission.cmd'
+  const args = codexHookArgs(relay, 'win32', sha256Hex, waiting)!
+  assert.ok(args.includes(`hooks.PermissionRequest=[{hooks=[{type='command',command='${waiting}',timeout=${CODEX_PERMISSION_TIMEOUT_SEC}}]}]`))
+  assert.ok(args.includes(`hooks.Stop=[{hooks=[{type='command',command='${relay}',timeout=3}]}]`))
+  const hash = sha256Hex(codexHookIdentity('permission_request', waiting, CODEX_PERMISSION_TIMEOUT_SEC))
+  assert.ok(args.at(-1)!.includes(`'C:\\<session-flags>\\config.toml:permission_request:0:0'={trusted_hash='sha256:${hash}'}`))
+  assert.equal(codexHookArgs(relay, 'win32', sha256Hex, 'C:\\a b\\x.cmd'), null)
+})
+
+test('the permission relay hands the answer to Codex and waits for it', () => {
+  const win = codexPermissionRelay(ENDPOINT, 'win32')!
+  assert.equal(win.fileName, 'codex-permission.cmd')
+  assert.ok(!win.content.includes('-o NUL'), 'the answer goes to standard output')
+  assert.ok(win.content.includes(`-m ${CODEX_PERMISSION_TIMEOUT_SEC - 10} `))
+  assert.ok(!codexPermissionRelay(ENDPOINT, 'linux')!.content.includes('/dev/null'))
+  assert.equal(codexPermissionRelay('http://example.com/hook', 'win32'), null)
 })
 
 test('paths that would need quoting are refused', () => {

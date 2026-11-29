@@ -50,23 +50,60 @@ const history = [
 writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 
 // The stand-in agent. Bracketed paste on, as the Codex terminal app has it.
+// Asked to "run the build", it asks for approval as Codex 0.172 does: it
+// sends the PermissionRequest hook through the relay the app gave it (in its
+// -c arguments) and waits for the hook's answer. Allowed or denied, it goes on;
+// with no decision, it draws its own prompt and waits for a key.
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync, readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 const file = process.env.OYAKATA_E2E_ROLLOUT
 // The app's hook relay, from the -c options it starts Codex with; its address is in the script.
 const relay = process.argv.slice(2).map((a) => /command='([^']+)'/.exec(a)?.[1]).find(Boolean)
 const endpoint = relay ? /(http:\\/\\/127\\.0\\.0\\.1:[^"' ]+)/.exec(readFileSync(relay, 'utf8'))?.[1] : undefined
 const hook = (name) =>
   endpoint && fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: '${ID}' }) }).catch(() => {})
-process.stdout.write('\\x1b[?2004h' + 'stand-in codex ready\\r\\n')
+// The relay that waits for the chat's answer to a permission request.
+const permissionArg = process.argv.find((a) => a.startsWith('hooks.PermissionRequest='))
+const permissionRelay = permissionArg && /command='([^']+)'/.exec(permissionArg)?.[1]
+process.stdout.write('\\x1b[?2004h' + 'stand-in codex ready' + (permissionRelay ? ' with hooks' : '') + '\\r\\n')
 let n = 0
 let buf = ''
+let asking = false
 const line = (payload) => JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload })
+const ask = () => {
+  const body = JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'x', tool_name: 'Bash', tool_input: { command: 'pnpm build', description: 'The build writes to dist.' } })
+  process.stdout.write('Running hook\\r\\n')
+  const child = spawn(process.platform === 'win32' ? 'cmd.exe' : permissionRelay, process.platform === 'win32' ? ['/c', permissionRelay] : [])
+  let out = ''
+  child.stdout.on('data', (d) => (out += d))
+  child.on('close', () => {
+    let decision = ''
+    try {
+      decision = JSON.parse(out).hookSpecificOutput?.decision?.behavior ?? ''
+    } catch {}
+    if (decision) return process.stdout.write('approval: ' + decision + ' by hook\\r\\n')
+    asking = true
+    process.stdout.write(
+      'Would you like to run the following command?\\r\\n $ pnpm build\\r\\n' +
+        '\\u203a 1. Yes, proceed (y)\\r\\n' +
+        "  2. Yes, and don't ask again for commands that start with \`pnpm build\` (p)\\r\\n" +
+        '  3. No, and tell Codex what to do differently (esc)\\r\\n\\r\\nPress enter to confirm or esc to cancel\\r\\n',
+    )
+  })
+  child.stdin.end(body)
+}
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
+  if (asking) {
+    asking = false
+    const answer = d === 'y' ? 'proceed' : d === 'p' ? 'always' : d === '\\x1b' ? 'declined' : 'key ' + JSON.stringify(d)
+    process.stdout.write('approval: ' + answer + '\\r\\n')
+    return
+  }
   buf += d
   let i
   while ((i = buf.search(/[\\r\\n]/)) >= 0) {
@@ -74,6 +111,10 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    if (text === 'run the build') {
+      ask()
+      continue
+    }
     n++
     // 'model <id>' is a whole turn as Codex records it: the turn's settings, its tokens, and the hooks around it.
     if (text.startsWith('model ')) {
@@ -146,6 +187,18 @@ const showAs = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in codex ready'), null, { timeout: 30_000 })
+  // Right after start, with no chat ever shown: an approval is not held, and Codex shows its own prompt.
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.type('run the build')
+  await page.keyboard.press('Enter')
+  const atOnce = await page
+    .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Press enter to confirm'), null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  check('with no chat shown since start, Codex’s own prompt appears in the terminal at once', atOnce)
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Escape')
+  const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
+  check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
   check('a Codex tab offers Chat, Terminal and Rename on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Rename…,Close tab')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
@@ -201,6 +254,58 @@ try {
   check('a model changed in Codex moves its chip', followed, await page.locator('.model-chip').innerText())
   await page.waitForTimeout(800)
   check('and becomes the session’s launch option', saved().model === 'gpt-test-2', JSON.stringify(saved()))
+
+  // An approval: Codex waits for the hook's answer, and the chat gives it, as for Claude Code.
+  check('the stand-in got the hook relay', await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('ready with hooks')))
+  await showAs('Chat')
+  const card = chat.getByRole('alertdialog')
+  const askFor = async () => {
+    await box.fill('run the build')
+    await box.press('Enter')
+    return card.getByRole('button', { name: 'Yes', exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  }
+  const terminalText = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+  const terminalShows = (text) =>
+    page
+      .waitForFunction((t) => document.querySelector('.pane .xterm-rows')?.textContent.includes(t), text, { timeout: 5_000 })
+      .then(() => true, () => false)
+  // The terminal is drawn only while it is shown, so it is shown to read what the stand-in got.
+  const terminalHas = async (text) => {
+    await showAs('Terminal')
+    const seen = await terminalShows(text)
+    await showAs('Chat')
+    return seen
+  }
+  check('a Codex approval shows as a card in the chat', await askFor())
+  check('the card shows the command', (await card.locator('.approval-detail').innerText()).includes('pnpm build'))
+  await shot('codex-chat-3-approval.png')
+  await card.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('the card closes once answered', await card.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  check('Yes reaches Codex as the hook’s answer', await terminalHas('approval: allow by hook'))
+  await askFor()
+  await card.getByRole('button', { name: 'No', exact: true }).click()
+  check('No reaches Codex as a denial', await terminalHas('approval: deny by hook'))
+
+  // Shown as a terminal, nothing would show while the chat held the question: it is let go, and Codex draws its prompt.
+  // Codex's prompts drawn so far (one was drawn at the start), to wait for the next one.
+  const prompts = () => page.evaluate(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/Press enter to confirm/g) ?? []).length)
+  const nextPrompt = (count) =>
+    page
+      .waitForFunction((n) => (document.querySelector('.pane .xterm-rows')?.textContent.match(/Press enter to confirm/g) ?? []).length > n, count, { timeout: 5_000 })
+      .then(() => true, () => false)
+  await askFor()
+  await card.getByRole('button', { name: 'Show terminal' }).click()
+  await page.locator('.pane .xterm-rows').waitFor()
+  check('Show terminal lets the question go, and Codex shows its own prompt', await nextPrompt(1), (await terminalText()).slice(-200))
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('y')
+  check('the prompt is answered in the terminal as usual', await terminalShows('approval: proceed'))
+  const drawn = await prompts()
+  await page.keyboard.type('run the build')
+  await page.keyboard.press('Enter')
+  check('asked while shown as a terminal, Codex’s own prompt appears there', await nextPrompt(drawn), (await terminalText()).slice(-200))
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Escape')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

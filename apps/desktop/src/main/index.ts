@@ -11,6 +11,7 @@ import {
   pickClaudeStatusLine,
   codexHookArgs,
   codexHookRelay,
+  codexPermissionRelay,
   GROK_HOOK_FILE,
   grokEndpoint,
   grokEndpointFileName,
@@ -47,7 +48,7 @@ import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -270,12 +271,18 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)
+    const permission = codexPermissionRelay(endpoint, process.platform)
     const file = relay ? join(dir, relay.fileName) : null
-    const args = file ? codexHookArgs(file, process.platform, sha256Hex) : null
-    if (!relay || !file || !args) return fallback
+    const permissionFile = permission ? join(dir, permission.fileName) : null
+    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile) : null
+    if (!relay || !permission || !file || !permissionFile || !args) return fallback
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, relay.content, 'utf8')
-    if (process.platform !== 'win32') chmodSync(file, 0o755)
+    writeFileSync(permissionFile, permission.content, 'utf8')
+    if (process.platform !== 'win32') {
+      chmodSync(file, 0o755)
+      chmodSync(permissionFile, 0o755)
+    }
     codexSessions.add(req.sessionId)
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
     return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
@@ -559,6 +566,9 @@ function registerIpc(): void {
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
+  ipcMain.on('approval:chats', (_e, ids: unknown) => {
+    if (Array.isArray(ids) && ids.every((s) => typeof s === 'string')) setChatsShown(ids)
+  })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => ptys.get(sessionId)?.write(data))
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
     try {
@@ -677,7 +687,12 @@ function createWindow(): void {
   // would otherwise open in the window in place of the app.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
   // A crashed page cannot report that its agents stopped working; it sends a fresh list when it loads again.
-  mainWindow.webContents.on('render-process-gone', () => setWorkingForKeepAwake([]))
+  mainWindow.webContents.on('render-process-gone', () => {
+    setWorkingForKeepAwake([])
+    setChatsShown([])
+  })
+  // A reload shows no chat until the page says so again.
+  mainWindow.webContents.on('did-start-loading', () => setChatsShown([]))
 
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -710,6 +725,8 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null
+    // No window shows a chat any more: Codex's prompts go back to its terminal.
+    setChatsShown([])
   })
 }
 
@@ -731,7 +748,12 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
-    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), onStatusLine, (payload) =>
+    }, (sessionId, body, reply, gone) => {
+      // Codex shows its own prompt only once the hook has answered, so it is held only while
+      // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
+      if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
+      return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
+    }, onStatusLine, (payload) =>
       handleCli(payload, (id) => ptys.has(id), (id, sessionId, request) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false
         send('cli:request', id, sessionId, request)
