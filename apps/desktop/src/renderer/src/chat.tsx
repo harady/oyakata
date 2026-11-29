@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -330,18 +330,136 @@ function LineCounts(props: { added: number; removed: number }) {
   )
 }
 
-/** Changed lines, marked as added (+), removed (−) or kept. */
+// How diffs are shown, the same for every diff and kept for this viewer: line numbers and wrapping.
+interface DiffPrefs {
+  numbers: boolean
+  wrap: boolean
+}
+const DIFF_PREFS_KEY = 'oyakata.diffView'
+let diffPrefs: DiffPrefs = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DIFF_PREFS_KEY) ?? '{}') as Partial<DiffPrefs>
+    return { numbers: saved.numbers !== false, wrap: saved.wrap !== false }
+  } catch {
+    return { numbers: true, wrap: true }
+  }
+})()
+const diffPrefListeners = new Set<() => void>()
+function setDiffPrefs(next: DiffPrefs): void {
+  diffPrefs = next
+  try {
+    localStorage.setItem(DIFF_PREFS_KEY, JSON.stringify(next))
+  } catch {
+    // Kept for this window only.
+  }
+  for (const l of diffPrefListeners) l()
+}
+function useDiffPrefs(): DiffPrefs {
+  return useSyncExternalStore(
+    (l) => {
+      diffPrefListeners.add(l)
+      return () => diffPrefListeners.delete(l)
+    },
+    () => diffPrefs,
+  )
+}
+
+/** Where each change (a run of added and removed lines) starts, and the line after it ends. */
+function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[] {
+  const runs: { start: number; end: number }[] = []
+  lines.forEach((l, i) => {
+    const changed = l.kind === 'add' || l.kind === 'del'
+    const last = runs[runs.length - 1]
+    if (changed && last && last.end === i) last.end = i + 1
+    else if (changed) runs.push({ start: i, end: i + 1 })
+  })
+  return runs
+}
+
+/**
+ * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
+ * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
+ * and turns line numbers and wrapping on and off.
+ */
 function DiffView(props: { lines: readonly DiffLine[] }) {
+  const prefs = useDiffPrefs()
+  const ref = useRef<HTMLPreElement>(null)
+  const [chosen, setAt] = useState(-1)
+  const runs = changeRuns(props.lines)
+  // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
+  const at = chosen < runs.length ? chosen : -1
+  const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
+  const numbers = known && prefs.numbers
   if (!props.lines.length) return null
+  const go = (step: 1 | -1) => {
+    if (!runs.length) return
+    const next = at < 0 ? (step > 0 ? 0 : runs.length - 1) : (at + step + runs.length) % runs.length
+    setAt(next)
+    const pre = ref.current
+    const line = pre?.children[runs[next]!.start] as HTMLElement | undefined
+    // The diff is the lines' offset parent (position: relative), so offsetTop is from its top.
+    if (pre && line) pre.scrollTop = line.offsetTop - 6
+  }
+  const current = at >= 0 ? runs[at] : undefined
   return (
-    <pre className="diff">
-      {props.lines.map((l, i) => (
-        <span key={i} className={`diff-line ${l.kind}`}>
-          {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
-          {'\n'}
-        </span>
-      ))}
-    </pre>
+    <div className="diff-box">
+      <div className="diff-tools" role="toolbar" aria-label={t('Diff')}>
+        {runs.length > 0 && (
+          <span className="diff-count" aria-live="polite">
+            {at >= 0 ? t('{n} of {total}', { n: at + 1, total: runs.length }) : t(runs.length === 1 ? '1 change' : '{n} changes', { n: runs.length })}
+          </span>
+        )}
+        <button className="mini" disabled={runs.length === 0} title={t('Previous change (Shift+F7)')} aria-label={t('Previous change')} onClick={() => go(-1)}>
+          ↑
+        </button>
+        <button className="mini" disabled={runs.length === 0} title={t('Next change (F7)')} aria-label={t('Next change')} onClick={() => go(1)}>
+          ↓
+        </button>
+        <button
+          className="mini"
+          aria-pressed={numbers}
+          disabled={!known}
+          aria-label={t('Line numbers')}
+          title={known ? t('Line numbers') : t('Line numbers are not known for this change')}
+          onClick={() => setDiffPrefs({ ...prefs, numbers: !prefs.numbers })}
+        >
+          #
+        </button>
+        <button className="mini" aria-pressed={prefs.wrap} title={t('Wrap long lines')} aria-label={t('Wrap long lines')} onClick={() => setDiffPrefs({ ...prefs, wrap: !prefs.wrap })}>
+          ↩
+        </button>
+      </div>
+      <pre
+        ref={ref}
+        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''}`}
+        tabIndex={0}
+        aria-label={t('Changes')}
+        onKeyDown={(e) => {
+          if (e.key !== 'F7') return
+          e.preventDefault()
+          go(e.shiftKey ? -1 : 1)
+        }}
+      >
+        {props.lines.map((l, i) =>
+          l.kind === 'gap' ? (
+            <span key={i} className="diff-line gap">
+              {'⋯\n'}
+            </span>
+          ) : (
+            <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {numbers && (
+                <>
+                  <span className="diff-no">{l.oldNo ?? ''}</span>
+                  <span className="diff-no">{l.newNo ?? ''}</span>
+                </>
+              )}
+              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
+              {'\n'}
+            </span>
+          ),
+        )}
+      </pre>
+    </div>
   )
 }
 
