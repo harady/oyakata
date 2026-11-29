@@ -1,11 +1,12 @@
 {
-  "version": "0.0.37",
+  "version": "0.0.38",
   "measuredAt": "2026-11-29",
   "numbers": {
-    "startMs": 781,
-    "memoryMb": 428,
-    "idleCpu": 0.04,
-    "openLongMs": 174,
-    "keyMs": 5
+    "startMs": 875,
+    "memoryMb": 499,
+    "idleCpu": 0.02,
+    "openLongMs": 163,
+    "keyMs": 6,
+    "resizeFrameMs": 17
   }
 }
