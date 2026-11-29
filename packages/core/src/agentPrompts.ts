@@ -110,35 +110,28 @@ export function screenChoices(lines: readonly string[]): { number: number; label
   return out
 }
 
-/** The pointer a selector draws beside its current option: Claude Code's ❯, Codex's ›. */
-const POINTED = /^\s*[❯›]\s*(?:(\d+)\.\s+)?\S/
-const NUMBERED = /^\s*(\d+)\.\s+\S/
-/** The hint a selector shows under its options. */
-const SELECTOR_HINT = /enter to (?:select|confirm|continue)|esc to (?:cancel|exit|go back|close)|↑\/?↓|to navigate/i
+/** A line of Claude Code's input box: the rule drawn above and below the prompt. */
+const INPUT_RULE = /^\s*─{8,}\s*$/
+/**
+ * The hint a selector shows on its last lines, its keys parted by "·": Claude Code's
+ * "Enter to select · Esc to close", Codex's "enter continue · esc back". Only keys that
+ * answer or leave a selector count: "esc to interrupt" is a turn being worked on.
+ */
+const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back|exit|select|confirm|save|continue)\b/i
 
 /**
  * Whether the agent is waiting for the user to pick from a selector of its own in the
- * terminal (a command's menu such as /model or /chrome, a dialog): something the chat
- * cannot show, and that would take in a message sent meanwhile. Read from the last lines
- * of the screen: the pointer beside an option, with a neighbouring numbered option or a
- * selector's hint (Enter to confirm, Esc to cancel) under it. A numbered list in the
- * agent's answer has no pointer, and the prompt the user types into has no options.
+ * terminal (a command's menu such as /model or /chrome, a dialog such as trusting a
+ * folder): something the chat cannot show, and that would take in a message sent meanwhile.
+ * Read off the bottom of the screen: a selector's hint on its last lines, and no input box
+ * there, since the agent draws its input box only while no selector is open. A message the
+ * user sent (Claude Code draws it as "❯ text") or an answer that mentions such keys sits
+ * above the input box, so neither counts.
  */
 export function selectorOpen(lines: readonly string[]): boolean {
-  const tail = lines.filter((l) => l.trim()).slice(-16)
-  const at = tail.findLastIndex((l) => POINTED.test(l))
-  if (at < 0) return false
-  const pointed = POINTED.exec(tail[at]!)?.[1]
-  const numberAt = (i: number) => {
-    const line = tail[i]
-    const m = line === undefined ? null : (NUMBERED.exec(line) ?? POINTED.exec(line))
-    return m?.[1] ? Number(m[1]) : null
-  }
-  if (pointed) {
-    const n = Number(pointed)
-    if (numberAt(at - 1) === n - 1 || numberAt(at + 1) === n + 1) return true
-  }
-  return tail.slice(at + 1).some((l) => SELECTOR_HINT.test(l))
+  const bottom = lines.filter((l) => l.trim()).slice(-8)
+  if (bottom.some((l) => INPUT_RULE.test(l))) return false
+  return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
 
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */

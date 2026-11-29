@@ -53,18 +53,74 @@ test('the choices a selector shows are read off the screen, in order from 1', ()
   assert.equal(isFeedbackChoice('Yes, manually approve edits'), false)
 })
 
-test('a selector the agent opened in the terminal is told apart from its answers and the prompt', () => {
-  // A command's menu: the pointer beside a numbered option, and the next option under it.
-  assert.equal(selectorOpen([' Select model', '', ' ❯ 1. Default (recommended)  ✔', '   2. Opus', '   3. Sonnet', '', ' Enter to confirm · Esc to exit']), true)
-  // Pointed at a later option.
-  assert.equal(selectorOpen(['   1. Reconnect', ' ❯ 2. Manage permissions']), true)
-  // Options without numbers, with the selector's hint under them.
-  assert.equal(selectorOpen([' Claude in Chrome', ' ❯ Reconnect the extension', '   Manage permissions', '', ' ↑/↓ to navigate · Enter to select · Esc to cancel']), true)
-  // Codex draws a › pointer.
-  assert.equal(selectorOpen(['› 1. Approve', '  2. Deny']), true)
-  // An answer with a numbered list, then the prompt the user types into: no selector.
-  assert.equal(selectorOpen(['● Steps:', '  1. Read the file', '  2. Fix it', '', '─────────', '❯ ', '─────────', '  ? for shortcuts']), false)
-  // The prompt with "1. something" typed into it has no neighbouring option.
-  assert.equal(selectorOpen(['─────────', '❯ 1. fix the build', '─────────']), false)
+// Screens as Claude Code 2.1 and Codex draw them, read off a terminal and trimmed (private
+// settings and rules replaced with neutral ones).
+const rule = '─'.repeat(60)
+const inputBox = (prompt = '❯ ') => [rule, prompt, rule, '  [Opus 5.5]', '  ⏵⏵ accept edits on (shift+tab to cycle)']
+const SCREENS = {
+  idle: ['', ...inputBox('❯ Try "refactor <filepath>"')],
+  model: [
+    '▔'.repeat(60),
+    '  Select model',
+    '  Your pick is the default for new sessions. For other models, use --model.',
+    '',
+    '  ❯ 1.  Default (recommended) ✔  Opus 5.5 · Best for everyday, complex tasks',
+    '    2.  Opus 5.5                 For complex work and everyday tasks',
+    '    3.  Sonnet 5.5               Most efficient for simpler tasks',
+    '    ▸   More models',
+    '',
+    '  ◐ Medium effort (default) ←/→ to adjust',
+    '',
+    '  s to use this session only · Enter to save · Esc to cancel',
+  ],
+  // A long menu: no pointer is drawn (the current line is only colored), and its top has scrolled away.
+  config: ['    Time format                                 auto ›', '    Theme                                       Dark mode ›', '    Editor mode                                 normal', '    ↓ 8 more', '', '  ↓ to navigate · ↑ to switch tabs · Esc to go back'],
+  permissions: [
+    '  Permissions  Recently blocked   Allow   Ask   Deny',
+    '  ╭' + '─'.repeat(56) + '╮',
+    '  │ ⌕ Search…' + ' '.repeat(45) + '│',
+    '  ╰' + '─'.repeat(56) + '╯',
+    '  ❯ Add a new rule…',
+    '    Bash(npm test *)',
+    '    ↓ 3 more',
+    '',
+    '  ↓ to navigate · ←/→ to switch · / to search · Esc to close',
+  ],
+  chrome: [
+    '▔'.repeat(60),
+    '  Claude in Chrome',
+    '',
+    '  Status:      ◯ not enabled in this session',
+    '',
+    '  ❯ Manage permissions',
+    '    Reconnect extension',
+    '    Turn on by default',
+    '',
+    '  Learn more: https://code.claude.com/docs/en/chrome',
+    '',
+    '  ↑/↓ to navigate · Enter to select · Esc to close',
+  ],
+  codexTrust: [
+    '  Trust this folder? Codex can read, edit, and run files here.',
+    '› 1. Trust and continue',
+    '  2. Back to Agent Command Center',
+    '  enter continue · esc back',
+  ],
+}
+
+test('a selector the agent opened in its terminal is found on real screens', () => {
+  for (const name of ['model', 'config', 'permissions', 'chrome', 'codexTrust'] as const) assert.equal(selectorOpen(SCREENS[name]), true, name)
+  assert.equal(selectorOpen(SCREENS.idle), false)
   assert.equal(selectorOpen([]), false)
+})
+
+test('the conversation above the input box never counts as a selector', () => {
+  // Claude Code draws the user's own messages as "❯ text"; the answers can name keys.
+  const conversation = (...lines: string[]) => [...lines, '', ...inputBox()]
+  assert.equal(selectorOpen(conversation('❯ add a close hint', '', '● Done: the dialog now says "Enter to select · Esc to close".')), false)
+  assert.equal(selectorOpen(conversation('❯ make the list keyboard friendly', '', '● Use h/j/k/l to navigate · Enter to select.')), false)
+  assert.equal(selectorOpen(conversation('❯ 1. Fix the build', '  2. Run the tests', '', '● Both done.')), false)
+  // While the agent works, its input box stays, and "esc to interrupt" is not a selector's key.
+  assert.equal(selectorOpen(['✻ Working… (12s · esc to interrupt)', '', ...inputBox()]), false)
+  assert.equal(selectorOpen(['✻ Working… (12s · esc to interrupt)']), false)
 })
