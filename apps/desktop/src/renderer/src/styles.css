@@ -666,3 +666,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .branch-icon { vertical-align: -1px; }
 .options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
+/* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */
+.session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }
+/* Pinned sessions stay at the top of their group; the pin says why. */
+.s-pin { flex-shrink: 0; color: var(--muted); }
+/* Renaming a session in place, as a workbench is renamed. */
+.session-edit { width: 100%; }
+/* Archived sessions, folded at the end of the list. */
+.project.archived .session { opacity: .75; }
+.setting .checks { display: flex; flex-direction: column; gap: 4px; }

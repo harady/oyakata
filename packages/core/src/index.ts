@@ -59,6 +59,12 @@ export interface Session {
   useWorktree?: true
   /** The worktree the session runs in (its folder is `cwd`), made for it when it started. */
   worktree?: SessionWorktree
+  /** Pinned to the top of its group in the sidebar. */
+  pinned?: true
+  /** It finished or asked for the user while they were not looking: bold, and counted on the taskbar. */
+  unread?: true
+  /** Put away: not listed with the others and in no workbench, kept to come back to. */
+  archived?: true
 }
 
 export type SessionView = 'terminal' | 'chat'
@@ -81,6 +87,7 @@ export * from './fileChanges.ts'
 export * from './keyboardShortcuts.ts'
 export * from './jumpPalette.ts'
 export * from './worktrees.ts'
+export * from './sessionFlags.ts'
 export * from './chatQuote.ts'
 export * from './agentInfo.ts'
 export * from './terminalLinks.ts'
@@ -440,10 +447,16 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, ...rest } = x
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, pinned, unread, archived, ...rest } = x
     const out: Session = rest
     const cleanTree = cleanWorktree(worktree)
     if (cleanTree) out.worktree = cleanTree
+    // Flags are kept only as they are written: true.
+    if (archived === true) out.archived = true
+    else {
+      if (pinned === true) out.pinned = true
+      if (unread === true) out.unread = true
+    }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
@@ -453,7 +466,8 @@ export function parseState(raw: unknown): AppState | null {
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     return out
   })
-  const ids = new Set(sessions.map((x) => x.id))
+  // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
+  const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
   const workbenches = (s.workbenches as { id: string; name: string; layout: unknown }[]).map((w) => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
     return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids) }
