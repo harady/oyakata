@@ -61,6 +61,8 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))
   const commands: Partial<Record<VendorId, string>> = {
     codex: ask('codex', codex.check?.installed),
+    // Claude Code is asked only for its plan (its sign-in check's answer); its usage comes from its sessions.
+    claude: ask('claude', claude.check?.installed),
     ...(grok.check?.installed ? { grok: ask('grok', true) } : {}),
     ...(agy.check?.installed ? { antigravity: ask('antigravity', true) } : {}),
   }
@@ -235,7 +237,7 @@ function VendorDetail(props: { usage: VendorUsage; now: number; show: Show }) {
       </div>
       {u.state !== 'ok' && (
         <p className="usage-state">
-          {STATE_WORDS[u.state as Exclude<VendorUsage['state'], 'ok'>]()}. {u.detail ?? STATE_DETAIL[u.state as Exclude<VendorUsage['state'], 'ok'>]()}
+          {t('{state}. {why}', { state: STATE_WORDS[u.state as Exclude<VendorUsage['state'], 'ok'>](), why: u.detail ? t(u.detail) : STATE_DETAIL[u.state as Exclude<VendorUsage['state'], 'ok'>]() })}
         </p>
       )}
       {windows.map((w) => (

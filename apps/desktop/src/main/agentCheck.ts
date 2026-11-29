@@ -60,6 +60,17 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   return check
 }
 
+/** What the vendor's sign-in check printed (`claude auth status`, say), shared with the checks: '' when it did not run. */
+export async function signInAnswer(vendor: VendorId, command: string): Promise<string> {
+  const key = `${vendor}\n${command}`
+  let result = cache.get(key)
+  if (!result) {
+    result = runProbe(vendor, command)
+    cache.set(key, result)
+  }
+  return (await result).output
+}
+
 async function runProbe(vendor: VendorId, command: string): Promise<Probe> {
   if (!command) return { installed: null, signIn: 'unknown', output: '' }
   // A test run checks only stand-ins, never the agent's own CLI (see isTestRun).
