@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.35",
+  "version": "0.0.36",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "dist": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish always",
+    "perf": "node e2e/perf.mjs",
     "e2e": "node e2e/layout.e2e.mjs && node e2e/launch.e2e.mjs && node e2e/settings.e2e.mjs && node e2e/chat.e2e.mjs && node e2e/codex-chat.e2e.mjs && node e2e/handoff.e2e.mjs && node e2e/sidebar.e2e.mjs && node e2e/usage.e2e.mjs && node e2e/cli.e2e.mjs && node e2e/keys.e2e.mjs && node e2e/keep-awake.e2e.mjs && node e2e/terminal.e2e.mjs && node e2e/attention.e2e.mjs && node e2e/hook-token.e2e.mjs && node e2e/worktree.e2e.mjs && node e2e/hooks-cleanup.e2e.mjs && node e2e/missing-folder.e2e.mjs && node e2e/changes.e2e.mjs && node e2e/chat-scroll.e2e.mjs"
   },
   "dependencies": {
