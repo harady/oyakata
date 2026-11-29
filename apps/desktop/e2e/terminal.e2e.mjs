@@ -242,14 +242,8 @@ try {
     check(`${name} is only shown in its folder too`, how?.how === 'shown in its folder' && how.path === file, JSON.stringify(how))
   }
 
-  // A plain shell has no chat to go back to; an agent with one, shown as its terminal, offers it.
-  const backToChat = page.locator('.pane .pane-foot .back-to-chat')
-  await page.locator('.pane .tab', { hasText: 'A shell' }).click()
-  await page.waitForTimeout(300)
-  check('a shell offers no way back to a chat', (await backToChat.count()) === 0)
   // The agent's chips follow what it reports about itself.
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
-  check('Claude Code shown as its terminal offers the way back to its chat, with its keys', await until(page, async () => (await backToChat.count()) === 1 && (await backToChat.getAttribute('title')).includes('Ctrl+Shift+F11')), String(await backToChat.getAttribute('title').catch(() => '')))
   const contextChip = page.locator('.context-chip')
   check('the context in use shows next to the chips', await until(page, async () => (await contextChip.count()) > 0 && (await contextChip.innerText()).trim() === '4%'))
   await contextChip.click()

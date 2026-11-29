@@ -211,8 +211,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file in the folder': 'フォルダのファイルを指定する',
   'Copy message name': '宛名をコピー',
   'Copy branch name': 'ブランチ名をコピー',
-  'Back to chat': 'チャットに戻る',
-  'Show this session as a chat again ({keys})': 'このセッションをチャットの表示に戻します（{keys}）',
   Worktree: '作業ブランチ',
   'New worktree': '新しい作業ブランチ',
   'In {repo} itself': '{repo} そのもので作業します',

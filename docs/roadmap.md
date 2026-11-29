@@ -288,8 +288,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 ## Done (what fills the context, in the chat)
 
 - **See what fills it**, in the context chip's menu, sends Claude Code's `/context` and leaves the session as it is shown: it no longer switches to the terminal on its own. In the chat, the report shows in the conversation: Claude Code writes it there in Markdown, with tables, after what it prints for the terminal, and the chat shows it as a report with its tables, in place of the printed lines (or the printed lines, without the terminal's colors, where no report follows).
-- A session that has a chat, shown as its terminal, always offers **Back to chat** at the left under it (as Ctrl+Shift+F11 does).
-- `e2e/chat.e2e.mjs` checks the report shown in the chat from the chip, the chat staying, and the way back to the chat from the terminal.
+- `e2e/chat.e2e.mjs` checks the report shown in the chat from the chip, and the chat staying.
 
 ## Next, in order
 

@@ -634,12 +634,7 @@ try {
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('menu closed'), null, { timeout: 5_000 })
-  // Shown as its terminal, the way back to the chat is always there, under it.
-  const backToChat = page.locator('.pane .pane-foot .back-to-chat')
-  check('shown as its terminal, it offers the way back to the chat', (await backToChat.count()) === 1 && (await backToChat.innerText()).includes('Back to chat'))
-  await shot('chat-25-back-to-chat.png')
-  await backToChat.click()
-  check('which shows the chat again, and goes', (await chat.waitFor({ timeout: 5_000 }).then(() => true, () => false)) && (await backToChat.count()) === 0)
+  await showAs('Chat')
   check('once it is answered, the note goes', await chat.locator('.composer-note', { hasText: 'Waiting for a choice in the terminal' }).waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').press('Enter')
   check('and the held message can be sent', await chat.getByText('Echo: Is this taken in?').waitFor({ timeout: 10_000 }).then(() => true, () => false))
