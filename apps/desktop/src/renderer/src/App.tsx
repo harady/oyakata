@@ -109,6 +109,7 @@ import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
+import { ChangesChip, ChangesFrame, toggleChanges, useChangesOpen } from './changes'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -725,6 +726,9 @@ export function App() {
       if (!back) return cycle(1)
       paneProps.onActivate(focusedId, back)
       focusView(back)
+    },
+    changes: () => {
+      if (shownSession && !shownSession.draft && shownSession.worktree) toggleChanges(shownSession.id)
     },
     toggleView: () => {
       if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor)) {
@@ -1699,6 +1703,7 @@ function TabMenu(props: {
         )}
         {props.session.worktree?.branch && (
           <>
+            {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(() => toggleChanges(props.session.id))} />}
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
             <hr />
           </>
@@ -1891,8 +1896,13 @@ function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
+  // What its branch has changed, for a session in a worktree (see changes.tsx).
+  const branchFolder = session && !isDraft && !gone && session.worktree ? session.cwd : null
+  const changesShown = useChangesOpen(session?.id ?? '') && branchFolder !== null
+  // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
+  const branchBusy = props.status === 'working' || props.status === 'needs-approval'
   // The branch its folder is on now (an agent may switch it), for the header.
-  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, props.status === 'working' || props.status === 'needs-approval')
+  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -2123,6 +2133,7 @@ function Pane(props: {
                 onClose={closeTabMenu}
               />
             )}
+            {branchFolder && <ChangesChip sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
             {!isDraft && <StatusBadge status={props.status} short />}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
             {props.status === 'exited' && !gone && (
@@ -2174,8 +2185,13 @@ function Pane(props: {
             <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
-          {!isDraft && !gone && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-          {chat && !gone && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
+          {!gone && (!isDraft || chat) && (
+            <div className="pane-main">
+              {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
+              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}
+              {changesShown && branchFolder && <ChangesFrame sessionId={session.id} folder={branchFolder} trigger={branchBusy} />}
+            </div>
+          )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
               <SessionOptionsChips

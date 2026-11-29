@@ -1,0 +1,94 @@
+// What a session's branch has changed, as git reports it: what is not committed yet, and
+// what the branch has committed since it left its base (the remote's default branch). Agents
+// commit as they go, so the changes not committed yet are often none at all.
+
+import { recordedPatch, type RecordedPatch } from './fileChanges.ts'
+
+/** A file changed, with the lines added and removed (none for a binary file). */
+export interface BranchFile {
+  /** Its path in the repository, with `/` between parts. */
+  path: string
+  /** Its path before, when it was moved or renamed. */
+  oldPath?: string
+  added: number
+  removed: number
+  binary?: true
+  /** Its lines could not be counted (too large, or not read). */
+  uncounted?: true
+  /** New and not yet known to git. */
+  untracked?: true
+}
+
+/** The changes of a session's folder, in two groups. */
+export interface BranchChanges {
+  /** Not committed yet: in the folder, staged or not, against the last commit. */
+  uncommitted: BranchFile[]
+  /** Committed on the branch since it left its base; none without a base. */
+  committed: BranchFile[]
+  /** What the committed ones are counted from (as `origin/main`), or null when there is none. */
+  base: string | null
+  /** More new files than are listed. */
+  more?: true
+}
+
+/** Which of the two groups a file's change is in. */
+export type ChangeGroup = 'uncommitted' | 'committed'
+
+/**
+ * The files of `git diff --numstat -z` (with `-M`, so a renamed file is one entry, its two
+ * paths each ending in NUL). A binary file's counts are "-".
+ */
+export function parseNumstat(out: string): BranchFile[] {
+  const parts = out.split('\0')
+  const files: BranchFile[] = []
+  for (let i = 0; i < parts.length; i++) {
+    const m = /^\s*(-|\d+)\t(-|\d+)\t(.*)$/s.exec(parts[i]!)
+    if (!m) continue
+    const binary = m[1] === '-' && m[2] === '-'
+    let path = m[3]!
+    let oldPath: string | undefined
+    // A rename: the path is empty, and the old and new paths follow.
+    if (path === '') {
+      oldPath = parts[++i]
+      path = parts[++i] ?? ''
+      if (!oldPath || !path) continue
+    }
+    files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}) })
+  }
+  return files
+}
+
+/** The lines of a unified diff (`git diff` of one file), with their numbers in the file; null when it has none. */
+export function parseUnifiedDiff(text: string): RecordedPatch | null {
+  const parts: { oldStart: number; newStart: number; lines: string[] }[] = []
+  for (const line of text.split('\n')) {
+    const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+    if (head) {
+      parts.push({ oldStart: Number(head[1]), newStart: Number(head[2]), lines: [] })
+      continue
+    }
+    const part = parts[parts.length - 1]
+    if (part && /^[ +\-\\]/.test(line)) part.lines.push(line)
+  }
+  return recordedPatch(parts)
+}
+
+/** A new file's lines, all added. */
+export function addedFile(text: string): RecordedPatch | null {
+  const lines = text.split('\n')
+  if (lines[lines.length - 1] === '') lines.pop()
+  return recordedPatch([{ oldStart: 0, newStart: 1, lines: lines.map((l) => '+' + l) }])
+}
+
+/** Whether a path from the app's own page names a file inside the folder (no way out of it). */
+export function insidePath(path: string): boolean {
+  if (!path || path.length > 4096 || path.includes('\0')) return false
+  if (/^[\\/]/.test(path) || /^[a-zA-Z]:/.test(path)) return false
+  return !path.split(/[\\/]/).some((p) => p === '..')
+}
+
+/** The lines added and removed over both groups. */
+export function changeTotals(changes: BranchChanges): { added: number; removed: number; files: number } {
+  const all = [...changes.uncommitted, ...changes.committed]
+  return { added: all.reduce((n, f) => n + f.added, 0), removed: all.reduce((n, f) => n + f.removed, 0), files: all.length }
+}
