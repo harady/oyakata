@@ -3,7 +3,9 @@
 // if it stops, takes its terminals with it (they show as ended) and is started again for the
 // next one; and when the app's main process is killed outright, the host and its terminals go
 // too. Left running when the app goes (as tests ask for now), it is found again by the app started
-// again, which takes its terminals up as they run. Drives a build of the app with Playwright.
+// again, which takes its terminals up as they run. It runs on the app's own Node, from a copy of
+// what it needs outside the app's files (in the data folder for a test run). Drives a build of the
+// app with Playwright.
 //
 //   pnpm build && node e2e/host.e2e.mjs
 //
@@ -70,6 +72,19 @@ const until = async (test, ms = 15_000) => {
 }
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
+const ps = (command) => spawnSync('powershell.exe', ['-NoProfile', '-Command', command], { encoding: 'utf8' }).stdout.trim()
+const lower = (s) => s.toLowerCase()
+/** The program a process runs, and the files of the parts it loaded (Windows). */
+const programOf = (pid) => ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ExecutablePath`)
+const loadedBy = (pid) => ps(`(Get-Process -Id ${pid}).Modules | ForEach-Object { $_.FileName }`).split(/\r?\n/).filter(Boolean)
+const shipped = existsSync(join(appDir, 'host-runtime', 'runtime.json'))
+const hostHome = join(userData, 'host')
+// Copies of the host no host uses: an old runtime, an old host's code, one left half made.
+const stale = ['runtime-0.0.1-000000000000', '0123456789abcdef', '0123456789abcdef.part-1234abcd'].map((name) => join(hostHome, name))
+for (const dir of stale) {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'left'), '')
+}
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 let firstHost = null
 let secondHost = null
@@ -98,6 +113,23 @@ try {
   await run(parent)
   check('a session’s shell runs in the host', await waitForText(new RegExp(`PARENT=${firstHost}=END`)), (await terminalText()).slice(-200))
   const shell = Number(/SELF=(\d+)=END/.exec(await terminalText())?.[1] ?? 0)
+
+  // It runs on the app's own Node, unchanged (still signed) with its licence beside it, from its copy
+  // (the installed app's is outside its installation folder), and holds none of the app's files: an
+  // update can replace them.
+  check('the build has the host’s own runtime (pnpm build makes it)', shipped)
+  if (shipped && process.platform === 'win32') {
+    const exe = programOf(firstHost)
+    check('the host runs on its own runtime, from its copy', lower(exe).startsWith(lower(hostHome)) && /[\\/]runtime-[^\\/]+[\\/]oyakata-host\.exe$/i.test(exe), exe)
+    check('Node as it is, still signed', ps(`(Get-AuthenticodeSignature -LiteralPath '${exe}').Status`) === 'Valid', ps(`(Get-AuthenticodeSignature -LiteralPath '${exe}').Status`))
+    check('with its licence beside it', existsSync(join(dirname(exe), 'LICENSE.node.txt')))
+    const loaded = loadedBy(firstHost)
+    const parts = loaded.filter((m) => /\.node$/i.test(m))
+    check('its terminal library is its copy’s', parts.length > 0 && parts.every((m) => lower(m).startsWith(lower(hostHome))), parts.join(' | '))
+    check('and nothing it loaded is the app’s', !loaded.some((m) => lower(m).startsWith(lower(appDir))), loaded.filter((m) => lower(m).startsWith(lower(appDir))).join(' | '))
+    check('restarting to update would leave the sessions running', (await page.evaluate(() => window.oyakata.updateKeepsSessions())) === true)
+  }
+  check('copies of the host no host uses are removed', await until(() => stale.every((dir) => !existsSync(dir))), stale.filter((dir) => existsSync(dir)).join(' | '))
 
   // The host stops: its terminals end, and say so.
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(firstHost), '/F'], { stdio: 'ignore' })
@@ -559,6 +591,122 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     }
     await sleep(800)
     rmSync(renewData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
+// A host of an earlier version, which keeps no statuses: the app keeps those of its terminals
+// itself, for the sessions it takes up there as for those it starts there.
+{
+  const oldData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const oldWork = join(oldData, 'work')
+  const cues = join(oldData, 'cues')
+  for (const dir of [oldWork, cues, join(oldData, 'claude-home')]) mkdirSync(dir)
+  // A stand-in for Claude Code: it posts the app's hooks when a file named after its session says so.
+  const standIn = join(oldData, 'stand-in.mjs')
+  writeFileSync(
+    standIn,
+    `import { existsSync, readFileSync, rmSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+const hook = (name) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in' }) }).catch(() => {})
+}
+const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
+process.stdout.write('stand-in agent ready\\r\\n')
+setInterval(() => {
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  if (what === 'work') void hook('UserPromptSubmit')
+  if (what === 'stop') void hook('Stop')
+}, 150)
+process.stdin.resume()
+`,
+  )
+  writeFileSync(
+    join(oldData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_agent', vendor: 'claude', cwd: oldWork, title: 'Agent', createdAt: 1 }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_agent' } }],
+      activeWorkbenchId: 'wb_main',
+      settings: { commands: { claude: `node '${standIn}'` } },
+    }),
+  )
+  const extra = { OYAKATA_E2E_CUE_DIR: cues.replace(/\\/g, '/'), CLAUDE_CONFIG_DIR: join(oldData, 'claude-home') }
+  const cue = (what) => writeFileSync(join(cues, 's_agent'), what)
+  const rowText = (page) => page.locator('.sidebar .session', { hasText: 'Agent' }).innerText()
+  const ready = (page) => until(async () => /stand-in agent ready/.test(await inPane(page, 0).text()), 20_000)
+  let oldHost = 0
+  const first = await launchKeeping(oldData, { ...extra, OYAKATA_HOST_NO_STATUS: '1' })
+  try {
+    await ready(first.page)
+    oldHost = hostOf(oldData)
+    cue('work')
+    check('with a host that keeps no statuses, the app keeps them itself', await until(async () => (await rowText(first.page)).includes('Working')), await rowText(first.page))
+  } finally {
+    await quitKeeping(first)
+  }
+  const second = await launchKeeping(oldData, extra)
+  try {
+    await ready(second.page)
+    check('the app started again takes up the session on that host', oldHost > 0 && hostOf(oldData) === oldHost, `${hostOf(oldData)} ${oldHost}`)
+    check('its status as the host last heard it', await until(async () => (await rowText(second.page)).includes('Working')), await rowText(second.page))
+    cue('stop')
+    check('and it goes on changing there: the turn ends', await until(async () => (await rowText(second.page)).includes('Done')), await rowText(second.page))
+    cue('work')
+    check('and starts again', await until(async () => (await rowText(second.page)).includes('Working')), await rowText(second.page))
+  } finally {
+    await quitKeeping(second)
+    if (oldHost && alive(oldHost)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(oldHost), '/T', '/F'], { stdio: 'ignore' })
+      else process.kill(oldHost, 'SIGKILL')
+    }
+    await sleep(800)
+    rmSync(oldData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
+// Without the app's own runtime for the host (a system it has none for): the host runs on the
+// app's runtime, from the app's files, and restarting to update ends the sessions, asking first.
+{
+  const plainData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  mkdirSync(join(plainData, 'work'))
+  writeFileSync(
+    join(plainData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_one', vendor: 'shell', cwd: join(plainData, 'work'), title: 'One', createdAt: 1 }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_one' } }],
+      activeWorkbenchId: 'wb_main',
+    }),
+  )
+  const plain = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: plainData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_HOST_RUNTIME: '0' } })
+  let plainHost = 0
+  try {
+    const page = await plain.firstWindow({ timeout: 20_000 })
+    const shell = inPane(page, 0)
+    await until(async () => /\S/.test(await shell.text()), 20_000)
+    plainHost = JSON.parse(readFileSync(join(plainData, 'session-host.json'), 'utf8')).pid
+    if (process.platform === 'win32') check('without its own runtime, the host runs on the app’s', lower(programOf(plainHost)) === lower(electronPath), programOf(plainHost))
+    await page.waitForTimeout(1500)
+    await shell.run(selfLine('PLAIN'))
+    check('and runs its sessions', await until(async () => /PLAIN=\d+=END/.test(await shell.text())), (await shell.text()).slice(-150))
+    check('restarting to update would end them', (await page.evaluate(() => window.oyakata.updateKeepsSessions())) === false)
+    check('and no copy of the host is made', !existsSync(join(plainData, 'host')))
+  } finally {
+    await plain.close()
+    if (plainHost && alive(plainHost)) spawnSync('taskkill', ['/PID', String(plainHost), '/T', '/F'], { stdio: 'ignore' })
+    await sleep(800)
+    rmSync(plainData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 

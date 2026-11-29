@@ -545,8 +545,26 @@ try {
   await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
   const workingRow = chat.locator('.chat-list .chat-working')
   const workingText = async () => (await workingRow.innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
-  check('a working turn shows its time and what it does at the end of the conversation', await soon(async () => /^◐ \d+s · Thinking$/.test(await workingText())), await workingText())
-  check('and counts the seconds', await soon(async () => /^◐ [2-9]s/.test(await workingText()), 6_000), await workingText())
+  const shownShape = () => workingRow.locator('.chat-working-mark').innerText()
+  check('a working turn shows its time and what it does at the end of the conversation', await soon(async () => /^\S \d+s · Thinking$/.test(await workingText())), await workingText())
+  check('and counts the seconds', await soon(async () => /^\S [2-9]s/.test(await workingText()), 6_000), await workingText())
+  // Its mark twinkles: a star that grows and shrinks, a shape at a time.
+  const shapes = new Set()
+  for (let i = 0; i < 12; i++) {
+    shapes.add(await shownShape())
+    await page.waitForTimeout(120)
+  }
+  check('its mark twinkles through the star’s shapes', shapes.size >= 3 && [...shapes].every((c) => c && '·✢✳✶✻✽'.includes(c)), [...shapes].join(''))
+  // Less motion asked for: it stays a whole star.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForTimeout(200)
+  const still = new Set()
+  for (let i = 0; i < 6; i++) {
+    still.add(await shownShape())
+    await page.waitForTimeout(120)
+  }
+  check('with less motion asked for, it stays a whole star', [...still].join('') === '✳', [...still].join(''))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   check('nothing about it sits above the box', (await chat.locator('.composer-note.work').count()) === 0)
   const stopButton = chat.getByRole('button', { name: 'Stop', exact: true })
   check('■ in the box stops the turn while nothing is typed', (await stopButton.innerText()) === '■')
@@ -756,11 +774,11 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, show it in its folder, open it in VS Code, or copy it', pathItems.join(',') === 'Open file,Show in folder,Open in VS Code,Copy path', pathItems.join(','))
+  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy path`, pathItems.join(','))
   await shot('chat-25b-path-menu.png')
-  await pathMenu.locator('.menu-item', { hasText: 'Show in folder' }).click()
+  await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('Show in folder shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
+  check('Reveal shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Open in VS Code' }).click()
   const edited = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
@@ -1029,12 +1047,24 @@ try {
   const editRow = steps.locator('.chat-tool:not(.chat-tool-run)', { hasText: 'e2e-missing.md' })
   check('an edit says how many lines went in and out', (await editRow.locator('.line-counts').innerText()).replace(/\s+/g, ' ') === '+2 −1')
   await shot('chat-17-folded-turn.png')
+  // A tool's file has the same menu as a path in a reply.
+  const fileMenu = page.locator('.link-menu')
+  await editRow.locator('.tool-summary').click({ button: 'right' })
+  check('right-click on a tool’s file offers the path menu', await fileMenu.waitFor({ timeout: 4000 }).then(() => true, () => false))
+  check('and leaves the row as it was', !(await editRow.evaluate((el) => el.open)))
+  await fileMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
+  check('its Copy path copies the file', /e2e-missing\.md$/.test(await app.evaluate(() => globalThis.oyakataTestClipboard)))
   await steps.locator('summary').first().click()
   // The files the turn changed, after its answer: each opens to its changes; Open opens the file.
   const changes = chat.locator('.turn-changes').last()
   const changesHead = (await changes.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
   check('a finished turn says which files it changed', changesHead === 'Changed 1 file +2 −1', changesHead)
   await changes.locator('summary').click()
+  // A changed file too.
+  await changes.getByRole('button', { name: 'docs/e2e-missing.md' }).click({ button: 'right' })
+  await fileMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await fileMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
+  check('right-click on a changed file offers the path menu', /e2e-missing\.md$/.test(await app.evaluate(() => globalThis.oyakataTestClipboard)))
   await changes.getByRole('button', { name: 'docs/e2e-missing.md' }).click()
   // Each line as [old number, new number, text], the numbers as Claude Code recorded them with the edit's result.
   const diffRows = () =>
@@ -1344,7 +1374,7 @@ try {
   await dropOnDraft()
   const shellNote = draft.locator('.composer-note', { hasText: 'Files cannot be attached to a shell.' })
   check('a shell refuses dropped files, and says so', (await shellNote.waitFor({ timeout: 3_000 }).then(() => true, () => false)) && (await draft.locator('.composer-attachments').count()) === 0)
-  await draft.getByRole('radio', { name: /Claude Code/ }).click()
+  await draft.getByRole('radio', { name: /^Claude/ }).click()
   check('and the note goes with another agent', await soon(async () => (await shellNote.count()) === 0))
   await page.locator('.pane', { has: draft }).getByRole('button', { name: 'Cancel' }).click()
 

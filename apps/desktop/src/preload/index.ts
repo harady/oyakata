@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AgentInfo, ApprovalRequest, AskRequest, ChatEntry, ClaudeNames, CliRequest, VendorUsage } from '@oyakata/core'
-import type { AgentEvent, KeepAwakeStatus, OyakataApi, UpdateStatus } from '../shared/api'
+import type { AgentInfo, ApprovalRequest, AskRequest, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
+import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -15,6 +15,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  updateKeepsSessions: () => ipcRenderer.invoke('update:keepsSessions'),
   onQuitAsked: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('app:quit-asked', handler)
@@ -91,6 +92,8 @@ const api: OyakataApi = {
   pendingApprovals: () => ipcRenderer.invoke('approval:pending'),
   answerApproval: (id, answer) => ipcRenderer.invoke('approval:answer', id, answer),
   releaseApprovals: (sessionId) => ipcRenderer.send('approval:release', sessionId),
+  approvalAnswered: (sessionId) => ipcRenderer.send('agent:approval-answered', sessionId),
+  statusHook: (sessionId, event) => ipcRenderer.send('agent:status-hook', sessionId, event),
   setChatsShown: (ids) => ipcRenderer.send('approval:chats', ids),
   onApprovalRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, request: ApprovalRequest) => listener(request)
@@ -120,6 +123,11 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, code: number) => listener(id, code)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
+  },
+  onAgentStatus: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource) => listener(sessionId, status, source)
+    ipcRenderer.on('agent:status', handler)
+    return () => ipcRenderer.removeListener('agent:status', handler)
   },
   onAgentEvent: (listener) => {
     const handler = (_e: IpcRendererEvent, event: AgentEvent) => listener(event)

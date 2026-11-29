@@ -860,7 +860,7 @@ export function App() {
   } satisfies Partial<Record<ShortcutId, () => void>>)
 
   return (
-    <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : ''}`}>
+    <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : window.oyakata.platform === 'darwin' ? 'own-title-bar mac' : ''}`}>
       <TopBar
         state={state}
         update={update}
@@ -1174,7 +1174,7 @@ function Brand() {
         <button
           className="update-ready"
           title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
-          onClick={() => terminals.agreeToStopWork(true) && window.oyakata.restartToUpdate()}
+          onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
         </button>

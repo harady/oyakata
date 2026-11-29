@@ -1,8 +1,11 @@
 // What the sessions run, run by the session host (src/host/index.ts) when it can be started:
 // their terminals for now, else in this process as before.
 //
-// The host is started with Electron's own runtime as plain Node, on a pipe of a random name
-// with a token of its own, and connected to once it says it listens. Each terminal is handed
+// The host runs on the Node runtime the app ships for it, from a copy of its files outside the
+// app's installation folder (see hostFiles.ts), so an update can be installed while it runs on;
+// without that runtime (a development build without it, a system it is not made for), on
+// Electron's own runtime as plain Node, from the app's files. It is started on a pipe of a random
+// name with a token of its own, and connected to once it says it listens. Each terminal is handed
 // out as a `Terminal`, which works the same either way. If the host goes away, every terminal
 // it ran is reported ended (its session shows so, as when its process ends), and the next
 // terminal starts a new host.
@@ -20,12 +23,14 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import * as pty from 'node-pty'
 import type { CliReply } from '@oyakata/core'
-import type { AgentEvent } from '../shared/api'
+import type { AgentEvent, StatusSource } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
-import { hostFingerprint, ptyVersion } from '../shared/hostFingerprint'
+import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
+import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
+import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -50,6 +55,15 @@ export interface Terminal {
   kill(): void
   onData(listener: (data: string) => void): void
   onExit(listener: (e: { exitCode: number }) => void): void
+  /** Its session's status as it changes (see statusTracker.ts), the current one first. */
+  onStatus(listener: (status: TrackedStatus) => void): void
+  /**
+   * What an agent reported for this session that its status may not have had yet: one that came
+   * to the app's own endpoint, or a shared hook the app matched to the session.
+   */
+  statusHook(event: AgentEvent): void
+  /** A permission prompt was answered from the app. */
+  approvalAnswered(): void
 }
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
@@ -84,18 +98,53 @@ class Listeners<T> {
   }
 }
 
-/** A terminal the host runs. */
+/**
+ * A terminal the host runs. Its status is kept by the host, and told here as it changes; for a
+ * host of an earlier version, which keeps none, it is kept here (`local`), from what passes
+ * through: its output, what is written to it, and the hooks' events the host passes on.
+ */
 class HostedTerminal implements Terminal {
   readonly data = new Listeners<string>()
   readonly exit = new Listeners<{ exitCode: number }>()
+  private readonly statuses = new Listeners<TrackedStatus>()
+  private readonly local: StatusTracker | null
   ended = false
   constructor(
     private readonly host: HostConnection,
     readonly id: string,
     readonly pid: number,
-  ) {}
+    private status: TrackedStatus | null,
+    source: StatusSource,
+  ) {
+    this.local = host.keepsStatus ? null : new StatusTracker(source, (s) => this.setStatus(s))
+    this.local?.started()
+  }
+  /** What it printed (or printed lately, when taken up). */
+  received(data: string): void {
+    this.local?.output()
+    this.data.emit(data)
+  }
+  onStatus(listener: (status: TrackedStatus) => void): void {
+    this.statuses.add(listener)
+    if (this.status) listener(this.status)
+  }
+  setStatus(status: TrackedStatus): void {
+    this.status = status
+    this.statuses.emit(status)
+  }
+  statusHook(event: AgentEvent): void {
+    if (this.local) this.local.hook(event)
+    // One naming its session reached the host first, which took it.
+    else if (!this.ended && !event.sessionId) this.host.send({ t: 'status-hook', id: this.id, event })
+  }
+  approvalAnswered(): void {
+    if (this.local) this.local.approvalAnswered()
+    else if (!this.ended) this.host.send({ t: 'approval-answered', id: this.id })
+  }
   write(data: string): void {
-    if (!this.ended) this.host.send({ t: 'write', id: this.id, data })
+    if (this.ended) return
+    this.host.send({ t: 'write', id: this.id, data })
+    this.local?.input(data)
   }
   resize(cols: number, rows: number): void {
     if (!this.ended) this.host.send({ t: 'resize', id: this.id, cols, rows })
@@ -112,6 +161,10 @@ class HostedTerminal implements Terminal {
   end(exitCode: number): void {
     if (this.ended) return
     this.ended = true
+    this.local?.exited()
+    this.local?.dispose()
+    // Ended with the host, which can no longer say so.
+    if (this.status?.status !== 'exited') this.setStatus({ status: 'exited', source: this.status?.source ?? 'none' })
     this.exit.emit({ exitCode })
   }
 }
@@ -173,7 +226,7 @@ function foundProcess(pid: number): HostProcess {
 class HostConnection {
   private rest = ''
   private nextRid = 1
-  private readonly asked = new Map<number, { id: string; done: (t: HostedTerminal | Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; timer: ReturnType<typeof setTimeout> }>()
   /** Each terminal by its session and process. */
   private readonly running = new Map<string, HostedTerminal>()
   /** The terminals the host ran before this app came, until each is taken up. */
@@ -187,6 +240,8 @@ class HostConnection {
     found: HostTerminal[],
     /** The host's hooks' endpoint, if it runs one. */
     readonly hooks: HostHooks | null,
+    /** Whether it keeps its terminals' statuses (one of an earlier version does not). */
+    readonly keepsStatus: boolean,
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
@@ -213,17 +268,20 @@ class HostConnection {
         this.asked.delete(rid)
         reject(new Error('The session host did not start the terminal'))
       }, SPAWN_MS)
-      this.asked.set(rid, { id, done: (t) => (t instanceof Error ? reject(t) : resolve(t)), timer })
+      this.asked.set(rid, { id, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), timer })
       this.send({ t: 'spawn', rid, id, kind: 'terminal', spawn })
     })
   }
 
-  /** Takes up a terminal the host ran before this app came; what it printed lately comes first. */
-  adopt(id: string): { terminal: HostedTerminal; agentEnded: boolean } | null {
+  /**
+   * Takes up a terminal the host ran before this app came; what it printed lately comes first.
+   * `source`: what its status is read from, if this is to keep it (a host that keeps none).
+   */
+  adopt(id: string, source: StatusSource): { terminal: HostedTerminal; agentEnded: boolean } | null {
     const t = this.found.get(id)
     if (!t || this.closed) return null
     this.found.delete(id)
-    const terminal = new HostedTerminal(this, id, t.pid)
+    const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source } : null, source)
     this.running.set(`${id}\n${t.pid}`, terminal)
     // Asked once its listeners are on (the reply comes back no sooner than the next turn).
     queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
@@ -242,14 +300,14 @@ class HostConnection {
           asked.done(new Error(m.error))
           return
         }
-        const terminal = new HostedTerminal(this, asked.id, m.pid)
+        const terminal = new HostedTerminal(this, asked.id, m.pid, null, asked.source)
         this.running.set(`${asked.id}\n${m.pid}`, terminal)
         asked.done(terminal)
         return
       }
       case 'data':
       case 'replay':
-        this.running.get(`${m.id}\n${m.pid}`)?.data.emit(m.data)
+        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data)
         return
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
@@ -259,6 +317,9 @@ class HostConnection {
         terminal?.end(m.exitCode)
         return
       }
+      case 'status':
+        if (typeof m.status === 'string' && typeof m.source === 'string') this.running.get(`${m.id}\n${m.pid}`)?.setStatus({ status: m.status, source: m.source })
+        return
       case 'hook-event':
         if (m.event && typeof m.event === 'object') hookHandlers?.event(m.event)
         return
@@ -339,18 +400,45 @@ class HostConnection {
 /** A terminal run in this process, when the host cannot be. */
 function inProcess(spawn: HostSpawn): Terminal {
   const p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  // Its status is kept here, as the host would keep it.
+  const statuses = new Listeners<TrackedStatus>()
+  const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
+  p.onData(() => tracker.output())
+  p.onExit(() => {
+    tracker.exited()
+    tracker.dispose()
+  })
+  tracker.started()
   return {
     pid: p.pid,
-    write: (data) => p.write(data),
+    write: (data) => {
+      p.write(data)
+      tracker.input(data)
+    },
     resize: (cols, rows) => p.resize(cols, rows),
     kill: () => p.kill(),
     onData: (listener) => void p.onData(listener),
     onExit: (listener) => void p.onExit(({ exitCode }) => listener({ exitCode })),
+    onStatus: (listener) => {
+      statuses.add(listener)
+      listener(tracker.current())
+    },
+    statusHook: (event) => tracker.hook(event),
+    approvalAnswered: () => tracker.approvalAnswered(),
   }
 }
 
 let dataDir = ''
 let hostScript = ''
+/** The runtime the app ships for the host, where the host's copies go, and the terminal library's folder. */
+let runtime: HostRuntime | null = null
+let hostHome = ''
+let ptyDir = ''
+let linkRuntime = false
+/** The program the host the app talks to runs on (see sessionHostOutlivesUpdate). */
+let hostExe = ''
+/** The mark of the host found running when the app started: its copy is kept. */
+let foundFingerprint = ''
 let connecting: Promise<HostConnection | null> | null = null
 let connection: HostConnection | null = null
 /** The host's process, from the moment it is started (or found). */
@@ -363,18 +451,57 @@ let hostUnavailable = false
 let hostOfOtherCode = false
 let ownFingerprint: string | null = null
 function fingerprint(): string {
-  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion())
+  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion(), runtimeLabel(runtime ? { node: runtime.node } : process.versions))
   return ownFingerprint
 }
 
 /**
- * Where the host's script is and where it writes what it is (the app's data folder). With
- * `OYAKATA_SESSION_HOST=0`, every terminal runs in this process.
+ * Where the host's script is and where it writes what it is (the app's data folder); the runtime
+ * the app ships for it (or null), the folder its copies go in (`home`), and the terminal library's
+ * folder. With `OYAKATA_SESSION_HOST=0`, every terminal runs in this process.
  */
-export function initSessionHost(options: { dataDir: string; script: string }): void {
+export function initSessionHost(options: { dataDir: string; script: string; runtime: HostRuntime | null; home: string; ptyDir: string; linkRuntime: boolean }): void {
   dataDir = options.dataDir
   hostScript = options.script
+  runtime = options.runtime
+  hostHome = options.home
+  ptyDir = options.ptyDir
+  linkRuntime = options.linkRuntime
   if (process.env.OYAKATA_SESSION_HOST === '0') hostUnavailable = true
+}
+
+/** How the host is started: on what, from where, and whether apart from the app's files. */
+interface HostLaunch {
+  exe: string
+  script: string
+  cwd?: string
+  asNode: boolean
+}
+let launching: Promise<HostLaunch> | null = null
+
+/** The host's copy, made once; or, without the runtime or when the copy cannot be made, the app's own files. */
+function hostLaunch(): Promise<HostLaunch> {
+  launching ??= (async () => {
+    if (runtime && fingerprint()) {
+      try {
+        const files = await copyHostFiles({ home: hostHome, runtime, script: hostScript, ptyDir, fingerprint: fingerprint(), linkRuntime })
+        return { exe: files.exe, script: files.script, cwd: files.dir, asNode: false }
+      } catch (err) {
+        console.warn('The session host runs from the app\'s own files: its copy could not be made:', err)
+      }
+    }
+    return { exe: process.execPath, script: hostScript, asNode: true }
+  })()
+  return launching
+}
+
+/** Once the host is found or started: the copies no host uses any more go. */
+let pruned = false
+function pruneOnce(): void {
+  if (pruned || !runtime || !hostHome) return
+  pruned = true
+  const keep = [runtimeFolder(runtime), fingerprint(), foundFingerprint].filter(Boolean)
+  void pruneHostFiles(hostHome, keep)
 }
 
 const infoFile = (): string => join(dataDir, HOST_INFO_FILE)
@@ -417,7 +544,7 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
 
 function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
   const hooks = hello.hooks && typeof hello.hooks.port === 'number' && typeof hello.hooks.secret === 'string' && typeof hello.hooks.sharedKey === 'string' ? hello.hooks : null
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, () => {
     if (connection === c) connection = null
   })
   return c
@@ -454,6 +581,8 @@ async function findHost(): Promise<HostConnection | null> {
   if (answer.hello.protocol === HOST_PROTOCOL) {
     hostProcess = found
     lastHost = found
+    hostExe = typeof answer.hello.execPath === 'string' ? answer.hello.execPath : ''
+    foundFingerprint = typeof answer.hello.fingerprint === 'string' && /^[0-9a-f]{16}$/.test(answer.hello.fingerprint) ? answer.hello.fingerprint : ''
     // Another version's host speaks these messages too: its sessions run on there, until the
     // person chooses to start them again on a new one (see renewSessionHost).
     hostOfOtherCode = !!answer.hello.fingerprint && !!fingerprint() && answer.hello.fingerprint !== fingerprint()
@@ -466,7 +595,10 @@ async function findHost(): Promise<HostConnection | null> {
   return null
 }
 
-function startHost(): Promise<HostConnection | null> {
+async function startHost(): Promise<HostConnection | null> {
+  const how = await hostLaunch()
+  // The app began to quit meanwhile.
+  if (hostUnavailable) return null
   const token = randomBytes(32).toString('hex')
   const name = `oyakata-host-${randomBytes(8).toString('hex')}`
   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`)
@@ -490,12 +622,18 @@ function startHost(): Promise<HostConnection | null> {
     // by the system when the app's process ends (Node puts it in a job made to), which would end
     // a host the app asked to stay. It ends itself when the app goes without asking (see
     // src/host/index.ts), and the app stops it when it quits.
-    const child = spawnProcess(process.execPath, [hostScript, dataDir], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe },
+    // In its own folder, so it holds none of the app's open (not even as its working folder).
+    const env: NodeJS.ProcessEnv = { ...process.env, [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe }
+    if (how.asNode) env.ELECTRON_RUN_AS_NODE = '1'
+    else delete env.ELECTRON_RUN_AS_NODE
+    const child = spawnProcess(how.exe, [how.script, dataDir], {
+      env,
+      ...(how.cwd ? { cwd: how.cwd } : {}),
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
       detached: true,
     })
+    hostExe = how.exe
     // Held at once, so an app that quits while the host starts stops it too.
     const started = startedProcess(child)
     hostProcess = started
@@ -526,6 +664,7 @@ async function host(): Promise<HostConnection | null> {
   connecting ??= (async () => (await findHost()) ?? (await startHost()))().then((c) => {
     connection = c
     connecting = null
+    if (c) pruneOnce()
     return c
   })
   return connecting
@@ -560,10 +699,13 @@ export async function adoptable(id: string): Promise<boolean> {
   return !!c?.found.has(id)
 }
 
-/** Takes up the session's terminal a host left running runs, if it does. */
-export async function adoptTerminal(id: string): Promise<{ terminal: Terminal; agentEnded: boolean } | null> {
+/**
+ * Takes up the session's terminal a session host left running runs, if it does. `source`: what its
+ * status is read from, kept here when the host keeps none (one of an earlier version).
+ */
+export async function adoptTerminal(id: string, source: StatusSource): Promise<{ terminal: Terminal; agentEnded: boolean } | null> {
   const c = await host()
-  return c?.adopt(id) ?? null
+  return c?.adopt(id, source) ?? null
 }
 
 /** Told once: a page loaded again (or another window) does not end anything more. */
@@ -598,6 +740,26 @@ export async function renewSessionHost(): Promise<void> {
   await stopSessionHostAndWait(5000)
   hostOfOtherCode = false
   hostUnavailable = process.env.OYAKATA_SESSION_HOST === '0'
+}
+
+/**
+ * Whether an update can be installed while the host runs on, with its sessions: it runs on a
+ * program apart from the app's files (its copy of the runtime the app ships). True too with no
+ * host yet (no session would be cut off); false when the terminals run in this process.
+ */
+export function sessionHostOutlivesUpdate(): boolean {
+  if (hostUnavailable) return false
+  if (!connection || connection.closed) return !hostProcess
+  return outsideApp(hostExe)
+}
+
+/** Whether a program is apart from the app's files (the folder its own program is in). */
+function outsideApp(exe: string): boolean {
+  if (!exe || exe === process.execPath) return false
+  const appFolder = dirname(process.execPath) + sep
+  const a = process.platform === 'win32' ? exe.toLowerCase() : exe
+  const b = process.platform === 'win32' ? appFolder.toLowerCase() : appFolder
+  return !a.startsWith(b)
 }
 
 /** Whether the host's process is still there (asked to stop, it takes a moment to end). */

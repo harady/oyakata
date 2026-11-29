@@ -85,6 +85,7 @@ import {
   prepareSessionHost,
   renewSessionHost,
   sessionHostOfOtherCode,
+  sessionHostOutlivesUpdate,
   sessionHostRunning,
   setHostHookHandlers,
   spawnTerminal,
@@ -92,6 +93,8 @@ import {
   type HookHandlers,
   type Terminal,
 } from './sessionHost'
+import { shippedRuntime } from './hostFiles'
+import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
@@ -101,6 +104,8 @@ const stops = new Map<string, number>()
 let oldSettingsCleared: Promise<void> = Promise.resolve()
 /** Where each running session's status comes from, for a renderer that reconnects. */
 const statusSources = new Map<string, StatusSource>()
+/** Each running session's status, as where its process runs keeps it (see statusTracker.ts). */
+const statuses = new Map<string, TrackedStatus>()
 /** The folder each session was started in (for `oyakata ask`, which asks only there). */
 const sessionFolders = new Map<string, string>()
 let mainWindow: BrowserWindow | null = null
@@ -125,6 +130,7 @@ let cliBinDir: string | null = null
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
 //   OYAKATA_KEEP_SESSIONS=1  quitting leaves the session host and its terminals running, to be found again
+//   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as where the app ships no runtime for it)
 //   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
 //                        no icon is put in the notification area (globalThis.oyakataTestTray stands in for it)
@@ -479,11 +485,19 @@ function registerIpc(): void {
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
   // The page asked first whether to stop working agents (see askToQuit).
+  // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
+  ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
-    // The installer starts before the app quits: the session host, which runs from the app's
-    // files, has ended by then.
+    // The session host runs apart from the app's files: it stays, with its sessions, and the
+    // new version takes them up. Otherwise it runs from the app's files, and ends before the
+    // installer starts.
+    if (sessionHostOutlivesUpdate()) {
+      hostLeft = true
+      void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+      return
+    }
     void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
   })
   ipcMain.on('update:check', () => void checkForUpdates())
@@ -763,7 +777,12 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
-    if (ptys.has(req.sessionId)) return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
+    if (ptys.has(req.sessionId)) {
+      // A page loaded again: its status too, as the page no longer has it.
+      const status = statuses.get(req.sessionId)
+      if (status) send('agent:status', req.sessionId, status.status, status.source)
+      return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
+    }
     // Asked again while it starts: the same start.
     const pending = starting.get(req.sessionId)
     if (pending) return pending
@@ -772,6 +791,16 @@ function registerIpc(): void {
     return started
   })
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? adoptable(sessionId) : false))
+  // For a session's status: a shared hook the page matched to the session (Grok Build's names
+  // none), and a permission prompt answered from the page.
+  ipcMain.on('agent:status-hook', (_e, sessionId: unknown, event: unknown) => {
+    const e = event as Partial<AgentEvent> | null
+    if (typeof sessionId !== 'string' || !e || typeof e !== 'object' || typeof e.name !== 'string') return
+    ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
+  })
+  ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
+    if (typeof sessionId === 'string') ptys.get(sessionId)?.approvalAnswered()
+  })
   ipcMain.handle('host:other-code', () => sessionHostOfOtherCode())
   ipcMain.handle('host:renew', () => renewSessionHost())
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
@@ -781,15 +810,15 @@ function registerIpc(): void {
   /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
     const stopped = stops.get(req.sessionId) ?? 0
-    const got = await adoptTerminal(req.sessionId)
+    // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
+    const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
+    const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
+    const got = await adoptTerminal(req.sessionId, statusSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
     if ((stops.get(req.sessionId) ?? 0) !== stopped) {
       got.terminal.kill()
       return { ok: false, error: 'Stopped before it started' }
     }
-    // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
-    const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
-    const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
     if (statusSource === 'hooks' && req.vendor === 'claude') claudeSessions.add(req.sessionId)
     if (statusSource === 'hooks' && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
@@ -818,6 +847,7 @@ function registerIpc(): void {
         cwd,
         // The user's own variables for this agent, under the app's (its command, the terminal's).
         env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        statusSource,
       })
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -857,11 +887,17 @@ function registerIpc(): void {
         }
         send('pty:data', req.sessionId, data)
       })
+      p.onStatus((status) => {
+        if (ptys.get(req.sessionId) !== p) return
+        statuses.set(req.sessionId, status)
+        send('agent:status', req.sessionId, status.status, status.source)
+      })
       p.onExit(({ exitCode }) => {
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
         statusSources.delete(req.sessionId)
+        statuses.delete(req.sessionId)
         endedAgents.delete(req.sessionId)
         markTails.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
@@ -935,9 +971,10 @@ function killSession(sessionId: string): void {
 /**
  * Windows: no title bar and no menu bar. The top bar of the page is the title bar (it can be dragged), the
  * window buttons are drawn over its right end, and the menu is the ☰ at its
- * left. Other systems keep their own frame and menu for now.
+ * left. macOS: the same top bar, with the window buttons at its left end, and the system's menu
+ * bar kept (its shortcuts, such as Cmd+C, come from it). Linux keeps its own frame and menu for now.
  */
-const customTitleBar = process.platform === 'win32'
+const customTitleBar = process.platform === 'win32' || process.platform === 'darwin'
 /** Height of the top bar, which the window buttons drawn over it must match. */
 const TITLE_BAR_HEIGHT = 36
 
@@ -1041,7 +1078,7 @@ function loadPage(win: BrowserWindow): void {
 }
 
 function createWindow(): void {
-  if (customTitleBar) Menu.setApplicationMenu(null)
+  if (process.platform === 'win32') Menu.setApplicationMenu(null)
   // The last size and place. Test runs keep their own.
   const place = hiddenWindow ? null : savedWindowPlace()
   // The saved theme, before the window is made: its background and the page's first paint
@@ -1055,7 +1092,9 @@ function createWindow(): void {
     minHeight: WINDOW_MIN_SIZE.height,
     title: isDevBuild ? `${productName} (development build)` : productName,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
-    ...(customTitleBar ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
+    // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: (TITLE_BAR_HEIGHT - 12) / 2 } } : {}),
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.
@@ -1073,8 +1112,8 @@ function createWindow(): void {
   if (place?.maximized) mainWindow.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(mainWindow)
-  // The window buttons follow the theme, like the top bar they are drawn over.
-  if (customTitleBar) {
+  // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
+  if (process.platform === 'win32') {
     const recolor = () => mainWindow?.setTitleBarOverlay(titleBarColors())
     nativeTheme.on('updated', recolor)
     mainWindow.on('closed', () => nativeTheme.off('updated', recolor))
@@ -1140,6 +1179,24 @@ function createWindow(): void {
     // No window shows a chat any more: Codex's prompts go back to its terminal.
     setChatsShown([])
   })
+}
+
+/**
+ * Where the session host's copies go (see hostFiles.ts): for the installed app, beside its other
+ * folders in the user's local app data, outside the installation folder; else (a development
+ * build, a test run) in the app's data folder.
+ */
+function hostHome(): string {
+  const local = process.env.LOCALAPPDATA
+  if (app.isPackaged && !process.env.OYAKATA_USER_DATA && process.platform === 'win32' && local) return join(local, productName, 'host')
+  return join(app.getPath('userData'), 'host')
+}
+
+/** The terminal library's folder, as it is on disk (an installed app keeps it beside its archive, unpacked). */
+function ptyFolder(): string {
+  const dir = dirname(require.resolve('node-pty/package.json'))
+  const unpacked = dir.replace(/\.asar([\\/])/, '.asar.unpacked$1')
+  return unpacked !== dir && existsSync(unpacked) ? unpacked : dir
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
@@ -1215,6 +1272,7 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
+      if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
       }
@@ -1250,7 +1308,14 @@ app.whenReady().then(async () => {
     request: (request) => send('approval:request', request),
     cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
   })
-  initSessionHost({ dataDir: app.getPath('userData'), script: join(__dirname, 'host.js') })
+  initSessionHost({
+    dataDir: app.getPath('userData'),
+    script: join(__dirname, 'host.js'),
+    runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : shippedRuntime(app.isPackaged ? join(process.resourcesPath, 'host-runtime') : join(app.getAppPath(), 'host-runtime')),
+    home: hostHome(),
+    ptyDir: ptyFolder(),
+    linkRuntime: !app.isPackaged,
+  })
   oldSettingsCleared = prepareSessionHost().then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
@@ -1336,9 +1401,14 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 const HOST_END_WAIT_MS = 5_000
+/**
+ * Restarting to update leaves the session host running (see update:restart) for this long, for the
+ * new version to take its sessions up; if none comes (the update failed), it ends with them.
+ */
+const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** Tests: quitting leaves the session host and its terminals running, to be found again. */
 const keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
-/** The session host has been told it stays (see keepSessionsOnQuit). */
+/** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
 let hostLeft = false
 
 app.on('before-quit', (e) => {
@@ -1356,7 +1426,7 @@ app.on('before-quit', (e) => {
     void leaveSessionHost(null).then(() => app.quit())
     return
   }
-  if (keepSessionsOnQuit) {
+  if (hostLeft) {
     // The host's endpoint stays with it: the Grok relay's note of it too.
     stopTray()
     ptys.clear()

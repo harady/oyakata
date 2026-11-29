@@ -423,7 +423,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .composer-box .send.stop { font-size: 11px; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
 .chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.chat-working-mark { display: inline-block; }
+/* Its shapes are not all as wide: a fixed box keeps the time beside it still. */
+.chat-working-mark { display: inline-block; width: 1em; text-align: center; }
 .chat-working-time { font-variant-numeric: tabular-nums; }
 .chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
@@ -606,6 +607,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .topbar button, .topbar input, .app-menu-pop, .modal-backdrop { -webkit-app-region: no-drag; }
 /* The window buttons are drawn over the right end of the top bar (three of about 46 px). */
 .own-title-bar .topbar { padding-right: 146px; }
+/* macOS draws its three window buttons over the left end instead (about 70 px from the edge). */
+.own-title-bar.mac .topbar { padding-left: 78px; padding-right: 10px; }
 
 /* The ☰ menu: groups, each opening to the side */
 .app-menu { position: relative; display: flex; }
