@@ -1,0 +1,90 @@
+// File paths in a line of terminal output, so they can be opened with a click.
+//
+// A path counts when it is absolute (`C:\work\app.ts`, `/home/me/app.ts`) or names a folder
+// and a file with an extension (`src/app.ts`, `./app.ts`, `..\docs\a.md`), optionally followed
+// by a line and column (`src/app.ts:12`, `src/app.ts:12:5`). The app shows a link only for
+// those that are there on disk, so words that merely look like paths stay plain text.
+// Web addresses are left to the URL links.
+
+/**
+ * Kinds of file that run, or open something else, when opened: these are shown in their
+ * folder instead of opened. A link in a program's output must not start a program. Scripts
+ * are here too: where their language is installed, opening one runs it.
+ */
+const RUNS_WHEN_OPENED = new Set(
+  (
+    'exe com bat cmd ps1 psm1 psd1 ps1xml psc1 vbs vbe js jse wsf wsh wsc hta msi msp mst msc cpl scr pif lnk url ' +
+    'reg inf scf sct shb shs jar application appref-ms gadget settingcontent-ms library-ms search-ms website xll chm ' +
+    'py pyw pyz pyzw pyc pyo rb rbw pl plx php phar ahk au3 a3x tcl ' +
+    'sh bash zsh fish csh ksh command tool app pkg dmg desktop appimage run deb rpm workflow terminal'
+  ).split(' '),
+)
+
+/**
+ * Whether opening a file may run it (an executable, a script, a shortcut): such a file is only
+ * shown in its folder. `runnable` adds the extensions the computer itself runs (Windows' PATHEXT).
+ */
+export function runsWhenOpened(path: string, runnable: readonly string[] = []): boolean {
+  const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0) return false
+  const ext = name.slice(dot + 1).toLowerCase()
+  return RUNS_WHEN_OPENED.has(ext) || runnable.some((r) => r.replace(/^\./, '').toLowerCase() === ext)
+}
+
+export interface PathInLine {
+  /** Where the link starts and ends in the line (end exclusive), the line number included. */
+  start: number
+  end: number
+  /** The path as written, without the line number. */
+  path: string
+  line?: number
+  column?: number
+}
+
+const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
+// One name in a path: letters, digits and the punctuation file names commonly use.
+const NAME = String.raw`[\w.@~+-]+`
+const SEP = String.raw`[\\/]`
+const PATH = [
+  // Windows: a drive letter, then names.
+  String.raw`[A-Za-z]:${SEP}(?:${NAME}${SEP})*${NAME}`,
+  // Absolute POSIX paths, and paths from the home folder.
+  String.raw`~?/(?:${NAME}/)*${NAME}`,
+  // Relative: a folder (or ./, ../) and a file with an extension.
+  String.raw`(?:\.{1,2}${SEP})?(?:${NAME}${SEP})+${NAME}\.\w+`,
+  String.raw`\.{1,2}${SEP}${NAME}\.\w+`,
+].join('|')
+const PATH_PATTERN = new RegExp(String.raw`(?<path>${PATH})(?::(?<line>\d+)(?::(?<column>\d+))?)?`, 'g')
+
+/** The file paths a line of terminal text names, left to right. */
+export function findPathsInLine(text: string): PathInLine[] {
+  // Web addresses are blanked out (same length), so their paths are not taken for files.
+  const masked = text.replace(URL_PATTERN, (url) => ' '.repeat(url.length))
+  const found: PathInLine[] = []
+  for (const m of masked.matchAll(PATH_PATTERN)) {
+    const start = m.index ?? 0
+    // Inside a longer word (`x=abc/def`) is not where a path begins.
+    if (start > 0 && /[\w.@~+=-]/.test(masked[start - 1]!)) continue
+    const groups = m.groups ?? {}
+    let path = groups.path ?? ''
+    let end = start + m[0].length
+    // A sentence's full stop after the name is not part of it.
+    if (groups.line === undefined) {
+      const trimmed = path.replace(/\.+$/, '')
+      end -= path.length - trimmed.length
+      path = trimmed
+    }
+    if (path.length < 3) continue
+    // A lone /word is more often a command (`/compact`) than a file: it needs an extension.
+    if (/^~?\/[^/]+$/.test(path) && !/\.\w+$/.test(path)) continue
+    found.push({
+      start,
+      end,
+      path,
+      ...(groups.line !== undefined ? { line: Number(groups.line) } : {}),
+      ...(groups.column !== undefined ? { column: Number(groups.column) } : {}),
+    })
+  }
+  return found
+}
