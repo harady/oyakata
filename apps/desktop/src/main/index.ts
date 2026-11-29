@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import type { IPty } from 'node-pty'
@@ -45,6 +45,8 @@ import {
   type VendorId,
   WINDOW_DEFAULT_SIZE,
   WINDOW_MIN_SIZE,
+  subagentDescription,
+  subagentMetaPath,
   aboutLines,
   REPOSITORY_URL,
 } from '@oyakata/core'
@@ -373,6 +375,26 @@ function removeHookSettings(sessionId: string): void {
 
 function send(channel: string, ...args: unknown[]): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
+}
+
+/**
+ * What a subagent that just started was asked to do, from its record beside the conversation.
+ * The record may be written a moment after the start, so it is looked for a few times.
+ */
+async function describeSubagent(sessionId: string, agentId: string, transcriptPath: string): Promise<void> {
+  // Another computer's files are never looked at.
+  const path = isAbsolute(transcriptPath) && !isNetworkPath(transcriptPath) ? subagentMetaPath(transcriptPath, agentId) : null
+  if (!path) return
+  for (const wait of [0, 500, 2000]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait))
+    try {
+      if ((await stat(path)).size > 64 * 1024) return
+      const description = subagentDescription(await readFile(path, 'utf8'))
+      if (description) return send('agent:child-described', sessionId, agentId, description)
+    } catch {
+      // Not written yet.
+    }
+  }
 }
 
 /** The environment a session starts with: the app's own, plus the `oyakata` command when it is ready. */
@@ -986,6 +1008,9 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
+      if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
+        void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
+      }
     }, (sessionId, body, reply, gone) => {
       // Codex shows its own prompt only once the hook has answered, so it is held only while
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
