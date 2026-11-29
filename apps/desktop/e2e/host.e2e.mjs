@@ -274,10 +274,10 @@ const selfLine = process.platform === 'win32' ? (tag) => `Write-Output ("${tag}=
 // driver that starts an app ends what the app started with it when it goes, the host among them,
 // which an app started from the system's menu never sees.
 let nextPort = 9400 + Math.floor(Math.random() * 400)
-const launchKeeping = async () => {
+const launchKeeping = async (data = keptData) => {
   const port = nextPort++
   const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
-    env: { ...env, OYAKATA_USER_DATA: keptData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' },
+    env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' },
     stdio: 'ignore',
   })
   let browser = null
@@ -287,14 +287,21 @@ const launchKeeping = async () => {
   }, 30_000)
   let page = null
   await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
-  return { proc, browser, page }
+  return { proc, browser, page, data }
+}
+const hostOf = (data) => {
+  try {
+    return JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid
+  } catch {
+    return 0
+  }
 }
 /** Quits an app started by launchKeeping (its window closed, as a person closes it), and waits for its main process to end. */
-const quitKeeping = async ({ proc, browser, page }) => {
+const quitKeeping = async ({ proc, browser, page, data }) => {
   const mainProcess =
     process.platform === 'win32'
-      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${keptInfo()}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
-      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(keptInfo())], { encoding: 'utf8' }).stdout.trim())
+      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${hostOf(data)}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
+      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(hostOf(data))], { encoding: 'utf8' }).stdout.trim())
   await page.evaluate(() => window.close()).catch(() => {})
   await until(() => !alive(mainProcess) && !alive(proc.pid), 20_000)
   await browser.close().catch(() => {})
@@ -401,6 +408,88 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     other.kill()
     await sleep(500)
     rmSync(staleData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
+// A permission prompt posted to the host's endpoint (as Claude Code's hook does): held while the
+// app is there, and answered with its answer; let go with no decision when the app goes while it
+// is held, and at once while no app is there. A token of no session, or of another session, is
+// refused.
+{
+  const promptData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  mkdirSync(join(promptData, 'work'))
+  const sitting = join(promptData, 'sitting.mjs')
+  writeFileSync(sitting, "if (process.argv.includes('auth')) { console.log('{\"loggedIn\":true}'); process.exit(0) }\nsetInterval(() => {}, 1 << 30)\n")
+  writeFileSync(
+    join(promptData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [
+        { id: 's_asks', vendor: 'claude', cwd: join(promptData, 'work'), title: 'Asks', createdAt: 1 },
+        { id: 's_other', vendor: 'claude', cwd: join(promptData, 'work'), title: 'Other', createdAt: 2 },
+      ],
+      workbenches: [
+        {
+          id: 'wb_main',
+          name: 'Main',
+          layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [{ kind: 'pane', id: 'p_0', sessionId: 's_asks' }, { kind: 'pane', id: 'p_1', sessionId: 's_other' }] },
+        },
+      ],
+      activeWorkbenchId: 'wb_main',
+      settings: { commands: { claude: `node '${sitting}'` } },
+    }),
+  )
+  const hookUrl = (id) => {
+    try {
+      const settings = JSON.parse(readFileSync(join(promptData, 'session-hooks', id, 'claude-settings.json'), 'utf8'))
+      return settings.hooks?.PermissionRequest?.[0]?.hooks?.[0]?.url ?? ''
+    } catch {
+      return ''
+    }
+  }
+  const ask = (url) =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'x', tool_name: 'Write', tool_input: { file_path: 'a.txt', content: 'hello' } }),
+    }).then(async (r) => ({ status: r.status, body: await r.text() }), () => ({ status: 0, body: '' }))
+  const app = await launchKeeping(promptData)
+  let url = ''
+  let other = ''
+  try {
+    await until(() => (url = hookUrl('s_asks')) !== '' && (other = hookUrl('s_other')) !== '', 30_000)
+    // Held while the app decides; the app's answer comes back.
+    const answered = ask(url)
+    let pending = []
+    await until(async () => (pending = await app.page.evaluate(() => window.oyakata.pendingApprovals())).length > 0)
+    await app.page.evaluate((id) => window.oyakata.answerApproval(id, { behavior: 'allow' }), pending[0]?.id)
+    const got = await answered
+    check('a prompt is held for the app, and its answer comes back', got.status === 200 && got.body.includes('allow'), `${got.status} ${got.body.slice(0, 120)}`)
+    // Tokens: one of no session, and the session's own on another session's address.
+    const wrong = await ask(url.replace(/\/[0-9a-f]{64}/, `/${'0'.repeat(64)}`))
+    const swapped = await ask(url.replace('session=s_asks', 'session=s_other'))
+    check('a token of no session is refused', wrong.status === 404, String(wrong.status))
+    check('a session’s token does not speak for another', swapped.status === 404, String(swapped.status))
+    // Held while the app goes: let go with no decision (the agent asks in its own screen).
+    const held = ask(url)
+    await until(async () => (await app.page.evaluate(() => window.oyakata.pendingApprovals())).length > 0)
+    await quitKeeping(app)
+    const letGo = await held
+    check('a prompt held when the app goes is let go with no decision', letGo.status === 204, String(letGo.status))
+    // No app there: no decision at once.
+    const started = Date.now()
+    const alone = await ask(url)
+    check('with no app there, a prompt gets no decision at once', alone.status === 204 && Date.now() - started < 5000, `${alone.status} ${Date.now() - started}ms`)
+  } finally {
+    const host = hostOf(promptData)
+    if (host && alive(host)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(host), '/T', '/F'], { stdio: 'ignore' })
+      else process.kill(host, 'SIGKILL')
+    }
+    if (alive(app.proc.pid)) spawnSync('taskkill', ['/PID', String(app.proc.pid), '/T', '/F'], { stdio: 'ignore' })
+    await sleep(800)
+    rmSync(promptData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 

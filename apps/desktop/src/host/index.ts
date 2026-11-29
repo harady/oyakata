@@ -268,7 +268,12 @@ function handle(socket: Socket, raw: unknown): void {
       socket.destroy()
       return
     }
-    client?.destroy()
+    // A client replaced: what was held for it is let go now, as its close is no longer the
+    // client's going (see the socket's close).
+    if (client) {
+      letGo()
+      client.destroy()
+    }
     client = socket
     clearTimeout(firstClient)
     // Each client asks again whether the host is to stay when it goes.
