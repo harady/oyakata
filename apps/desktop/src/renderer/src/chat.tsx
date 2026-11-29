@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type SyntheticEvent, type RefObject } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -298,8 +298,9 @@ function ToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const remembered = useRememberedOpen(`tool:${tool.id}`)
   return (
-    <details className={`chat-tool ${state}`}>
+    <details className={`chat-tool ${state}`} {...remembered}>
       <summary>
         <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
           {icon}
@@ -320,6 +321,27 @@ const ChatFolder = createContext('')
 
 /** The user's messages Send now brought into a turn, marked as such. */
 const SentNow = createContext<ReadonlySet<string>>(new Set())
+/**
+ * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
+ * that leaves the page as the person reads elsewhere comes back as it was.
+ */
+const openRows = new Map<string, boolean>()
+function useRememberedOpen(key: string): { open: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void } {
+  const [open, setOpen] = useState(() => openRows.get(key) ?? false)
+  return {
+    open,
+    onToggle: (e) => {
+      const now = e.currentTarget.open
+      if (now === open) return
+      setOpen(now)
+      openRows.delete(key)
+      openRows.set(key, now)
+      // Kept for the rows opened most recently.
+      if (openRows.size > 2000) openRows.delete(openRows.keys().next().value!)
+    },
+  }
+}
+
 /** Brings the conversation back to its latest and follows it again (answering the agent does). */
 const FollowLatest = createContext<() => void>(() => {})
 
@@ -484,15 +506,16 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
  * The files a finished turn changed, after its answer: how many and how many lines. It opens
  * to list them; a file opens to its changes, and Open opens the file itself.
  */
-function TurnChangesCard(props: { files: readonly ChangedFile[] }) {
+function TurnChangesCard(props: { id: string; files: readonly ChangedFile[] }) {
   const folder = useContext(ChatFolder)
   const [shown, setShown] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   const added = props.files.reduce((n, f) => n + f.added, 0)
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
   const open = (path: string) => void openFile(path, folder).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  const remembered = useRememberedOpen(`turn-changes:${props.id}`)
   return (
-    <details className="turn-changes">
+    <details className="turn-changes" {...remembered}>
       <summary>
         <span>{t(props.files.length === 1 ? 'Changed 1 file' : 'Changed {n} files', { n: props.files.length })}</span>
         <LineCounts added={added} removed={removed} />
@@ -540,7 +563,7 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
 function ShownBlock(props: { block: ChatShown }) {
   const { block } = props
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
-  if (block.kind === 'turn-changes') return <TurnChangesCard files={block.files} />
+  if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />
   return <ChatMessage item={block} />
 }
@@ -554,8 +577,9 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const tools = toolsIn(blocks)
   const { kinds, failed } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
+  const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
   return (
-    <details className="turn-steps">
+    <details className="turn-steps" {...remembered}>
       <summary>
         <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
         {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
@@ -575,8 +599,9 @@ function ToolRunRow(props: { run: ChatToolRun }) {
   const { kinds, failed, running } = summarizeToolRun(tools)
   const state = running ? 'running' : failed ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const remembered = useRememberedOpen(`tool-run:${props.run.id}`)
   return (
-    <details className={`chat-tool chat-tool-run ${state}`}>
+    <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
       <summary>
         <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
           {icon}
@@ -827,11 +852,12 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // it is (see `reading`), and a button brings it back.
   const stick = useRef(true)
   const [atEnd, setAtEnd] = useState(true)
-  // Older blocks put on the page beyond the last CHAT_WINDOW, as the person scrolled up to them.
-  const [older, setOlder] = useState(0)
-  // While reading above: the block at the top of the view and how far down it starts, so the
-  // view keeps to it when blocks above change (older ones come in, a turn folds up).
-  const reading = useRef<{ el: HTMLElement; top: number } | null>(null)
+  // While reading above, the first block on the page: it stays put (blocks above only come in as
+  // the person scrolls up to them), so what was opened there stays as it was. Null at the end.
+  const [from, setFrom] = useState<number | null>(null)
+  // While reading above: the blocks in view and how far down each starts, so the view keeps to
+  // them when blocks above change (older ones come in, a turn's steps fold up into one row).
+  const reading = useRef<{ el: HTMLElement; top: number }[]>([])
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
   const quote = (text: string) => {
@@ -845,9 +871,9 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const nextSent = useRef(1)
   const followLatest = () => {
     stick.current = true
-    reading.current = null
+    reading.current = []
     setAtEnd(true)
-    setOlder(0)
+    setFrom(null)
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }
@@ -881,7 +907,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   }, [session.id, attachments])
 
   const blocks = useMemo(() => foldFinishedTurns(groupToolRuns(shownItems), busy), [shownItems, busy])
-  const start = Math.max(0, blocks.length - CHAT_WINDOW - older)
+  const end = Math.max(0, blocks.length - CHAT_WINDOW)
+  const start = from === null ? end : Math.min(from, end)
   const onPage = start ? blocks.slice(start) : blocks
 
   // After each change: the newest in view while following the end; else the block being read
@@ -893,20 +920,30 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       el.scrollTop = el.scrollHeight
       return
     }
-    const at = reading.current
-    if (at?.el.isConnected) {
+    // The first block read that is still on the page: one folded away gives way to the next.
+    const at = reading.current.find((r) => r.el.isConnected)
+    if (at) {
       const want = at.el.offsetTop - at.top
       if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want
     }
   })
   const noteReading = (el: HTMLElement) => {
+    const seen: { el: HTMLElement; top: number }[] = []
+    const above: { el: HTMLElement; top: number }[] = []
     for (const child of el.children) {
       const c = child as HTMLElement
-      if (c.offsetTop + c.offsetHeight > el.scrollTop) {
-        reading.current = { el: c, top: c.offsetTop - el.scrollTop }
-        return
+      const at = { el: c, top: c.offsetTop - el.scrollTop }
+      if (c.offsetTop + c.offsetHeight <= el.scrollTop) {
+        above.push(at)
+        continue
       }
+      seen.push(at)
+      // Those in view, and a few below them.
+      if (c.offsetTop > el.scrollTop + el.clientHeight && seen.length >= 10) break
     }
+    // Then those above, nearest first: when all in view fold up into one row (the turn's
+    // steps), its question above keeps the view where it was.
+    reading.current = [...seen, ...above.slice(-40).reverse()]
   }
 
   return (
@@ -931,13 +968,14 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           setAtEnd(stick.current)
           if (stick.current) {
             // Back at the end: the older blocks leave the page again.
-            reading.current = null
-            if (older) setOlder(0)
+            reading.current = []
+            if (from !== null) setFrom(null)
             return
           }
           noteReading(el)
-          // Near the top of what is on the page: the blocks before come in.
-          if (start > 0 && el.scrollTop < el.clientHeight) setOlder((n) => n + CHAT_WINDOW)
+          // Near the top of what is on the page: the blocks before come in. Else the first stays.
+          if (start > 0 && el.scrollTop < el.clientHeight) setFrom(Math.max(0, start - CHAT_WINDOW))
+          else if (from === null) setFrom(start)
         }}
       >
         {items.length === 0 ? (

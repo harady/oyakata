@@ -25,7 +25,28 @@ mkdirSync(project, { recursive: true })
 const work = join(userData, 'work')
 mkdirSync(work)
 const fake = join(userData, 'fake-agent.mjs')
-writeFileSync(fake, "process.stdout.write('stand-in agent ready\\r\\n> ')\nprocess.stdin.resume()\n")
+// A stand-in agent that waits, and asks for a permission (through the app's hook, as Claude Code
+// does) when told "please ask".
+writeFileSync(
+  fake,
+  `import { readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+const id = args[args.indexOf('--resume') + 1]
+const at = args.indexOf('--settings')
+const hooks = at >= 0 ? JSON.parse(readFileSync(args[at + 1], 'utf8')).hooks : {}
+const url = hooks.PermissionRequest?.[0]?.hooks?.[0]?.url
+process.stdout.write('stand-in agent ready\\r\\n> ')
+let typed = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => {
+  typed += d
+  if (!typed.includes('\\r')) return
+  if (typed.includes('please ask') && url)
+    void fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: id, tool_name: 'Write', tool_input: { file_path: 'notes.md', content: 'hello' } }) }).catch(() => {})
+  typed = ''
+})
+`,
+)
 const ID = '00000000-0000-4000-8000-000000000001'
 const transcript = join(project, `${ID}.jsonl`)
 // 300 questions and answers: far more than is kept on the page.
@@ -34,6 +55,11 @@ const line = (o) => JSON.stringify(o) + '\n'
 let text = ''
 for (let t = 0; t < TURNS; t++) {
   text += line({ type: 'user', uuid: `u${t}`, message: { role: 'user', content: `Question ${t}` } })
+  // Now and then a turn with work before its answer, which shows folded into a row of its steps.
+  if (t % 50 === 10) {
+    text += line({ type: 'assistant', uuid: `c${t}`, message: { content: [{ type: 'tool_use', id: `tool_${t}`, name: 'Read', input: { file_path: `src/step${t}.ts` } }] } })
+    text += line({ type: 'user', uuid: `r${t}`, message: { content: [{ type: 'tool_result', tool_use_id: `tool_${t}`, content: 'read' }] } })
+  }
   text += line({ type: 'assistant', uuid: `a${t}`, message: { content: [{ type: 'text', text: `Answer ${t}.\n\nA second paragraph, so that each answer takes some room on the page.` }] } })
 }
 writeFileSync(transcript, text)
@@ -150,6 +176,85 @@ try {
   await box.fill('my own message')
   await box.press('Enter')
   check('a message of one’s own brings the view back to the latest', await until(page, atEnd))
+
+  // A turn finishing while the person reads its work: its steps fold up into one row, and the
+  // view keeps to its question above, not jumping.
+  let added = line({ type: 'user', uuid: 'w0', message: { role: 'user', content: 'Working turn' } })
+  for (let i = 0; i < 20; i++) {
+    added += line({ type: 'assistant', uuid: `wn${i}`, message: { content: [{ type: 'text', text: `Step note ${i}, written as the agent works.
+
+With a second paragraph about it.` }] } })
+    added += line({ type: 'assistant', uuid: `wc${i}`, message: { content: [{ type: 'tool_use', id: `wt${i}`, name: 'Read', input: { file_path: `src/work${i}.ts` } }] } })
+    added += line({ type: 'user', uuid: `wr${i}`, message: { content: [{ type: 'tool_result', tool_use_id: `wt${i}`, content: 'read' }] } })
+  }
+  appendFileSync(transcript, added)
+  await list.getByText('Step note 19, written as the agent works.').waitFor({ timeout: 10000 })
+  await until(page, atEnd)
+  const question = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('.chat-list')
+      for (const c of el.children) if (c.textContent.includes('Working turn')) return Math.round(c.offsetTop - el.scrollTop)
+      return null
+    })
+  // Up into the middle of the turn's work, its question above the view.
+  await page.evaluate(() => {
+    const el = document.querySelector('.chat-list')
+    const q = [...el.children].find((c) => c.textContent.includes('Working turn'))
+    el.scrollTop = q.offsetTop + 200
+    el.dispatchEvent(new Event('scroll'))
+  })
+  await page.waitForTimeout(300)
+  const questionBefore = await question()
+  check('reading the work of a turn still going', !(await atEnd()) && questionBefore !== null && questionBefore < 0, String(questionBefore))
+  appendFileSync(transcript, line({ type: 'assistant', uuid: 'wdone', message: { content: [{ type: 'text', text: 'Turn done.' }] } }))
+  await list.getByText('Turn done.').waitFor({ timeout: 10000 })
+  const folded = () => page.evaluate(() => [...document.querySelectorAll('.chat-list > *')].find((c) => c.textContent.includes('Working turn'))?.nextElementSibling?.classList.contains('turn-steps') === true)
+  await until(page, folded)
+  await page.waitForTimeout(300)
+  const questionAfter = await question()
+  check('its steps fold up as it finishes', (await folded()) && !(await list.getByText('Step note 0, written as the agent works.').isVisible()))
+  // Where the turn has become too short to stay put, it is scrolled as far as it goes, its question in view.
+  const height = await page.evaluate(() => document.querySelector('.chat-list').clientHeight)
+  const stayed = questionAfter !== null && (Math.abs(questionAfter - questionBefore) <= 2 || ((await atEnd()) && questionAfter >= 0 && questionAfter < height))
+  check('and the view keeps to its question, without jumping', stayed, `${questionBefore} → ${questionAfter}`)
+
+  // A row opened in an older part of the conversation is still open when it leaves the page and
+  // comes back.
+  if (await button.isVisible()) await button.click()
+  await until(page, atEnd)
+  await scroll('top')
+  await until(page, async () => (await onPage()) > kept)
+  const opened = await page.evaluate(() => {
+    const row = document.querySelector('.chat-list .turn-steps')
+    if (!row) return null
+    row.querySelector('summary').click()
+    return row.previousElementSibling?.textContent ?? null
+  })
+  check('an older turn’s steps can be opened', opened !== null, String(opened))
+  await button.click()
+  await until(page, async () => (await onPage()) <= kept + 1)
+  const rowFor = () =>
+    page.evaluate((q) => {
+      for (const row of document.querySelectorAll('.chat-list .turn-steps')) if (row.previousElementSibling?.textContent === q) return row.open
+      return null
+    }, opened)
+  check('it leaves the page back at the latest', (await rowFor()) === null)
+  for (let i = 0; i < 6 && (await rowFor()) === null; i++) {
+    await scroll('top')
+    await page.waitForTimeout(400)
+  }
+  check('and comes back still open', (await rowFor()) === true, String(await rowFor()))
+
+  // Answering a permission brings the view back to the latest, as one's own message does.
+  await box.fill('please ask')
+  await box.press('Enter')
+  const yes = page.locator('.composer .approval').getByRole('button', { name: 'Yes', exact: true })
+  check('the agent asks for a permission', await yes.waitFor({ timeout: 10000 }).then(() => true, () => false))
+  await scroll(-1500)
+  await page.waitForTimeout(200)
+  check('read above meanwhile', !(await atEnd()))
+  await yes.click()
+  check('answering it brings the view back to the latest', await until(page, atEnd))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
