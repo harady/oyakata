@@ -21,7 +21,7 @@ import { currentLanguage, t } from './i18n'
 import { KeepAwakeChip } from './keepAwake'
 
 /** Vendors that offer a way to read usage. */
-const USAGE_VENDORS: VendorId[] = ['claude', 'codex']
+const USAGE_VENDORS: VendorId[] = ['claude', 'codex', 'grok', 'antigravity']
 /** How often the bar asks again on its own. */
 const REFRESH_MS = 5 * 60_000
 
@@ -53,8 +53,18 @@ const STATE_DETAIL: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = 
 export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
   const claude = useAgentCheck('claude', vendorCommand(props.state.settings, 'claude'))
   const codex = useAgentCheck('codex', vendorCommand(props.state.settings, 'codex'))
-  const checks = { claude: claude.check, codex: codex.check } as const
-  const codexCommand = codex.check?.installed === false ? '' : vendorCommand(props.state.settings, 'codex')
+  const grok = useAgentCheck('grok', vendorCommand(props.state.settings, 'grok'))
+  const agy = useAgentCheck('antigravity', vendorCommand(props.state.settings, 'antigravity'))
+  const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
+  // The CLIs the bar asks, each only once it is known to be installed (Grok and Antigravity are
+  // not shown at all until then).
+  const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))
+  const commands: Partial<Record<VendorId, string>> = {
+    codex: ask('codex', codex.check?.installed),
+    ...(grok.check?.installed ? { grok: ask('grok', true) } : {}),
+    ...(agy.check?.installed ? { antigravity: ask('antigravity', true) } : {}),
+  }
+  const commandsKey = JSON.stringify(commands)
   const [readings, setReadings] = useState<VendorUsage[]>([])
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
@@ -66,14 +76,14 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     (force: boolean) => {
       setBusy(true)
       void window.oyakata
-        .readUsage(codexCommand ? { codex: codexCommand } : {}, force)
+        .readUsage(JSON.parse(commandsKey) as Partial<Record<VendorId, string>>, force)
         .then(setReadings)
         .finally(() => {
           setBusy(false)
           setNow(Date.now())
         })
     },
-    [codexCommand],
+    [commandsKey],
   )
   useEffect(() => {
     refresh(false)
@@ -109,8 +119,10 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
 
   // One entry per vendor that is installed (or not known to be missing).
   const shown: VendorUsage[] = USAGE_VENDORS.flatMap((vendor) => {
-    const check = checks[vendor as 'claude' | 'codex']
+    const check = checks[vendor]
     if (check?.installed === false) return []
+    // Grok and Antigravity only once they are known to be here, with a reading.
+    if ((vendor === 'grok' || vendor === 'antigravity') && (!check?.installed || !readings.some((r) => r.vendor === vendor))) return []
     const reading = readings.find((r) => r.vendor === vendor)
     if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }]
     return [reading ?? { vendor, state: vendor === 'claude' ? 'waiting' : 'unavailable', windows: [], readAt: now }]
@@ -174,8 +186,11 @@ function Meter(props: { window: UsageWindow; show: Show; small?: boolean }) {
 function VendorSummary(props: { usage: VendorUsage; now: number; show: Show }) {
   const { usage: u, now, show } = props
   const label = vendorById(u.vendor).label
-  const windows = currentWindows(u, now)
+  const all = currentWindows(u, now)
   const top = fullestWindow(u, now)
+  // Many windows (Antigravity's groups of models): the bar shows the one with the least left;
+  // the list shows them all.
+  const windows = all.length > 2 && top ? [top] : all
   const warn = top && usageLevel(top.usedPercent) !== 'normal'
   return (
     <span className={`usage-vendor ${warn ? 'warn' : ''}`} data-vendor={u.vendor}>
@@ -185,7 +200,7 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show }) {
         windows.length > 0 ? (
           windows.map((w) => (
             <span key={w.label} className={`usage-win ${w === top ? 'top' : ''} ${u.state !== 'ok' ? 'stale' : ''}`}>
-              <span className="usage-win-label">{t(w.label)}</span>
+              <span className="usage-win-label">{windowName(w.label)}</span>
               <Meter window={w} show={show} small />
               <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>
                 {usageLevel(w.usedPercent) !== 'normal' && show === 'used' ? '! ' : ''}
@@ -225,12 +240,12 @@ function VendorDetail(props: { usage: VendorUsage; now: number; show: Show }) {
       )}
       {windows.map((w) => (
         <div key={w.label} className={`usage-row ${u.state !== 'ok' ? 'stale' : ''}`}>
-          <span className="usage-row-label">{t(w.label)}</span>
+          <span className="usage-row-label">{windowName(w.label)}</span>
           <Meter window={w} show={show} />
           <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>
             {show === 'used' ? t('{percent}% used', { percent: shownPercent(w, show) }) : t('{percent}% left', { percent: shownPercent(w, show) })}
           </span>
-          <span className="usage-reset">{w.resetsAt ? t('Resets in {time}', { time: resetText(w.resetsAt, now) }) : ''}</span>
+          <span className="usage-reset">{w.resetsAt ? t('Resets {when} (in {time})', { when: resetWhen(w.resetsAt, now), time: resetText(w.resetsAt, now) }) : ''}</span>
         </div>
       ))}
       {gone > 0 && u.state === 'ok' && <p className="usage-state">{gone === 1 ? t('A window has reset since this reading.') : t('Some windows have reset since this reading.')}</p>}
@@ -247,6 +262,22 @@ function agoText(at: number, now: number): string {
   if (m[2] === 'min') return t('{n} min ago', { n })
   if (m[2] === 'h') return t('{n} h ago', { n })
   return t('{n} d ago', { n })
+}
+
+/** A window's name in the app's language: "Gemini · Week" has its parts put each. */
+function windowName(label: string): string {
+  return label
+    .split(' · ')
+    .map((part) => t(part))
+    .join(' · ')
+}
+
+/** When a window resets: the day and time within a week ("Sat 11:00"), else the date too. */
+function resetWhen(resetsAt: number, now: number): string {
+  const locale = currentLanguage() === 'ja' ? 'ja-JP' : 'en-US'
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hour12: false }).format(resetsAt)
+  if (resetsAt - now < 6 * 24 * 3600_000) return `${new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(resetsAt)} ${time}`
+  return `${new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(resetsAt)} ${time}`
 }
 
 /** "2d 3h" from core's formatResetIn, in the app's language ("2日 3時間" in Japanese). */

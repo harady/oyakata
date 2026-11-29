@@ -1,13 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  claudePlanName,
   claudeStatusLineRelay,
   currentWindows,
   formatAgo,
   formatResetIn,
   fullestWindow,
+  parseAgyUsage,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
+  parseGrokBilling,
   parseVendorUsage,
   pickClaudeStatusLine,
   sortUsage,
@@ -121,4 +124,70 @@ test("the relay runs the user's status line, then forwards every payload to the 
   assert.equal(bare.userScript, null)
   assert.ok(!bare.script.includes('bash'))
   assert.equal(claudeStatusLineRelay("http://example.com/'; rm", null, files), null)
+})
+
+test("Claude Code's plan comes from the two fields of its sign-in record that name it", () => {
+  assert.equal(claudePlanName('max', 'default_claude_max_20x'), 'Max 20x')
+  assert.equal(claudePlanName('max', 'default_claude_max_5x'), 'Max 5x')
+  assert.equal(claudePlanName('max', undefined), 'Max')
+  assert.equal(claudePlanName('pro', 'default_claude_ai'), 'Pro')
+  assert.equal(claudePlanName(undefined, 'x'), undefined)
+})
+
+test("Antigravity's /usage gives each group's limits, the share left turned to the share used", () => {
+  const out = JSON.stringify({
+    conversation_id: '',
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          { name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.746, reset_time: '2026-12-06T07:25:41Z' }] },
+          {
+            name: 'Claude and GPT models',
+            buckets: [
+              { id: '3p-weekly', window: 'weekly', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+              { id: '3p-5h', window: '5h', remaining_fraction: 0.5, reset_time: '2026-11-29T15:00:00Z' },
+            ],
+          },
+        ],
+      },
+    },
+  })
+  const u = parseAgyUsage(out, NOW)
+  assert.equal(u.state, 'ok')
+  assert.deepEqual(
+    u.windows.map((w) => [w.label, Math.round(w.usedPercent * 10) / 10, w.resetsAt]),
+    [
+      ['Gemini · Week', 25.4, Date.parse('2026-12-06T07:25:41Z')],
+      // A group not used yet is refilled "in 1970": not known.
+      ['Claude/GPT · Week', 0, null],
+      ['Claude/GPT · 5h', 50, Date.parse('2026-11-29T15:00:00Z')],
+    ],
+  )
+  assert.equal(parseAgyUsage('not json', NOW).state, 'unavailable')
+  assert.equal(parseAgyUsage(JSON.stringify({ status: 'ERROR', error: 'not logged in' }), NOW).state, 'signed-out')
+})
+
+test("Grok's billing gives the week's credits and the month's spending, and the plan", () => {
+  const end = '2026-12-01T00:00:00Z'
+  const u = parseGrokBilling({ config: { creditUsagePercent: 37.5, currentPeriod: { type: 'weekly', end }, used: { val: '5' }, monthlyLimit: { val: 20 }, billingPeriodEnd: end, subscriptionTier: 'SuperGrok' } }, NOW)
+  assert.deepEqual(u, {
+    vendor: 'grok',
+    state: 'ok',
+    windows: [
+      { label: 'Week', usedPercent: 37.5, resetsAt: Date.parse(end) },
+      { label: 'Month', usedPercent: 25, resetsAt: Date.parse(end) },
+    ],
+    readAt: NOW,
+    plan: 'SuperGrok',
+  })
+  // At its top too; nothing to tell is no limits.
+  assert.equal(parseGrokBilling({ creditUsagePercent: 10 }, NOW).windows[0]!.usedPercent, 10)
+  assert.equal(parseGrokBilling({}, NOW).state, 'no-limits')
+  // Nothing used yet: the share is left out, the week running with nothing spent is none used.
+  const fresh = parseGrokBilling({ config: { currentPeriod: { type: 'CREDIT_PERIOD_TYPE_WEEKLY', start: '2026-11-24T00:00:00Z', end }, onDemandUsed: { val: 0 }, billingPeriodEnd: end } }, NOW)
+  assert.deepEqual(fresh.windows, [{ label: 'Week', usedPercent: 0, resetsAt: Date.parse(end) }])
+  // Spent with no share given: not known, so nothing is said.
+  assert.equal(parseGrokBilling({ config: { currentPeriod: { end }, onDemandUsed: { val: 3 } } }, NOW).windows.length, 0)
 })

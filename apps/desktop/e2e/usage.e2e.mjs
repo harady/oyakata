@@ -44,6 +44,11 @@ writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
 writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true }) + '\\n')\n`)
+// Grok Build and Antigravity are here and signed in (their checks run \`grok models\` and \`agy models\`).
+const fakeGrok = join(userData, 'fake-grok.mjs')
+writeFileSync(fakeGrok, `process.stdout.write('You are logged in with grok.com.\\n')\n`)
+const fakeAgy = join(userData, 'fake-agy.mjs')
+writeFileSync(fakeAgy, `process.stdout.write('Fetching available models...\\ngemini-3.8-flash-low\\tGemini 3.8 Flash (Low)\\n')\n`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -51,7 +56,7 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: repo, title: 'One', createdAt: Date.now() }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node "${fakeClaude}"` } },
+    settings: { commands: { claude: `node "${fakeClaude}"`, grok: `node "${fakeGrok}"`, antigravity: `node "${fakeAgy}"` } },
   }),
 )
 
@@ -113,7 +118,9 @@ try {
   const claudeCard = panel.locator('.usage-card[data-vendor="claude"]')
   check('a card says when it was read', (await text(claudeCard.locator('.usage-read'))) === 'Read 3 min ago', await text(claudeCard.locator('.usage-read')))
   const rows = await claudeCard.locator('.usage-row').evaluateAll((rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ').trim()))
-  check('each window has its share and reset time', rows.join(' | ') === '5h34% usedResets in 2h 10m | Week85% usedResets in 2d 4h', rows.join(' | '))
+  // When it resets: the day and time, and how long until then.
+  check('each window has its share and reset time', /^5h34% usedResets \w{3} \d\d:\d\d \(in 2h 10m\) \| Week85% usedResets \w{3} \d\d:\d\d \(in 2d 4h\)$/.test(rows.join(' | ')), rows.join(' | '))
+  check('the reset time is on one line', await claudeCard.locator('.usage-reset').first().evaluate((el) => el.getClientRects().length === 1 && getComputedStyle(el).whiteSpace === 'nowrap'))
   check('the plan is shown', (await text(panel.locator('.usage-card[data-vendor="codex"] .usage-plan'))) === 'Plus')
   await shot('usage-2-panel.png')
 
@@ -154,6 +161,32 @@ try {
   const visibleWins = await claudePart.locator('.usage-win').evaluateAll((ws) => ws.filter((w) => w.offsetParent !== null).length)
   check('narrower: only the fullest window', visibleWins === 1, String(visibleWins))
   await shot('usage-3-narrow.png')
+
+  // Grok Build and Antigravity, once read: Antigravity's groups of models each have their windows;
+  // the bar shows the one with the least left, the list all of them.
+  await narrow('')
+  const agy = {
+    vendor: 'antigravity',
+    state: 'ok',
+    readAt: -2 * MIN,
+    windows: [
+      { label: 'Gemini · Week', usedPercent: 25, resetsAt: 6 * 1440 * MIN },
+      { label: 'Claude/GPT · Week', usedPercent: 60, resetsAt: 3 * 1440 * MIN },
+      { label: 'Claude/GPT · 5h', usedPercent: 10, resetsAt: 120 * MIN },
+    ],
+  }
+  const grokUsage = { vendor: 'grok', state: 'ok', readAt: -2 * MIN, plan: 'SuperGrok', windows: [{ label: 'Week', usedPercent: 40, resetsAt: 4 * 1440 * MIN }] }
+  writeFileSync(fixture, JSON.stringify([claude, codex(), agy, grokUsage]))
+  await bar.locator('.usage-summary').click()
+  await panel.getByRole('button', { name: 'Used' }).click()
+  await panel.getByRole('button', { name: 'Refresh' }).click()
+  const agyPart = bar.locator('.usage-vendor[data-vendor="antigravity"]')
+  check('Antigravity and Grok Build join the bar once read', await agyPart.waitFor({ timeout: 10000 }).then(() => true, () => false) && (await bar.locator('.usage-vendor[data-vendor="grok"]').count()) === 1)
+  check('the bar shows the group of models with the least left', (await text(agyPart)) === 'Antigravity Claude/GPT · Week 60%', await text(agyPart))
+  const agyRows = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-row-label').allTextContents()
+  check('the list shows every group’s windows', agyRows.join(',') === 'Gemini · Week,Claude/GPT · Week,Claude/GPT · 5h', agyRows.join(','))
+  check('Grok Build’s plan is shown', (await text(panel.locator('.usage-card[data-vendor="grok"] .usage-plan'))) === 'SuperGrok')
+  await shot('usage-4-more.png')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

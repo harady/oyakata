@@ -563,6 +563,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Read {ago}': '{ago}に読み取り',
   '{percent}% used': '{percent}% 使用',
   'Resets in {time}': 'あと {time} でリセット',
+  'Resets {when} (in {time})': '{when} にリセット（あと {time}）',
+  Month: '月',
   'A window has reset since this reading.': 'この読み取りのあとに、1 つの枠がリセットされました。',
   'Some windows have reset since this reading.': 'この読み取りのあとに、いくつかの枠がリセットされました。',
   Week: '週',

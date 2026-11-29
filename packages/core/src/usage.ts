@@ -126,6 +126,90 @@ export function parseCodexRateLimits(result: unknown, account: unknown, readAt: 
 }
 
 /**
+ * Claude Code's plan, from the two fields of its sign-in record that name it ("max" and
+ * "default_claude_max_20x"). Nothing else of the record is read.
+ */
+export function claudePlanName(subscriptionType: unknown, rateLimitTier: unknown): string | undefined {
+  if (typeof subscriptionType !== 'string' || !subscriptionType) return undefined
+  const type = subscriptionType.toLowerCase()
+  const tier = typeof rateLimitTier === 'string' ? rateLimitTier.toLowerCase() : ''
+  if (type === 'max') {
+    const times = /max_(\d+)x/.exec(tier)?.[1]
+    return times ? `Max ${times}x` : 'Max'
+  }
+  const known: Record<string, string> = { pro: 'Pro', free: 'Free', team: 'Team', enterprise: 'Enterprise' }
+  return known[type] ?? subscriptionType
+}
+
+/** A group of Antigravity's models, shortly: "Gemini Models" is Gemini, "Claude and GPT models" Claude/GPT. */
+function agyGroupName(name: string): string {
+  return name.replace(/\s+models?$/i, '').replace(/\s+and\s+/gi, '/').trim() || name
+}
+
+/**
+ * Reads `agy -p /usage --output-format json` (Antigravity CLI 1.5.20): for each group of models,
+ * a weekly limit and a 5-hour one, each with the share left and when it is refilled. A group not
+ * used yet says it is refilled in 1970: not known. Asking for it runs no turn and uses nothing.
+ */
+export function parseAgyUsage(output: string, readAt: number): VendorUsage {
+  const start = output.indexOf('{')
+  let json: unknown
+  try {
+    json = JSON.parse(output.slice(start, output.lastIndexOf('}') + 1))
+  } catch {
+    return { vendor: 'antigravity', state: 'unavailable', windows: [], readAt, detail: 'Antigravity did not say its usage.' }
+  }
+  const o = json as { status?: unknown; command?: { data?: { groups?: unknown } } }
+  if (o.status !== 'SUCCESS') {
+    const text = output.toLowerCase()
+    if (/not (logged|signed) in|sign in|log in|unauthenticated/.test(text)) return { vendor: 'antigravity', state: 'signed-out', windows: [], readAt }
+    return { vendor: 'antigravity', state: 'unavailable', windows: [], readAt, detail: 'Antigravity did not say its usage.' }
+  }
+  const groups = Array.isArray(o.command?.data?.groups) ? o.command!.data!.groups : []
+  const windows: UsageWindow[] = []
+  for (const g of groups as unknown[]) {
+    if (!g || typeof g !== 'object') continue
+    const group = g as { name?: unknown; buckets?: unknown }
+    const name = typeof group.name === 'string' ? agyGroupName(group.name) : ''
+    for (const b of Array.isArray(group.buckets) ? (group.buckets as unknown[]) : []) {
+      if (!b || typeof b !== 'object') continue
+      const bucket = b as { window?: unknown; remaining_fraction?: unknown; reset_time?: unknown }
+      const left = finite(bucket.remaining_fraction)
+      if (left === null) continue
+      const span = bucket.window === 'weekly' ? 'Week' : typeof bucket.window === 'string' && /^\d+h$/.test(bucket.window) ? bucket.window : 'Limit'
+      const resets = toMillis(bucket.reset_time)
+      windows.push({ label: name ? `${name} · ${span}` : span, usedPercent: clampPercent((1 - left) * 100), resetsAt: resets !== null && resets > 0 ? resets : null })
+    }
+  }
+  return { vendor: 'antigravity', state: windows.length ? 'ok' : 'no-limits', windows, readAt }
+}
+
+/** A sum of money as Grok's billing gives it, `{ val: "12.5" }` or a number. */
+const money = (v: unknown): number | null => finite(v) ?? (v && typeof v === 'object' ? finite(Number((v as { val?: unknown }).val)) : null)
+
+/**
+ * Reads Grok's billing (what Grok Build itself shows of its use): the share of the week's
+ * credits used and when the period ends, the month's spending against its limit, and the plan.
+ * The answer may hold them under `config` or at its top.
+ */
+export function parseGrokBilling(answer: unknown, readAt: number): VendorUsage {
+  const top = answer && typeof answer === 'object' ? (answer as Record<string, unknown>) : {}
+  const c = (top.config && typeof top.config === 'object' ? top.config : top) as Record<string, unknown>
+  const windows: UsageWindow[] = []
+  const period = c.currentPeriod && typeof c.currentPeriod === 'object' ? (c.currentPeriod as Record<string, unknown>) : {}
+  // Nothing used yet, it leaves the share out: a period running with nothing spent is none used.
+  const spent = money(c.onDemandUsed)
+  const week = finite(c.creditUsagePercent) ?? (toMillis(period.end) !== null && (spent === null || spent === 0) ? 0 : null)
+  const span = typeof period.type === 'string' && !/week/i.test(period.type) ? 'Limit' : 'Week'
+  if (week !== null) windows.push({ label: span, usedPercent: clampPercent(week), resetsAt: toMillis(period.end ?? c.billingPeriodEnd) })
+  const used = money(c.used)
+  const limit = money(c.monthlyLimit)
+  if (used !== null && limit !== null && limit > 0) windows.push({ label: 'Month', usedPercent: clampPercent((used / limit) * 100), resetsAt: toMillis(c.billingPeriodEnd) })
+  const plan = typeof c.subscriptionTier === 'string' && c.subscriptionTier ? c.subscriptionTier : undefined
+  return { vendor: 'grok', state: windows.length ? 'ok' : 'no-limits', windows, readAt, ...(plan ? { plan } : {}) }
+}
+
+/**
  * The windows as they stand now: a window whose reset time has passed is
  * dropped, since its old share no longer holds.
  */
