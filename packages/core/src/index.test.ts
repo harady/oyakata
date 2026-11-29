@@ -29,7 +29,7 @@ test('a new session lands in the first empty pane of the active workbench', () =
   const s0 = createInitialState()
   const { state, session } = addSession(s0, { vendor: 'claude', cwd: '/work/api' })
   assert.deepEqual(panes(state), [session.id, null])
-  assert.equal(session.title, 'Claude Code · api')
+  assert.equal(session.title, 'Claude · api')
 })
 
 test('when every pane is full, a new pane opens beside the largest one', () => {
@@ -145,7 +145,7 @@ test('a draft switches agents with their own options, and starts with a title fr
   assert.equal(started.draft, undefined)
   assert.equal(started.title, 'Fix the login bug')
   assert.equal(started.view, 'chat')
-  assert.equal(startDraft(state, 's_new').sessions[0]!.title, 'Claude Code · api')
+  assert.equal(startDraft(state, 's_new').sessions[0]!.title, 'Claude · api')
   const shell = startDraft(updateDraft(state, 's_new', { vendor: 'shell' }), 's_new', { view: 'chat' }).sessions[0]!
   assert.equal(shell.view, undefined)
 })

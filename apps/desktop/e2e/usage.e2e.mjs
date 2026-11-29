@@ -102,7 +102,7 @@ try {
   const claudePart = bar.locator('.usage-vendor[data-vendor="claude"]')
   const codexPart = bar.locator('.usage-vendor[data-vendor="codex"]')
   check('the bar shows both vendors', (await bar.locator('.usage-vendor').count()) === 2)
-  check('Claude shows both windows', (await text(claudePart)) === 'Claude Code 5h 34% Week ! 85%', await text(claudePart))
+  check('Claude shows both windows', (await text(claudePart)) === 'Claude 5h 34% Week ! 85%', await text(claudePart))
   check('Codex shows both windows', (await text(codexPart)) === 'Codex Week 27% 5h 3%', await text(codexPart))
   check('a window at 80% or more is marked', (await claudePart.evaluate((el) => el.classList.contains('warn'))) && (await claudePart.locator('.usage-pct.lv-warn').count()) === 1)
   const meterWidth = await claudePart.locator('.usage-meter.lv-warn > span').evaluate((el) => el.style.width)
@@ -114,7 +114,7 @@ try {
   const panel = page.getByRole('dialog', { name: 'Usage' })
   await panel.waitFor()
   const cards = await panel.locator('.usage-card strong').allTextContents()
-  check('the list puts the fullest vendor first', cards.join(',') === 'Claude Code,Codex', cards.join(','))
+  check('the list puts the fullest vendor first', cards.join(',') === 'Claude,Codex', cards.join(','))
   const claudeCard = panel.locator('.usage-card[data-vendor="claude"]')
   check('a card says when it was read', (await text(claudeCard.locator('.usage-read'))) === 'Read 3 min ago', await text(claudeCard.locator('.usage-read')))
   const rows = await claudeCard.locator('.usage-row').evaluateAll((rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ').trim()))
@@ -126,7 +126,7 @@ try {
 
   await panel.getByRole('button', { name: 'Left' }).click()
   check('Left shows what remains', (await text(claudeCard.locator('.usage-row').nth(1).locator('.usage-pct'))) === '15% left')
-  check('the bar follows', (await text(claudePart)) === 'Claude Code 5h 66% left Week 15% left', await text(claudePart))
+  check('the bar follows', (await text(claudePart)) === 'Claude 5h 66% left Week 15% left', await text(claudePart))
   await panel.getByRole('button', { name: 'Used' }).click()
 
   // Codex signs out: the refresh button reads again.
@@ -135,7 +135,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.usage-vendor[data-vendor="codex"]')?.textContent?.includes('Not signed in'))
   check('a signed-out vendor says so, with no numbers', (await text(codexPart)) === 'Codex Not signed in', await text(codexPart))
   check('its card says what to do', (await text(panel.locator('.usage-card[data-vendor="codex"] .usage-state'))).startsWith('Not signed in. Sign in'))
-  check('the signed-out vendor goes last', (await panel.locator('.usage-card strong').allTextContents()).join(',') === 'Claude Code,Codex')
+  check('the signed-out vendor goes last', (await panel.locator('.usage-card strong').allTextContents()).join(',') === 'Claude,Codex')
   await page.keyboard.press('Escape')
   check('Escape closes the list', (await page.getByRole('dialog', { name: 'Usage' }).count()) === 0)
 
