@@ -89,6 +89,38 @@ export function findPathsInLine(text: string): PathInLine[] {
   return found
 }
 
+/**
+ * Whether a path names a place on another computer (`//host/share`, `\\host\share`,
+ * `\\?\UNC\…`). Looking at one makes Windows connect to that computer, and may hand it the
+ * user's sign-in; it can also hang for a long while when the computer does not answer.
+ */
+export function isNetworkPath(path: string): boolean {
+  return /^[\\/]{2}/.test(path.trim())
+}
+
+/** A Windows path from a drive letter (`C:\…` or `C:/…`), which looks like a web scheme. */
+export function isDrivePath(path: string): boolean {
+  return /^[a-z]:[\\/]/i.test(path)
+}
+
+/**
+ * The file a link in a chat message points to, or null when it points elsewhere (a web
+ * address, another scheme, a place in the same page, another computer). A line number or a
+ * place in the file (`a.ts:12`, `a.md#intro`) is left off.
+ */
+export function fileLinkTarget(href: string | undefined): string | null {
+  if (!href || href.startsWith('#')) return null
+  let decoded = href
+  try {
+    decoded = decodeURI(href)
+  } catch {
+    // Left as written.
+  }
+  if (!isDrivePath(decoded) && /^[a-z][a-z0-9+.-]*:/i.test(decoded)) return null
+  const path = decoded.replace(/#.*$/, '').replace(/:\d+(?::\d+)?$/, '')
+  return path && !isNetworkPath(path) ? path : null
+}
+
 /** A piece of a chat message's text: plain words, or a file path the user can open. */
 export interface TextPiece {
   text: string

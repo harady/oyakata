@@ -295,6 +295,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .file-link:hover { text-decoration-color: currentColor; }
 .file-link code { color: inherit; }
+.file-link-problem { color: var(--ask); font-size: 12px; }
 /* A code block: the language and a copy button above, or the button on hover. */
 .code-block { position: relative; background: var(--off-soft); border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; min-width: 0; }
 .md .code-block pre { background: none; border: 0; border-radius: 0; margin: 0; padding: 2px 12px 10px; overflow-x: auto; }

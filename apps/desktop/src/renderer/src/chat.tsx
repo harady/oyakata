@@ -4,12 +4,15 @@
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
 import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
-import Markdown, { type Components } from 'react-markdown'
+import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
   askAnswered,
   pathPieces,
+  fileLinkTarget,
+  isDrivePath,
+  isNetworkPath,
   askAnswerKeys,
   foldFinishedTurns,
   formatChatQuote,
@@ -196,6 +199,8 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
   const [there, setThere] = useState(false)
   const [problem, setProblem] = useState('')
   useEffect(() => {
+    // Another computer's files are never looked at (the main process refuses them too).
+    if (isNetworkPath(props.path)) return
     let live = true
     void fileExists(props.path, folder).then((found) => live && setThere(found))
     return () => {
@@ -205,35 +210,35 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
   const content = props.code ? <code>{props.children}</code> : props.children
   if (!there) return <>{content}</>
   return (
-    <button
-      type="button"
-      className="file-link"
-      title={problem || t('Open {path}', { path: props.path })}
-      onClick={() => void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))}
-    >
-      {content}
-    </button>
+    <>
+      <button
+        type="button"
+        className="file-link"
+        // The paths in a reply are for the mouse; Tab keeps to the box and the cards.
+        tabIndex={-1}
+        title={t('Open {path}', { path: props.path })}
+        onClick={(e) => {
+          // A double click selects a word (to quote it); it opens nothing, and never twice.
+          if (e.detail > 1) return
+          void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))
+        }}
+      >
+        {content}
+      </button>
+      {problem && <span className="file-link-problem"> ({problem})</span>}
+    </>
   )
 }
 
-/** A link the agent wrote to a file (no web address): opened as a file, not in the browser. */
-function fileHref(href: string | undefined): string | null {
-  if (!href || /^[a-z][a-z0-9+.-]*:\/\//i.test(href) || /^(mailto|data|javascript):/i.test(href) || href.startsWith('#')) return null
-  const decoded = (() => {
-    try {
-      return decodeURI(href)
-    } catch {
-      return href
-    }
-  })()
-  // A line number after the name, as `src/app.ts:12` or `#L12`, is not part of the file's name.
-  return decoded.replace(/#L?\d+.*$/, '').replace(/:\d+(?::\d+)?$/, '') || null
+/** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
+function chatUrl(url: string): string {
+  return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 
 const MARKDOWN: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => {
-    const file = fileHref(href)
+    const file = fileLinkTarget(href)
     if (file) return <FilePath path={file}>{children}</FilePath>
     return (
       <a href={href} target="_blank" rel="noreferrer">
@@ -272,7 +277,7 @@ const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
 const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean }) {
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined}>
-      <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN}>
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
         {props.text}
       </Markdown>
     </div>

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { IPty } from 'node-pty'
@@ -27,6 +28,7 @@ import {
   parseSettings,
   parseClaudeStatusLineInfo,
   runsWhenOpened,
+  isNetworkPath,
   keepAwakeMode,
   type AppSettings,
   hasLaunchOptions,
@@ -115,8 +117,12 @@ function runnableExtensions(): string[] {
  */
 function sessionPath(path: unknown, cwd: unknown): string | null {
   if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path)) return null
+  // Another computer's files are never looked at: Windows would connect to it, possibly
+  // handing it the user's sign-in, and could hang for long when it does not answer.
+  if (isNetworkPath(path)) return null
   const home = path.startsWith('~/') || path.startsWith('~\\') ? join(homedir(), path.slice(2)) : path
-  return isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
+  const full = isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
+  return isNetworkPath(full) ? null : full
 }
 
 /**
@@ -450,11 +456,12 @@ function registerIpc(): void {
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
-  ipcMain.handle('file:exists', (_e, path: unknown, cwd: unknown) => {
+  ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return false
     try {
-      return statSync(full).isFile()
+      // Not the waiting kind: a slow disk must not stop the app.
+      return (await stat(full)).isFile()
     } catch {
       return false
     }
@@ -466,14 +473,14 @@ function registerIpc(): void {
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
-    let stat: Stats
+    let found: Stats
     try {
-      stat = statSync(full)
+      found = await stat(full)
     } catch {
       return 'The file is not there'
     }
-    const executable = process.platform !== 'win32' && (stat.mode & 0o111) !== 0
-    const onlyShow = stat.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
+    const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
+    const onlyShow = found.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
     // A test run opens nothing on the computer; it notes what it would have done.
     if (hiddenWindow) {
       ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
