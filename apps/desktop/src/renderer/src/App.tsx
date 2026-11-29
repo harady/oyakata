@@ -58,6 +58,7 @@ import {
   panesOf,
   parseState,
   removeSession,
+  worktreeToDelete,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -170,6 +171,20 @@ function countBadge(count: number): string | null {
   g.textBaseline = 'middle'
   g.fillText(text, size / 2, size / 2 + 1)
   return canvas.toDataURL('image/png')
+}
+
+/** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
+function removeQuestion(state: AppState, session: Session): string {
+  const tree = worktreeToDelete(state.sessions, session)
+  if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
+  if (session.worktree) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
+  return t('Stop and remove "{title}"?', { title: session.title })
+}
+
+/** A few file names for a question, and how many more. */
+function fileList(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join(', ')
+  return files.length > 3 ? t('{files} and {count} more', { files: shown, count: files.length - 3 }) : shown
 }
 
 /** Statuses that mean the session just did something. */
@@ -400,13 +415,18 @@ export function App() {
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]): Promise<string | null> => {
+    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean): Promise<string | null> => {
       if (!session.cwd) return null
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
-      if (session.useWorktree) {
+      if (useWorktree) {
         const made = await window.oyakata.createWorktree(session.cwd)
         if (!made.ok) return made.error
+        // Closed while it was being made: nothing of it is left behind.
+        if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
+          void window.oyakata.removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true })
+          return null
+        }
         worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch }
       }
       update((s) => startDraft(s, session.id, { message, view, worktree }))
@@ -507,33 +527,38 @@ export function App() {
   }
 
   /**
-   * Removes a session (it stops). One in a worktree of its own takes the worktree and its branch
-   * with it; changes not committed, or commits merged nowhere, are kept unless the user says so.
+   * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
+   * with it, unless another session works there. What that would lose (changes not committed, a
+   * changed ignored file, commits in no other branch) is asked about first, before anything stops:
+   * a no to the changes leaves the session as it was; a no to the commits keeps the branch.
    */
   const removeWithWorktree = async (id: string) => {
     const session = state.sessions.find((s) => s.id === id)
     if (!session) return
-    terminals.dispose(id)
-    const tree = session.worktree
-    if (tree) {
-      // The process lets go of the folder first (Windows will not delete a folder in use).
-      await new Promise((r) => setTimeout(r, 600))
-      let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch)
-      if (!removed.ok && removed.reason === 'error') {
-        await new Promise((r) => setTimeout(r, 1500))
-        removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch)
-      }
-      if (!removed.ok && removed.reason === 'changes') {
-        if (!confirm(t('The worktree of "{title}" has changes that are not committed. Delete them too?', { title: session.title }))) return
-        removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true })
-      }
-      if (!removed.ok) {
-        alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
-        return
-      }
-      if (removed.branch === 'kept-unmerged' && confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: tree.branch }))) {
-        await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { dropUnmergedBranch: true })
-      }
+    const tree = worktreeToDelete(state.sessions, session)
+    if (!tree) {
+      terminals.dispose(id)
+      update((s) => removeSession(s, id))
+      return
+    }
+    const askChanges = (files: string[]) =>
+      confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
+    const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+    const changed = [...lost.changes, ...lost.ignored]
+    if (changed.length && !askChanges(changed)) return
+    const dropBranch = !lost.unmerged || confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: tree.branch }))
+    // Its process ends first: Windows will not delete a folder in use.
+    await terminals.disposeWhenStopped(id)
+    let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changed.length > 0, dropBranch })
+    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
+    if (!removed.ok && removed.reason === 'changes') {
+      const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+      if (!askChanges([...again.changes, ...again.ignored])) return
+      removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
+    }
+    if (!removed.ok) {
+      alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
+      return
     }
     update((s) => removeSession(s, id))
   }
@@ -656,7 +681,7 @@ type PaneProps = {
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => Promise<string | null>
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
@@ -1218,10 +1243,7 @@ function Sidebar(props: {
                               aria-label={t('Remove {title}', { title: s.title })}
                               title={t('Stop and remove this session')}
                               onClick={() => {
-                                const question = s.worktree
-                                  ? t('Stop and remove "{title}"? Its worktree and its branch {branch} are deleted too.', { title: s.title, branch: s.worktree.branch })
-                                  : t('Stop and remove "{title}"?', { title: s.title })
-                                if (confirm(question)) props.onRemove(s.id)
+                                if (confirm(removeQuestion(props.state, s))) props.onRemove(s.id)
                               }}
                             >
                               ×
@@ -1282,7 +1304,7 @@ function Sidebar(props: {
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
           onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive(menuSession.id))}
           onRemove={() => {
-            if (confirm(t('Stop and remove "{title}"?', { title: menuSession.title }))) props.onRemove(menuSession.id)
+            if (confirm(removeQuestion(props.state, menuSession))) props.onRemove(menuSession.id)
           }}
           onClose={closeRowMenu}
         />
@@ -1810,7 +1832,7 @@ function Pane(props: {
                 <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
                   {newButton}
                   {session.cwd && (
-                    <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('Worktree of {repo}, on the branch {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
+                    <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('A worktree of {repo}, on {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
                       {session.worktree ? (
                         <>
                           {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch}
@@ -1883,7 +1905,7 @@ function Pane(props: {
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
-              onStart={(message, view, attachments) => props.draft.onDraftStart(session, message, view, attachments)}
+              onStart={(message, view, attachments, useWorktree) => props.draft.onDraftStart(session, message, view, attachments, useWorktree)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}

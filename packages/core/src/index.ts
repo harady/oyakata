@@ -223,6 +223,8 @@ export function handOffSession(
     cwd: from.cwd,
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
+    // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
+    ...(from.worktree ? { worktree: from.worktree } : {}),
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }

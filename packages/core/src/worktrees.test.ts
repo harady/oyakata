@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   cleanWorktree,
   groupSessions,
+  handOffSession,
+  isFolderIn,
   isWorktreeName,
   openDraft,
   parseState,
@@ -10,6 +12,7 @@ import {
   updateDraft,
   worktreeBranch,
   worktreeName,
+  worktreeToDelete,
   createInitialState,
   type AppState,
 } from './index.ts'
@@ -50,4 +53,28 @@ test('a session in a worktree is listed with its repository', () => {
   ]
   const groups = groupSessions(sessions, { groupBy: 'folder', sortBy: 'created', ascending: false }, { platform: 'linux', statusOf: () => 'running', startOfToday: 0 })
   assert.deepEqual(groups.map((g) => [g.label, g.detail, g.sessions.map((s) => s.id)]), [['app', '/work/app', ['b', 'a']]])
+})
+
+test('a worktree made for a session is deleted with it, unless another session works in it', () => {
+  const tree = { root: 'C:\\work\\app', path: 'C:\\work\\app\\.claude\\worktrees\\calm-fox', branch: 'worktree-calm-fox' }
+  const a = { id: 'a', cwd: tree.path, worktree: tree }
+  const other = { id: 'b', cwd: 'C:\\work\\app' }
+  assert.deepEqual(worktreeToDelete([a, other], a), tree)
+  // Another session in a folder of it (started there with ＋, say), its path written otherwise.
+  const inside = { id: 'c', cwd: 'c:/Work/App/.claude/worktrees/calm-fox/src' }
+  assert.equal(worktreeToDelete([a, other, inside], a), null)
+  assert.equal(worktreeToDelete([a], { id: 'n', cwd: '/x' }), null)
+  assert.ok(isFolderIn('/work/app/src', '/work/app/'))
+  assert.equal(isFolderIn('/work/apple', '/work/app'), false)
+})
+
+test('a session handed off from one in a worktree works there too, and keeps it while either is there', () => {
+  const tree = { root: '/work/app', path: '/work/app/.claude/worktrees/calm-fox', branch: 'worktree-calm-fox' }
+  const base = createInitialState()
+  const from = { id: 's_a', vendor: 'claude' as const, cwd: tree.path, title: 'A', createdAt: 1, worktree: tree }
+  const handed = handOffSession({ ...base, sessions: [from] }, 's_a', 'codex', 's_b')!
+  assert.deepEqual([handed.session.cwd, handed.session.worktree], [tree.path, tree])
+  const sessions = handed.state.sessions
+  assert.equal(worktreeToDelete(sessions, sessions[0]!), null)
+  assert.deepEqual(worktreeToDelete([handed.session], handed.session), tree)
 })

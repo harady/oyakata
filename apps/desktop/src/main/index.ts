@@ -50,7 +50,7 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, removeWorktree, repositoryRoot } from './worktrees'
+import { createWorktree, removeWorktree, repositoryRoot, worktreeState } from './worktrees'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -515,17 +515,22 @@ function registerIpc(): void {
   ipcMain.handle('worktree:create', (_e, folder: unknown) =>
     typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder) : { ok: false, error: 'No folder' },
   )
-  ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
-    if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) {
-      return { ok: false, reason: 'error', error: 'No worktree' }
-    }
-    // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
+  // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
+  const sessionWorktree = (root: unknown, path: unknown, branch: unknown): { root: string; path: string; branch: string } | null => {
+    if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) return null
     const inPlace = relative(join(root, '.claude', 'worktrees'), path)
-    if (!inPlace || inPlace.startsWith('..') || isAbsolute(inPlace) || !/^[\w./-]{1,200}$/.test(branch)) {
-      return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
-    }
-    const o = (options ?? {}) as { discardChanges?: unknown; dropUnmergedBranch?: unknown }
-    return removeWorktree(root, path, branch, { discardChanges: o.discardChanges === true, dropUnmergedBranch: o.dropUnmergedBranch === true })
+    if (!inPlace || inPlace.startsWith('..') || isAbsolute(inPlace) || !/^worktree-[\w./-]{1,190}$/.test(branch) || branch.includes('..')) return null
+    return { root, path, branch }
+  }
+  ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
+    const tree = sessionWorktree(root, path, branch)
+    return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: false }
+  })
+  ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
+    const tree = sessionWorktree(root, path, branch)
+    if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
+    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
+    return removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true })
   })
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
@@ -641,17 +646,34 @@ function registerIpc(): void {
       // The process may have exited between the resize and this call.
     }
   })
-  ipcMain.on('pty:kill', (_e, sessionId: string) => {
-    ptys.get(sessionId)?.kill()
-    ptys.delete(sessionId)
-    statusSources.delete(sessionId)
-    claudeSessions.delete(sessionId)
-    codexSessions.delete(sessionId)
-    releaseSession(sessionId)
-    removeHookSettings(sessionId)
-    stopWatchingCodexSession(sessionId)
-    sessionEndedForKeepAwake()
+  ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
+  // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
+  ipcMain.handle('pty:stop', (_e, sessionId: string) => {
+    const p = ptys.get(sessionId)
+    const ended = new Promise<void>((done) => {
+      if (!p) return done()
+      const timer = setTimeout(done, 5000)
+      p.onExit(() => {
+        clearTimeout(timer)
+        done()
+      })
+    })
+    killSession(sessionId)
+    return ended
   })
+}
+
+/** Stops a session's process and forgets what was kept for it. */
+function killSession(sessionId: string): void {
+  ptys.get(sessionId)?.kill()
+  ptys.delete(sessionId)
+  statusSources.delete(sessionId)
+  claudeSessions.delete(sessionId)
+  codexSessions.delete(sessionId)
+  releaseSession(sessionId)
+  removeHookSettings(sessionId)
+  stopWatchingCodexSession(sessionId)
+  sessionEndedForKeepAwake()
 }
 
 /**

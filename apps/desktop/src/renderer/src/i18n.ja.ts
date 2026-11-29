@@ -214,12 +214,14 @@ export const ja: Readonly<Record<string, string>> = {
   'A worktree needs a folder in a git repository': '作業ブランチは、git のリポジトリのフォルダでだけ使えます',
   'Making a worktree…': '作業ブランチを作っています…',
   'The worktree could not be made: {error}': '作業ブランチを作れませんでした：{error}',
-  'Stop and remove "{title}"? Its worktree and its branch {branch} are deleted too.':
+  'Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.':
     '「{title}」を止めて削除しますか？ 作業ブランチのフォルダと、ブランチ {branch} も消えます。',
-  'The worktree of "{title}" has changes that are not committed. Delete them too?': '「{title}」の作業ブランチに、コミットしていない変更があります。それも消しますか？',
+  'Stop and remove "{title}"? Its worktree stays: another session works in it.': '「{title}」を止めて削除しますか？ 作業ブランチは、ほかのセッションが使っているので残します。',
+  'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」の作業ブランチに、コミットしていない変更があります（{files}）。それも消しますか？',
+  '{files} and {count} more': '{files} ほか {count} 件',
   'The worktree could not be deleted: {error}': '作業ブランチを消せませんでした：{error}',
   'The branch {branch} has commits that are in no other branch. Delete it anyway?': 'ブランチ {branch} には、ほかのブランチに無いコミットがあります。それでも消しますか？',
-  'Worktree of {repo}, on the branch {branch}': '{repo} の作業ブランチ（ブランチ {branch}）',
+  'A worktree of {repo}, on {branch}': '{repo} の作業ブランチ（{branch}）',
   'The session keeps running': 'セッションは動き続けます',
   '{count} needs approval': '{count} 件が承認待ち',
   '{count} need approval': '{count} 件が承認待ち',

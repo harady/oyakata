@@ -33,7 +33,7 @@ export function NewSessionPage(props: {
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[]) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
 }) {
   const { session } = props
@@ -59,17 +59,23 @@ export function NewSessionPage(props: {
   }, [shell])
   // Started while a pasted image is still being saved: it starts once the file is in.
   const [queued, setQueued] = useState<SessionView | null>(null)
-  // A worktree is offered for a folder in a git repository.
-  const [repository, setRepository] = useState<string | null>(null)
+  // A worktree is offered for a folder in a git repository (undefined while that is being found out).
+  const [repository, setRepository] = useState<string | null | undefined>(undefined)
   useEffect(() => {
     let live = true
-    setRepository(null)
+    setRepository(undefined)
     if (session.cwd) void window.oyakata.repositoryRoot(session.cwd).then((root) => live && setRepository(root))
     return () => {
       live = false
     }
   }, [session.cwd])
-  const worktree = Boolean(session.useWorktree) && repository !== null
+  const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
+  // A folder outside git switches it off: it would read as off, yet be tried on starting.
+  const { useWorktree } = session
+  const { onToggleWorktree } = props
+  useEffect(() => {
+    if (repository === null && useWorktree) onToggleWorktree(false)
+  }, [repository, useWorktree, onToggleWorktree])
   // Making the worktree takes a moment (the default branch is fetched first).
   const [starting, setStarting] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -84,10 +90,12 @@ export function NewSessionPage(props: {
 
   const start = (view: SessionView) => {
     if (!ready || starting) return
+    // Switched on, and whether the folder is in git is still being found out: not yet.
+    if (session.useWorktree && repository === undefined) return
     if (loading && !shell) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void props.onStart(text, view, files).then((error) => {
+    void props.onStart(text, view, files, worktree).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })

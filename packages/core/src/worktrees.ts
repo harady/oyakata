@@ -2,14 +2,15 @@
 // on a branch of its own, so several agents can work on one repository side
 // by side without stepping on each other's files.
 //
-// The worktree goes where Claude Code puts its own (`claude --worktree`):
+// The worktree goes in the same place, and gets the same kind of name and
+// branch, as the Claude Code CLI's own (`claude --worktree`):
 // `<repository>/.claude/worktrees/<name>`, on the branch `worktree-<name>`.
 // The git work itself is the main process's; this is what it is named and
 // how a session keeps it.
 
 import type { Session } from './index.ts'
 
-/** Where in a repository its worktrees go, as Claude Code puts its own. */
+/** Where in a repository its worktrees go: where `claude --worktree` puts its own. */
 export const WORKTREES_DIR = '.claude/worktrees'
 
 /** The worktree a session runs in. Its folder is the session's `cwd`. */
@@ -22,7 +23,7 @@ export interface SessionWorktree {
   branch: string
 }
 
-// Three words for a name, as Claude Code names a worktree it is not given a name for.
+// Three words for a name, as `claude --worktree` names one it is not given a name for.
 const ADJECTIVES = 'bright calm clever eager gentle happy keen lively merry nimble proud quick quiet steady swift tidy vivid warm wise brave'.split(' ')
 const VERBS = 'running jumping flying singing dancing climbing drifting gliding hopping humming roaming rolling sailing skating sliding soaring spinning swimming wandering whistling'.split(' ')
 const NOUNS = 'fox otter heron badger falcon lynx marten owl panda puffin raven robin salmon seal sparrow swan tiger turtle walrus wren'.split(' ')
@@ -37,7 +38,7 @@ export function worktreeName(taken: readonly string[] = [], random: () => number
   return `${pick(ADJECTIVES)}-${pick(VERBS)}-${pick(NOUNS)}-${Math.floor(random() * 10000)}`
 }
 
-/** The branch a worktree gets, as Claude Code names its own. */
+/** The branch a worktree gets, named as `claude --worktree` names its own. */
 export function worktreeBranch(name: string): string {
   return `worktree-${name}`
 }
@@ -55,6 +56,30 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!folder(root) || !folder(path)) return undefined
   if (typeof branch !== 'string' || !/^[\w./-]{1,200}$/.test(branch)) return undefined
   return { root, path, branch }
+}
+
+/** A folder's path to compare: one kind of slash, no slash at the end, and Windows' paths in one case. */
+function comparable(folder: string): string {
+  const p = folder.replace(/\\/g, '/').replace(/\/+$/, '')
+  return /^[a-zA-Z]:/.test(p) ? p.toLowerCase() : p
+}
+
+/** Whether `folder` is `parent` or a folder in it. */
+export function isFolderIn(folder: string, parent: string): boolean {
+  const f = comparable(folder)
+  const p = comparable(parent)
+  return f === p || f.startsWith(`${p}/`)
+}
+
+/**
+ * The worktree that removing `session` deletes with it: the one made for it, unless another
+ * session (handed off from it, or started in its folder) still works in it. Null when none.
+ */
+export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>): SessionWorktree | null {
+  const tree = session.worktree
+  if (!tree) return null
+  const shared = sessions.some((s) => s.id !== session.id && isFolderIn(s.cwd, tree.path))
+  return shared ? null : tree
 }
 
 /** The folder a session belongs to as a project: its repository for one in a worktree, else its own. */
