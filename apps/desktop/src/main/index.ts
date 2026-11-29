@@ -174,7 +174,7 @@ function hasPosixShellForClaude(): boolean {
  * `claudeStatusLineRelay`). It runs the user's own status line, read from the
  * same settings files Claude Code reads, so the terminal shows what it did.
  */
-function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string): void {
+function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string): void {
   if (!hookServer || !hasPosixShellForClaude()) return
   const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
   const user = pickClaudeStatusLine([
@@ -183,7 +183,7 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
     readText(join(cwd, '.claude', 'settings.local.json')),
   ])
   const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
-  const relay = claudeStatusLineRelay(hookServer.usageEndpoint(), user, files)
+  const relay = claudeStatusLineRelay(hookServer.usageEndpoint(sessionId), user, files)
   if (!relay) return
   writeFileSync(files.script, relay.script, 'utf8')
   if (relay.userScript) writeFileSync(files.userScript, relay.userScript, 'utf8')
@@ -213,7 +213,7 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     const file = join(dir, 'claude-settings.json')
     mkdirSync(dir, { recursive: true })
     const settings: Record<string, unknown> = claudeHookSettings(endpoint)
-    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir())
+    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
     return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks' }
@@ -297,7 +297,7 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
   delete env[CLI_URL_VAR]
   delete env[CLI_RUNTIME_VAR]
   if (!hookServer || !cliBinDir) return env
-  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(), runtime: process.execPath, binDir: cliBinDir, delimiter })
+  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: cliBinDir, delimiter })
 }
 
 function registerIpc(): void {
@@ -651,8 +651,8 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
-    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), recordClaudeStatusLine, (payload) =>
-      handleCli(payload, (id) => ptys.has(id), (id, sessionId, request) => {
+    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), recordClaudeStatusLine, (payload, caller) =>
+      handleCli(payload, caller, (id) => ptys.has(id), (id, sessionId, request) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false
         send('cli:request', id, sessionId, request)
         return true
