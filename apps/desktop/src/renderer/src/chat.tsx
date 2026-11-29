@@ -20,6 +20,7 @@ import {
   type ChatTurnSteps,
   isFeedbackChoice,
   screenChoices,
+  selectorOpen,
   type AskQuestion,
   type AskSelection,
   type KeyStep,
@@ -718,6 +719,7 @@ function Composer(props: {
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
+  approvals.useChatShown(session.id)
   const picker = usePicker(session, text, setText, ref)
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
@@ -734,18 +736,26 @@ function Composer(props: {
     }
   })
 
+  // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
+  // whatever is sent, so nothing is sent until it is answered there.
+  const choosing = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
+
   const attachments = props.attachments
-  const canSend = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
+  const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
+  const canSend = hasMessage && !choosing
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading) return
     setSendQueued(false)
-    send()
+    send(true)
   })
-  /** Sends the box. True when it went to the agent. */
-  const send = (): boolean => {
-    if (!canSend) return false
+  /**
+   * Sends the box. True when it went to the agent. `anyway` sends it although a selector
+   * seems to be waiting in the terminal, for when the screen was misread.
+   */
+  const send = (anyway = false): boolean => {
+    if (!hasMessage || (choosing && !anyway)) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -793,7 +803,7 @@ function Composer(props: {
   return (
     <div className="composer">
       {approval && !approval.answerInTerminal ? (
-        <ApprovalCard request={approval} label={label} onShowTerminal={props.onShowTerminal} />
+        <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
       ) : approval?.questions?.length ? (
         <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label} onShowTerminal={props.onShowTerminal} />
       ) : approval?.plan !== undefined ? (
@@ -808,7 +818,18 @@ function Composer(props: {
           </div>
         )
       )}
-      {status === 'working' && !approval && (
+      {choosing && (
+        <div className="composer-note ask" role="status">
+          <span>! {t('Waiting for a choice in the terminal. Messages are not sent until you answer there.')}</span>
+          <button className="mini" onClick={props.onShowTerminal}>
+            {t('Show terminal')}
+          </button>
+          <button className="mini" disabled={!hasMessage} title={t('Sends the message although the terminal seems to be waiting')} onClick={() => send(true)}>
+            {t('Send anyway')}
+          </button>
+        </div>
+      )}
+      {status === 'working' && !approval && !choosing && (
         <div className="composer-note work" role="status">
           <span>◐ {t('Working…')}</span>
           <button className="mini" title={t('Press Esc in the agent: stops the current turn')} onClick={() => terminals.sendEscape(session.id)}>
@@ -852,10 +873,12 @@ function Composer(props: {
           onInsert={(sigil) => {
             const value = text && !/\s$/.test(text) ? `${text} ${sigil}` : `${text}${sigil}`
             setText(value)
+            // The picker learns where the caret will be now, not on the next frame: a frame
+            // can be held back for long (a window the system sees as hidden gets none).
+            picker.caretAt(value.length)
             requestAnimationFrame(() => {
               ref.current?.focus()
               ref.current?.setSelectionRange(value.length, value.length)
-              picker.onCaret()
             })
           }}
         />
@@ -874,12 +897,34 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <button className="primary send" disabled={!running || !canSend} onClick={send} aria-label={t('Send')}>
+        <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
           ↑
         </button>
       </div>
     </div>
   )
+}
+
+/** How often the terminal's screen is looked at for a selector the agent is waiting on. */
+const SELECTOR_LOOK_MS = 600
+
+/**
+ * Whether the agent is waiting on a selector of its own in the terminal, read off the
+ * screen while `watching` (the agent runs, and no approval card is answering it).
+ */
+function useTerminalSelector(sessionId: string, watching: boolean): boolean {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!watching) {
+      setOpen(false)
+      return
+    }
+    const look = () => setOpen(selectorOpen(terminals.screenLines(sessionId)))
+    look()
+    const timer = setInterval(look, SELECTOR_LOOK_MS)
+    return () => clearInterval(timer)
+  }, [sessionId, watching])
+  return open
 }
 
 const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
@@ -1049,8 +1094,9 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
 }
 
 /**
- * A permission prompt, answered from the chat.
- * The same prompt is in the terminal; whichever is answered first counts.
+ * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
+ * the same prompt in its terminal, and whichever is answered first counts; Codex shows
+ * its own only once the chat lets the question go (see main/approvals.ts).
  */
 function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {
   const { request, label } = props

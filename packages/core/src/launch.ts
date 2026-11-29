@@ -26,6 +26,8 @@ export interface LaunchOptions {
   effort?: string
   /** One of the vendor's permission choices (`permissionChoices`). */
   permission?: string
+  /** Fast mode on or off (Claude Code's `fastMode` setting); unset leaves it to the agent's settings. */
+  fast?: boolean
 }
 
 export interface PermissionChoice {
@@ -183,7 +185,7 @@ export function isValidOptionValue(value: unknown): value is string {
 /** Keeps only valid, non-empty options. Returns undefined when nothing is left. */
 export function cleanLaunchOptions(raw: unknown): LaunchOptions | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const r = raw as { model?: unknown; effort?: unknown; permission?: unknown }
+  const r = raw as { model?: unknown; effort?: unknown; permission?: unknown; fast?: unknown }
   const out: LaunchOptions = {}
   const model = typeof r.model === 'string' ? r.model.trim() : ''
   const effort = typeof r.effort === 'string' ? r.effort.trim() : ''
@@ -191,7 +193,8 @@ export function cleanLaunchOptions(raw: unknown): LaunchOptions | undefined {
   if (isValidOptionValue(model)) out.model = model
   if (isValidOptionValue(effort)) out.effort = effort
   if (isValidOptionValue(permission)) out.permission = permission
-  return out.model || out.effort || out.permission ? out : undefined
+  if (typeof r.fast === 'boolean') out.fast = r.fast
+  return out.model || out.effort || out.permission || out.fast !== undefined ? out : undefined
 }
 
 /**
@@ -224,7 +227,12 @@ export function launchOptionsLabel(vendor: VendorId, options: LaunchOptions | un
 export function sameLaunchOptions(a: LaunchOptions | undefined, b: LaunchOptions | undefined): boolean {
   const x = cleanLaunchOptions(a) ?? {}
   const y = cleanLaunchOptions(b) ?? {}
-  return x.model === y.model && x.effort === y.effort && x.permission === y.permission
+  return x.model === y.model && x.effort === y.effort && x.permission === y.permission && x.fast === y.fast
+}
+
+/** Whether the vendor has a fast mode to switch (Claude Code). */
+export function hasFastMode(vendor: VendorId): boolean {
+  return vendor === 'claude'
 }
 
 /** Changes the model, effort and permission mode a session starts with. Takes effect at its next start. */

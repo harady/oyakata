@@ -58,6 +58,7 @@ export function parseClaudeHookPayload(
   const event: AgentHookEvent & { vendorSessionId?: string } = { name }
   if (typeof b.notification_type === 'string') event.notificationType = b.notification_type
   if (typeof b.reason === 'string') event.reason = b.reason
+  if (typeof b.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(b.permission_mode)) event.permissionMode = b.permission_mode
   if (typeof b.session_id === 'string') event.vendorSessionId = b.session_id
   // Grok Build sends camelCase fields next to Claude Code compatible ones.
   else if (typeof b.sessionId === 'string') event.vendorSessionId = b.sessionId

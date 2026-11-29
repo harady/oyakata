@@ -13,7 +13,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply } from '@oyakata/core'
+import { hookTokenInput, parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 
 const MAX_BODY = 1024 * 1024
@@ -47,15 +47,19 @@ export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: 
 export async function startHookServer(
   onEvent: (event: AgentEvent) => void,
   holdPermission?: PermissionHolder,
-  onStatusLine?: (payload: unknown) => void,
+  /** A status line payload, and the session its token proved. */
+  onStatusLine?: (payload: unknown, sessionId: string) => void,
   /** A session's `oyakata` command; `sessionId` is the one its token proved. */
   onCli?: (payload: unknown, sessionId: string) => Promise<CliReply>,
 ): Promise<HookServer> {
-  const secret = randomBytes(16).toString('hex')
-  const token = (sessionId: string) => createHmac('sha256', secret).update(sessionId).digest('hex')
+  // The key the sessions' tokens come from never leaves this process; the shared endpoint,
+  // whose address is written to a file every session can read, has a key of its own.
+  const secret = randomBytes(32).toString('hex')
+  const sharedKey = randomBytes(16).toString('hex')
+  const token = (kind: HookKind, sessionId: string) => createHmac('sha256', secret).update(hookTokenInput(kind, sessionId)).digest('hex')
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, secret, token, same) : null
+    const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same) : null
     if (!who) {
       res.writeHead(404).end()
       return
@@ -89,12 +93,15 @@ export async function startHookServer(
       }
       if (usage) {
         res.writeHead(204).end()
-        if (payload) onStatusLine?.(payload)
+        if (payload) onStatusLine?.(payload, sessionId)
         return
       }
+      // Claude Code's hooks name the event in the URL; Codex's relay only in the payload.
+      const named = payload && typeof payload === 'object' ? (payload as { hook_event_name?: unknown }).hook_event_name : undefined
+      const eventName = url.searchParams.get('event') ?? (typeof named === 'string' ? named : null)
       const held =
         !tooBig &&
-        url.searchParams.get('event') === 'PermissionRequest' &&
+        eventName === 'PermissionRequest' &&
         !!holdPermission?.(
           sessionId,
           payload,
@@ -121,10 +128,10 @@ export async function startHookServer(
   })
   const { port } = server.address() as AddressInfo
   return {
-    baseEndpoint: () => `http://127.0.0.1:${port}${sharedHookPath(secret)}`,
-    usageEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('usage', token(sessionId), sessionId)}`,
-    cliEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('cli', token(sessionId), sessionId)}`,
-    endpointFor: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('hook', token(sessionId), sessionId)}`,
+    baseEndpoint: () => `http://127.0.0.1:${port}${sharedHookPath(sharedKey)}`,
+    usageEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('usage', token('usage', sessionId), sessionId)}`,
+    cliEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('cli', token('cli', sessionId), sessionId)}`,
+    endpointFor: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('hook', token('hook', sessionId), sessionId)}`,
     close: () => server.close(),
   }
 }

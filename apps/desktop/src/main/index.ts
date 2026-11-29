@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { IPty } from 'node-pty'
@@ -11,6 +11,7 @@ import {
   pickClaudeStatusLine,
   codexHookArgs,
   codexHookRelay,
+  codexPermissionRelay,
   GROK_HOOK_FILE,
   grokEndpoint,
   grokEndpointFileName,
@@ -24,6 +25,8 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   parseSettings,
+  parseClaudeStatusLineInfo,
+  runsWhenOpened,
   keepAwakeMode,
   type AppSettings,
   hasLaunchOptions,
@@ -44,8 +47,8 @@ import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent } from './agentCheck'
-import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
+import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -100,8 +103,28 @@ function savedSettings(): AppSettings {
   }
 }
 
-/** Starts the vendor CLI inside the user's shell, so PATH and shims resolve as in a terminal. */
-function shellFor(command: string): { file: string; args: string[] } {
+/** The extensions Windows runs as programs on this computer (PATHEXT), read each time it may have changed. */
+function runnableExtensions(): string[] {
+  if (process.platform !== 'win32') return []
+  return (process.env.PATHEXT ?? '').split(';').filter((e) => /^\.?\w{1,12}$/.test(e))
+}
+
+/**
+ * A path a session names, made whole: `~/` from the home folder, a relative one from the
+ * session's folder. Null for anything that is not a usable path.
+ */
+function sessionPath(path: unknown, cwd: unknown): string | null {
+  if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path)) return null
+  const home = path.startsWith('~/') || path.startsWith('~\\') ? join(homedir(), path.slice(2)) : path
+  return isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
+}
+
+/**
+ * Starts the vendor CLI inside the user's shell, so PATH and shims resolve as in a terminal.
+ * A plain shell session starts the shell chosen in the settings, when there is one.
+ */
+function shellFor(command: string, chosen?: { file: string; args: string[] }): { file: string; args: string[] } {
+  if (!command && chosen?.file) return { file: chosen.file, args: chosen.args }
   if (process.platform === 'win32') {
     const args = ['-NoLogo']
     if (command) args.push('-NoExit', '-Command', command)
@@ -125,6 +148,23 @@ const sha256Hex = (text: string): string => createHash('sha256').update(text).di
 
 /** Claude Code sessions, whose permission prompts the chat view can answer. */
 const claudeSessions = new Set<string>()
+/** What each Claude Code session last said about itself, so only a change is sent. */
+const lastAgentInfo = new Map<string, string>()
+
+/**
+ * A Claude Code status line payload: the plan's usage, and what the session says about
+ * itself (model, effort, fast mode, context), sent to the renderer when it changed.
+ */
+function onStatusLine(payload: unknown, sessionId: string): void {
+  recordClaudeStatusLine(payload)
+  if (!sessionId || !ptys.has(sessionId)) return
+  const info = parseClaudeStatusLineInfo(payload)
+  if (!info) return
+  const key = JSON.stringify(info)
+  if (lastAgentInfo.get(sessionId) === key) return
+  lastAgentInfo.set(sessionId, key)
+  send('agent:info', sessionId, info)
+}
 /** Codex sessions, whose finished turns move the usage bar. */
 const codexSessions = new Set<string>()
 
@@ -206,7 +246,16 @@ const AGENT_VENDORS = new Set(['claude', 'codex', 'grok', 'antigravity'])
 function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource } {
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
   const fallback = { command: req.command, statusSource: 'activity' as const }
-  if (!hookServer || process.env.OYAKATA_STATUS_SOURCE === 'activity') return fallback
+  if (!hookServer || process.env.OYAKATA_STATUS_SOURCE === 'activity') {
+    // Without hooks, Claude Code still gets a settings file when fast mode is chosen.
+    if (req.vendor === 'claude' && req.fastMode !== undefined) {
+      const file = join(sessionHooksDir(req.sessionId), 'claude-settings.json')
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, JSON.stringify({ fastMode: req.fastMode }, null, 2), 'utf8')
+      return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'activity' }
+    }
+    return fallback
+  }
   const dir = sessionHooksDir(req.sessionId)
   const endpoint = hookServer.endpointFor(req.sessionId)
   if (req.vendor === 'claude') {
@@ -214,18 +263,26 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     mkdirSync(dir, { recursive: true })
     const settings: Record<string, unknown> = claudeHookSettings(endpoint)
     addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
+    // Settings passed with --settings hold for this session only; the user's own file is not touched.
+    if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
     return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks' }
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)
+    const permission = codexPermissionRelay(endpoint, process.platform)
     const file = relay ? join(dir, relay.fileName) : null
-    const args = file ? codexHookArgs(file, process.platform, sha256Hex) : null
-    if (!relay || !file || !args) return fallback
+    const permissionFile = permission ? join(dir, permission.fileName) : null
+    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile) : null
+    if (!relay || !permission || !file || !permissionFile || !args) return fallback
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, relay.content, 'utf8')
-    if (process.platform !== 'win32') chmodSync(file, 0o755)
+    writeFileSync(permissionFile, permission.content, 'utf8')
+    if (process.platform !== 'win32') {
+      chmodSync(file, 0o755)
+      chmodSync(permissionFile, 0o755)
+    }
     codexSessions.add(req.sessionId)
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
     return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
@@ -340,6 +397,7 @@ function registerIpc(): void {
   )
   ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))
   // A whole conversation, once, for handing it to another vendor.
+  ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
   ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
     try {
@@ -391,12 +449,40 @@ function registerIpc(): void {
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
-  // Opens a file the chat names, for now in the app the system has for it. A path relative to
-  // the session's folder is taken from there. Returns why it could not, or '' when it did.
+  // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
+  ipcMain.handle('file:exists', (_e, path: unknown, cwd: unknown) => {
+    const full = sessionPath(path, cwd)
+    if (!full) return false
+    try {
+      return statSync(full).isFile()
+    } catch {
+      return false
+    }
+  })
+  // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
+  // system has for it. A file that would run when opened (a program, a script, a shortcut) is
+  // only shown in its folder: a link in a program's output must never start a program.
+  // Returns why it could not, or '' when it did.
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
-    if (typeof path !== 'string' || !path) return 'No file'
-    const full = isAbsolute(path) || typeof cwd !== 'string' ? path : join(cwd, path)
-    if (!existsSync(full)) return 'The file is not there'
+    const full = sessionPath(path, cwd)
+    if (!full) return 'No file'
+    let stat: Stats
+    try {
+      stat = statSync(full)
+    } catch {
+      return 'The file is not there'
+    }
+    const executable = process.platform !== 'win32' && (stat.mode & 0o111) !== 0
+    const onlyShow = stat.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
+    // A test run opens nothing on the computer; it notes what it would have done.
+    if (hiddenWindow) {
+      ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
+      return ''
+    }
+    if (onlyShow) {
+      shell.showItemInFolder(full)
+      return ''
+    }
     return shell.openPath(full)
   })
   ipcMain.handle('dialog:pickFiles', async () => {
@@ -434,7 +520,7 @@ function registerIpc(): void {
     if (ptys.has(req.sessionId)) return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
     const cwd = existsSync(req.cwd) ? req.cwd : homedir()
     const { command, statusSource } = withStatusHooks(req)
-    const { file, args } = shellFor(command)
+    const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     try {
       const p = pty.spawn(file, args, {
         name: 'xterm-256color',
@@ -459,6 +545,7 @@ function registerIpc(): void {
         ptys.delete(req.sessionId)
         statusSources.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
+        lastAgentInfo.delete(req.sessionId)
         codexSessions.delete(req.sessionId)
         releaseSession(req.sessionId)
         removeHookSettings(req.sessionId)
@@ -479,6 +566,9 @@ function registerIpc(): void {
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
+  ipcMain.on('approval:chats', (_e, ids: unknown) => {
+    if (Array.isArray(ids) && ids.every((s) => typeof s === 'string')) setChatsShown(ids)
+  })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => ptys.get(sessionId)?.write(data))
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
     try {
@@ -597,7 +687,12 @@ function createWindow(): void {
   // would otherwise open in the window in place of the app.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
   // A crashed page cannot report that its agents stopped working; it sends a fresh list when it loads again.
-  mainWindow.webContents.on('render-process-gone', () => setWorkingForKeepAwake([]))
+  mainWindow.webContents.on('render-process-gone', () => {
+    setWorkingForKeepAwake([])
+    setChatsShown([])
+  })
+  // A reload shows no chat until the page says so again.
+  mainWindow.webContents.on('did-start-loading', () => setChatsShown([]))
 
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -630,6 +725,8 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null
+    // No window shows a chat any more: Codex's prompts go back to its terminal.
+    setChatsShown([])
   })
 }
 
@@ -651,7 +748,12 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
-    }, (sessionId, body, reply, gone) => claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone), recordClaudeStatusLine, (payload, caller) =>
+    }, (sessionId, body, reply, gone) => {
+      // Codex shows its own prompt only once the hook has answered, so it is held only while
+      // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
+      if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
+      return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
+    }, onStatusLine, (payload, caller) =>
       handleCli(payload, caller, (id) => ptys.has(id), (id, sessionId, request) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false
         send('cli:request', id, sessionId, request)

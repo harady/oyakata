@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { ApprovalRequest, ChatEntry, ChosenName, CliRequest, VendorUsage } from '@oyakata/core'
+import type { AgentInfo, ApprovalRequest, ChatEntry, ChosenName, CliRequest, VendorUsage } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -51,6 +51,7 @@ const api: OyakataApi = {
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd) => ipcRenderer.invoke('file:open', path, cwd),
+  fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
@@ -66,6 +67,7 @@ const api: OyakataApi = {
   pendingApprovals: () => ipcRenderer.invoke('approval:pending'),
   answerApproval: (id, answer) => ipcRenderer.invoke('approval:answer', id, answer),
   releaseApprovals: (sessionId) => ipcRenderer.send('approval:release', sessionId),
+  setChatsShown: (ids) => ipcRenderer.send('approval:chats', ids),
   onApprovalRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, request: ApprovalRequest) => listener(request)
     ipcRenderer.on('approval:request', handler)
@@ -100,6 +102,12 @@ const api: OyakataApi = {
     ipcRenderer.on('agent:vendor-session', handler)
     return () => ipcRenderer.removeListener('agent:vendor-session', handler)
   },
+  onAgentInfo: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, info: AgentInfo) => listener(id, info)
+    ipcRenderer.on('agent:info', handler)
+    return () => ipcRenderer.removeListener('agent:info', handler)
+  },
+  readCodexInfo: (vendorSessionId) => ipcRenderer.invoke('agent:codex-info', vendorSessionId),
   onCliRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: CliRequest) => listener(id, sessionId, request)
     ipcRenderer.on('cli:request', handler)
