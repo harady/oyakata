@@ -206,6 +206,7 @@ function ensure(session: Session): Entry {
   poolElement().appendChild(host)
   term.onData((data) => {
     window.oyakata.write(session.id, data)
+    lastInputAt.set(session.id, Date.now())
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn.
     if (data === '\x1b' || data === '\x03') {
       apply(session.id, { kind: 'user-interrupt' })
@@ -518,6 +519,13 @@ export function dispose(sessionId: string): void {
   e.term.dispose()
   e.host.remove()
   entries.delete(sessionId)
+}
+
+// When something was last typed or sent into each terminal, so the app does not type
+// over someone in the middle of writing there.
+const lastInputAt = new Map<string, number>()
+export function inputWithin(sessionId: string, ms: number): boolean {
+  return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
 }
 
 export function statusOf(sessionId: string): SessionStatus {

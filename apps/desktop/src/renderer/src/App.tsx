@@ -87,6 +87,7 @@ import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
+import { startAgentRenames } from './agentRename'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -180,6 +181,8 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // A name given in the app also goes to the Claude Code conversation, between turns.
+  useEffect(() => startAgentRenames(() => stateRef.current), [])
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>

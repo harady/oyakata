@@ -48,6 +48,7 @@ const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { exec } from 'node:child_process'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 const at = Math.max(args.indexOf('--session-id'), args.indexOf('--resume'))
@@ -162,6 +163,16 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    // 'run: <command>' is a turn that runs a shell command, as an agent's tool does, with the
+    // session's environment (so the oyakata command reaches the app), and then ends.
+    if (text.startsWith('run: ')) {
+      void post('UserPromptSubmit', { prompt: text })
+      exec(text.slice(5), (err, stdout, stderr) => {
+        process.stdout.write('ran: ' + (stdout + stderr).trim() + (err ? ' (failed)' : '') + '\\r\\n')
+        setTimeout(() => void post('Stop', {}), 200)
+      })
+      continue
+    }
     // 'work' is a turn with work before its answer: a read, a note, a command, then the answer.
     if (text === 'work') {
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
@@ -186,6 +197,12 @@ process.stdin.on('data', (d) => {
       const [command, args = ''] = [text.slice(1).split(' ')[0], text.split(' ').slice(1).join(' ')]
       const printed = command === 'rename' ? 'Session renamed to: ' + args : 'So far: the roadmap was summarized.'
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+      if (command === 'rename') {
+        // As Claude Code does: the session file now has the name the person gave.
+        const now = Date.now()
+        writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'sessions', process.pid + '.json'), JSON.stringify({ pid: process.pid, sessionId: id, name: args, nameSource: 'user', nameSince: now, updatedAt: now }))
+        appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'renames.log'), args + '\\n')
+      }
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/' + command + '</command-name>\\n            <command-message>' + command + '</command-message>\\n            <command-args>' + args + '</command-args>' })
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command, args }, content: '<local-command-stdout>' + printed + '</local-command-stdout>' })
       continue
@@ -759,6 +776,33 @@ try {
   await page.keyboard.press('Escape')
   await chat.locator('.md table').waitFor()
   await shot('chat-3-dark.png')
+
+  // The agent renames its session with the oyakata command: when its turn is over, the app
+  // also types /rename into Claude Code, so the name messages are addressed to agrees.
+  const renames = () => {
+    try {
+      return readFileSync(join(claudeConfig, 'renames.log'), 'utf8').split('\n').filter(Boolean)
+    } catch {
+      return []
+    }
+  }
+  const before = renames().length
+  await box.fill('run: oyakata session rename "Release prep"')
+  await box.press('Enter')
+  const agreed = await page
+    .waitForFunction(() => true, null, { timeout: 100 })
+    .then(async () => {
+      for (let i = 0; i < 60; i++) {
+        if (saved().sessions[0].chosenName === 'Release prep') return true
+        await page.waitForTimeout(500)
+      }
+      return false
+    })
+  check('a name given with the oyakata command is also sent to Claude Code as /rename', agreed, JSON.stringify(saved().sessions[0]))
+  check('it is typed once the turn is over', renames().slice(before).join('|') === 'Release prep', renames().join('|'))
+  await page.waitForTimeout(7000)
+  check('and only once', renames().length === before + 1, renames().join('|'))
+  check('the tab keeps the name', saved().sessions[0].title === 'Release prep')
 
   // A turn cut off by the app going away (an update, a crash): the agent is resumed and asked
   // to go on. A turn that had finished is left alone.
