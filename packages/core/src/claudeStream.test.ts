@@ -9,8 +9,14 @@ import {
   claudeStreamArgs,
   claudeStreamStatusEvent,
   claudeUserMessageLine,
+  NO_STREAMING_REPLY,
+  STREAMING_REPLY_LIMIT,
   nextStatus,
   parseClaudeStreamLine,
+  parseClaudeTranscriptLine,
+  reduceStreamingReply,
+  streamingReplyText,
+  type ChatItem,
   type ClaudeStreamEvent,
 } from './index.ts'
 
@@ -218,4 +224,37 @@ test('sends a message with its images first', () => {
 
 test('sends an interrupt', () => {
   assert.deepEqual(JSON.parse(claudeInterruptLine('int-1')), { type: 'control_request', request_id: 'int-1', request: { subtype: 'interrupt' } })
+})
+
+test('follows the reply being written, and hands it over to the conversation file', () => {
+  const events = [MESSAGE_START, TEXT_DELTA, '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"here"}},"session_id":"s-1"}']
+  const reply = events.flatMap(parseClaudeStreamLine).reduce(reduceStreamingReply, NO_STREAMING_REPLY)
+  assert.deepEqual(reply, { messageId: 'msg_1', blocks: [{ index: 0, text: 'still here' }] })
+  assert.deepEqual(streamingReplyText(reply, []), ['still here'])
+  // The file's line for the same reply (its text complete) takes over.
+  const recorded = parseClaudeTranscriptLine(
+    '{"type":"assistant","uuid":"u-9","message":{"id":"msg_1","role":"assistant","content":[{"type":"text","text":"still here"}]}}',
+  )
+  assert.deepEqual(recorded, [{ kind: 'text', id: 'u-9:0', text: 'still here', messageId: 'msg_1' }])
+  assert.deepEqual(streamingReplyText(reply, recorded as ChatItem[]), [])
+  // Another reply's text does not.
+  const other = parseClaudeTranscriptLine('{"type":"assistant","uuid":"u-8","message":{"id":"msg_0","role":"assistant","content":[{"type":"text","text":"still here"}]}}')
+  assert.deepEqual(streamingReplyText(reply, other as ChatItem[]), ['still here'])
+})
+
+test('a new reply starts afresh, and the end of the turn clears what was streamed', () => {
+  let reply = [MESSAGE_START, TEXT_DELTA].flatMap(parseClaudeStreamLine).reduce(reduceStreamingReply, NO_STREAMING_REPLY)
+  reply = reduceStreamingReply(reply, { kind: 'message-start', messageId: 'msg_2' })
+  assert.deepEqual(reply, { messageId: 'msg_2', blocks: [] })
+  reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 2, text: 'b' })
+  reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 0, text: 'a' })
+  assert.deepEqual(reply.blocks.map((b) => b.text), ['a', 'b'])
+  assert.deepEqual(reduceStreamingReply(reply, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
+})
+
+test('a streamed reply does not grow without bound', () => {
+  let reply = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'message-start', messageId: 'm' })
+  const chunk = 'x'.repeat(STREAMING_REPLY_LIMIT / 2 + 1)
+  for (let i = 0; i < 3; i++) reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 0, text: chunk })
+  assert.equal(reply.blocks[0]!.text.length, STREAMING_REPLY_LIMIT)
 })

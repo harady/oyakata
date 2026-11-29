@@ -115,11 +115,11 @@ try {
   const deadline = Date.now() + 30_000
   while (!existsSync(out) && Date.now() < deadline) await page.waitForTimeout(300)
   const got = existsSync(out) ? readFileSync(out, 'utf8') : ''
-  check('Codex gets the brief as its first message, once ready', got.includes('started with Claude Code in this folder'), got.slice(0, 120))
+  check('Codex gets the brief as its first message, once ready', got.includes('started with Claude in this folder'), got.slice(0, 120))
   check('the brief has the first request and the latest one', got.includes('User: Add a dark mode switch to the settings page') && got.includes('User: Please fix that test next'))
-  check('with the answer and the tool call in order', /User: Add a dark mode[\s\S]*\(Read: src\/settings\.tsx — done\)[\s\S]*Claude Code: I added the switch[\s\S]*Please fix that test next/.test(got))
+  check('with the answer and the tool call in order', /User: Add a dark mode[\s\S]*\(Read: src\/settings\.tsx — done\)[\s\S]*Claude: I added the switch[\s\S]*Please fix that test next/.test(got))
   check('and where the full conversation is', got.includes(transcript))
-  check('the brief is sent only once', got.split('started with Claude Code').length === 2)
+  check('the brief is sent only once', got.split('started with Claude in').length === 2)
   check('Claude Code was not sent anything', !existsSync(join(userData, 'claude.txt')))
   await page.waitForTimeout(600)
   const sessions = saved().sessions

@@ -22,7 +22,6 @@ import {
   type ChatAttachment,
   type KeyStep,
   conversationIdFromHook,
-  nextStatusState,
   planLaunch,
   sameLaunchOptions,
   startLaunchOptions,
@@ -33,7 +32,6 @@ import {
   type AppSettings,
   type Session,
   type SessionStatus,
-  type StatusEvent,
   childrenAfter,
   describeChild,
   type AgentChild,
@@ -51,22 +49,13 @@ interface Entry {
   screenTimer: ReturnType<typeof setTimeout> | null
   /** Finds text in the terminal; loaded the first time it is searched. */
   search: SearchAddon | null
+  /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus
   opened: boolean
   statusSource: StatusSource
-  quietTimer: ReturnType<typeof setTimeout> | null
-  /** What the status was before a subagent asked for a permission (see core's nextStatusState). */
-  beforeSubagentAsked: SessionStatus | undefined
   /** Counts every status change, so a sender can tell whether anything happened since. */
   changes: number
 }
-
-/**
- * Without hooks, a session counts as quiet once its terminal has printed
- * nothing for this long after a prompt. Agent TUIs animate a spinner while
- * they work, so a pause this long means the agent stopped.
- */
-const QUIET_AFTER_MS = 4000
 
 type StatusListener = (sessionId: string, status: SessionStatus) => void
 
@@ -132,15 +121,22 @@ function wireIpc(): void {
     })
     if (e.vendor === 'claude') readScreenSoon(id, e)
     if (first) first.lastOutputAt = Date.now()
-    if (e.statusSource === 'activity' && e.status === 'working') armQuietTimer(id, e)
   })
   window.oyakata.onExit((id, code) => {
     const e = entries.get(id)
     if (!e) return
-    clearQuietTimer(e)
     e.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
-    apply(id, { kind: 'exited' })
     setChildren(id, NO_CHILDREN)
+  })
+  // Each session's status, as where its process runs keeps it: from its agent's hooks, its
+  // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
+  window.oyakata.onAgentStatus((id, status, source) => {
+    const e = entries.get(id)
+    if (!e) return
+    e.statusSource = source
+    if (status === e.status) return
+    setStatus(id, status)
+    noteWorking(id, status)
   })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
@@ -153,12 +149,8 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
-    // Once a session's hooks report, they replace the activity estimate.
-    if (e.statusSource !== 'hooks') {
-      e.statusSource = 'hooks'
-      clearQuietTimer(e)
-    }
-    apply(id, { kind: 'hook', hook: event })
+    // One that names no session reached no status yet: whose it is, is known here.
+    if (!event.sessionId) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
@@ -271,19 +263,15 @@ function readCodexInfo(id: string): void {
 
 /** The user answered a permission prompt from the chat. */
 export function approvalAnswered(id: string): void {
-  apply(id, { kind: 'approval-answered' })
+  window.oyakata.approvalAnswered(id)
 }
 
-function apply(id: string, event: StatusEvent): void {
+/** A session that could not start: there is no process to keep its status. */
+function notStarted(id: string): void {
   const e = entries.get(id)
-  if (!e) return
-  const state = nextStatusState({ status: e.status, beforeSubagentAsked: e.beforeSubagentAsked }, event)
-  e.beforeSubagentAsked = state.beforeSubagentAsked
-  const next = state.status
-  if (next !== e.status) {
-    setStatus(id, next)
-    noteWorking(id, next)
-  }
+  if (!e || e.status === 'exited') return
+  setStatus(id, 'exited')
+  noteWorking(id, 'exited')
 }
 
 // Sessions whose agent was in the middle of a turn when the app went away (quit, update,
@@ -316,19 +304,6 @@ function noteAgentWorking(id: string, status: SessionStatus): void {
 async function wasInterrupted(sessionId: string): Promise<boolean> {
   interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
   return (await interruptedAtStart).delete(sessionId)
-}
-
-function clearQuietTimer(e: Entry): void {
-  if (e.quietTimer) clearTimeout(e.quietTimer)
-  e.quietTimer = null
-}
-
-function armQuietTimer(id: string, e: Entry): void {
-  clearQuietTimer(e)
-  e.quietTimer = setTimeout(() => {
-    e.quietTimer = null
-    apply(id, { kind: 'activity', activity: 'quiet' })
-  }, QUIET_AFTER_MS)
 }
 
 function setStatus(id: string, status: SessionStatus): void {
@@ -384,16 +359,9 @@ function ensure(session: Session): Entry {
   term.onData((data) => {
     window.oyakata.write(session.id, data)
     lastInputAt.set(session.id, Date.now())
-    // A lone Escape or Ctrl+C declines a prompt or interrupts the turn.
-    if (data === '\x1b' || data === '\x03') {
-      apply(session.id, { kind: 'user-interrupt' })
-      window.oyakata.releaseApprovals(session.id)
-    }
-    const entry = entries.get(session.id)
-    if (entry?.statusSource === 'activity' && data.includes('\r')) {
-      apply(session.id, { kind: 'activity', activity: 'prompt' })
-      if (entry.status === 'working') armQuietTimer(session.id, entry)
-    }
+    // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where
+    // its process runs, which sees the same keys): a prompt open in the chat goes.
+    if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
   })
   term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
   // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the
@@ -423,14 +391,13 @@ function ensure(session: Session): Entry {
     },
     true,
   )
-  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', quietTimer: null, changes: 0, beforeSubagentAsked: undefined }
+  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0 }
   entries.set(session.id, e)
   return e
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
   startedIn.set(session.id, session.cwd)
-  apply(session.id, { kind: 'spawned' })
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
   if (infos.has(session.id)) setInfo(session.id, undefined)
@@ -480,7 +447,7 @@ async function start(session: Session, e: Entry): Promise<void> {
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
-    apply(session.id, { kind: 'exited' })
+    notStarted(session.id)
   }
 }
 
@@ -781,7 +748,6 @@ export function screenLines(sessionId: string, count = 40, options: { withoutDim
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   const e = ensure(session)
   window.oyakata.kill(session.id)
-  clearQuietTimer(e)
   e.term.reset()
   const { vendorSessionId: _forgotten, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e)
@@ -847,7 +813,6 @@ export function dispose(sessionId: string): void {
   startedIn.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
-  clearQuietTimer(e)
   if (e.screenTimer) clearTimeout(e.screenTimer)
   if (infos.has(sessionId)) setInfo(sessionId, undefined)
   e.term.dispose()

@@ -108,19 +108,11 @@ try {
   const secondEnded = await until(() => second.exitCode !== null, 20_000)
   check('starting the app again while it is closed shows its window', secondEnded && (await until(async () => JSON.stringify(await visible()) === '[true]')), `${second.exitCode} ${JSON.stringify(await visible())}`)
 
-  // Quitting completely from the icon ends it all, session host included. Its process is watched
-  // by its ID: once it has gone, the test driver forgets it, and asking the driver would fail.
-  const appPid = app.process().pid
-  const alive = (pid) => {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch {
-      return false
-    }
-  }
+  // Quitting completely from the icon ends it all, session host included. (Its process is taken
+  // first: once the app has gone, the driver no longer answers for it.)
+  const proc = app.process()
   await app.evaluate(() => globalThis.oyakataTestTray.quit())
-  const quit = await until(() => !alive(appPid), 20_000)
+  const quit = await until(() => proc.exitCode !== null, 20_000)
   check('quitting completely from the icon quits the app', quit)
   check('and ends the session host', await until(() => !existsSync(hostNote)), String(existsSync(hostNote)))
   await app.close().catch(() => {})
