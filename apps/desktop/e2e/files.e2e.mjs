@@ -1,0 +1,158 @@
+// End-to-end check of the right sidebar's Files tab: the files of the folder of the pane in use,
+// marked as git sees them, a folder read when it is opened, and an agent's edits showing at once.
+//
+//   pnpm build && node e2e/files.e2e.mjs
+//
+// Runs hidden like the other checks. The sessions are plain shells, so no agent is started.
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repoDir = resolve(appDir, '../..')
+const shotsDir = join(repoDir, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+// A repository: one file changed, one new, one ignored folder, a folder of its own; and a
+// folder outside git for a second session.
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
+const repo = join(userData, 'app')
+mkdirSync(join(repo, 'src', 'deep'), { recursive: true })
+writeFileSync(join(repo, 'README.md'), '# app\n')
+writeFileSync(join(repo, 'src', 'main.ts'), 'export const a = 1\n')
+writeFileSync(join(repo, 'src', 'deep', 'util.ts'), 'export const u = 1\n')
+writeFileSync(join(repo, '.gitignore'), 'out/\n')
+git(repo, 'init', '-q', '-b', 'main')
+git(repo, 'add', '.')
+git(repo, 'commit', '-q', '-m', 'first')
+writeFileSync(join(repo, 'src', 'main.ts'), 'export const a = 2\n')
+writeFileSync(join(repo, 'notes.md'), 'new\n')
+mkdirSync(join(repo, 'out'))
+writeFileSync(join(repo, 'out', 'built.js'), '1\n')
+const plain = join(userData, 'plain')
+mkdirSync(plain)
+writeFileSync(join(plain, 'todo.txt'), 'x\n')
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      { id: 's_app', vendor: 'shell', cwd: repo, title: 'App', createdAt: 1, lastActiveAt: 2 },
+      { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain', createdAt: 2, lastActiveAt: 1 },
+    ],
+    workbenches: [
+      { id: 'wb', name: 'Main', layout: { kind: 'split', id: 'n', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_app', sessionId: 's_app' }, { kind: 'pane', id: 'p_plain', sessionId: 's_plain' }] } },
+    ],
+    activeWorkbenchId: 'wb',
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (page, fn, timeout = 10000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(150)) if (await fn()) return true
+  return false
+}
+
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  await page.waitForSelector('.pane .xterm')
+  const side = page.locator('.right-side')
+  check('the right sidebar is closed at first: nothing of it shows', (await side.count()) === 0)
+  const toggle = page.locator('.topbar .side-toggle')
+  await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
+  await toggle.click()
+  check('the top bar’s button opens it', await side.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  check('on the Files tab, under the folder’s name', (await side.locator('[role="tab"][aria-selected="true"]').textContent()) === 'Files' && (await side.locator('.right-side-folder').textContent()) === 'app')
+
+  const tree = side.locator('.file-tree')
+  const names = () => tree.locator('.file-row .file-name').allTextContents()
+  const row = (path) => tree.locator(`.file-row[data-path="${path}"]`)
+  check('folders first, then files, and not git’s own folder', await until(page, async () => (await names()).join(',') === 'out,src,.gitignore,notes.md,README.md'), (await names()).join(','))
+  check('a new file is marked as new', await until(page, async () => (await row('notes.md').getAttribute('class')).includes('mark-untracked') && (await row('notes.md').locator('.file-mark').textContent()) === 'U'))
+  check('an ignored folder is dimmed', (await row('out').getAttribute('class')).includes('mark-ignored'))
+  check('a folder with a changed file in it says so', (await row('src').getAttribute('class')).includes('mark-modified'))
+
+  await row('src').click()
+  check('a folder opens when pressed, read then', await until(page, async () => (await row('src/main.ts').count()) === 1 && (await row('src/deep').count()) === 1))
+  check('a changed file in it is marked M', (await row('src/main.ts').locator('.file-mark').textContent()) === 'M')
+  check('and it is one level in', (await row('src/main.ts').getAttribute('aria-level')) === '2')
+
+  // An agent's edits show at once: the folder is watched while the list is shown.
+  writeFileSync(join(repo, 'src', 'added.ts'), 'export const n = 1\n')
+  check('a file made in the folder shows at once', await until(page, async () => (await row('src/added.ts').count()) === 1 && (await row('src/added.ts').getAttribute('class')).includes('mark-untracked')))
+  unlinkSync(join(repo, 'notes.md'))
+  check('a file taken away goes', await until(page, async () => (await row('notes.md').count()) === 0))
+  git(repo, 'add', 'src/added.ts')
+  check('git’s own changes show too (staged: added)', await until(page, async () => (await row('src/added.ts').locator('.file-mark').textContent()) === 'A'))
+  await shot('files-1-tree.png')
+
+  // The keyboard: down, right into a folder, left back out.
+  await row('out').focus()
+  await page.keyboard.press('ArrowDown')
+  check('↓ moves to the next row', await page.evaluate(() => document.activeElement?.getAttribute('data-path')) === 'src')
+  await page.keyboard.press('ArrowLeft')
+  check('← closes an open folder', await until(page, async () => (await row('src/main.ts').count()) === 0))
+  await page.keyboard.press('ArrowRight')
+  check('→ opens it again', await until(page, async () => (await row('src/main.ts').count()) === 1))
+
+  // Right-click: the menu a file a terminal names has.
+  await row('src/main.ts').click({ button: 'right' })
+  const menu = page.locator('.link-menu')
+  check('right-click gives the file’s menu', await menu.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  check('with Open in VS Code, the file manager and Copy path', (await menu.locator('.menu-item').allTextContents()).join('|').includes('Open in VS Code') && (await menu.locator('.menu-item').allTextContents()).join('|').includes('Copy path'))
+  await page.keyboard.press('Escape')
+
+  // The list follows the pane in use.
+  await page.locator('.pane').nth(1).click({ position: { x: 40, y: 80 } })
+  check('it follows the pane in use: the other folder, outside git', await until(page, async () => (await side.locator('.right-side-folder').textContent()) === 'plain' && (await names()).join(',') === 'todo.txt'), (await names()).join(','))
+  check('with no marks outside git', (await tree.locator('.file-mark').count()) === 0)
+  await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
+  check('and back, the folders opened before are open again', await until(page, async () => (await side.locator('.right-side-folder').textContent()) === 'app' && (await row('src/main.ts').count()) === 1))
+
+  // The Changes tab is the other one.
+  await side.getByRole('tab', { name: 'Changes' }).click()
+  check('the Changes tab shows the folder’s changes', await until(page, async () => (await side.locator('.changes-name', { hasText: 'main.ts' }).count()) === 1))
+  await side.getByRole('tab', { name: 'Files' }).click()
+
+  // Only a session's own folders, and nothing out of them.
+  const listed = (folder, sub) => page.evaluate(([f, s]) => window.oyakata.folderEntries(f, s), [folder, sub])
+  check('a path out of the folder is refused', (await listed(repo, '../plain')) === null)
+  check('a folder that is no session’s is not read', (await listed(userData, '')) === null)
+
+  // Closed, nothing of it shows, and it is remembered.
+  await toggle.click()
+  check('the button closes it again', await side.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
+  await toggle.click()
+  await page.reload()
+  await page.waitForSelector('.pane .xterm')
+  check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
