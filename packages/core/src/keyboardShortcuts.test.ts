@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
+
+const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...mods })
+
+test('each shortcut is matched by its keys', () => {
+  assert.equal(matchShortcut(press('n', 'KeyN')), 'newSession')
+  assert.equal(matchShortcut(press('w', 'KeyW')), 'closeTab')
+  assert.equal(matchShortcut(press('W', 'KeyW', { shiftKey: true })), 'closePane')
+  assert.equal(matchShortcut(press('J', 'KeyJ', { shiftKey: true })), 'jump')
+  assert.equal(matchShortcut(press('I', 'KeyI', { shiftKey: true })), 'modelMenu')
+  assert.equal(matchShortcut(press('E', 'KeyE', { shiftKey: true })), 'effortMenu')
+  assert.equal(matchShortcut(press('M', 'KeyM', { shiftKey: true })), 'permissionMenu')
+  assert.equal(matchShortcut(press('F11', 'F11', { shiftKey: true })), 'toggleView')
+  assert.equal(matchShortcut(press('Tab', 'Tab')), 'recentTab')
+  assert.equal(matchShortcut(press('Tab', 'Tab', { shiftKey: true })), 'previousTab')
+  assert.equal(matchShortcut(press('/', 'Slash')), 'shortcuts')
+  assert.equal(matchShortcut(press('F12', 'F12', { ctrlKey: false })), 'devTools')
+  assert.equal(matchShortcut(press('F11', 'F11', { ctrlKey: false })), 'fullScreen')
+  // Plain typing and other modifiers are left alone.
+  assert.equal(matchShortcut(press('n', 'KeyN', { ctrlKey: false })), null)
+  assert.equal(matchShortcut(press('n', 'KeyN', { altKey: true })), null)
+  assert.equal(matchShortcut(press('c', 'KeyC')), null)
+})
+
+test('keys typed into an input method are none of the app’s; the typed letter wins over the key’s place', () => {
+  assert.equal(matchShortcut(press('n', 'KeyN', { isComposing: true })), null)
+  assert.equal(matchShortcut(press('Process', 'KeyN', { keyCode: 229 })), null)
+  // A layout that types w on the key a US keyboard types z on: the w counts, the place does not.
+  assert.equal(matchShortcut(press('w', 'KeyZ')), 'closeTab')
+  assert.equal(matchShortcut(press('z', 'KeyW')), null)
+  // Another alphabet types no Latin letter, so the key's place says which it is.
+  assert.equal(matchShortcut(press('ц', 'KeyW')), 'closeTab')
+})
+
+test('held keys repeat moving between tabs, never closing or splitting', () => {
+  assert.equal(repeatsWhileHeld('nextTab'), true)
+  for (const id of ['closeTab', 'closePane', 'splitRight', 'splitDown', 'newSession'] as const) assert.equal(repeatsWhileHeld(id), false, id)
+})
+
+test('split and tab keys work on US and Japanese keyboards', () => {
+  // US: \ and | on Backslash; ] and } on BracketRight.
+  assert.equal(matchShortcut(press('\\', 'Backslash')), 'splitRight')
+  assert.equal(matchShortcut(press('|', 'Backslash', { shiftKey: true })), 'splitDown')
+  assert.equal(matchShortcut(press('}', 'BracketRight', { shiftKey: true })), 'nextTab')
+  assert.equal(matchShortcut(press('{', 'BracketLeft', { shiftKey: true })), 'previousTab')
+  // Japanese: \ on the ろ key (IntlRo) or the ¥ key (IntlYen); ] and } on the key US has \ on.
+  assert.equal(matchShortcut(press('\\', 'IntlRo')), 'splitRight')
+  assert.equal(matchShortcut(press('_', 'IntlRo', { shiftKey: true })), 'splitDown')
+  assert.equal(matchShortcut(press('¥', 'IntlYen')), 'splitRight')
+  assert.equal(matchShortcut(press('|', 'IntlYen', { shiftKey: true })), 'splitDown')
+  assert.equal(matchShortcut(press('}', 'Backslash', { shiftKey: true })), 'nextTab')
+  assert.equal(matchShortcut(press('{', 'BracketRight', { shiftKey: true })), 'previousTab')
+  // Ctrl+Shift+- on a US keyboard types _ too, and is not a split.
+  assert.equal(matchShortcut(press('_', 'Minus', { shiftKey: true })), null)
+})
+
+test('the sheet lists every shortcut the app handles, each once', () => {
+  const ids = SHORTCUTS.flatMap((s) => (s.id ? [s.id] : []))
+  assert.equal(new Set(ids).size, ids.length)
+  for (const id of ['newSession', 'closeTab', 'splitRight', 'jump', 'devTools'] as const) assert.ok(ids.includes(id), id)
+})
+
+/** A pane with the tabs a, b and c, showing c. */
+function threeTabs(): { layout: LayoutNode; id: string } {
+  const p = pane('a')
+  return { layout: setPaneSession(setPaneSession(p, p.id, 'b'), p.id, 'c'), id: p.id }
+}
+
+test('closing the other tabs keeps one and shows it', () => {
+  const { layout, id } = threeTabs()
+  const after = findPane(closeOtherTabs(layout, id, 'b'), id)!
+  assert.deepEqual(tabsOf(after), ['b'])
+  assert.equal(after.sessionId, 'b')
+})
+
+test('closing the tabs to one side keeps what is shown, or else the tab chosen', () => {
+  const { layout, id } = threeTabs()
+  const left = findPane(closeTabsBeside(layout, id, 'b', 'left'), id)!
+  assert.deepEqual([tabsOf(left), left.sessionId], [['b', 'c'], 'c'])
+  const right = findPane(closeTabsBeside(layout, id, 'b', 'right'), id)!
+  assert.deepEqual([tabsOf(right), right.sessionId], [['a', 'b'], 'b'])
+  // Nothing to that side: nothing changes.
+  assert.equal(closeTabsBeside(layout, id, 'a', 'left'), layout)
+})

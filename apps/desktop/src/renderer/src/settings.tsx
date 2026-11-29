@@ -45,9 +45,16 @@ const AGENT_VENDORS = VENDORS.filter((v) => hasLaunchOptions(v.id))
 export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void }) {
   const [group, setGroup] = useState<GroupId>('general')
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // Taken first and kept from going further: Esc closes the settings and must not reach a
+    // terminal or a chat behind them, where it would stop the agent.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      props.onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [props.onClose])
 
   const settings = props.state.settings

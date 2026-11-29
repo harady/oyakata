@@ -1,0 +1,134 @@
+// The app's keyboard shortcuts in one list: the keys each one takes, the words
+// that say what it does, and where it works. The app's key handling and its
+// shortcut sheet both read this list, so they never disagree.
+//
+// Keys are matched by the character typed and by the key's place, so a
+// shortcut works on a Japanese keyboard as well as a US one, where `\`, `[`
+// and `]` sit on different keys and Shift turns them into other characters.
+
+/** What a key event is matched on (a DOM KeyboardEvent has all of these). */
+export interface KeyPress {
+  key: string
+  code: string
+  ctrlKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+  metaKey: boolean
+  /** Typed while an input method (Japanese, say) is composing: never a shortcut. */
+  isComposing?: boolean
+  /** 229 while an input method has the key. */
+  keyCode?: number
+}
+
+export type ShortcutId =
+  | 'newSession'
+  | 'closeTab'
+  | 'closePane'
+  | 'splitRight'
+  | 'splitDown'
+  | 'nextTab'
+  | 'previousTab'
+  | 'recentTab'
+  | 'toggleView'
+  | 'modelMenu'
+  | 'effortMenu'
+  | 'permissionMenu'
+  | 'jump'
+  | 'shortcuts'
+  | 'settings'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'resetZoom'
+  | 'fullScreen'
+  | 'devTools'
+
+export type ShortcutGroup = 'Sessions and tabs' | 'Panes' | 'Chat' | 'Window'
+
+export interface Shortcut {
+  /** Unset for keys the sheet only lists (the chat box handles them itself). */
+  id?: ShortcutId
+  /** The keys as the sheet shows them. */
+  keys: string
+  /** What it does, in the app's English words (translated where shown). */
+  label: string
+  group: ShortcutGroup
+}
+
+export const SHORTCUTS: readonly Shortcut[] = [
+  { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
+  { id: 'jump', keys: 'Ctrl+Shift+J', label: 'Jump to a session', group: 'Sessions and tabs' },
+  { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
+  { id: 'nextTab', keys: 'Ctrl+Shift+]', label: 'Next tab', group: 'Sessions and tabs' },
+  { id: 'previousTab', keys: 'Ctrl+Shift+[', label: 'Previous tab', group: 'Sessions and tabs' },
+  { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
+  { id: 'recentTab', keys: 'Ctrl+Tab', label: 'Back to the tab shown before', group: 'Sessions and tabs' },
+  { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
+  { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
+  { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
+  { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
+  { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
+  { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
+  { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
+  { keys: 'Enter', label: 'Send', group: 'Chat' },
+  { keys: 'Shift+Enter', label: 'New line', group: 'Chat' },
+  { keys: 'Ctrl+Enter', label: 'Send, and have the agent read it now', group: 'Chat' },
+  { keys: 'Ctrl+Shift+Enter', label: 'Have the agent read the queued messages now', group: 'Chat' },
+  { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
+  { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
+  { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },
+  { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
+  { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },
+  { id: 'zoomIn', keys: 'Ctrl+=', label: 'Zoom in', group: 'Window' },
+  { id: 'zoomOut', keys: 'Ctrl+-', label: 'Zoom out', group: 'Window' },
+  { id: 'resetZoom', keys: 'Ctrl+0', label: 'Actual size', group: 'Window' },
+  { id: 'fullScreen', keys: 'F11', label: 'Full screen', group: 'Window' },
+  { id: 'devTools', keys: 'F12', label: 'Developer tools', group: 'Window' },
+]
+
+// By the character typed: a Japanese keyboard types ] and } on the key a US one types \ and | on.
+// \ is on the ろ key (Shift gives _) or the ¥ key (which may type ¥; Shift gives |).
+const isBackslash = (e: KeyPress) => e.key === '\\' || e.key === '¥'
+const isShiftBackslash = (e: KeyPress) => e.key === '|' || (e.key === '_' && e.code === 'IntlRo')
+// The character typed decides; the key's place only when it typed none of these (another
+// alphabet, or an input method), so a layout that moves letters keeps its own letters.
+const ascii = (e: KeyPress) => /^[!-~]$/.test(e.key)
+const letter = (e: KeyPress, l: string) => (ascii(e) ? e.key.toLowerCase() === l : e.code === `Key${l.toUpperCase()}`)
+const slash = (e: KeyPress) => (ascii(e) ? e.key === '/' : e.code === 'Slash')
+
+/** Shortcuts that act again while their keys are held down; the rest act once per press. */
+const REPEATING: ReadonlySet<ShortcutId> = new Set(['nextTab', 'previousTab', 'zoomIn', 'zoomOut'])
+
+/** Whether holding a shortcut's keys down repeats it (moving between tabs, zooming) or not (closing, splitting). */
+export function repeatsWhileHeld(id: ShortcutId): boolean {
+  return REPEATING.has(id)
+}
+
+/** The shortcut a key press is, or null. Keys pressed with Alt or the Windows key are none of the app's. */
+export function matchShortcut(e: KeyPress): ShortcutId | null {
+  if (e.altKey || e.metaKey || e.isComposing || e.keyCode === 229) return null
+  const ctrl = e.ctrlKey
+  const shift = e.shiftKey
+  if (!ctrl) {
+    if (e.key === 'F11' && !shift) return 'fullScreen'
+    if (e.key === 'F12' && !shift) return 'devTools'
+    return null
+  }
+  if (e.key === 'Tab') return shift ? 'previousTab' : 'recentTab'
+  if (!shift && isBackslash(e)) return 'splitRight'
+  if (shift && isShiftBackslash(e)) return 'splitDown'
+  if (shift && e.key === '}') return 'nextTab'
+  if (shift && e.key === '{') return 'previousTab'
+  if (shift && e.key === 'F11') return 'toggleView'
+  if (slash(e)) return shift ? null : 'shortcuts'
+  if (letter(e, 'n') && !shift) return 'newSession'
+  if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
+  if (shift && letter(e, 'j')) return 'jump'
+  if (shift && letter(e, 'i')) return 'modelMenu'
+  if (shift && letter(e, 'e')) return 'effortMenu'
+  if (shift && letter(e, 'm')) return 'permissionMenu'
+  if (!shift && e.key === ',') return 'settings'
+  if (e.key === '=' || e.key === '+') return 'zoomIn'
+  if (!shift && e.key === '-') return 'zoomOut'
+  if (!shift && e.key === '0') return 'resetZoom'
+  return null
+}

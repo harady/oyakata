@@ -101,7 +101,7 @@ try {
   check('the menu has File, Edit, View, Window and Help', menuGroups.join(',') === 'File,Edit,View,Window,Help', menuGroups.join(','))
   await page.locator('.app-menu-item', { hasText: 'File' }).hover()
   await page.locator('.app-menu-sub').waitFor()
-  check('pointing at a group opens it to the side', (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',') === 'New session,Settings…,Quit')
+  check('pointing at a group opens it to the side', (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',') === 'New session,Jump to a session…,Settings…,Quit')
   await shot('settings-0-menu.png')
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: /Settings/ }).click()
   await page.locator('.modal.settings').waitFor()
