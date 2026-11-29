@@ -88,6 +88,7 @@ import {
   type DropSide,
   type LayoutNode,
   type ChatAttachment,
+  type PullRequest,
   type Session,
   type SessionStatus,
   type VendorId,
@@ -195,6 +196,8 @@ function fileList(files: readonly string[]): string {
 
 /** How often the worktrees of sessions are looked for, to notice one taken away outside the app. */
 const WORKTREE_LOOK_MS = 5000
+/** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
+const PULL_REQUEST_LOOK_MS = 2 * 60_000
 
 /** Statuses that mean the session just did something. */
 const ACTIVE_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
@@ -283,6 +286,33 @@ export function App() {
     // Only when the folders found missing change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goneFolders])
+  // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
+  // looked up at the start, every two minutes and when the window comes back, never while hidden.
+  const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
+  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
+  useEffect(() => {
+    if (!pullRoots) return
+    const roots = pullRoots.split('\n')
+    let live = true
+    let last = 0
+    const look = (force: boolean) => {
+      if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS)) return
+      last = Date.now()
+      void window.oyakata.pullRequests(roots).then((found) => live && setPulls(found))
+    }
+    look(true)
+    const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
+    const onBack = () => look(false)
+    window.addEventListener('focus', onBack)
+    document.addEventListener('visibilitychange', onBack)
+    return () => {
+      live = false
+      clearInterval(timer)
+      window.removeEventListener('focus', onBack)
+      document.removeEventListener('visibilitychange', onBack)
+    }
+  }, [pullRoots])
+  const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
   // Each session's last status, to tell what a change calls for (finished, needs you).
   const lastStatuses = useRef(new Map<string, SessionStatus>()).current
   const attentionRef = useRef<(id: string, reason: Attention) => void>(() => {})
@@ -750,6 +780,7 @@ export function App() {
           }}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
+          pullRequestOf={pullRequestOf}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -1113,6 +1144,8 @@ function Sidebar(props: {
   statuses: Record<string, SessionStatus>
   /** Whether a session's worktree was taken away outside the app. */
   folderGone: (session: Session) => boolean
+  /** The pull request of a session's branch, when one was found. */
+  pullRequestOf: (session: Session) => PullRequest | undefined
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
   onShow: (id: string) => void
@@ -1338,6 +1371,7 @@ function Sidebar(props: {
                             >
                               <span className="s-mark" aria-hidden="true" />
                               <span className="s-title">{s.title}</span>
+                              <PullRequestBadge pr={props.pullRequestOf(s)} />
                               {s.pinned && (
                                 <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
                                   <title>{t('Pinned')}</title>
@@ -1417,6 +1451,7 @@ function Sidebar(props: {
         <SessionRowMenu
           at={rowMenu}
           session={menuSession}
+          pullRequest={props.pullRequestOf(menuSession)}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => props.update((s) => setSessionUnread(s, menuSession.id, !menuSession.unread))}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
@@ -1435,6 +1470,7 @@ function Sidebar(props: {
 function SessionRowMenu(props: {
   at: { x: number; y: number }
   session: Session
+  pullRequest?: PullRequest
   onRename: () => void
   onToggleRead: () => void
   onTogglePin: () => void
@@ -1471,13 +1507,20 @@ function SessionRowMenu(props: {
       className="options-menu tab-menu session-menu"
       role="menu"
       aria-label={t('Session')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 210) }}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 240) }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {props.pullRequest && session.worktree && (
+          <MenuItem
+            label={t('Open pull request #{number}', { number: String(props.pullRequest.number) })}
+            detail={t(PULL_REQUEST_STATE_LABEL[props.pullRequest.state])}
+            onPick={pick(() => void window.oyakata.openPullRequest(session.worktree!.root, session.worktree!.branch))}
+          />
+        )}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
           detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}
@@ -1682,6 +1725,36 @@ function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
         {STATUS_ICON[props.status]}
       </span>
       {t(label)}
+    </span>
+  )
+}
+
+const PULL_REQUEST_STATE_LABEL: Record<PullRequest['state'], string> = { open: 'Open for review', draft: 'Draft', merged: 'Merged', closed: 'Closed' }
+
+/** The pull request of a session's branch, by its number, in the color of its state. */
+function PullRequestBadge(props: { pr: PullRequest | undefined }) {
+  const { pr } = props
+  if (!pr) return null
+  const label = t('Pull request #{number}: {state}', { number: String(pr.number), state: t(PULL_REQUEST_STATE_LABEL[pr.state]) })
+  return (
+    <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
+      {/* Two branches: one coming back to the other (a pull request), or joined into it (merged). */}
+      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="4" cy="3.5" r="1.75" />
+        <circle cx="4" cy="12.5" r="1.75" />
+        {pr.state === 'merged' ? (
+          <>
+            <circle cx="12" cy="9" r="1.75" />
+            <path d="M4 5.25v5.5M4 5.25c0 2.5 2.5 3.75 6.25 3.75" />
+          </>
+        ) : (
+          <>
+            <circle cx="12" cy="12.5" r="1.75" />
+            <path d="M4 5.25v5.5M12 10.75V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6" />
+          </>
+        )}
+      </svg>
+      #{pr.number}
     </span>
   )
 }

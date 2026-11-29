@@ -74,6 +74,16 @@ writeFileSync(
   }),
 )
 
+// What gh would list for the repository: the hand-off's branch has an open pull request, and another branch had one.
+const pullRequests = join(userData, 'pull-requests.json')
+writeFileSync(
+  pullRequests,
+  JSON.stringify([
+    { headRefName: 'worktree-handed', number: 12, state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/12', updatedAt: '2026-01-02T00:00:00Z' },
+    { headRefName: 'feature/old', number: 9, state: 'MERGED', isDraft: false, url: 'https://github.com/example/app/pull/9', updatedAt: '2026-01-01T00:00:00Z' },
+  ]),
+)
+
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -89,7 +99,7 @@ const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(r
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home') },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_PULL_REQUESTS: pullRequests },
 })
 const page = await app.firstWindow()
 // Questions the app asks, answered in the page and kept to check their words: yes, unless told to say no.
@@ -133,6 +143,29 @@ const removeSessionRow = async (title) => {
 
 try {
   await page.waitForSelector('.pane .xterm')
+
+  // The pull request of a session's branch shows on its row, by its number in the color of its
+  // state, and its page opens from the row's menu (in the browser, at the address the app found).
+  const handedRow = page.locator('.sidebar .session', { hasText: 'Handed work' })
+  const badge = handedRow.locator('.s-pr')
+  check('a session whose branch has a pull request shows it on its row', await badge.waitFor({ timeout: 10000 }).then(() => true, () => false))
+  check('by its number, as open', (await badge.textContent()) === '#12' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
+  check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review', await badge.getAttribute('aria-label'))
+  check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
+  await shot('worktree-0-pull-request.png')
+  await app.evaluate(({ shell }) => {
+    shell.openExternal = async (url) => {
+      globalThis.oyakataTestExternal = url
+    }
+  })
+  await handedRow.click({ button: 'right' })
+  const openPr = page.locator('.session-menu .menu-item', { hasText: 'Open pull request #12' })
+  check('its menu opens the pull request', await openPr.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  await openPr.click()
+  check('in the browser, at its page', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestExternal)) === 'https://github.com/example/app/pull/12'), String(await app.evaluate(() => globalThis.oyakataTestExternal)))
+  await page.locator('.sidebar .session', { hasText: 'In the repository' }).click({ button: 'right' })
+  check('a session with no pull request has no such item', (await page.locator('.session-menu .menu-item', { hasText: 'Open pull request' }).count()) === 0)
+  await page.keyboard.press('Escape')
 
   // A folder that is no repository offers no worktree.
   await newSessionIn('Plain folder')

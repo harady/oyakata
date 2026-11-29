@@ -54,6 +54,7 @@ import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchCha
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff } from './changes'
+import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -537,6 +538,15 @@ function registerIpc(): void {
   // What a session's folder has changed (see changes.ts). Only read.
   ipcMain.handle('changes:list', (_e, folder: unknown) => branchChanges(folder))
   ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown) => changeDiff(folder, group, path, oldPath ?? undefined))
+  // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
+  // one the app looked up itself, never an address from the page.
+  ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
+  ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
+    const page = pullRequestPage(root, branch)
+    if (!page) return false
+    void shell.openExternal(page)
+    return true
+  })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
   ipcMain.handle('worktree:create', (_e, folder: unknown) =>
