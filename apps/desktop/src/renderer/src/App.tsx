@@ -104,7 +104,10 @@ function useSystemDark(): boolean {
 function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
   const systemDark = useSystemDark()
   const setting = themeSetting(settings)
-  const theme = resolvedTheme(settings, systemDark)
+  // Until the saved state is read, the theme the window was made in (see main.tsx), not the
+  // system's: the two differ when the app is set apart from the system.
+  const [startTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
+  const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)

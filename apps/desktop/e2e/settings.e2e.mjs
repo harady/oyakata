@@ -42,7 +42,7 @@ for (const dir of ['claude-home', 'codex-home', 'grok-home']) mkdirSync(join(use
 const env = { ...process.env }
 for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL']) delete env[key]
 
-const app = await electron.launch({
+const launchOptions = {
   executablePath: electronPath,
   args: [appDir],
   env: {
@@ -54,7 +54,9 @@ const app = await electron.launch({
     CODEX_HOME: join(userData, 'codex-home'),
     GROK_HOME: join(userData, 'grok-home'),
   },
-})
+}
+const app = await electron.launch(launchOptions)
+let closed = false
 const page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -207,8 +209,26 @@ try {
   await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
   await page.waitForTimeout(500)
   check('back to the system language stores nothing, and shows English here', !('language' in saved().settings) && (await page.locator('.side-new').innerText()).includes('New session'))
-} finally {
+
+  // Started again with the dark theme saved: the window is made dark before the page has
+  // read anything, so it does not show white first.
+  await page.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click()
+  await page.waitForTimeout(500)
   await app.close()
+  closed = true
+  const again = await electron.launch(launchOptions)
+  try {
+    const made = await again.evaluate(({ BrowserWindow, nativeTheme }) => ({ background: BrowserWindow.getAllWindows()[0]?.getBackgroundColor(), source: nativeTheme.themeSource }))
+    check('started with the dark theme saved, the window is made dark', made.background?.toLowerCase() === '#141414' && made.source === 'dark', JSON.stringify(made))
+    const first = await again.firstWindow()
+    await first.waitForLoadState('domcontentloaded')
+    const firstTheme = await first.evaluate(() => document.documentElement.dataset.theme ?? '(none)')
+    check('and the page draws dark from the start', firstTheme === 'dark', firstTheme)
+  } finally {
+    await again.close()
+  }
+} finally {
+  if (!closed) await app.close()
   rmSync(userData, { recursive: true, force: true })
 }
 

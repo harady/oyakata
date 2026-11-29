@@ -24,6 +24,7 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   parseSettings,
+  themeSetting,
   type AppSettings,
   hasLaunchOptions,
   parseClaudePeer,
@@ -548,6 +549,9 @@ function createWindow(): void {
   if (customTitleBar) Menu.setApplicationMenu(null)
   // The last size and place. Test runs keep their own.
   const place = hiddenWindow ? null : savedWindowPlace()
+  // The saved theme, before the window is made: its background and the page's first paint
+  // then follow it rather than the system's, so an app set to dark does not flash white.
+  nativeTheme.themeSource = themeSetting(savedSettings())
   mainWindow = new BrowserWindow({
     width: place?.width ?? WINDOW_DEFAULT_SIZE.width,
     height: place?.height ?? WINDOW_DEFAULT_SIZE.height,
@@ -594,10 +598,15 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  // The page is told the theme the window was made in, so its first paint matches the
+  // window's background before it has read the saved state.
+  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
   if (process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+    const url = new URL(process.env.ELECTRON_RENDERER_URL)
+    url.searchParams.set('theme', theme)
+    void mainWindow.loadURL(url.toString())
   } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { query: { theme } })
   }
   const shotPath = process.env.OYAKATA_SCREENSHOT
   if (shotPath) {
