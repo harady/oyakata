@@ -13,6 +13,7 @@ import {
   setSessionUnread,
   unarchiveSession,
   unreadCount,
+  withAttentionMarks,
   type AppState,
   type Session,
 } from './index.ts'
@@ -92,4 +93,18 @@ test('finishing a turn and asking for the user call for the user; other changes 
   assert.equal(attentionFrom('needs-approval', 'working'), null)
   assert.equal(attentionFrom('running', 'waiting'), null)
   assert.equal(attentionFrom('working', 'exited'), null)
+})
+
+test('the marks kept apart from the state decide which sessions are unread and when each was last active', () => {
+  const base = stateWith(session('a', 1, { unread: true }), session('b', 2), session('c', 3, { archived: true }))
+  const next = withAttentionMarks(base, { unread: ['b', 'c'], lastActive: { a: 10 } })
+  assert.deepEqual(
+    next.sessions.map((s) => [s.id, s.unread === true, s.lastActiveAt]),
+    [
+      ['a', false, 10],
+      ['b', true, 2],
+      ['c', false, 3],
+    ],
+  )
+  assert.equal(withAttentionMarks(next, { unread: ['b'], lastActive: { a: 10 } }), next)
 })

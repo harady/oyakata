@@ -134,9 +134,7 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (!e) return
     e.statusSource = source
-    if (status === e.status) return
-    setStatus(id, status)
-    noteWorking(id, status)
+    if (status !== e.status) setStatus(id, status)
   })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
@@ -271,35 +269,12 @@ function notStarted(id: string): void {
   const e = entries.get(id)
   if (!e || e.status === 'exited') return
   setStatus(id, 'exited')
-  noteWorking(id, 'exited')
 }
 
 // Sessions whose agent was in the middle of a turn when the app went away (quit, update,
-// crash). The app's agents end with it, so each is asked once to continue when it is
-// resumed. The main process writes the list to a file on every change, so it outlives a
-// crash; an agent that exits as the app closes stays on it.
+// crash): each is asked once to continue when it is resumed. The main process keeps the list
+// from the statuses, and keeps the computer awake while agents work.
 let interruptedAtStart: Promise<Set<string>> | null = null
-const workingNow = new Set<string>()
-function noteWorking(id: string, status: SessionStatus): void {
-  noteAgentWorking(id, status)
-  if (status === 'working' || status === 'needs-approval') workingNow.add(id)
-  else if (status !== 'exited') workingNow.delete(id)
-  else return
-  window.oyakata.setWorkingSessions([...workingNow])
-}
-
-// Sessions whose agent is working right now, for keeping the computer awake. A session
-// waiting for an answer does not count: it cannot go on until someone is there, and a
-// prompt left open would otherwise keep the computer awake all night. Starts empty on
-// every load, so a reload does not leave an old list behind.
-const agentsWorking = new Set<string>()
-window.oyakata.setAgentsWorking([])
-function noteAgentWorking(id: string, status: SessionStatus): void {
-  const had = agentsWorking.has(id)
-  if (status === 'working') agentsWorking.add(id)
-  else agentsWorking.delete(id)
-  if (had !== agentsWorking.has(id)) window.oyakata.setAgentsWorking([...agentsWorking])
-}
 /** Whether a session's turn was cut short when the app last went away; true once per session. */
 async function wasInterrupted(sessionId: string): Promise<boolean> {
   interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
@@ -834,9 +809,8 @@ export async function disposeWhenStopped(sessionId: string): Promise<void> {
  * not heard (its terminal is gone), so it is forgotten here.
  */
 function forgetWorking(id: string): void {
-  if (workingNow.delete(id)) window.oyakata.setWorkingSessions([...workingNow])
-  if (agentsWorking.delete(id)) window.oyakata.setAgentsWorking([...agentsWorking])
-  // Nor continued from the last time the app went away, if it was working then.
+  // Not continued from the last time the app went away, if it was working then. (The main
+  // process forgets it from its own list once the state no longer lists it.)
   interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
   void interruptedAtStart.then((ids) => ids.delete(id))
 }
