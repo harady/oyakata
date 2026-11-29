@@ -14,13 +14,23 @@ import {
   activateTab,
   closeOtherTabs,
   closeTab,
+  archiveSession,
+  attentionFrom,
   closeTabsBeside,
+  listedSessions,
+  setSessionPinned,
+  unarchiveSession,
+  notifies,
+  setSessionUnread,
+  unreadCount,
+  type Attention,
   followAgentChange,
   cycleTab,
   moveTab,
   paneHolding,
   tabsOf,
   type JumpItem,
+  type SessionWorktree,
   type ShortcutId,
   groupSessions,
   DEFAULT_LIST_VIEW,
@@ -48,6 +58,7 @@ import {
   panesOf,
   parseState,
   removeSession,
+  worktreeToDelete,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -83,7 +94,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, SHOW_TERMINAL_EVENT } from './agents'
 import { NewSessionPage } from './newSession'
-import { AgentMark, STATUS_ICON } from './agentMark'
+import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, ShortcutSheet } from './palettes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
@@ -92,6 +103,7 @@ import { SettingsDialog } from './settings'
 import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
+import { startAgentRenames } from './agentRename'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -109,7 +121,10 @@ function useSystemDark(): boolean {
 function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
   const systemDark = useSystemDark()
   const setting = themeSetting(settings)
-  const theme = resolvedTheme(settings, systemDark)
+  // Until the saved state is read, the theme the window was made in (see main.tsx), not the
+  // system's: the two differ when the app is set apart from the system.
+  const [startTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
+  const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)
@@ -136,6 +151,43 @@ interface DragSource {
 
 const DRAG_TYPE = 'application/x-oyakata-session'
 
+/** A session's changes notify at most once in this long (Claude Code may finish and ask again at once). */
+const NOTIFY_AGAIN_AFTER_MS = 5000
+
+/** The unread count as a picture for the taskbar button: a red disc with the number (9+ above nine). */
+function countBadge(count: number): string | null {
+  const size = 32
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const g = canvas.getContext('2d')
+  if (!g) return null
+  g.fillStyle = '#d92d20'
+  g.beginPath()
+  g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
+  g.fill()
+  const text = count > 9 ? '9+' : String(count)
+  g.fillStyle = '#ffffff'
+  g.font = `bold ${text.length > 1 ? 17 : 21}px "Segoe UI", system-ui, sans-serif`
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillText(text, size / 2, size / 2 + 1)
+  return canvas.toDataURL('image/png')
+}
+
+/** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
+function removeQuestion(state: AppState, session: Session): string {
+  const tree = worktreeToDelete(state.sessions, session)
+  if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
+  if (session.worktree) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
+  return t('Stop and remove "{title}"?', { title: session.title })
+}
+
+/** A few file names for a question, and how many more. */
+function fileList(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join(', ')
+  return files.length > 3 ? t('{files} and {count} more', { files: shown, count: files.length - 3 }) : shown
+}
+
 /** Statuses that mean the session just did something. */
 const ACTIVE_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
 
@@ -147,6 +199,11 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const [showSettings, setShowSettings] = useState(false)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
+  // When each session was last notified, so a burst of changes notifies once.
+  const lastNotified = useRef(new Map<string, number>()).current
+  // A notification was clicked: show its session (set below, once the state is loaded).
+  const showSessionRef = useRef<(id: string) => void>(() => {})
+  useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
@@ -171,9 +228,16 @@ export function App() {
   }, [state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // Each session's last status, to tell what a change calls for (finished, needs you).
+  const lastStatuses = useRef(new Map<string, SessionStatus>()).current
+  const attentionRef = useRef<(id: string, reason: Attention) => void>(() => {})
   useEffect(
     () =>
       terminals.onStatus((id, status) => {
+        const before = lastStatuses.get(id) ?? 'not-started'
+        lastStatuses.set(id, status)
+        const reason = attentionFrom(before, status)
+        if (reason) attentionRef.current(id, reason)
         setStatuses((prev) => ({ ...prev, [id]: status }))
         // A prompt, a reply or a request for approval counts as activity, for "Last updated".
         if (ACTIVE_STATUSES.includes(status)) update((s) => touchSession(s, id, Date.now()))
@@ -181,6 +245,31 @@ export function App() {
     [update],
   )
   useAppearance(state?.settings, state !== null)
+  // Whether the window is the one in front (a test run's hidden window counts as it).
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus() || window.oyakata.testRun)
+  useEffect(() => {
+    if (window.oyakata.testRun) return
+    const on = () => setWindowFocused(true)
+    const off = () => setWindowFocused(false)
+    window.addEventListener('focus', on)
+    window.addEventListener('blur', off)
+    return () => {
+      window.removeEventListener('focus', on)
+      window.removeEventListener('blur', off)
+    }
+  }, [])
+  // A session the user can see is read: shown in a pane of this workbench, with the window in front.
+  useEffect(() => {
+    if (!state || !windowFocused) return
+    const shown = new Set(panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))
+    const read = state.sessions.filter((s) => s.unread && shown.has(s.id))
+    if (read.length) update((s) => read.reduce((acc, x) => setSessionUnread(acc, x.id, false), s))
+  }, [state, windowFocused, update])
+  // The number of unread sessions on the taskbar button.
+  const unread = state ? unreadCount(state) : 0
+  useEffect(() => {
+    window.oyakata.setBadge(unread, unread ? countBadge(unread) : null, t('{n} unread', { n: unread }))
+  }, [unread])
 
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
@@ -194,6 +283,8 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // A name given in the app also goes to the Claude Code conversation, between turns.
+  useEffect(() => startAgentRenames(() => stateRef.current), [])
   // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
   // session's launch option: the chips show it, and a restart starts the agent the same way.
   useEffect(
@@ -326,12 +417,26 @@ export function App() {
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
-    onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => {
-      if (!session.cwd) return
-      update((s) => startDraft(s, session.id, { message, view }))
+    onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
+    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean): Promise<string | null> => {
+      if (!session.cwd) return null
+      // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
+      let worktree: (SessionWorktree & { cwd: string }) | undefined
+      if (useWorktree) {
+        const made = await window.oyakata.createWorktree(session.cwd)
+        if (!made.ok) return made.error
+        // Closed while it was being made: nothing of it is left behind.
+        if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
+          void window.oyakata.removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true })
+          return null
+        }
+        worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch }
+      }
+      update((s) => startDraft(s, session.id, { message, view, worktree }))
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
       if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
+      return null
     },
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
@@ -394,6 +499,87 @@ export function App() {
     onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
     onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
+  }
+
+  // What a session's change calls for, here and now: unread unless the user is looking at it, and
+  // the computer's notification as the settings say (each session at most once in a few seconds).
+  attentionRef.current = (id, reason) => {
+    const session = state.sessions.find((s) => s.id === id)
+    if (!session || session.draft || session.archived) return
+    const looking = windowFocused && panesOf(wb.layout).some((p) => p.sessionId === id)
+    if (looking) return
+    update((s) => setSessionUnread(s, id, true))
+    if (!notifies(state.settings, reason)) return
+    const now = Date.now()
+    if (now - (lastNotified.get(id) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
+    lastNotified.set(id, now)
+    const agent = vendorById(session.vendor).label
+    window.oyakata.notify({
+      sessionId: id,
+      title: `${session.title} - ${reason === 'finished' ? t('{agent} finished', { agent }) : t('{agent} needs you', { agent })}`,
+      body: t('In {folder}', { folder: folderName(session.cwd) }),
+    })
+  }
+  showSessionRef.current = (id) => {
+    // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
+    if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
+    const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
+    const session = state.sessions.find((s) => s.id === id)
+    if (!session) return
+    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' })
+  }
+
+  /**
+   * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
+   * with it, unless another session works there. What that would lose (changes not committed, a
+   * changed ignored file, commits in no other branch) is asked about first, before anything stops:
+   * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
+   * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
+   * commit made while the question was open), and when in doubt the worktree or branch is kept.
+   */
+  const removeWithWorktree = async (id: string) => {
+    const session = state.sessions.find((s) => s.id === id)
+    if (!session) return
+    const first = worktreeToDelete(state.sessions, session)
+    if (!first) {
+      terminals.dispose(id)
+      update((s) => removeSession(s, id))
+      return
+    }
+    const askChanges = (files: string[]) =>
+      confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
+    const askBranch = () => confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
+    const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
+    const changed = [...before.changes, ...before.ignored]
+    if (changed.length && !askChanges(changed)) return
+    const branchAgreed = before.unmerged === true && askBranch()
+    // Its process ends first: Windows will not delete a folder in use.
+    await terminals.disposeWhenStopped(id)
+    // As things are now: another session may have come into the worktree meanwhile.
+    const now = stateRef.current
+    const tree = now ? worktreeToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : null
+    if (!tree) {
+      update((s) => removeSession(s, id))
+      return
+    }
+    const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+    const changedNow = [...lost.changes, ...lost.ignored]
+    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
+    if (changedNow.some((f) => !changed.includes(f)) && !askChanges(changedNow)) return
+    // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
+    const dropBranch = lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch()))
+    let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
+    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
+    if (!removed.ok && removed.reason === 'changes') {
+      const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+      if (!askChanges([...again.changes, ...again.ignored])) return
+      removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
+    }
+    if (!removed.ok) {
+      alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
+      return
+    }
+    update((s) => removeSession(s, id))
   }
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
@@ -478,10 +664,15 @@ export function App() {
               changeLayout((l) => setPaneSession(l, focusedId, id))
             }
           }}
-          onRemove={(id) => {
+          onRemove={(id) => void removeWithWorktree(id)}
+          onArchive={(id) => {
+            const working = terminals.mayBeWorking(id)
+            const title = state.sessions.find((s) => s.id === id)?.title ?? ''
+            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title }))) return
             terminals.dispose(id)
-            update((s) => removeSession(s, id))
+            update((s) => archiveSession(s, id))
           }}
+          onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -508,7 +699,9 @@ type PaneProps = {
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[]) => void
+  /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
+  onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
@@ -539,7 +732,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -835,6 +1028,9 @@ function Sidebar(props: {
   onNew: (cwd?: string) => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
+  /** Puts a session away (it stops), or brings it back to the list. */
+  onArchive: (id: string) => void
+  onUnarchive: (id: string) => void
   onDragStart: (id: string) => void
   onDragEnd: () => void
   update: (fn: (s: AppState) => AppState) => void
@@ -860,8 +1056,12 @@ function Sidebar(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
-  // Drafts (New session pages) are listed once they start.
-  const listed = props.state.sessions.filter((s) => !s.draft)
+  // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
+  const { listed, archived } = listedSessions(props.state.sessions)
+  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
   const groups = groupSessions(listed, listView, {
     platform: window.oyakata.platform,
     statusOf,
@@ -1001,12 +1201,43 @@ function Sidebar(props: {
                       {g.sessions.map((s) => {
                         const status = statusOf(s.id)
                         const shownIn = workbenchesShowing(props.state, s.id)
+                        if (renaming === s.id) {
+                          return (
+                            <li key={s.id}>
+                              <input
+                                className="wb-edit session-edit"
+                                autoFocus
+                                defaultValue={s.title}
+                                aria-label={t('Session name')}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onBlur={(e) => {
+                                  const title = e.currentTarget.value.trim()
+                                  // Unchanged, nothing is saved (the name is not marked as chosen now).
+                                  if (title && title !== s.title) props.update((st) => renameSession(st, s.id, title, Date.now()))
+                                  setRenaming(null)
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                                  if (e.key === 'Enter') e.currentTarget.blur()
+                                  if (e.key === 'Escape') {
+                                    e.stopPropagation()
+                                    setRenaming(null)
+                                  }
+                                }}
+                              />
+                            </li>
+                          )
+                        }
                         return (
                           <li key={s.id}>
                             <button
-                              className="session"
+                              className={`session ${s.unread ? 'unread' : ''}`}
                               data-vendor={s.vendor}
                               onClick={() => props.onShow(s.id)}
+                              onContextMenu={(e) => {
+                                e.preventDefault()
+                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                              }}
                               title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
                               draggable
                               onDragStart={(e) => {
@@ -1018,6 +1249,12 @@ function Sidebar(props: {
                             >
                               <span className="s-mark" aria-hidden="true" />
                               <span className="s-title">{s.title}</span>
+                              {s.pinned && (
+                                <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
+                                  <title>{t('Pinned')}</title>
+                                  <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
+                                </svg>
+                              )}
                               <StatusBadge status={status} short />
                             </button>
                             <button
@@ -1025,7 +1262,7 @@ function Sidebar(props: {
                               aria-label={t('Remove {title}', { title: s.title })}
                               title={t('Stop and remove this session')}
                               onClick={() => {
-                                if (confirm(t('Stop and remove "{title}"?', { title: s.title }))) props.onRemove(s.id)
+                                if (confirm(removeQuestion(props.state, s))) props.onRemove(s.id)
                               }}
                             >
                               ×
@@ -1038,10 +1275,119 @@ function Sidebar(props: {
                 </section>
               )
             })}
+            {archived.length > 0 && (
+              <section className="project archived" aria-label={t('Archived')}>
+                <div className="project-head">
+                  <button className="project-toggle" aria-expanded={isFolded('open:archived')} onClick={() => toggleFolded('open:archived')}>
+                    <span className="project-name">{t('Archived ({n})', { n: archived.length })}</span>
+                    <span className="chevron" aria-hidden="true">
+                      {isFolded('open:archived') ? '⌄' : '›'}
+                    </span>
+                  </button>
+                </div>
+                {isFolded('open:archived') && (
+                  <ul className="sessions">
+                    {archived.map((s) => (
+                      <li key={s.id}>
+                        <button
+                          className="session"
+                          data-vendor={s.vendor}
+                          title={t('Click to bring it back and show it')}
+                          onClick={() => {
+                            props.onUnarchive(s.id)
+                            props.onShow(s.id)
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                          }}
+                        >
+                          <span className="s-mark" aria-hidden="true" />
+                          <span className="s-title">{s.title}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
           </>
         )}
       </section>
+      {rowMenu && menuSession && (
+        <SessionRowMenu
+          at={rowMenu}
+          session={menuSession}
+          onRename={() => setRenaming(menuSession.id)}
+          onToggleRead={() => props.update((s) => setSessionUnread(s, menuSession.id, !menuSession.unread))}
+          onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
+          onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive(menuSession.id))}
+          onRemove={() => {
+            if (confirm(removeQuestion(props.state, menuSession))) props.onRemove(menuSession.id)
+          }}
+          onClose={closeRowMenu}
+        />
+      )}
     </aside>
+  )
+}
+
+/** A session's menu in the sidebar (right-click on its row). */
+function SessionRowMenu(props: {
+  at: { x: number; y: number }
+  session: Session
+  onRename: () => void
+  onToggleRead: () => void
+  onTogglePin: () => void
+  onArchive: () => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useEffect(() => {
+    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [onClose])
+  const pick = (fn: () => void) => () => {
+    onClose()
+    fn()
+  }
+  const { session } = props
+  return (
+    <div
+      ref={ref}
+      className="options-menu tab-menu session-menu"
+      role="menu"
+      aria-label={t('Session')}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 210) }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <MenuList>
+        {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
+        {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
+        {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        <MenuItem
+          label={session.archived ? t('Unarchive') : t('Archive')}
+          detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}
+          onPick={pick(props.onArchive)}
+        />
+        <hr />
+        <MenuItem label={t('Remove…')} detail={t('Stops it and forgets it')} onPick={pick(props.onRemove)} />
+      </MenuList>
+    </div>
   )
 }
 
@@ -1208,6 +1554,12 @@ function TabMenu(props: {
         {messageName && (
           <>
             <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />
+            <hr />
+          </>
+        )}
+        {props.session.worktree && (
+          <>
+            <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
             <hr />
           </>
         )}
@@ -1425,7 +1777,7 @@ function Pane(props: {
                       role="tab"
                       aria-selected={on}
                       tabIndex={on ? 0 : -1}
-                      className={`tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
+                      className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
                       data-vendor={tab.vendor}
                       title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
                       onContextMenu={(e) => {
@@ -1499,8 +1851,14 @@ function Pane(props: {
                 <div className={`tab-end ${tabDropAt === props.tabs.length ? 'drop-before' : ''}`}>
                   {newButton}
                   {session.cwd && (
-                    <span className="p-folder" title={session.cwd}>
-                      {folderName(session.cwd)}
+                    <span className="p-folder" title={session.worktree ? `${session.cwd}\n${t('A worktree of {repo}, on {branch}', { repo: session.worktree.root, branch: session.worktree.branch })}` : session.cwd}>
+                      {session.worktree ? (
+                        <>
+                          {folderName(session.worktree.root)} <BranchIcon /> {session.worktree.branch}
+                        </>
+                      ) : (
+                        folderName(session.cwd)
+                      )}
                     </span>
                   )}
                 </div>
@@ -1566,7 +1924,8 @@ function Pane(props: {
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
-              onStart={(message, view, attachments) => props.draft.onDraftStart(session, message, view, attachments)}
+              onStart={(message, view, attachments, useWorktree) => props.draft.onDraftStart(session, message, view, attachments, useWorktree)}
+              onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}
           {/* Placed before the terminal, so it sits over its top right corner. */}

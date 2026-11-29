@@ -293,6 +293,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .md h1 { font-size: calc(var(--chat-text, 13px) + 4px); } .md h2 { font-size: calc(var(--chat-text, 13px) + 2px); } .md h3, .md h4 { font-size: var(--chat-text, 13px); }
 .md ul, .md ol { padding-left: 22px; }
 .md code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 4px; padding: 0 4px; }
+/* A file path in a reply that is on disk: a click opens it. */
+.file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
+.file-link:hover { text-decoration-color: currentColor; }
+.file-link code { color: inherit; }
+.file-link-problem { color: var(--ask); font-size: 12px; }
 /* A code block: the language and a copy button above, or the button on hover. */
 .code-block { position: relative; background: var(--off-soft); border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; min-width: 0; }
 .md .code-block pre { background: none; border: 0; border-radius: 0; margin: 0; padding: 2px 12px 10px; overflow-x: auto; }
@@ -663,3 +668,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .context-ring .ring-fill { stroke: currentColor; }
 .options-chip.context-chip.filling { color: var(--warn); }
 .options-chip.context-chip.full { color: var(--ask); }
+
+/* The New session page's switch for a worktree of its own: on, it reads as chosen. */
+.options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.branch-icon { vertical-align: -1px; }
+.options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
+/* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */
+.session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }
+/* Pinned sessions stay at the top of their group; the pin says why. */
+.s-pin { flex-shrink: 0; color: var(--muted); }
+/* Renaming a session in place, as a workbench is renamed. */
+.session-edit { width: 100%; }
+/* Archived sessions, folded at the end of the list. */
+.project.archived .session { opacity: .75; }
+.setting .checks { display: flex; flex-direction: column; gap: 4px; }

@@ -32,6 +32,23 @@ export function openFile(path: string, cwd?: string): Promise<string> {
   return window.oyakata.openFile(path, cwd)
 }
 
+/** Answers to "is this file there?" for the chat, each kept a while so a reply asks once. */
+const existing = new Map<string, Promise<boolean>>()
+const EXISTS_FRESH_MS = 30_000
+
+/** Whether a file the chat names is on disk (a relative path from the session's folder). */
+export function fileExists(path: string, cwd?: string): Promise<boolean> {
+  const key = `${cwd ?? ''}\0${path}`
+  let check = existing.get(key)
+  if (!check) {
+    check = window.oyakata.fileExists(path, cwd).catch(() => false)
+    existing.set(key, check)
+    // A file made later gets its link once this answer is forgotten.
+    setTimeout(() => existing.delete(key), EXISTS_FRESH_MS)
+  }
+  return check
+}
+
 /** All of them, in order, leaving out any that have no path. */
 export async function droppedFiles(files: readonly File[]): Promise<DroppedFile[]> {
   const list = await Promise.all(files.map(droppedFile))

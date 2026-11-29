@@ -1,8 +1,9 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import type { IPty } from 'node-pty'
 import * as pty from 'node-pty'
 import {
@@ -25,8 +26,10 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   parseSettings,
+  themeSetting,
   parseClaudeStatusLineInfo,
   runsWhenOpened,
+  isNetworkPath,
   keepAwakeMode,
   type AppSettings,
   hasLaunchOptions,
@@ -49,6 +52,7 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
+import { createWorktree, removeWorktree, repositoryRoot, worktreeState } from './worktrees'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -89,6 +93,9 @@ const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+/** Notifications shown lately, kept so they can be clicked (on screen or in the notification center). */
+const shownNotifications = new Set<Notification>()
+const KEPT_NOTIFICATIONS = 50
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
@@ -115,8 +122,12 @@ function runnableExtensions(): string[] {
  */
 function sessionPath(path: unknown, cwd: unknown): string | null {
   if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path)) return null
+  // Another computer's files are never looked at: Windows would connect to it, possibly
+  // handing it the user's sign-in, and could hang for long when it does not answer.
+  if (isNetworkPath(path)) return null
   const home = path.startsWith('~/') || path.startsWith('~\\') ? join(homedir(), path.slice(2)) : path
-  return isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
+  const full = isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
+  return isNetworkPath(full) ? null : full
 }
 
 /**
@@ -223,7 +234,7 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
     readText(join(cwd, '.claude', 'settings.local.json')),
   ])
   const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
-  const relay = claudeStatusLineRelay(`${hookServer.usageEndpoint()}?session=${encodeURIComponent(sessionId)}`, user, files)
+  const relay = claudeStatusLineRelay(hookServer.usageEndpoint(sessionId), user, files)
   if (!relay) return
   writeFileSync(files.script, relay.script, 'utf8')
   if (relay.userScript) writeFileSync(files.userScript, relay.userScript, 'utf8')
@@ -354,7 +365,7 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
   delete env[CLI_URL_VAR]
   delete env[CLI_RUNTIME_VAR]
   if (!hookServer || !cliBinDir) return env
-  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(), runtime: process.execPath, binDir: cliBinDir, delimiter })
+  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: cliBinDir, delimiter })
 }
 
 function registerIpc(): void {
@@ -441,6 +452,48 @@ function registerIpc(): void {
       // Without the file, a turn cut off by a restart is simply not continued.
     }
   })
+  // A session finished or needs the user: the computer's own notification. Clicking it shows
+  // the window and the session. A test run keeps them in the app instead.
+  ipcMain.on('notify:show', (_e, note: unknown) => {
+    const n = (note ?? {}) as { sessionId?: unknown; title?: unknown; body?: unknown }
+    if (typeof n.sessionId !== 'string' || typeof n.title !== 'string') return
+    const sessionId = n.sessionId
+    const title = n.title.slice(0, 200)
+    const body = typeof n.body === 'string' ? n.body.slice(0, 400) : ''
+    if (hiddenWindow) {
+      const shown = globalThis as { oyakataTestNotifications?: unknown[] }
+      shown.oyakataTestNotifications = [...(shown.oyakataTestNotifications ?? []), { sessionId, title, body }]
+      return
+    }
+    if (!Notification.isSupported()) return
+    const notification = new Notification({ title, body })
+    // Kept, or it may be collected before it is clicked. A notification that left the screen is in
+    // the notification center and can still be clicked there, so the last few are all kept.
+    shownNotifications.add(notification)
+    if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value!)
+    notification.on('click', () => {
+      shownNotifications.delete(notification)
+      if (!mainWindow) return
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+      send('notify:clicked', sessionId)
+    })
+    notification.show()
+  })
+  // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
+  ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
+    const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0
+    if (hiddenWindow) {
+      ;(globalThis as { oyakataTestBadge?: number }).oyakataTestBadge = n
+      return
+    }
+    if (process.platform === 'darwin') app.dock?.setBadge(n ? String(n) : '')
+    else if (process.platform === 'win32') {
+      const image = n && typeof overlay === 'string' && overlay.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(overlay) : null
+      mainWindow?.setOverlayIcon(image, n && typeof description === 'string' ? description.slice(0, 100) : '')
+    } else app.setBadgeCount(n)
+  })
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
     if (typeof text !== 'string') return
     // A test run must not replace what the user has on the clipboard (text, an image, files).
@@ -450,11 +503,12 @@ function registerIpc(): void {
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
-  ipcMain.handle('file:exists', (_e, path: unknown, cwd: unknown) => {
+  ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return false
     try {
-      return statSync(full).isFile()
+      // Not the waiting kind: a slow disk must not stop the app.
+      return (await stat(full)).isFile()
     } catch {
       return false
     }
@@ -463,17 +517,39 @@ function registerIpc(): void {
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
+  // Worktrees for sessions (see worktrees.ts).
+  ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  ipcMain.handle('worktree:create', (_e, folder: unknown) =>
+    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder) : { ok: false, error: 'No folder' },
+  )
+  // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
+  const sessionWorktree = (root: unknown, path: unknown, branch: unknown): { root: string; path: string; branch: string } | null => {
+    if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) return null
+    const inPlace = relative(join(root, '.claude', 'worktrees'), path)
+    if (!inPlace || inPlace.startsWith('..') || isAbsolute(inPlace) || !/^worktree-[\w./-]{1,190}$/.test(branch) || branch.includes('..')) return null
+    return { root, path, branch }
+  }
+  ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
+    const tree = sessionWorktree(root, path, branch)
+    return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
+  })
+  ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
+    const tree = sessionWorktree(root, path, branch)
+    if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
+    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
+    return removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true })
+  })
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
-    let stat: Stats
+    let found: Stats
     try {
-      stat = statSync(full)
+      found = await stat(full)
     } catch {
       return 'The file is not there'
     }
-    const executable = process.platform !== 'win32' && (stat.mode & 0o111) !== 0
-    const onlyShow = stat.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
+    const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
+    const onlyShow = found.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
     // A test run opens nothing on the computer; it notes what it would have done.
     if (hiddenWindow) {
       ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
@@ -577,17 +653,34 @@ function registerIpc(): void {
       // The process may have exited between the resize and this call.
     }
   })
-  ipcMain.on('pty:kill', (_e, sessionId: string) => {
-    ptys.get(sessionId)?.kill()
-    ptys.delete(sessionId)
-    statusSources.delete(sessionId)
-    claudeSessions.delete(sessionId)
-    codexSessions.delete(sessionId)
-    releaseSession(sessionId)
-    removeHookSettings(sessionId)
-    stopWatchingCodexSession(sessionId)
-    sessionEndedForKeepAwake()
+  ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
+  // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
+  ipcMain.handle('pty:stop', (_e, sessionId: string) => {
+    const p = ptys.get(sessionId)
+    const ended = new Promise<void>((done) => {
+      if (!p) return done()
+      const timer = setTimeout(done, 5000)
+      p.onExit(() => {
+        clearTimeout(timer)
+        done()
+      })
+    })
+    killSession(sessionId)
+    return ended
   })
+}
+
+/** Stops a session's process and forgets what was kept for it. */
+function killSession(sessionId: string): void {
+  ptys.get(sessionId)?.kill()
+  ptys.delete(sessionId)
+  statusSources.delete(sessionId)
+  claudeSessions.delete(sessionId)
+  codexSessions.delete(sessionId)
+  releaseSession(sessionId)
+  removeHookSettings(sessionId)
+  stopWatchingCodexSession(sessionId)
+  sessionEndedForKeepAwake()
 }
 
 /**
@@ -623,7 +716,7 @@ function runMenuAction(action: unknown): void {
     case 'zoomOut': return wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3))
     case 'resetZoom': return wc.setZoomLevel(0)
     case 'fullScreen': return w.setFullScreen(!w.isFullScreen())
-    case 'reload': return wc.reload()
+    case 'reload': return loadPage(w)
     case 'devTools': return wc.toggleDevTools()
     case 'minimize': return w.minimize()
     case 'maximize': return w.isMaximized() ? w.unmaximize() : w.maximize()
@@ -643,10 +736,29 @@ function runMenuAction(action: unknown): void {
   }
 }
 
+/**
+ * Loads the app's page, telling it the theme in use now, so its first paint matches the
+ * window's background before it has read the saved state. Reloading goes through here too,
+ * so a reload after the theme was changed paints in the new one.
+ */
+function loadPage(win: BrowserWindow): void {
+  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  if (process.env.ELECTRON_RENDERER_URL) {
+    const url = new URL(process.env.ELECTRON_RENDERER_URL)
+    url.searchParams.set('theme', theme)
+    void win.loadURL(url.toString())
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query: { theme } })
+  }
+}
+
 function createWindow(): void {
   if (customTitleBar) Menu.setApplicationMenu(null)
   // The last size and place. Test runs keep their own.
   const place = hiddenWindow ? null : savedWindowPlace()
+  // The saved theme, before the window is made: its background and the page's first paint
+  // then follow it rather than the system's, so an app set to dark does not flash white.
+  nativeTheme.themeSource = themeSetting(savedSettings())
   mainWindow = new BrowserWindow({
     width: place?.width ?? WINDOW_DEFAULT_SIZE.width,
     height: place?.height ?? WINDOW_DEFAULT_SIZE.height,
@@ -700,11 +812,7 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  loadPage(mainWindow)
   const shotPath = process.env.OYAKATA_SCREENSHOT
   if (shotPath) {
     mainWindow.webContents.once('did-finish-load', () => {
@@ -738,6 +846,8 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   if (!isFirstInstance) return
+  // Windows names notifications by this ID; the installer's shortcut carries the same one.
+  if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   // Settings files left behind by a crash point at a port that no longer exists.
   rmSync(hooksDir(), { recursive: true, force: true })
   try {
@@ -753,8 +863,8 @@ app.whenReady().then(async () => {
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
-    }, onStatusLine, (payload) =>
-      handleCli(payload, (id) => ptys.has(id), (id, sessionId, request) => {
+    }, onStatusLine, (payload, caller) =>
+      handleCli(payload, caller, (id) => ptys.has(id), (id, sessionId, request) => {
         if (!mainWindow || mainWindow.isDestroyed()) return false
         send('cli:request', id, sessionId, request)
         return true

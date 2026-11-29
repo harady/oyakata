@@ -4,6 +4,7 @@ import type { AgentEvent, KeepAwakeStatus, OyakataApi, UpdateStatus } from '../s
 
 const api: OyakataApi = {
   platform: process.platform,
+  testRun: process.env.OYAKATA_HIDDEN === '1',
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
@@ -51,6 +52,10 @@ const api: OyakataApi = {
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd) => ipcRenderer.invoke('file:open', path, cwd),
+  repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
+  createWorktree: (folder) => ipcRenderer.invoke('worktree:create', folder),
+  worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
+  removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
@@ -82,6 +87,7 @@ const api: OyakataApi = {
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
+  stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string) => listener(id, data)
     ipcRenderer.on('pty:data', handler)
@@ -96,6 +102,13 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, event: AgentEvent) => listener(event)
     ipcRenderer.on('agent:event', handler)
     return () => ipcRenderer.removeListener('agent:event', handler)
+  },
+  notify: (note) => ipcRenderer.send('notify:show', note),
+  setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
+  onNotificationClick: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string) => listener(id)
+    ipcRenderer.on('notify:clicked', handler)
+    return () => ipcRenderer.removeListener('notify:clicked', handler)
   },
   onVendorSession: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, vendorSessionId: string) => listener(id, vendorSessionId)

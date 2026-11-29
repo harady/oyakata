@@ -1,18 +1,19 @@
 // Local endpoint for agent status hooks.
 //
 // Listens on 127.0.0.1 only, on a random port, and accepts requests only on a
-// path that contains a random secret generated at startup. Claude Code
-// sessions post here through HTTP hooks (see `claudeHookSettings` in
-// @oyakata/core); Codex sessions through a relay script (see `codexHookRelay`).
-// Both send the hook JSON with `hook_event_name` and `session_id`.
-// Claude Code's status line relay posts its payload to `/usage/<secret>?session=<id>`.
-// The `oyakata` command run inside a session posts to `/cli/<secret>` (see
-// `CLI_SCRIPT` in @oyakata/core) and gets back the text to print.
+// path that contains a token: each session's own (derived from a random
+// secret generated at startup and the session's ID), so a session can speak
+// only for itself (see hookPaths.ts in @oyakata/core). Claude Code sessions
+// post here through HTTP hooks (see `claudeHookSettings`); Codex sessions
+// through a relay script (see `codexHookRelay`). Both send the hook JSON with
+// `hook_event_name` and `session_id`. Claude Code's status line relay posts
+// its payload to `/usage/…`. The `oyakata` command run inside a session posts
+// to `/cli/…` (see `CLI_SCRIPT`) and gets back the text to print.
 
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { parseClaudeHookPayload, type CliReply } from '@oyakata/core'
+import { hookTokenInput, parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 
 const MAX_BODY = 1024 * 1024
@@ -20,13 +21,20 @@ const MAX_BODY = 1024 * 1024
 export interface HookServer {
   /** The URL a session's hooks should post to. */
   endpointFor(sessionId: string): string
-  /** The URL without a session, for hooks shared by several sessions. */
+  /** The URL without a session, for hooks shared by several sessions (Grok Build). */
   baseEndpoint(): string
-  /** The URL a Claude Code status line relay posts its payload to. */
-  usageEndpoint(): string
-  /** The URL the `oyakata` command posts to. */
-  cliEndpoint(): string
+  /** The URL a session's Claude Code status line relay posts its payload to. */
+  usageEndpoint(sessionId: string): string
+  /** The URL a session's `oyakata` command posts to. */
+  cliEndpoint(sessionId: string): string
   close(): void
+}
+
+/** Equal strings, compared in constant time. */
+function same(a: string, b: string): boolean {
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
 }
 
 /**
@@ -39,21 +47,27 @@ export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: 
 export async function startHookServer(
   onEvent: (event: AgentEvent) => void,
   holdPermission?: PermissionHolder,
-  /** A status line payload, and the session it came from (empty when the relay named none). */
+  /** A status line payload, and the session its token proved. */
   onStatusLine?: (payload: unknown, sessionId: string) => void,
-  onCli?: (payload: unknown) => Promise<CliReply>,
+  /** A session's `oyakata` command; `sessionId` is the one its token proved. */
+  onCli?: (payload: unknown, sessionId: string) => Promise<CliReply>,
 ): Promise<HookServer> {
-  const secret = randomBytes(16).toString('hex')
+  // The key the sessions' tokens come from never leaves this process; the shared endpoint,
+  // whose address is written to a file every session can read, has a key of its own.
+  const secret = randomBytes(32).toString('hex')
+  const sharedKey = randomBytes(16).toString('hex')
+  const token = (kind: HookKind, sessionId: string) => createHmac('sha256', secret).update(hookTokenInput(kind, sessionId)).digest('hex')
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    // Without a session, the renderer matches the event by the vendor's session ID (Grok Build).
-    const sessionId = url.searchParams.get('session') ?? ''
-    const usage = url.pathname === `/usage/${secret}`
-    const cli = url.pathname === `/cli/${secret}`
-    if (req.method !== 'POST' || (!usage && !cli && url.pathname !== `/hook/${secret}`)) {
+    const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same) : null
+    if (!who) {
       res.writeHead(404).end()
       return
     }
+    // Without a session, the renderer matches the event by the vendor's session ID (Grok Build).
+    const { sessionId } = who
+    const usage = who.kind === 'usage'
+    const cli = who.kind === 'cli'
     let body = ''
     let tooBig = false
     req.setEncoding('utf8')
@@ -74,7 +88,7 @@ export async function startHookServer(
           if (!res.writableEnded && !res.destroyed) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply))
         }
         if (tooBig || !onCli) answer({ ok: false, message: 'oyakata: the app cannot take this request' })
-        else onCli(payload).then(answer, (err) => answer({ ok: false, message: `oyakata: ${err instanceof Error ? err.message : String(err)}` }))
+        else onCli(payload, sessionId).then(answer, (err) => answer({ ok: false, message: `oyakata: ${err instanceof Error ? err.message : String(err)}` }))
         return
       }
       if (usage) {
@@ -114,10 +128,10 @@ export async function startHookServer(
   })
   const { port } = server.address() as AddressInfo
   return {
-    baseEndpoint: () => `http://127.0.0.1:${port}/hook/${secret}`,
-    usageEndpoint: () => `http://127.0.0.1:${port}/usage/${secret}`,
-    cliEndpoint: () => `http://127.0.0.1:${port}/cli/${secret}`,
-    endpointFor: (sessionId) => `http://127.0.0.1:${port}/hook/${secret}?session=${encodeURIComponent(sessionId)}`,
+    baseEndpoint: () => `http://127.0.0.1:${port}${sharedHookPath(sharedKey)}`,
+    usageEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('usage', token('usage', sessionId), sessionId)}`,
+    cliEndpoint: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('cli', token('cli', sessionId), sessionId)}`,
+    endpointFor: (sessionId) => `http://127.0.0.1:${port}${sessionHookPath('hook', token('hook', sessionId), sessionId)}`,
     close: () => server.close(),
   }
 }
