@@ -152,11 +152,11 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
  * outside git.
  */
 export async function gitHead(folder: string): Promise<GitHead | null> {
-  const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 5_000)
+  const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 5_000, undefined, { optional: true })
   if (branch.ok && branch.out.trim()) return { branch: branch.out.trim() }
-  const commit = await git(folder, ['rev-parse', '--short', 'HEAD'], 5_000)
+  const commit = await git(folder, ['rev-parse', '--short', 'HEAD'], 5_000, undefined, { optional: true })
   if (!commit.ok) return null
-  const refs = await git(folder, ['for-each-ref', '--points-at', 'HEAD', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 5_000)
+  const refs = await git(folder, ['for-each-ref', '--points-at', 'HEAD', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 5_000, undefined, { optional: true })
   const names = (refs.ok ? refs.out.split('\n') : [])
     .map((r) => r.trim())
     .filter((r) => r && !r.endsWith('/HEAD'))
