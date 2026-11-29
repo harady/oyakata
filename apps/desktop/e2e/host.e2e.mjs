@@ -1,14 +1,15 @@
 // End-to-end check of the session host: the sessions' terminals run in a process of their own
 // (src/host/index.ts), which says where it is in the data folder, goes when the app goes, and,
 // if it stops, takes its terminals with it (they show as ended) and is started again for the
-// next one. Drives a build of the app with Playwright.
+// next one; and when the app's main process is killed outright, the host and its terminals go
+// too. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/host.e2e.mjs
 //
 // Runs hidden like layout.e2e.mjs.
 
 import { _electron as electron } from 'playwright-core'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -122,6 +123,112 @@ try {
   }
   await sleep(500)
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+// The app's main process killed outright (as the system's task manager does): its host and the
+// agent in it do not stay behind. Started without Playwright, which does not outlive the app it
+// drives being killed; the agent, a stand-in, writes down its process ID.
+const crashData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(join(crashData, 'work'))
+const agentPid = join(crashData, 'agent.pid')
+const standIn = join(crashData, 'stand-in.mjs')
+// Asked whether it is signed in (the app checks each agent), it answers and ends; started as a
+// session's agent, it starts a child of its own (as an agent starts its servers) and waits.
+writeFileSync(
+  standIn,
+  `import { spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+if (process.argv.includes('auth')) {
+  console.log('{"loggedIn":true}')
+  process.exit(0)
+}
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], { stdio: 'ignore' })
+writeFileSync(${JSON.stringify(agentPid)}, process.pid + ' ' + child.pid)
+setInterval(() => {}, 1 << 30)
+`,
+)
+writeFileSync(
+  join(crashData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_one', vendor: 'claude', cwd: join(crashData, 'work'), title: 'One', createdAt: 1 }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${standIn}'` } },
+  }),
+)
+/** The stand-in agent's process ID and its child's, once it has started. */
+const readAgent = () => {
+  try {
+    const [agent, child] = readFileSync(agentPid, 'utf8').split(' ').map(Number)
+    return agent > 0 && child > 0 ? [agent, child] : null
+  } catch {
+    return null
+  }
+}
+const readNumber = (file, key) => {
+  try {
+    const text = readFileSync(file, 'utf8')
+    return Number(key ? JSON.parse(text)[key] : text) || 0
+  } catch {
+    return 0
+  }
+}
+// Quitting: the agent, which the terminal's shell started, ends with the app too.
+{
+  const quitter = await electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...env, OYAKATA_USER_DATA: crashData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_STATUS_SOURCE: 'activity' },
+  })
+  let agent = null
+  try {
+    await quitter.firstWindow({ timeout: 20_000 })
+    await until(() => (agent = readAgent()), 30_000)
+  } finally {
+    await quitter.close()
+  }
+  check(
+    'when the app quits, the agent its shell started ends too, with what it started',
+    !!agent && (await until(() => agent.every((pid) => !alive(pid)), 10_000)),
+    `agent and its child ${agent} (${agent?.map(alive)})`,
+  )
+  for (const pid of agent ?? []) if (alive(pid)) spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+  rmSync(agentPid, { force: true })
+}
+
+const launched = spawn(electronPath, [appDir], {
+  env: { ...env, OYAKATA_USER_DATA: crashData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_STATUS_SOURCE: 'activity' },
+  stdio: 'ignore',
+})
+let crashHost = 0
+let crashAgent = null
+let crashMain = 0
+try {
+  await until(() => (crashHost = readNumber(join(crashData, 'session-host.json'), 'pid')) > 0, 30_000)
+  await until(() => (crashAgent = readAgent()), 30_000)
+  // The app's main process is the host's parent (what was launched may be another in front of it).
+  crashMain =
+    process.platform === 'win32'
+      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${crashHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
+      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(crashHost)], { encoding: 'utf8' }).stdout.trim())
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(crashMain), '/F'], { stdio: 'ignore' })
+  else process.kill(crashMain, 'SIGKILL')
+  check(
+    'when the app’s main process is killed outright, its host and the agent in it go too, with what it started',
+    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 10_000)),
+    `main ${crashMain} host ${crashHost} (${alive(crashHost)}) agent and its child ${crashAgent} (${crashAgent?.map(alive)})`,
+  )
+} finally {
+  for (const pid of [launched.pid, crashMain, crashHost, ...(crashAgent ?? [])]) {
+    if (pid && alive(pid)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+      else process.kill(pid, 'SIGKILL')
+    }
+  }
+  await sleep(800)
+  rmSync(crashData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

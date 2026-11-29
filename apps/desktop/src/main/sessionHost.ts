@@ -193,8 +193,10 @@ let dataDir = ''
 let hostScript = ''
 let connecting: Promise<HostConnection | null> | null = null
 let connection: HostConnection | null = null
-/** The host's process, once it answered. */
+/** The host's process, from the moment it is started. */
 let hostProcess: ChildProcess | null = null
+/** The host's process last started, kept after it is stopped, to wait for it to end. */
+let lastHost: ChildProcess | null = null
 /** After the host could not be started, the terminals run in this process. */
 let hostUnavailable = false
 
@@ -222,6 +224,7 @@ function startHost(): Promise<HostConnection | null> {
         console.warn('The session host could not be started; terminals run in the app.')
         hostUnavailable = true
         child.kill()
+        if (hostProcess === child) hostProcess = null
       }
       resolve(c)
     }
@@ -233,6 +236,9 @@ function startHost(): Promise<HostConnection | null> {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
     })
+    // Held at once, so an app that quits while the host starts stops it too.
+    hostProcess = child
+    lastHost = child
     child.on('error', () => done(null))
     child.on('exit', () => done(null))
     child.stdout?.setEncoding('utf8')
@@ -258,7 +264,6 @@ function startHost(): Promise<HostConnection | null> {
         })
         child.stdout?.destroy()
         child.unref()
-        hostProcess = child
         done(c)
       }
       socket.setEncoding('utf8')
@@ -290,23 +295,51 @@ export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Termi
   return c ? c.spawn(id, spawn) : inProcess(spawn)
 }
 
+/** Whether the host's process is still there (asked to stop, it takes a moment to end). */
+export function sessionHostRunning(): boolean {
+  return !!lastHost && lastHost.exitCode === null && lastHost.signalCode === null
+}
+
 /**
- * Stops the host, and with it every terminal it runs (the app is quitting). It is stopped
- * outright rather than left to notice the pipe closing, which it may not before the app is
- * gone; its terminals end with it. Its note of where it was goes too.
+ * Stops the host, and with it every terminal it runs and all they started (the app is quitting),
+ * and waits for it to end: an update's installer must not find the app's files held by it. The
+ * host is asked to stop, as it ends the terminals' whole process trees; one that does not answer,
+ * or has not connected yet, is ended outright after `ms` (or at once). Its note goes too.
  */
-export function stopSessionHost(): void {
-  connection?.stop()
+export function stopSessionHostAndWait(ms: number): Promise<void> {
+  const child = hostProcess ?? lastHost
+  const asked = connection && !connection.closed ? connection : null
   connection = null
-  const child = hostProcess
   hostProcess = null
-  if (!child?.pid) return
-  child.kill()
-  try {
-    const file = join(dataDir, HOST_INFO_FILE)
-    const info = JSON.parse(readFileSync(file, 'utf8')) as Partial<HostInfo>
-    if (info.pid === child.pid) rmSync(file, { force: true })
-  } catch {
-    // Not there, or not readable: nothing of its to remove.
+  // Whatever was still starting is not used after this.
+  hostUnavailable = true
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
+    asked?.stop()
+    return Promise.resolve()
   }
+  const removeNote = () => {
+    try {
+      const file = join(dataDir, HOST_INFO_FILE)
+      const info = JSON.parse(readFileSync(file, 'utf8')) as Partial<HostInfo>
+      if (info.pid === child.pid) rmSync(file, { force: true })
+    } catch {
+      // Not there, or not readable: nothing of its to remove.
+    }
+  }
+  if (asked) asked.send({ t: 'stop' })
+  else child.kill()
+  return new Promise((done) => {
+    const timer = setTimeout(() => {
+      child.kill()
+      asked?.stop()
+      removeNote()
+      done()
+    }, asked ? ms : Math.min(ms, 2000))
+    child.once('exit', () => {
+      clearTimeout(timer)
+      asked?.stop()
+      removeNote()
+      done()
+    })
+  })
 }

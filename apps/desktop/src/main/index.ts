@@ -69,7 +69,7 @@ import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from '.
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
-import { initSessionHost, prepareSessionHost, spawnTerminal, stopSessionHost, type Terminal } from './sessionHost'
+import { initSessionHost, prepareSessionHost, sessionHostRunning, spawnTerminal, stopSessionHostAndWait, type Terminal } from './sessionHost'
 
 const ptys = new Map<string, Terminal>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
@@ -424,7 +424,9 @@ function registerIpc(): void {
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
-    restartToUpdate()
+    // The installer starts before the app quits: the session host, which runs from the app's
+    // files, has ended by then.
+    void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
   })
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
@@ -1146,6 +1148,9 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
   if (answer === true) quitNow()
 })
 
+/** How long quitting waits for the session host to end (an update may be installed next). */
+const HOST_END_WAIT_MS = 5_000
+
 app.on('before-quit', (e) => {
   if (!isFirstInstance) return
   if (!quitAgreed) {
@@ -1153,9 +1158,15 @@ app.on('before-quit', (e) => {
     askToQuit()
     return
   }
+  // The session host ends first: an update installed on quitting must not find the app's
+  // files held by it. Quitting goes on once it has ended (or after a few seconds).
+  if (sessionHostRunning()) {
+    e.preventDefault()
+    void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
+    return
+  }
   for (const p of ptys.values()) p.kill()
   ptys.clear()
-  stopSessionHost()
   releaseAll()
   hookServer?.close()
   stopAllCodexWatches()

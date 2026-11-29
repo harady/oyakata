@@ -5,8 +5,10 @@
 // runtime as plain Node. It listens on a pipe only this user can open, answers only a client
 // that gives its token, and runs a terminal for each `spawn` it is asked for, passing on what
 // each prints and when it ends. For now it lives as long as the app: when the app goes (or
-// never comes), it stops every terminal it runs and ends.
+// never comes), or asks it to stop, it ends every terminal it runs, with all they started, and
+// ends.
 
+import { spawnSync } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
@@ -51,15 +53,31 @@ function send(message: FromHost): void {
   if (client && !client.destroyed) client.write(messageLine(message))
 }
 
-/** Stops every terminal, removes the info file if it is still this host's, and ends. */
-function end(code: number): void {
-  for (const p of terminals.values()) {
-    try {
-      p.kill()
-    } catch {
-      // Ended already.
+/**
+ * Ends terminals' processes and everything they started (an agent, the servers it runs): the
+ * whole tree, which ending the terminal alone does not reach.
+ */
+function endTrees(pids: number[]): void {
+  if (!pids.length) return
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', windowsHide: true, timeout: 10_000 })
+    return
+  }
+  for (const pid of pids) {
+    // A terminal's process leads a group of its own.
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, 'SIGKILL')
+      } catch {
+        // Ended already.
+      }
     }
   }
+}
+
+/** Stops every terminal with all it started, removes the info file if it is still this host's, and ends. */
+function end(code: number): void {
+  endTrees([...terminals.values()].map((p) => p.pid))
   terminals.clear()
   try {
     const info = JSON.parse(readFileSync(infoFile, 'utf8')) as Partial<HostInfo>
@@ -137,6 +155,9 @@ function handle(socket: Socket, raw: unknown): void {
       }
       return
     }
+    case 'stop':
+      end(0)
+      return
     default:
     // A kind of message this host does not know: left alone.
   }

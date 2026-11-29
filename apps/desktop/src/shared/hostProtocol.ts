@@ -39,6 +39,8 @@ export type ToHost =
   | { t: 'write'; id: string; data: string }
   | { t: 'resize'; id: string; cols: number; rows: number }
   | { t: 'kill'; id: string }
+  /** The app is quitting: every terminal ends, with all it started, and so does the host. */
+  | { t: 'stop' }
 
 /** From the host to the app. */
 export type FromHost =
