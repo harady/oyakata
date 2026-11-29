@@ -109,6 +109,11 @@ export interface Session {
    * has no terminal to show. Unset runs the agent in a terminal, which the pane shows or reads.
    */
   chatOnly?: true
+  /**
+   * Claude Code: the conversation this session starts from as a copy (`--fork-session`), when it
+   * continues a chat-only session's conversation in a terminal. Its own ID comes once it starts.
+   */
+  forkOf?: string
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
   lastActiveAt?: number
   /**
@@ -315,6 +320,44 @@ export function handOffSession(
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
 }
 
+/**
+ * Continues a chat-only Claude session's conversation in a terminal: a new session, as a tab beside
+ * it, that starts from a copy of the conversation (as `--fork-session` makes one), so the two never
+ * write the same one. The chat stays as it is. Null when it has no conversation yet.
+ */
+export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from || !from.chatOnly || !isValidVendorSessionId(from.vendorSessionId)) return null
+  const session: Session = {
+    id,
+    vendor: from.vendor,
+    cwd: from.cwd,
+    title: from.title,
+    createdAt: Date.now(),
+    forkOf: from.vendorSessionId,
+    ...(from.launch ? { launch: from.launch } : {}),
+    ...(from.chosenPermission ? { chosenPermission: from.chosenPermission } : {}),
+    ...(from.worktree ? { worktree: from.worktree } : {}),
+  }
+  const withSession = { ...state, sessions: [...state.sessions, session] }
+  const layoutOf = (l: LayoutNode) => {
+    const holding = paneHolding(l, from.id)
+    return holding ? setPaneSession(l, holding.id, session.id) : l
+  }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, layoutOf), session }
+}
+
+/**
+ * Continues a Claude session's conversation as a chat with no terminal (its stream mode). The
+ * caller stops its terminal first, so only one process writes the conversation.
+ */
+export function continueInChat(state: AppState, sessionId: string): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => (s.id === sessionId && s.vendor === 'claude' && !s.draft ? { ...s, chatOnly: true, view: 'chat' } : s)),
+  }
+}
+
 export const NEW_SESSION_TITLE = 'New session'
 
 /** Folders of earlier sessions, most recently used first, for the New session page. */
@@ -434,6 +477,8 @@ export function startDraft(
         next.worktree = worktree
       }
       if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
+      // Claude Code started as a chat runs as one, with no terminal (its stream mode, see claudeStream.ts).
+      if (input.view === 'chat' && s.vendor === 'claude') next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
@@ -567,7 +612,7 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, startedBy, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, startedBy, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
     }
     const out: Session = rest
@@ -592,6 +637,7 @@ export function parseState(raw: unknown): AppState | null {
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     if (chatOnly === true && out.vendor === 'claude') out.chatOnly = true
+    if (out.vendor === 'claude' && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).

@@ -22,7 +22,9 @@ import {
   type ChatAttachment,
   type KeyStep,
   conversationIdFromHook,
+  claudeStreamPlan,
   planLaunch,
+  usesClaudeStream,
   sameLaunchOptions,
   startLaunchOptions,
   type LaunchOptions,
@@ -55,6 +57,13 @@ interface Entry {
   statusSource: StatusSource
   /** Counts every status change, so a sender can tell whether anything happened since. */
   changes: number
+  /**
+   * Claude Code in its stream mode (a chat with no terminal): its terminal here stays empty, and
+   * messages and interrupts go to the main process as lines (see claudeStreamSessions.ts).
+   */
+  stream: boolean
+  /** Why its process failed, when it said (a stream-mode session's error output). */
+  exitError?: string
 }
 
 type StatusListener = (sessionId: string, status: SessionStatus) => void
@@ -122,9 +131,10 @@ function wireIpc(): void {
     if (e.vendor === 'claude') readScreenSoon(id, e)
     if (first) first.lastOutputAt = Date.now()
   })
-  window.oyakata.onExit((id, code) => {
+  window.oyakata.onExit((id, code, error) => {
     const e = entries.get(id)
     if (!e) return
+    if (e.stream) e.exitError = error
     e.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
     setChildren(id, NO_CHILDREN)
   })
@@ -391,20 +401,31 @@ function ensure(session: Session): Entry {
     },
     true,
   )
-  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0 }
+  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0, stream: usesClaudeStream(session) }
   entries.set(session.id, e)
   return e
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
+  e.stream = usesClaudeStream(session)
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
   if (infos.has(session.id)) setInfo(session.id, undefined)
   // Running still in the session host the app left running when it last went: taken up as it
   // runs, drawn again from what it printed lately, not started again.
+  e.exitError = undefined
   if (await window.oyakata.adoptable(session.id)) {
-    const res = await window.oyakata.spawn({ sessionId: session.id, vendor: session.vendor, cwd: session.cwd, command: '', cols: e.term.cols, rows: e.term.rows, adopt: true })
+    const res = await window.oyakata.spawn({
+      sessionId: session.id,
+      vendor: session.vendor,
+      cwd: session.cwd,
+      command: '',
+      cols: e.term.cols,
+      rows: e.term.rows,
+      adopt: true,
+      ...(e.stream ? { stream: {} } : {}),
+    })
     if (res.ok) {
       e.statusSource = res.statusSource
       refusedForFolder.delete(session.id)
@@ -414,6 +435,10 @@ async function start(session: Session, e: Entry): Promise<void> {
   // Started no looser than chosen: what it really starts with becomes its options (and its chip).
   const options = startLaunchOptions(session)
   if (!sameLaunchOptions(options, session.launch)) for (const l of startOptionsListeners) l(session.id, options)
+  if (e.stream) {
+    await startStream(session, e)
+    return
+  }
   const plan = planLaunch(session, crypto.randomUUID(), {
     sessions: sessionsSource(),
     command: vendorCommand(settingsSource(), session.vendor),
@@ -449,6 +474,45 @@ async function start(session: Session, e: Entry): Promise<void> {
     e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
     notStarted(session.id)
   }
+}
+
+/** Starts a session in Claude Code's stream mode: its conversation, continued or given an ID now. */
+async function startStream(session: Session, e: Entry): Promise<void> {
+  const plan = claudeStreamPlan(session, crypto.randomUUID())
+  if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
+  const res = await window.oyakata.spawn({
+    sessionId: session.id,
+    vendor: session.vendor,
+    cwd: session.cwd,
+    command: vendorCommand(settingsSource(), session.vendor),
+    cols: 0,
+    rows: 0,
+    fastMode: session.launch?.fast,
+    env: vendorEnv(settingsSource(), session.vendor),
+    stream: plan.start,
+  })
+  if (res.ok) {
+    e.statusSource = res.statusSource
+    refusedForFolder.delete(session.id)
+    // Its turn was cut short when the app went away: asked to go on, as a terminal's is.
+    if (plan.resumed && (await wasInterrupted(session.id))) {
+      sendMessage(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'), session.vendor)
+    }
+    return
+  }
+  if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
+  e.exitError = res.error
+  notStarted(session.id)
+}
+
+/** Why a stream-mode session's process failed or did not start, when it said. */
+export function exitError(sessionId: string): string | undefined {
+  return entries.get(sessionId)?.exitError
+}
+
+/** Whether a session runs in Claude Code's stream mode (a chat with no terminal). */
+export function isStreamSession(sessionId: string): boolean {
+  return entries.get(sessionId)?.stream === true
 }
 
 /** Sessions whose start was refused because their folder was not there. */
@@ -524,6 +588,11 @@ const MULTILINE_EXTRA_MS = 800
  */
 export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = []): boolean {
   const e = entries.get(sessionId)
+  if (e?.stream) {
+    if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
+    void window.oyakata.streamSend(sessionId, text, attachments)
+    return true
+  }
   const pastes = chatPastes(vendor, text, attachments)
   if (!e || !e.opened || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
   // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
@@ -612,6 +681,18 @@ export function sendWhenReady(
 ): void {
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
+  // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
+  if (entries.get(sessionId)?.stream) {
+    const since = Date.now()
+    const timer = setInterval(() => {
+      const e = entries.get(sessionId)
+      const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
+      clearInterval(timer)
+      onDone?.(running && sendMessage(sessionId, text, files.vendor, files.attachments))
+    }, 100)
+    return
+  }
   const m: FirstMessage = {
     text,
     vendor: files.vendor,
@@ -687,7 +768,9 @@ export function sendCommand(sessionId: string, command: string, stillOk?: () => 
 
 /** Esc in the agent's terminal: interrupts its turn or declines a prompt. */
 export function sendEscape(sessionId: string): void {
-  entries.get(sessionId)?.term.input('\x1b', true)
+  const e = entries.get(sessionId)
+  if (e?.stream) void window.oyakata.streamInterrupt(sessionId)
+  else e?.term.input('\x1b', true)
 }
 
 /** Time between the steps of an answer, so the agent's selector takes each before the next. */
@@ -751,6 +834,17 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   e.term.reset()
   const { vendorSessionId: _forgotten, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e)
+}
+
+/**
+ * Continues a terminal session's conversation as a chat with no terminal (Claude Code's stream
+ * mode): its agent is stopped and waited for first, so only one process writes the conversation.
+ */
+export async function continueInChat(session: Session): Promise<void> {
+  const e = ensure(session)
+  await window.oyakata.stopProcess(session.id)
+  e.term.reset()
+  await start(session, e)
 }
 
 /**

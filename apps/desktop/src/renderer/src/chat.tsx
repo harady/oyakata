@@ -45,7 +45,11 @@ import {
   type SentMessage,
   type Session,
   type SessionStatus,
+  streamingReplyText,
+  usesClaudeStream,
+  type ApprovalAnswer,
 } from '@oyakata/core'
+import { useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
 import { t } from './i18n'
@@ -1014,6 +1018,11 @@ const STEER_AFTER_MS = 1500
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
   const { items, loaded } = useConversation(session)
+  // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
+  const chatOnly = usesClaudeStream(session)
+  const showTerminal = chatOnly ? undefined : props.onShowTerminal
+  const streaming = useStreamingReply(session.id)
+  const streamingText = useMemo(() => streamingReplyText(streaming, items), [streaming, items])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
@@ -1181,11 +1190,16 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           else if (from === null) setFrom(start)
         }}
       >
-        {items.length === 0 ? (
+        {items.length === 0 && !streamingText.length ? (
           <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
         ) : (
           onPage.map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
         )}
+        {streamingText.map((text, i) => (
+          <div key={`streaming:${i}`} className="chat-streaming">
+            <MessageText text={text} />
+          </div>
+        ))}
         {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
       </div>
       {!atEnd && (
@@ -1214,7 +1228,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         onRemoveAttachment={remove}
         onClearAttachments={clear}
         attachmentsLoading={attachmentsLoading}
-        onShowTerminal={props.onShowTerminal}
+        onShowTerminal={showTerminal}
         addQuote={addQuote}
       />
     </div>
@@ -1270,7 +1284,8 @@ function Composer(props: {
   onClearAttachments: () => void
   /** Files dropped or pasted that are still being read; sending waits for them. */
   attachmentsLoading: boolean
-  onShowTerminal: () => void
+  /** Unset for a session with no terminal (Claude Code's stream mode). */
+  onShowTerminal?: () => void
   /** Set by the box: adds a quote at the end of the draft and puts the cursor there, without sending. */
   addQuote: MutableRefObject<((quote: string) => void) | null>
 }) {
@@ -1335,7 +1350,7 @@ function Composer(props: {
       lastSentAt.current = Date.now()
       props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
-      if (picker.opensInTerminal(text)) props.onShowTerminal()
+      if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       setText('')
       props.onClearAttachments()
       setFailed(false)
@@ -1392,28 +1407,46 @@ function Composer(props: {
 
   return (
     <div className="composer">
-      {approval && !approval.answerInTerminal ? (
-        <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
-      ) : approval?.questions?.length ? (
-        <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label} onShowTerminal={props.onShowTerminal} />
+      {approval?.questions?.length ? (
+        <QuestionCard
+          key={approval.id}
+          sessionId={session.id}
+          questions={approval.questions}
+          label={label}
+          streamApproval={approval.viaStream ? approval : undefined}
+          onShowTerminal={props.onShowTerminal}
+        />
       ) : approval?.plan !== undefined ? (
-        <PlanCard key={approval.id} sessionId={session.id} plan={approval.plan} label={label} onShowTerminal={props.onShowTerminal} />
+        <PlanCard
+          key={approval.id}
+          sessionId={session.id}
+          plan={approval.plan}
+          label={label}
+          streamApproval={approval.viaStream ? approval : undefined}
+          onShowTerminal={props.onShowTerminal}
+        />
+      ) : approval && !approval.answerInTerminal ? (
+        <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
       ) : (
         status === 'needs-approval' && (
           <div className="composer-note ask" role="status">
             <span>! {t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}</span>
-            <button className="mini" onClick={props.onShowTerminal}>
-              {t('Show terminal')}
-            </button>
+            {props.onShowTerminal && (
+              <button className="mini" onClick={props.onShowTerminal}>
+                {t('Show terminal')}
+              </button>
+            )}
           </div>
         )
       )}
       {choosing && (
         <div className="composer-note ask" role="status">
           <span>! {t('Waiting for a choice in the terminal. Messages are not sent until you answer there.')}</span>
-          <button className="mini" onClick={props.onShowTerminal}>
-            {t('Show terminal')}
-          </button>
+          {props.onShowTerminal && (
+            <button className="mini" onClick={props.onShowTerminal}>
+              {t('Show terminal')}
+            </button>
+          )}
           <button className="mini" disabled={!hasMessage} title={t('Sends the message although the terminal seems to be waiting')} onClick={() => send(true)}>
             {t('Send anyway')}
           </button>
@@ -1422,6 +1455,7 @@ function Composer(props: {
       {!running && status !== 'not-started' && (
         <div className="composer-note" role="status">
           ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
+          {terminals.exitError(session.id) && <pre className="composer-error">{terminals.exitError(session.id)}</pre>}
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
@@ -1554,7 +1588,14 @@ function TaskPanel(props: { todos: readonly ChatTodo[] }) {
  * the terminal's selector. The selector stays in the terminal; whichever is answered first
  * counts, and the card goes once the agent moves on.
  */
-function QuestionCard(props: { sessionId: string; questions: readonly AskQuestion[]; label: string; onShowTerminal: () => void }) {
+function QuestionCard(props: {
+  sessionId: string
+  questions: readonly AskQuestion[]
+  label: string
+  /** The approval, when the stream asked it: answered through it, not by keys in a terminal. */
+  streamApproval?: ApprovalRequest
+  onShowTerminal?: () => void
+}) {
   const { questions } = props
   const [selections, setSelections] = useState<AskSelection[]>(() => questions.map(() => ({ indices: [] })))
   const [sent, setSent] = useState(false)
@@ -1571,6 +1612,16 @@ function QuestionCard(props: { sessionId: string; questions: readonly AskQuestio
   const followLatest = useContext(FollowLatest)
   const submit = () => {
     followLatest()
+    if (props.streamApproval) {
+      setSent(true)
+      void approvals.answer(props.streamApproval, { behavior: 'answer', selections }).then((ok) => {
+        if (!ok) {
+          setSent(false)
+          setFailed(true)
+        }
+      })
+      return
+    }
     if (terminals.typeKeys(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
     else setFailed(true)
   }
@@ -1603,14 +1654,16 @@ function QuestionCard(props: { sessionId: string; questions: readonly AskQuestio
           />
         </fieldset>
       ))}
-      {failed && <div className="composer-note ask">{t('The answer could not be sent. Answer it in the terminal.')}</div>}
+      {failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
       <div className="approval-actions">
         <button className="primary" disabled={sent || !askAnswered(questions, selections)} onClick={submit}>
           {sent ? t('Sent') : t('Submit')}
         </button>
-        <button className="link approval-terminal" onClick={props.onShowTerminal}>
-          {t('Show terminal')}
-        </button>
+        {props.onShowTerminal && (
+          <button className="link approval-terminal" onClick={props.onShowTerminal}>
+            {t('Show terminal')}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -1621,7 +1674,70 @@ function QuestionCard(props: { sessionId: string; questions: readonly AskQuestio
  * selector, as their wording follows the user's settings; the one that sends the agent
  * back to planning takes the user's words.
  */
-function PlanCard(props: { sessionId: string; plan: string; label: string; onShowTerminal: () => void }) {
+function PlanCard(props: {
+  sessionId: string
+  plan: string
+  label: string
+  /** The approval, when the stream asked it: its choices are the app's, answered through it. */
+  streamApproval?: ApprovalRequest
+  onShowTerminal?: () => void
+}) {
+  if (props.streamApproval) return <StreamPlanCard {...props} streamApproval={props.streamApproval} />
+  return <TerminalPlanCard {...props} />
+}
+
+/** A plan asked in the stream mode: the choices Claude Code's own prompt offers, answered from here. */
+function StreamPlanCard(props: { plan: string; label: string; streamApproval: ApprovalRequest }) {
+  const [feedback, setFeedback] = useState(false)
+  const [words, setWords] = useState('')
+  const [sent, setSent] = useState(false)
+  const followLatest = useContext(FollowLatest)
+  const answer = (a: Extract<ApprovalAnswer, { behavior: 'plan' }>) => {
+    followLatest()
+    setSent(true)
+    void approvals.answer(props.streamApproval, a).then((ok) => !ok && setSent(false))
+  }
+  return (
+    <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
+      <div className="approval-head">
+        <span className="approval-mark" aria-hidden>
+          ?
+        </span>
+        <span>{t('{agent} has a plan and asks to go ahead', { agent: props.label })}</span>
+      </div>
+      <div className="plan-text">
+        <MessageText text={props.plan} />
+      </div>
+      {feedback ? (
+        <div className="plan-feedback">
+          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <div className="approval-actions">
+            <button className="primary" disabled={sent || !words.trim()} onClick={() => answer({ behavior: 'plan', approve: false, feedback: words })}>
+              {t('Send')}
+            </button>
+            <button className="mini" disabled={sent} onClick={() => setFeedback(false)}>
+              {t('Back')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="approval-actions">
+          <button className="primary" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'acceptEdits' })}>
+            {t('Yes, and auto-accept edits')}
+          </button>
+          <button className="mini" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'default' })}>
+            {t('Yes, and manually approve edits')}
+          </button>
+          <button className="mini" disabled={sent} onClick={() => setFeedback(true)}>
+            {t('No, keep planning')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TerminalPlanCard(props: { sessionId: string; plan: string; label: string; onShowTerminal?: () => void }) {
   const [choices, setChoices] = useState<{ number: number; label: string }[]>([])
   const [feedback, setFeedback] = useState<number | null>(null)
   const [words, setWords] = useState('')
@@ -1679,9 +1795,11 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
               {c.label}
             </button>
           ))}
-          <button className="link approval-terminal" onClick={props.onShowTerminal}>
-            {t('Show terminal')}
-          </button>
+          {props.onShowTerminal && (
+            <button className="link approval-terminal" onClick={props.onShowTerminal}>
+              {t('Show terminal')}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1693,7 +1811,7 @@ function PlanCard(props: { sessionId: string; plan: string; label: string; onSho
  * the same prompt in its terminal, and whichever is answered first counts; Codex shows
  * its own only once the chat lets the question go (see main/approvals.ts).
  */
-function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal: () => void }) {
+function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal?: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
   const followLatest = useContext(FollowLatest)
@@ -1731,9 +1849,11 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
         <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
           {t('No')}
         </button>
-        <button className="link approval-terminal" onClick={props.onShowTerminal}>
-          {t('Show terminal')}
-        </button>
+        {props.onShowTerminal && (
+          <button className="link approval-terminal" onClick={props.onShowTerminal}>
+            {t('Show terminal')}
+          </button>
+        )}
       </div>
     </div>
   )

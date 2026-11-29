@@ -7,13 +7,12 @@
 // only adds what neither of them says:
 //
 //   - the reply as it is being written (`--include-partial-messages`)
-//   - questions the user has to answer (AskUserQuestion), which Claude Code asks here even
-//     when a `PermissionRequest` hook has answered them
+//   - what the user has to answer: a tool to allow, a question (AskUserQuestion), a plan
+//     (ExitPlanMode), all asked here through `can_use_tool`. Claude Code also calls its
+//     `PermissionRequest` hook at the same time, but a question's answers are taken only from
+//     here, so the app answers here and lets the hook go
 //   - the end of a turn, its cost and why it stopped; usage limits
 //   - the answers to what was sent (an interrupt, a change of model or permission mode)
-//
-// Everything else is answered by the `PermissionRequest` hook, as for a session in a terminal,
-// so a permission prompt takes the same path in both.
 //
 // The format is Claude Code's own and changes between versions, so everything here is
 // defensive: a line that cannot be understood is skipped, never fatal.
@@ -44,10 +43,7 @@ export type ClaudeStreamEvent =
   | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
   /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
   | { kind: 'plan'; requestId: string; toolUseId?: string; input: Record<string, unknown>; plan: string }
-  /**
-   * Any other tool Claude Code asks about through `can_use_tool`: one the `PermissionRequest`
-   * hook did not decide (for example because the app was not there to answer).
-   */
+  /** Any other tool Claude Code asks to use through `can_use_tool`. */
   | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown>; suggestions: unknown[] }
   | {
       kind: 'turn-end'

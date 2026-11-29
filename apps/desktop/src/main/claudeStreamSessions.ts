@@ -6,7 +6,7 @@
 //
 //   - the reply as it is written, the end of a turn and usage limits go to the page as they come
 //     (`stream:event`);
-//   - what it asks the user (a question, a plan, a tool the hook left undecided) becomes one of the
+//   - what it asks the user (a question, a plan, a tool to use) becomes one of the
 //     chat's approvals, and the user's answer goes back to it as a line.
 //
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
@@ -59,6 +59,8 @@ export function streamStarted(sessionId: string, p: Terminal, page: (channel: st
     for (const line of s.lines.push(data)) {
       for (const event of parseClaudeStreamLine(line)) {
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
+        // The turn ended (or was stopped): what it asked and was not answered goes with it.
+        if (event.kind === 'turn-end') releaseSession(sessionId)
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
           if (!request) {

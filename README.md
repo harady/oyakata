@@ -31,7 +31,12 @@ See [docs/requirements.md](docs/requirements.md) for the full list.
 
 Oyakata runs each vendor's **official CLI**, signed in with your own account. It does not resell tokens or proxy any vendor's API.
 
-For Claude Code in particular, Oyakata starts the official `claude` CLI. It does not pass a claude.ai subscription login through the Claude Agent SDK, because Anthropic does not allow third-party products to offer claude.ai login or rate limits without prior approval.
+For Claude Code in particular, Oyakata starts the official `claude` CLI you installed, unmodified, signed in as you signed it in. It never handles that sign-in, never reads or passes its tokens, and never asks for an API key. A Claude session runs one of two ways:
+
+- **In a terminal**: the interactive `claude`. Its chat view reads the conversation file Claude Code writes, and types your messages into its terminal.
+- **As a chat** (started with **Chat** on the New session page): `claude -p` in its stream-json mode, the way the Agent SDK runs it, with no terminal. Your messages, answers and interruptions go to it as JSON.
+
+Either can continue in the other: **Continue in terminal** opens a copy of a chat's conversation in a new terminal tab (the chat stays), and **Continue in chat** stops a terminal's `claude` and goes on with its conversation as a chat.
 
 ### Status hooks
 

@@ -1330,7 +1330,7 @@ app.whenReady().then(async () => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
-      if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
+      if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)

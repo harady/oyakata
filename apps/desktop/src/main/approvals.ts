@@ -72,9 +72,10 @@ export function holdApproval(
   if (!parsed) return false
   // Held only where a chat shows it; otherwise the agent's own prompt must appear in its terminal.
   if (options.waitsForChat && (parsed.answerInTerminal || !chatsShown.has(sessionId))) return false
-  // In the stream mode a question or a plan is asked again in the stream, which takes the
-  // answer: the hook is let go at once, so the agent goes on to ask it there.
-  if (options.viaStream && parsed.answerInTerminal) return false
+  // In the stream mode everything the user answers is asked in the stream too, at the same time
+  // (checked with Claude Code 2.1.332), and only the stream takes a question's answers: the hook
+  // is let go at once, and the stream's request is the one shown (see claudeStreamSessions.ts).
+  if (options.viaStream) return false
   const request: ApprovalRequest = options.waitsForChat ? { ...parsed, waitsForChat: true } : parsed
   // A session asks one thing at a time; an older question is settled by now.
   releaseSession(sessionId)
@@ -115,9 +116,13 @@ export function dropApproval(id: string): void {
   notify?.cleared(id, p.request.sessionId)
 }
 
-/** The session moved on or stopped: its questions were answered elsewhere. */
-export function releaseSession(sessionId: string): void {
-  for (const [id, p] of pending) if (p.request.sessionId === sessionId) finish(id, null)
+/**
+ * The session moved on or stopped: its questions were answered elsewhere. `hooksOnly`: what its
+ * stream asked stays. A hook says the session moved on, but it may come after the stream asked
+ * (they arrive apart): what the stream asked goes only when its turn or its process ends.
+ */
+export function releaseSession(sessionId: string, options: { hooksOnly?: boolean } = {}): void {
+  for (const [id, p] of pending) if (p.request.sessionId === sessionId && !(options.hooksOnly && p.request.viaStream)) finish(id, null)
 }
 
 export function releaseAll(): void {

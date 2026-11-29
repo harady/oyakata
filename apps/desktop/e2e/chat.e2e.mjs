@@ -409,7 +409,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name and its changes on right-click', menuItems.join(',') === 'Chat,Terminal,Rename…,Copy message name,Show changes,Close tab', menuItems.join(','))
+  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name and its changes on right-click, and to continue in a chat', menuItems.join(',') === 'Chat,Terminal,Continue in chat,Rename…,Copy message name,Show changes,Close tab', menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -1390,11 +1390,10 @@ try {
   await draftThumbs.nth(1).getByRole('button').click()
   check('× takes one out', await soon(async () => (await draftThumbs.count()) === 1))
   await draft.getByRole('textbox').fill('Look at this')
-  await draft.getByRole('button', { name: /Start chat/ }).click()
-  // The stand-in agent prints what it got; a new session's chat waits for the agent to name its
-  // conversation, which the stand-in does not, so its terminal is read.
+  // Started in the terminal: Claude started as a chat runs with no terminal (chat-only.e2e.mjs).
+  // The stand-in agent prints what it got, so its terminal is read.
+  await draft.getByRole('button', { name: /Start in the terminal/ }).click()
   await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
-  await showAs('Terminal')
   const firstWithImage = await page
     .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })
     .then(() => true, () => false)
