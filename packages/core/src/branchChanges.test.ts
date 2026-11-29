@@ -1,0 +1,67 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { addedFile, changeTotals, insidePath, parseNumstat, parseUnifiedDiff } from './index.ts'
+
+test("git's numstat gives each file, renamed and binary ones too", () => {
+  const out = ['3\t1\tsrc/a.ts', '0\t0\t', 'old/b.ts', 'new/b.ts', '-\t-\timg/logo.png', '12\t0\tdocs/with\ttab.md', ''].join('\0')
+  assert.deepEqual(parseNumstat(out), [
+    { path: 'src/a.ts', added: 3, removed: 1 },
+    { path: 'new/b.ts', oldPath: 'old/b.ts', added: 0, removed: 0 },
+    { path: 'img/logo.png', added: 0, removed: 0, binary: true },
+    { path: 'docs/with\ttab.md', added: 12, removed: 0 },
+  ])
+  assert.deepEqual(parseNumstat(''), [])
+})
+
+test("a file's diff keeps the lines' numbers and parts it apart", () => {
+  const diff = [
+    'diff --git a/a.ts b/a.ts',
+    'index 1..2 100644',
+    '--- a/a.ts',
+    '+++ b/a.ts',
+    '@@ -1,3 +1,3 @@',
+    ' one',
+    '-two',
+    '+TWO',
+    ' three',
+    '@@ -40,2 +40,3 @@ function f() {',
+    ' forty',
+    '+added',
+    ' forty-one',
+    '\\ No newline at end of file',
+    '',
+  ].join('\n')
+  const got = parseUnifiedDiff(diff)!
+  assert.equal(got.added, 2)
+  assert.equal(got.removed, 1)
+  assert.deepEqual(
+    got.lines.map((l) => [l.kind, l.text, l.oldNo ?? null, l.newNo ?? null]),
+    [
+      ['ctx', 'one', 1, 1],
+      ['del', 'two', 2, null],
+      ['add', 'TWO', null, 2],
+      ['ctx', 'three', 3, 3],
+      ['gap', '', null, null],
+      ['ctx', 'forty', 40, 40],
+      ['add', 'added', null, 41],
+      ['ctx', 'forty-one', 41, 42],
+    ],
+  )
+  assert.equal(parseUnifiedDiff('Binary files a/x.png and b/x.png differ\n'), null)
+})
+
+test('a new file is all added lines', () => {
+  const got = addedFile('a\nb\n')!
+  assert.deepEqual(got.lines.map((l) => [l.kind, l.text, l.newNo]), [['add', 'a', 1], ['add', 'b', 2]])
+  assert.equal(addedFile(''), null)
+})
+
+test('only paths inside the folder are taken', () => {
+  for (const ok of ['a.ts', 'src/a.ts', 'src\\a.ts', '.github/x.yml', 'a..b.ts']) assert.equal(insidePath(ok), true, ok)
+  for (const bad of ['', '../x', 'src/../../x', '/etc/passwd', '\\x', 'C:/x', 'c:x', 'a\0b']) assert.equal(insidePath(bad), false, bad)
+})
+
+test('the totals count both groups', () => {
+  const totals = changeTotals({ uncommitted: [{ path: 'a', added: 2, removed: 1 }], committed: [{ path: 'b', added: 10, removed: 0 }, { path: 'c.png', added: 0, removed: 0, binary: true }], base: 'origin/main' })
+  assert.deepEqual(totals, { added: 12, removed: 1, files: 3 })
+})
