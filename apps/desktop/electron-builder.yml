@@ -1,5 +1,6 @@
 # Installer and update files for the desktop app (electron-builder).
-# Build locally with `pnpm dist` (writes to apps/desktop/dist, publishes nothing).
+# Build locally with `pnpm dist` (Windows), `pnpm dist:mac` (on a Mac) or `pnpm dist:linux` (on
+# Linux). They write to apps/desktop/dist and publish nothing.
 # Releases are built by .github/workflows/release.yml when a `v*` tag is pushed.
 appId: io.github.harady.oyakata
 productName: Oyakata
@@ -12,24 +13,46 @@ directories:
 files:
   - out/**
   - package.json
-# node-pty ships N-API prebuilds and starts helper executables (conpty), which
-# cannot run from inside the asar archive.
+# node-pty ships N-API prebuilds and starts helper executables (conpty, spawn-helper), which
+# cannot run from inside the asar archive. It has no prebuilds for Linux: there it is built from
+# source before packing (see the Linux job in release.yml).
 npmRebuild: false
 asarUnpack:
   - node_modules/node-pty/**
 # The session host's own runtime, Node with its licence (scripts/host-runtime.cjs, run before
 # packing). The app copies it out of the installation folder to run it (src/main/hostFiles.ts).
+# Only Windows has one: elsewhere a running program's files can be replaced, so the host runs on
+# the app's own runtime.
 beforePack: scripts/host-runtime.cjs
-extraResources:
-  - from: host-runtime
-    to: host-runtime
 win:
   target: nsis
   artifactName: Oyakata-Setup-${version}.${ext}
+  extraResources:
+    - from: host-runtime
+      to: host-runtime
 nsis:
   # Installs for the current user only, so updates never ask for administrator rights.
   oneClick: true
   perMachine: false
+mac:
+  # The zip is what the updater downloads; the dmg is for a first install.
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.developer-tools
+  artifactName: Oyakata-${version}-${arch}.${ext}
+  # Without a Developer ID the app is left unsigned (and macOS asks before opening it, and
+  # updates do not install). Signing and notarizing come with the developer account.
+  identity: null
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Development
+  artifactName: Oyakata-${version}-${arch}.${ext}
+  synopsis: A workbench for coding agents
 publish:
   provider: github
   owner: harady

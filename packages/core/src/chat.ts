@@ -4,8 +4,9 @@
 // machine (`~/.claude/projects/<folder>/<session id>.jsonl`). The chat view
 // reads that file while the unmodified, interactive `claude` keeps running in
 // the session's terminal, and what the user types in the chat's message box
-// goes to that same terminal. Oyakata never drives Claude Code through `-p`,
-// never handles its sign-in, and never writes to the file (requirement 12).
+// goes to that same terminal. `claude -p` in its stream-json mode writes the
+// same file, so a chat-only session is read the same way (claudeStream.ts).
+// Oyakata never handles Claude Code's sign-in and never writes to the file.
 //
 // The file's format is Claude Code's own and is not documented, so everything
 // here is defensive: a line that cannot be understood is skipped, never fatal.

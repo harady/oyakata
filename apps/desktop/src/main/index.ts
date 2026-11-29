@@ -969,9 +969,10 @@ function killSession(sessionId: string): void {
 /**
  * Windows: no title bar and no menu bar. The top bar of the page is the title bar (it can be dragged), the
  * window buttons are drawn over its right end, and the menu is the ☰ at its
- * left. Other systems keep their own frame and menu for now.
+ * left. macOS: the same top bar, with the window buttons at its left end, and the system's menu
+ * bar kept (its shortcuts, such as Cmd+C, come from it). Linux keeps its own frame and menu for now.
  */
-const customTitleBar = process.platform === 'win32'
+const customTitleBar = process.platform === 'win32' || process.platform === 'darwin'
 /** Height of the top bar, which the window buttons drawn over it must match. */
 const TITLE_BAR_HEIGHT = 36
 
@@ -1075,7 +1076,7 @@ function loadPage(win: BrowserWindow): void {
 }
 
 function createWindow(): void {
-  if (customTitleBar) Menu.setApplicationMenu(null)
+  if (process.platform === 'win32') Menu.setApplicationMenu(null)
   // The last size and place. Test runs keep their own.
   const place = hiddenWindow ? null : savedWindowPlace()
   // The saved theme, before the window is made: its background and the page's first paint
@@ -1089,7 +1090,9 @@ function createWindow(): void {
     minHeight: WINDOW_MIN_SIZE.height,
     title: isDevBuild ? `${productName} (development build)` : productName,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
-    ...(customTitleBar ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
+    // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: (TITLE_BAR_HEIGHT - 12) / 2 } } : {}),
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.
@@ -1107,8 +1110,8 @@ function createWindow(): void {
   if (place?.maximized) mainWindow.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(mainWindow)
-  // The window buttons follow the theme, like the top bar they are drawn over.
-  if (customTitleBar) {
+  // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
+  if (process.platform === 'win32') {
     const recolor = () => mainWindow?.setTitleBarOverlay(titleBarColors())
     nativeTheme.on('updated', recolor)
     mainWindow.on('closed', () => nativeTheme.off('updated', recolor))
