@@ -1,0 +1,108 @@
+// End-to-end check of sessions whose folder is not there (moved, renamed, on a drive that is
+// not connected): they do not start in another folder; their pane says why, offers to choose
+// the folder, and they start by themselves when the folder is back. Drives a build of the app
+// with Playwright.
+//
+//   pnpm build && pnpm e2e
+//
+// Runs hidden like layout.e2e.mjs. Every session is a plain shell, so no agent is started.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+// Two sessions whose folders are not there: one comes back, the other moved elsewhere.
+const comesBack = join(userData, 'comes-back')
+const movedAway = join(userData, 'moved-away')
+const movedTo = join(userData, 'moved-to')
+mkdirSync(movedTo)
+const now = Date.now()
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      { id: 's_back', vendor: 'shell', cwd: comesBack, title: 'Back', createdAt: now - 2000 },
+      { id: 's_moved', vendor: 'shell', cwd: movedAway, title: 'Moved', createdAt: now - 1000 },
+    ],
+    workbenches: [
+      { id: 'wb_a', name: 'A', layout: { kind: 'pane', id: 'p_1', sessionId: 's_back' } },
+      { id: 'wb_b', name: 'B', layout: { kind: 'pane', id: 'p_2', sessionId: 's_moved' } },
+    ],
+    activeWorkbenchId: 'wb_a',
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const until = async (fn, ms = 15_000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await fn()) return true
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  return false
+}
+const terminalText = (page) => page.evaluate(() => [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((r) => r.textContent).join(' '))
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+})
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  // Its folder is not there: the pane says so, and nothing starts (in the home folder or anywhere).
+  const gone = page.locator('.pane-gone')
+  check('a session whose folder is not there says so in its pane', await gone.waitFor({ timeout: 20_000 }).then(() => true, () => false))
+  check('it names the folder, and offers to choose it or remove the session', (await gone.innerText()).includes(comesBack) && (await gone.getByRole('button', { name: 'Choose the folder…' }).count()) === 1 && (await gone.getByRole('button', { name: 'Remove the session' }).count()) === 1)
+  check('its row in the sidebar says the folder is missing', (await page.locator('.sidebar .session', { hasText: 'Back' }).innerText()).includes('Folder missing'))
+  check('it is not started anywhere else', (await page.locator('.pane-body:not(.hidden)').count()) === 0)
+  await shot('missing-folder-1.png')
+
+  // The folder comes back (a drive connected again): the session starts there by itself.
+  mkdirSync(comesBack)
+  const started = await until(async () => (await gone.count()) === 0 && (await terminalText(page)).includes('comes-back'), 30_000)
+  check('when the folder is back, the session starts there by itself', started, (await terminalText(page)).slice(0, 200))
+
+  // A folder that moved: choosing where it is now moves the session there, and starts it.
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, movedTo)
+  await page.locator('section.side-section[aria-label="Workbenches"]').getByRole('button', { name: /^B\b/ }).click()
+  await gone.waitFor({ timeout: 20_000 })
+  await gone.getByRole('button', { name: 'Choose the folder…' }).click()
+  const moved = await until(async () => saved().sessions.find((s) => s.id === 's_moved')?.cwd === movedTo && (await terminalText(page)).includes('moved-to'), 30_000)
+  check('choosing the folder moves the session there and starts it', moved, `${saved().sessions.find((s) => s.id === 's_moved')?.cwd} ${(await terminalText(page)).slice(0, 200)}`)
+  await shot('missing-folder-2.png')
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

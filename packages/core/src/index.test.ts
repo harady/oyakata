@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   addWorkbench,
+  moveSession,
   createInitialState,
   openDraft,
   pruneDrafts,
@@ -157,6 +158,20 @@ test('drafts no workbench shows are removed, and drafts are not kept on disk', (
   const loaded = parseState(JSON.parse(JSON.stringify(state)))!
   assert.equal(loaded.sessions.length, 0)
   assert.deepEqual(panes(loaded), [null, null])
+})
+
+test('a session whose folder moved can be moved after it; one in a worktree or still being set up stays', () => {
+  let state = addSession(createInitialState(), { vendor: 'claude', cwd: 'C:\\work\\old-name' }).state
+  const id = state.sessions[0]!.id
+  state = moveSession(state, id, 'D:\\work\\new-name')
+  assert.equal(state.sessions[0]!.cwd, 'D:\\work\\new-name')
+  assert.equal(moveSession(state, id, '  '), state)
+  const tree = { ...state.sessions[0]!, id: 't', cwd: '/w/.claude/worktrees/a', worktree: { root: '/w', path: '/w/.claude/worktrees/a', branch: 'worktree-a' } }
+  const draft = { ...state.sessions[0]!, id: 'd', draft: true as const }
+  const withOthers = { ...state, sessions: [...state.sessions, tree, draft] }
+  const moved = moveSession(moveSession(withOthers, 't', '/elsewhere'), 'd', '/elsewhere')
+  assert.equal(moved.sessions.find((s) => s.id === 't')!.cwd, '/w/.claude/worktrees/a')
+  assert.equal(moved.sessions.find((s) => s.id === 'd')!.cwd, 'D:\\work\\new-name')
 })
 
 test('recent folders: most recently used first, each once, drafts left out', () => {

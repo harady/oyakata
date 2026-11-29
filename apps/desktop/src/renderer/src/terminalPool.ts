@@ -407,15 +407,27 @@ async function start(session: Session, e: Entry): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    needsFolder: Boolean(session.worktree),
     shell: session.vendor === 'shell' ? shellLaunch(settingsSource()) : undefined,
   })
   if (res.ok) {
     e.statusSource = res.statusSource
+    refusedForFolder.delete(session.id)
   } else {
+    if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
     apply(session.id, { kind: 'exited' })
   }
+}
+
+/** Sessions whose start was refused because their folder was not there. */
+const refusedForFolder = new Set<string>()
+
+/**
+ * Whether a session's start was refused because its folder was not there, so it should start
+ * once the folder is back. One that ended on its own (the user quit it) is not.
+ */
+export function refusedForMissingFolder(sessionId: string): boolean {
+  return refusedForFolder.has(sessionId)
 }
 
 /** Shows a session's terminal inside a pane container, starting it on first show. */
