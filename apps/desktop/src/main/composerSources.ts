@@ -113,7 +113,8 @@ export function folderFiles(cwd: string): Promise<string[]> {
 
 /** A small picture of an image file for the message box, as a data URL; null when it is not one or too large. */
 export function imagePreview(path: string): string | null {
-  const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+  // SVG too: it is shown in an <img>, where its scripts do not run.
+  const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
   const type = types[basename(path).split('.').pop()?.toLowerCase() ?? '']
   if (!type) return null
   try {

@@ -102,6 +102,7 @@ import { ChatView } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { startAgentRenames } from './agentRename'
+import { ImageViewer } from './imageViewer'
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -603,6 +604,7 @@ export function App() {
         </main>
       </div>
       <UsageBar state={state} update={update} />
+      <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu {...linkMenu} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (

@@ -516,6 +516,12 @@ function registerIpc(): void {
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
+  // An image the chat names, to show in the app: a data URL, or null when it is not there,
+  // not an image the app shows, or too large (it is then opened as any other file).
+  ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
+    const full = sessionPath(path, cwd)
+    return full ? imagePreview(full) : null
+  })
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'

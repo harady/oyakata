@@ -102,6 +102,8 @@ export interface OyakataApi {
   imagePreview(path: string): Promise<string | null>
   /** Opens a file (relative paths from the folder given). Resolves to why it could not, or '' when it did. */
   openFile(path: string, cwd?: string): Promise<string>
+  /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
+  imageFile(path: string, cwd?: string): Promise<string | null>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
   /** An agent's commands and skills on disk, for the user and for a folder. */

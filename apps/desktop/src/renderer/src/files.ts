@@ -23,12 +23,31 @@ export async function droppedFile(file: File): Promise<DroppedFile | null> {
   return { path, image, name }
 }
 
+/** An image shown in the app's own viewer (see imageViewer.tsx). */
+export interface ShownImage {
+  path: string
+  cwd?: string
+  url: string
+}
+export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
+
+/** Images the app shows itself; other files open in the program the system picks. */
+const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
+
 /**
- * Opens a file the chat names: an edited file, and later a path in a message. This is the one
- * way the app opens a file, so a later in-app view replaces it in one place. A relative path
- * is taken from the session's folder. Resolves to why it could not, or '' when it did.
+ * Opens a file the chat names: an edited file, or a path in a message. This is the one
+ * way the app opens a file. An image is shown in the app; anything else, or an image it cannot
+ * show (too large), opens in the program the system picks. A relative path is taken from the
+ * session's folder. Resolves to why it could not, or '' when it did.
  */
-export function openFile(path: string, cwd?: string): Promise<string> {
+export async function openFile(path: string, cwd?: string): Promise<string> {
+  if (VIEWABLE_IMAGE.test(path)) {
+    const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
+    if (url) {
+      window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path, cwd, url } }))
+      return ''
+    }
+  }
   return window.oyakata.openFile(path, cwd)
 }
 
