@@ -35,7 +35,7 @@ const history = [
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: '# Roadmap' }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
-  { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```' }] } },
+  { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
@@ -581,6 +581,48 @@ try {
   check('a background task’s report shows as a one-line notice', (await chat.locator('.chat-notice', { hasText: 'A background task reported back' }).count()) === 1)
   await shot('chat-22-pasted.png')
 
+  // File paths in a reply open with a click once they are found on disk; others stay words.
+  // A hidden test run opens nothing on the computer: it notes what it would have opened.
+  await app.evaluate(() => {
+    globalThis.oyakataTestOpened = undefined
+  })
+  await box.fill('Check docs/requirements.md, `packages/core/src/chat.ts:12` and docs/no-such-file.md')
+  await box.press('Enter')
+  const pathsReply = chat.locator('.md', { hasText: 'Echo: Check' }).last()
+  await pathsReply.waitFor({ timeout: 10_000 })
+  const linked = await page
+    .waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 })
+    .then(() => true, () => false)
+  const linkTexts = await pathsReply.locator('.file-link').allInnerTexts()
+  check('paths in a reply that are on disk can be clicked, in words and in code', linked && linkTexts.join(' | ') === 'docs/requirements.md | packages/core/src/chat.ts:12', linkTexts.join(' | '))
+  check('a path that is not there stays words', (await pathsReply.innerText()).includes('docs/no-such-file.md'))
+  await shot('chat-25-file-paths.png')
+  await pathsReply.locator('.file-link').nth(1).click()
+  const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('a click opens the file, found from the session’s folder', opened?.how === 'opened' && /packages[\\/]core[\\/]src[\\/]chat\.ts$/.test(opened.path), JSON.stringify(opened))
+  check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
+  // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
+  // folder), a web page (a web link still), and another computer's share (never looked at).
+  const notes = join(userData, 'notes.md').replace(/\\/g, '/')
+  const toolFile = join(userData, 'tool.cmd')
+  writeFileSync(notes, '# Notes\n')
+  writeFileSync(toolFile, 'echo hi\r\n')
+  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md) and [a share](//host/share/a.md)`)
+  await box.press('Enter')
+  const linksReply = chat.locator('.md', { hasText: 'Echo: Links' }).last()
+  await linksReply.waitFor({ timeout: 10_000 })
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-list .md')].pop()?.querySelectorAll('.file-link').length === 2, null, { timeout: 5_000 }).catch(() => {})
+  const fileLinks = await linksReply.locator('.file-link').allInnerTexts()
+  check('a link to a file by its drive path, and a program’s path, can be clicked', fileLinks.length === 2 && fileLinks[0] === 'the notes', fileLinks.join(' | '))
+  check('a web link stays a web link', (await linksReply.locator('a[href="https://example.com/a.md"]').count()) === 1)
+  check('another computer’s share is not offered', (await linksReply.locator('.file-link', { hasText: 'a share' }).count()) === 0)
+  await linksReply.locator('.file-link').first().click()
+  const openedNotes = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('the notes open', openedNotes?.how === 'opened' && /notes\.md$/.test(openedNotes.path), JSON.stringify(openedNotes))
+  await linksReply.locator('.file-link').nth(1).click()
+  const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
+
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
   const input = chat.getByRole('textbox')
   const picker = chat.locator('.picker')
@@ -599,7 +641,9 @@ try {
   await input.type('please use /voi')
   check('after a space, / offers skills only', (await picker.locator('.picker-label').allInnerTexts()).join(' ') === '/voice-check')
   await input.press('Escape')
-  check('Esc closes the picker and keeps the text', (await picker.count()) === 0 && (await input.inputValue()) === 'please use /voi')
+  const escPicker = await picker.count()
+  const escValue = await input.inputValue()
+  check('Esc closes the picker and keeps the text', escPicker === 0 && escValue === 'please use /voi', `picker=${escPicker} value=${JSON.stringify(escValue)} focused=${await input.evaluate((el) => el === document.activeElement)}`)
   // @ lists the files of the session's folder.
   await input.fill('')
   await input.type('look at @READ')

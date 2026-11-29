@@ -298,6 +298,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Changed 1 file': '1 件のファイルを変更',
   'Changed {n} files': '{n} 件のファイルを変更',
   Open: '開く',
+  'Open {path}': '{path} を開く',
   'The file is not there': 'ファイルが見つかりません',
   'No file': 'ファイルがありません',
   '1 step': '作業 1 件',
