@@ -97,6 +97,11 @@ export interface AppSettings {
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
   commands?: Partial<Record<VendorId, string>>
   /**
+   * The shell a Shell session starts, with its arguments, as one command line (`pwsh -NoLogo`,
+   * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
+   */
+  shell?: string
+  /**
    * A folder holding electron-builder's output (`latest.yml` and the
    * installer) to update from instead of GitHub Releases. For builds made on
    * this computer, before they are released.
@@ -248,6 +253,50 @@ export function vendorCommand(settings: AppSettings | undefined, vendor: VendorI
   return cleanCommand(settings?.commands?.[vendor]) ?? vendorById(vendor).command
 }
 
+/**
+ * Splits a command line into words: spaces separate them, and double or single quotes keep
+ * spaces in one word. Backslashes are kept as they are, for Windows paths.
+ */
+export function splitCommandLine(line: string): string[] {
+  const words: string[] = []
+  let word = ''
+  let quote: '"' | "'" | null = null
+  let started = false
+  for (const ch of line) {
+    if (quote) {
+      if (ch === quote) quote = null
+      else word += ch
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+      started = true
+    } else if (/\s/.test(ch)) {
+      if (started) words.push(word)
+      word = ''
+      started = false
+    } else {
+      word += ch
+      started = true
+    }
+  }
+  if (started) words.push(word)
+  return words
+}
+
+/** The shell a Shell session starts and its arguments, from the settings; undefined for the default one. */
+export function shellLaunch(settings: AppSettings | undefined): { file: string; args: string[] } | undefined {
+  const [file, ...args] = splitCommandLine(settings?.shell ?? '')
+  return file ? { file, args } : undefined
+}
+
+/** Sets (or with an empty value, resets) the shell Shell sessions start. */
+export function setShellCommand(state: AppState, command: string): AppState {
+  const settings: AppSettings = { ...state.settings }
+  const clean = cleanCommand(command)
+  if (clean) settings.shell = clean
+  else delete settings.shell
+  return { ...state, settings }
+}
+
 /** Sets (or with an empty value, resets) the command for a vendor. */
 export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
   if (vendor === 'shell') return state
@@ -274,6 +323,8 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  const shell = cleanCommand(r.shell)
+  if (shell) settings.shell = shell
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {

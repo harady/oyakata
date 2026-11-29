@@ -6,6 +6,7 @@ const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPres
 
 test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('n', 'KeyN')), 'newSession')
+  assert.equal(matchShortcut(press('f', 'KeyF')), 'findInTerminal')
   assert.equal(matchShortcut(press('w', 'KeyW')), 'closeTab')
   assert.equal(matchShortcut(press('W', 'KeyW', { shiftKey: true })), 'closePane')
   assert.equal(matchShortcut(press('J', 'KeyJ', { shiftKey: true })), 'jump')

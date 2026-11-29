@@ -5,7 +5,7 @@
 // sessions post here through HTTP hooks (see `claudeHookSettings` in
 // @oyakata/core); Codex sessions through a relay script (see `codexHookRelay`).
 // Both send the hook JSON with `hook_event_name` and `session_id`.
-// Claude Code's status line relay posts its payload to `/usage/<secret>`.
+// Claude Code's status line relay posts its payload to `/usage/<secret>?session=<id>`.
 // The `oyakata` command run inside a session posts to `/cli/<secret>` (see
 // `CLI_SCRIPT` in @oyakata/core) and gets back the text to print.
 
@@ -39,7 +39,8 @@ export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: 
 export async function startHookServer(
   onEvent: (event: AgentEvent) => void,
   holdPermission?: PermissionHolder,
-  onStatusLine?: (payload: unknown) => void,
+  /** A status line payload, and the session it came from (empty when the relay named none). */
+  onStatusLine?: (payload: unknown, sessionId: string) => void,
   onCli?: (payload: unknown) => Promise<CliReply>,
 ): Promise<HookServer> {
   const secret = randomBytes(16).toString('hex')
@@ -78,7 +79,7 @@ export async function startHookServer(
       }
       if (usage) {
         res.writeHead(204).end()
-        if (payload) onStatusLine?.(payload)
+        if (payload) onStatusLine?.(payload, sessionId)
         return
       }
       // Claude Code's hooks name the event in the URL; Codex's relay only in the payload.
