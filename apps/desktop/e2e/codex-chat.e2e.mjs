@@ -146,7 +146,7 @@ const showAs = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in codex ready'), null, { timeout: 30_000 })
-  check('a Codex tab offers Chat and Terminal on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Close tab')
+  check('a Codex tab offers Chat, Terminal and Rename on right-click', (await tabMenuItems()).join(',') === 'Chat,Terminal,Rename…,Close tab')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
