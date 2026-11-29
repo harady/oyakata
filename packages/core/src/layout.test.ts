@@ -13,6 +13,8 @@ import {
   sessionsInLayout,
   tabsOf,
   dropSession,
+  evenLayout,
+  hasSeveralPanes,
   gridLayout,
   MIN_FRACTION,
   panesOf,
@@ -182,4 +184,28 @@ test('a placed session fills an empty pane first, then opens beside the largest 
 test('setting a pane removes the session from any other pane', () => {
   const g = gridLayout(2, 1, ['a', 'b'])
   assert.equal(shape(setPaneSession(g, ids(g)[1]!, 'a')), 'row(_ a)')
+})
+
+test('evening out gives every pane the same size, however the splits are nested', () => {
+  const pane = (s: string): LayoutNode => ({ kind: 'pane', id: `p_${s}`, sessionId: s })
+  const sp = (direction: 'row' | 'column', children: LayoutNode[], sizes: number[]): SplitNode => ({ kind: 'split', id: `n_${children.length}_${direction}`, direction, children, sizes })
+  // Left one pane, right two side by side: three panes across, each a third.
+  const nested = sp('row', [pane('a'), sp('row', [pane('b'), pane('c')], [0.8, 0.2])], [0.7, 0.3])
+  const even = evenLayout(nested) as SplitNode
+  assert.deepEqual(sizes(even), [0.33, 0.67])
+  assert.deepEqual(sizes(even.children[1]!), [0.5, 0.5])
+  // Left one pane, right two stacked: half and half across, the right two half and half down.
+  const stacked = evenLayout(sp('row', [pane('a'), sp('column', [pane('b'), pane('c')], [0.9, 0.1])], [0.2, 0.8])) as SplitNode
+  assert.deepEqual(sizes(stacked), [0.5, 0.5])
+  assert.deepEqual(sizes(stacked.children[1]!), [0.5, 0.5])
+  // Two rows, of three and of two panes: the rows half and half, each row's panes even.
+  const grid = evenLayout(sp('column', [sp('row', [pane('a'), pane('b'), pane('c')], [0.6, 0.2, 0.2]), sp('row', [pane('d'), pane('e')], [0.9, 0.1])], [0.8, 0.2])) as SplitNode
+  assert.deepEqual(sizes(grid), [0.5, 0.5])
+  assert.deepEqual(sizes(grid.children[0]!), [0.33, 0.33, 0.33])
+  assert.deepEqual(sizes(grid.children[1]!), [0.5, 0.5])
+  // The panes and what they show stay as they were.
+  assert.equal(shape(grid), shape(evenLayout(grid)))
+  assert.equal(evenLayout(pane('a')).kind, 'pane')
+  assert.equal(hasSeveralPanes(pane('a')), false)
+  assert.equal(hasSeveralPanes(nested), true)
 })
