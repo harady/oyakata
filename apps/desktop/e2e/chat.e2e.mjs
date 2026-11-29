@@ -613,8 +613,19 @@ try {
   await chat.getByRole('button', { name: 'Add', exact: true }).click()
   const plusItems = await chat.locator('.plus-menu li').allInnerTexts()
   check('+ offers files, commands and file mentions', plusItems.length === 3, plusItems.join(' | '))
+  // With no animation frames at all, as when the system takes the window for hidden (this test's
+  // window is off screen): the picker must not wait for one.
+  await page.evaluate(() => {
+    globalThis.realRequestAnimationFrame = window.requestAnimationFrame
+    window.requestAnimationFrame = () => 0
+  })
   await chat.locator('.plus-menu li', { hasText: 'Mention a file' }).click()
-  check('Mention a file starts the @ picker', (await input.inputValue()) === '@' && (await picker.waitFor({ timeout: 10_000 }).then(() => true, () => false)))
+  const mentionValue = await input.inputValue()
+  const mentionPicker = await picker.waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  await page.evaluate(() => {
+    window.requestAnimationFrame = globalThis.realRequestAnimationFrame
+  })
+  check('Mention a file starts the @ picker, without waiting for a frame', mentionValue === '@' && mentionPicker, `value=${JSON.stringify(mentionValue)} picker=${mentionPicker}`)
   await input.fill('')
   // A command that opens the agent's own screen switches the pane to the terminal.
   await input.fill('/model')
