@@ -1,6 +1,45 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { changedFiles, claudeEdits, lineDiff, patchEdits } from './index.ts'
+import { changedFiles, claudeEdits, lineDiff, parseClaudeTranscriptLine, patchEdits, reduceChat, structuredPatchLines, type ChatTool } from './index.ts'
+
+// As Claude Code 2.1.332 records an Edit's result (two parts of one file).
+const STRUCTURED = [
+  { oldStart: 6, oldLines: 3, newStart: 6, newLines: 3, lines: [' keep', '-old', '+new'] },
+  { oldStart: 40, oldLines: 1, newStart: 40, newLines: 2, lines: [' tail', '+added', '\\ No newline at end of file'] },
+]
+
+test("Claude Code's record of an edit gives each line its numbers in the file", () => {
+  assert.deepEqual(structuredPatchLines(STRUCTURED), [
+    { kind: 'ctx', text: 'keep', oldNo: 6, newNo: 6 },
+    { kind: 'del', text: 'old', oldNo: 7 },
+    { kind: 'add', text: 'new', newNo: 7 },
+    { kind: 'gap', text: '' },
+    { kind: 'ctx', text: 'tail', oldNo: 40, newNo: 40 },
+    { kind: 'add', text: 'added', newNo: 41 },
+  ])
+  assert.equal(structuredPatchLines([]), null)
+  assert.equal(structuredPatchLines(undefined), null)
+  assert.equal(structuredPatchLines([{ lines: [' x'] }]), null)
+})
+
+test("an edit's result fills in its line numbers in the chat", () => {
+  const call = JSON.stringify({
+    type: 'assistant',
+    uuid: 'a1',
+    message: { content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: '/w/a.ts', old_string: 'keep\nold', new_string: 'keep\nnew' } }] },
+  })
+  const result = JSON.stringify({
+    type: 'user',
+    uuid: 'u1',
+    message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'updated' }] },
+    toolUseResult: { structuredPatch: STRUCTURED.slice(0, 1) },
+  })
+  const items = reduceChat(reduceChat([], parseClaudeTranscriptLine(call)), parseClaudeTranscriptLine(result))
+  const edit = (items[0] as ChatTool).edits![0]!
+  assert.deepEqual(edit.lines.map((l) => [l.kind, l.oldNo, l.newNo]), [['ctx', 6, 6], ['del', 7, undefined], ['add', undefined, 7]])
+  assert.equal(edit.added, 1)
+  assert.equal(edit.removed, 1)
+})
 
 test('a line diff keeps what is common and marks what went out and in', () => {
   assert.deepEqual(lineDiff('a\nb\nc\n', 'a\nB\nc\nd\n'), [

@@ -1,10 +1,16 @@
 // The files an agent changed, read from its own edit calls: which file, how
 // many lines went in and out, and the lines themselves, to show as a diff in
-// the chat. Nothing is read from disk; the edit's input says it all.
+// the chat. Nothing is read from disk; the edit's input says it all, and
+// Claude Code's record of the edit adds where in the file it was.
 
 export interface DiffLine {
-  kind: 'add' | 'del' | 'ctx'
+  /** `gap`: lines left out between two parts of the change. */
+  kind: 'add' | 'del' | 'ctx' | 'gap'
   text: string
+  /** The line's number in the file before the change, when known (kept and removed lines). */
+  oldNo?: number
+  /** The line's number in the file after the change, when known (kept and added lines). */
+  newNo?: number
 }
 
 /** One edit of one file. */
@@ -112,6 +118,35 @@ export function patchEdits(patch: string): FileEdit[] {
   }
   close()
   return out
+}
+
+/**
+ * The lines of an edit with their numbers in the file, from Claude Code's record of it
+ * (`toolUseResult.structuredPatch`: parts of `oldStart`, `newStart` and lines marked
+ * " ", "-" or "+"). Parts apart in the file are parted by a `gap` line. Null when the
+ * record holds no such parts.
+ */
+export function structuredPatchLines(patch: unknown): DiffLine[] | null {
+  if (!Array.isArray(patch) || !patch.length) return null
+  const out: DiffLine[] = []
+  for (const part of patch) {
+    if (!isRecord(part) || !Array.isArray(part.lines)) return null
+    let oldNo = typeof part.oldStart === 'number' ? part.oldStart : NaN
+    let newNo = typeof part.newStart === 'number' ? part.newStart : NaN
+    if (!Number.isFinite(oldNo) || !Number.isFinite(newNo)) return null
+    if (out.length) out.push({ kind: 'gap', text: '' })
+    for (const raw of part.lines) {
+      if (typeof raw !== 'string') continue
+      const mark = raw[0]
+      const text = raw.slice(1)
+      if (mark === '+') out.push({ kind: 'add', text, newNo: newNo++ })
+      else if (mark === '-') out.push({ kind: 'del', text, oldNo: oldNo++ })
+      else if (mark === ' ') out.push({ kind: 'ctx', text, oldNo: oldNo++, newNo: newNo++ })
+      // "\ No newline at end of file" and the like say nothing about the lines.
+    }
+    if (out.length > SHOW_LIMIT) break
+  }
+  return out.length ? out.slice(0, SHOW_LIMIT) : null
 }
 
 /** The files a turn changed, each with its lines added and removed and its edits in order. */

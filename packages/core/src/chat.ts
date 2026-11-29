@@ -10,7 +10,7 @@
 // The file's format is Claude Code's own and is not documented, so everything
 // here is defensive: a line that cannot be understood is skipped, never fatal.
 
-import { claudeEdits, type FileEdit } from './fileChanges.ts'
+import { claudeEdits, structuredPatchLines, type DiffLine, type FileEdit } from './fileChanges.ts'
 
 export interface ChatUser {
   kind: 'user'
@@ -79,6 +79,8 @@ export interface ChatToolResult {
   toolId: string
   text: string
   isError: boolean
+  /** An edit's lines with their numbers in the file, as Claude Code recorded the change. */
+  patch?: DiffLine[]
 }
 export type ChatEntry = ChatItem | ChatToolResult
 
@@ -339,7 +341,12 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       return e ? [e] : []
     }
     if (!Array.isArray(content)) return []
-    return userBlocks(uuid, content as Block[])
+    const entries = userBlocks(uuid, content as Block[])
+    // An edit's result: Claude Code also records where in the file the change went.
+    const patch = structuredPatchLines((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch)
+    const results = entries.filter((e) => e.kind === 'tool-result')
+    if (patch && results.length === 1) return entries.map((e) => (e.kind === 'tool-result' ? { ...e, patch } : e))
+    return entries
   }
 
   if (!Array.isArray(content)) return []
@@ -404,7 +411,12 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
   for (const e of entries) {
     if (e.kind === 'tool-result') {
       const at = next.findLastIndex((i) => i.kind === 'tool' && i.id === e.toolId)
-      if (at >= 0) next[at] = { ...(next[at] as ChatTool), result: e.text, isError: e.isError }
+      if (at >= 0) {
+        const tool = next[at] as ChatTool
+        // A single edit is shown with its line numbers once its result says where it went.
+        const edits = e.patch && tool.edits?.length === 1 ? [{ ...tool.edits[0]!, lines: e.patch }] : tool.edits
+        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}) }
+      }
       continue
     }
     // A line read twice (for example after the file was reopened) is not shown twice.
