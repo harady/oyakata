@@ -260,7 +260,7 @@ try {
   // Another session started from this one: a tab beside it, unread, started at once (its first
   // message reaches it), while this one stays shown.
   await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --message "Read the notes"`)
-  check('session new says it started the session', await waitForText(/Started "Helper" \(Claude Code, Ask permissions\) in /), (await terminalText()).slice(-300))
+  check('session new says it started the session', await waitForText(/Started "Helper" \(Claude, Ask permissions\) in /), (await terminalText()).slice(-300))
   const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
   check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
   check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)

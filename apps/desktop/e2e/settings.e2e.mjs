@@ -186,7 +186,7 @@ try {
   check('and with its default model', (await form.locator('.model-chip').innerText()) === 'gpt-test-model')
   check('and its default permissions', (await form.locator('.permission-chip').innerText()) === 'Read only')
   await shot('settings-4-form-defaults.png')
-  await form.getByRole('radio', { name: /Claude Code/ }).click()
+  await form.getByRole('radio', { name: /^Claude/ }).click()
   check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')
   await page.locator('.pane', { has: form }).getByRole('button', { name: 'Cancel' }).click()
 

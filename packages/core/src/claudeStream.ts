@@ -21,6 +21,7 @@
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
 import type { AgentHookEvent } from './status.ts'
 import { launchOptionArgv, type LaunchOptions } from './launch.ts'
+import type { ChatItem } from './chat.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
@@ -312,4 +313,54 @@ export function claudeDenyLine(requestId: string, message: string): string {
 /** Allows a tool as asked. */
 export function claudeAllowLine(event: Extract<ClaudeStreamEvent, { kind: 'permission' }>): string {
   return controlAnswer(event.requestId, { behavior: 'allow', updatedInput: event.input })
+}
+
+// --- The reply as it is being written ---
+
+/**
+ * The text of the reply being written, from the stream, until the conversation file has it.
+ * Claude Code writes a reply's text to the file once the text is complete, so the chat shows
+ * this in the meantime, where the reply will be.
+ */
+export interface StreamingReply {
+  /** The reply's ID (`msg_…`), which its lines in the conversation file carry too. */
+  messageId?: string
+  /** Its text blocks by their index in the reply, in order. */
+  blocks: { index: number; text: string }[]
+}
+
+export const NO_STREAMING_REPLY: StreamingReply = { blocks: [] }
+
+/** A reply's text is long, but never without bound: past this, the end is kept for the file. */
+export const STREAMING_REPLY_LIMIT = 200_000
+
+/** Follows the stream: a new reply starts afresh, and the end of the turn clears it. */
+export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEvent): StreamingReply {
+  switch (event.kind) {
+    case 'message-start':
+      return event.messageId ? { messageId: event.messageId, blocks: [] } : { blocks: [] }
+    case 'turn-end':
+      return NO_STREAMING_REPLY
+    case 'text-delta': {
+      const at = prev.blocks.findIndex((b) => b.index === event.index)
+      const was = at >= 0 ? prev.blocks[at]!.text : ''
+      if (was.length >= STREAMING_REPLY_LIMIT) return prev
+      const block = { index: event.index, text: (was + event.text).slice(0, STREAMING_REPLY_LIMIT) }
+      const blocks = at >= 0 ? prev.blocks.map((b, i) => (i === at ? block : b)) : [...prev.blocks, block].sort((a, b) => a.index - b.index)
+      return { ...prev, blocks }
+    }
+    default:
+      return prev
+  }
+}
+
+/**
+ * The streamed text still to show beside the chat's items: a block is left out once the file
+ * has written the same reply's text that it is the start of.
+ */
+export function streamingReplyText(reply: StreamingReply, items: readonly ChatItem[]): string[] {
+  const shown = reply.blocks.filter((b) => b.text.trim())
+  if (!shown.length) return []
+  const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
+  return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
 }

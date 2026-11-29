@@ -14,6 +14,9 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('E', 'KeyE', { shiftKey: true })), 'effortMenu')
   assert.equal(matchShortcut(press('M', 'KeyM', { shiftKey: true })), 'permissionMenu')
   assert.equal(matchShortcut(press('D', 'KeyD', { shiftKey: true })), 'changes')
+  assert.equal(matchShortcut(press('L', 'KeyL', { shiftKey: true })), 'sideBar')
+  // Ctrl+L alone stays the terminal's (it clears the screen).
+  assert.equal(matchShortcut(press('l', 'KeyL')), null)
   assert.equal(matchShortcut(press('F11', 'F11', { shiftKey: true })), 'toggleView')
   assert.equal(matchShortcut(press('Tab', 'Tab')), 'recentTab')
   assert.equal(matchShortcut(press('Tab', 'Tab', { shiftKey: true })), 'previousTab')

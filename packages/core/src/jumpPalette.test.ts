@@ -33,6 +33,8 @@ test('typing finds sessions by title, agent or folder; title matches first', () 
   assert.deepEqual(jumpItems(state, statusOf, 'docs', null).map((i) => i.session.id), ['b'])
   assert.deepEqual(jumpItems(state, statusOf, 'codex', null).map((i) => i.session.id), ['c'])
   assert.deepEqual(jumpItems(state, statusOf, 'a-folder', null).map((i) => i.session.id), ['a'])
+  // Claude is shown as "Claude"; its program's name finds it too.
+  assert.deepEqual(jumpItems(state, statusOf, 'claude code', null).map((i) => i.session.id).sort(), ['a', 'b', 'd'])
   // Drafts are never listed.
   assert.deepEqual(jumpItems(state, statusOf, 'draft', null), [])
 })
