@@ -850,6 +850,8 @@ function Composer(props: {
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   const canSend = hasMessage && !choosing
+  // When the last message went to the agent, so steering can wait for it to arrive.
+  const lastSentAt = useRef(0)
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   useEffect(() => {
@@ -868,6 +870,7 @@ function Composer(props: {
       return false
     }
     if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
+      lastSentAt.current = Date.now()
       props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal()
@@ -889,7 +892,14 @@ function Composer(props: {
   // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
   // messages at once instead of after the step.
   const working = status === 'working'
-  const steer = () => terminals.sendEscape(session.id)
+  // A message sent a moment ago may not be in the agent's queue yet: Esc then would stop the
+  // step with nothing to take in, and the message would wait for the turn after all. Steering
+  // waits until a fresh message has had time to arrive.
+  const steer = () => {
+    const wait = lastSentAt.current + STEER_AFTER_MS - Date.now()
+    if (wait > 0) setTimeout(() => terminals.sendEscape(session.id), wait)
+    else terminals.sendEscape(session.id)
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not send.
@@ -903,8 +913,8 @@ function Composer(props: {
     }
     if (e.shiftKey) return
     e.preventDefault()
-    // Ctrl+Enter while the agent works: send, then steer, so it reads the message now.
-    if (send() && chord && working) setTimeout(steer, STEER_AFTER_MS)
+    // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
+    if (send() && chord && working) steer()
   }
 
   return (
