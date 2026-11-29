@@ -11,6 +11,7 @@ import {
   pickClaudeStatusLine,
   codexHookArgs,
   codexHookRelay,
+  codexPermissionRelay,
   GROK_HOOK_FILE,
   grokEndpoint,
   grokEndpointFileName,
@@ -44,7 +45,7 @@ import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent } from './agentCheck'
 import { readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, showApproval } from './approvals'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { startHookServer, type HookServer } from './hookServer'
 import { cliAnswered, handleCli, installCli } from './cli'
@@ -218,12 +219,18 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)
+    const permission = codexPermissionRelay(endpoint, process.platform)
     const file = relay ? join(dir, relay.fileName) : null
-    const args = file ? codexHookArgs(file, process.platform, sha256Hex) : null
-    if (!relay || !file || !args) return fallback
+    const permissionFile = permission ? join(dir, permission.fileName) : null
+    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile) : null
+    if (!relay || !permission || !file || !permissionFile || !args) return fallback
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, relay.content, 'utf8')
-    if (process.platform !== 'win32') chmodSync(file, 0o755)
+    writeFileSync(permissionFile, permission.content, 'utf8')
+    if (process.platform !== 'win32') {
+      chmodSync(file, 0o755)
+      chmodSync(permissionFile, 0o755)
+    }
     codexSessions.add(req.sessionId)
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
     return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
@@ -642,10 +649,8 @@ app.whenReady().then(async () => {
       send('agent:event', event)
     }, (sessionId, body, reply, gone) => {
       // Codex's prompt is answered with keys in its terminal; its hook gets no decision.
-      if (codexSessions.has(sessionId)) {
-        showApproval(sessionId, body)
-        return false
-      }
+      // Codex shows its own prompt only once the hook has answered, so its terminal waits on the chat.
+      if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
     }, recordClaudeStatusLine, (payload) =>
       handleCli(payload, (id) => ptys.has(id), (id, sessionId, request) => {

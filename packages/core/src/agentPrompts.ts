@@ -110,28 +110,6 @@ export function screenChoices(lines: readonly string[]): { number: number; label
   return out
 }
 
-/** A choice of a selector that names its own key, and the keystroke that picks it. */
-export interface KeyedChoice {
-  number: number
-  label: string
-  key: string
-}
-
-/**
- * The choices of Codex's approval prompt, such as "1. Yes, proceed (y)" and
- * "3. No, and tell Codex what to do differently (esc)". The key in brackets
- * is the one to press; a label cut off by a narrow terminal has lost it, and
- * its number picks it instead (Codex takes a number at once, with no Enter).
- */
-export function keyedChoices(lines: readonly string[]): KeyedChoice[] {
-  return screenChoices(lines).map((c) => {
-    const m = /\s*\((esc|[a-z])\)\s*$/i.exec(c.label)
-    if (!m) return { ...c, key: String(c.number) }
-    const key = m[1]!.toLowerCase()
-    return { number: c.number, label: c.label.slice(0, m.index).trim(), key: key === 'esc' ? '\x1b' : key }
-  })
-}
-
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */
 export function isFeedbackChoice(label: string): boolean {
   return /tell claude what to change|keep planning|no,/i.test(label)

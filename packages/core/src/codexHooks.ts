@@ -25,6 +25,14 @@ export const CODEX_STATUS_HOOKS = {
 /** Codex caps `Interrupt` hooks at 3 seconds. */
 const TIMEOUT_SEC = 3
 
+/**
+ * How long Codex waits for the PermissionRequest hook. Codex waits for the
+ * hook before it shows its own prompt, and takes the hook's decision (checked
+ * against Codex 0.172), so the chat can answer through it, as for Claude Code.
+ * Longer than the app holds a question (main/approvals.ts, 9 minutes).
+ */
+export const CODEX_PERMISSION_TIMEOUT_SEC = 600
+
 export interface RelayScript {
   fileName: string
   content: string
@@ -49,14 +57,34 @@ export function codexHookRelay(endpoint: string, platform: string): RelayScript 
 }
 
 /**
+ * The relay for the PermissionRequest hook: it waits for the app's answer and
+ * hands it to Codex on standard output. An empty answer is no decision, and
+ * Codex then shows its own prompt. Null under the same conditions as `codexHookRelay`.
+ */
+export function codexPermissionRelay(endpoint: string, platform: string): RelayScript | null {
+  if (!codexHookRelay(endpoint, platform)) return null
+  const wait = CODEX_PERMISSION_TIMEOUT_SEC - 10
+  if (platform === 'win32') {
+    return {
+      fileName: 'codex-permission.cmd',
+      content: `@curl.exe -s -m ${wait} -X POST -H "Content-Type: application/json" --data-binary @- "${endpoint}"\r\n`,
+    }
+  }
+  return {
+    fileName: 'codex-permission.sh',
+    content: `#!/bin/sh\nexec curl -s -m ${wait} -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}'\n`,
+  }
+}
+
+/**
  * What Codex hashes to decide whether a hook is trusted: the event label and
  * the hook group, with the handler in its normalized form, as JSON with
  * sorted keys. Codex prefixes the SHA-256 hex digest with `sha256:`.
  */
-export function codexHookIdentity(eventLabel: string, command: string): string {
+export function codexHookIdentity(eventLabel: string, command: string, timeout = TIMEOUT_SEC): string {
   return JSON.stringify({
     event_name: eventLabel,
-    hooks: [{ async: false, command, timeout: TIMEOUT_SEC, type: 'command' }],
+    hooks: [{ async: false, command, timeout, type: 'command' }],
   })
 }
 
@@ -77,14 +105,20 @@ export function codexHookArgs(
   relayPath: string,
   platform: string,
   sha256Hex: (text: string) => string,
+  /** The relay that waits for the chat's answer (`codexPermissionRelay`); without it, PermissionRequest only reports. */
+  permissionRelayPath?: string,
 ): string[] | null {
   // The path ends up inside a TOML literal string and a shell command.
-  if (!/^[\w:\\/.~-]+$/.test(relayPath)) return null
+  const plain = /^[\w:\\/.~-]+$/
+  if (!plain.test(relayPath) || (permissionRelayPath !== undefined && !plain.test(permissionRelayPath))) return null
   const args: string[] = []
   const trust: string[] = []
   for (const [event, label] of Object.entries(CODEX_STATUS_HOOKS)) {
-    args.push('-c', `hooks.${event}=[{hooks=[{type='command',command='${relayPath}',timeout=${TIMEOUT_SEC}}]}]`)
-    const hash = `sha256:${sha256Hex(codexHookIdentity(label, relayPath))}`
+    const waits = event === 'PermissionRequest' && permissionRelayPath !== undefined
+    const command = waits ? permissionRelayPath : relayPath
+    const timeout = waits ? CODEX_PERMISSION_TIMEOUT_SEC : TIMEOUT_SEC
+    args.push('-c', `hooks.${event}=[{hooks=[{type='command',command='${command}',timeout=${timeout}}]}]`)
+    const hash = `sha256:${sha256Hex(codexHookIdentity(label, command, timeout))}`
     trust.push(`'${sessionFlagsSource(platform)}:${label}:0:0'={trusted_hash='${hash}'}`)
   }
   args.push('-c', `hooks.state={${trust.join(',')}}`)
