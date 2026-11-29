@@ -42,10 +42,21 @@ export function NewSessionPage(props: {
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
-  // Files for the agent to start with. A plain shell takes none: a path would run as a command.
-  const { attachments, addFiles, remove } = useAttachments()
-  const { dropping, handlers: dropHandlers } = useFileDrop(addFiles, !shell)
+  // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
+  // command): files given to it are refused, and said so.
+  const { attachments, loading, addFiles, remove } = useAttachments()
+  const [refused, setRefused] = useState(false)
+  const takeFiles = (files: File[]) => {
+    if (shell) setRefused(true)
+    else addFiles(files)
+  }
+  const { dropping, handlers: dropHandlers } = useFileDrop(takeFiles)
   const files = shell ? [] : attachments
+  useEffect(() => {
+    if (!shell) setRefused(false)
+  }, [shell])
+  // Started while a pasted image is still being saved: it starts once the file is in.
+  const [queued, setQueued] = useState<SessionView | null>(null)
 
   useEffect(() => ref.current?.focus(), [])
   useLayoutEffect(() => {
@@ -56,8 +67,15 @@ export function NewSessionPage(props: {
   }, [text])
 
   const start = (view: SessionView) => {
-    if (ready) props.onStart(text, view, files)
+    if (!ready) return
+    if (loading && !shell) setQueued(view)
+    else props.onStart(text, view, files)
   }
+  useEffect(() => {
+    if (queued === null || loading) return
+    setQueued(null)
+    start(queued)
+  })
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -67,9 +85,9 @@ export function NewSessionPage(props: {
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = Array.from(e.clipboardData.files)
-    if (!pasted.length || shell) return
+    if (!pasted.length) return
     e.preventDefault()
-    addFiles(pasted)
+    takeFiles(pasted)
   }
   const chooseFolder = () => void window.oyakata.pickFolder().then((p) => p && props.onPickFolder(p))
 
@@ -125,10 +143,15 @@ export function NewSessionPage(props: {
       </div>
       {dropping && (
         <div className="chat-drop" aria-hidden="true">
-          {t('Drop to attach')}
+          {shell ? t('Files cannot be attached to a shell.') : t('Drop to attach')}
         </div>
       )}
       <div className="composer new-composer">
+        {shell && (refused || attachments.length > 0) && (
+          <div className="composer-note ask" role="status">
+            {t('Files cannot be attached to a shell.')}
+          </div>
+        )}
         <div className="composer-box">
           <AttachmentList attachments={files} onRemove={remove} />
           <textarea

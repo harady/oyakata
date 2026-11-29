@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -593,7 +593,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
+  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
@@ -648,6 +648,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         todos={latestTodos(items)}
         onRemoveAttachment={remove}
         onClearAttachments={clear}
+        attachmentsLoading={attachmentsLoading}
         onShowTerminal={props.onShowTerminal}
         addQuote={addQuote}
       />
@@ -700,6 +701,8 @@ function Composer(props: {
   todos: readonly ChatTodo[] | null
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
+  /** Files dropped or pasted that are still being read; sending waits for them. */
+  attachmentsLoading: boolean
   onShowTerminal: () => void
   /** Set by the box: adds a quote at the end of the draft and puts the cursor there, without sending. */
   addQuote: MutableRefObject<((quote: string) => void) | null>
@@ -732,10 +735,21 @@ function Composer(props: {
   })
 
   const attachments = props.attachments
-  const canSend = Boolean(text.trim()) || attachments.length > 0
+  const canSend = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
+  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
+  const [sendQueued, setSendQueued] = useState(false)
+  useEffect(() => {
+    if (!sendQueued || props.attachmentsLoading) return
+    setSendQueued(false)
+    send()
+  })
   /** Sends the box. True when it went to the agent. */
   const send = (): boolean => {
     if (!canSend) return false
+    if (props.attachmentsLoading) {
+      setSendQueued(true)
+      return false
+    }
     if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
       props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.

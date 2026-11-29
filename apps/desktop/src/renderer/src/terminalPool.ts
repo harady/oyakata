@@ -429,7 +429,7 @@ export function sendWhenReady(
         onDone?.(sent)
       }
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
-        e?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the handoff: the agent did not get ready')}]\x1b[0m\r\n`)
+        e?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
         return
       }

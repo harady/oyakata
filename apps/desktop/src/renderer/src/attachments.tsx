@@ -54,15 +54,24 @@ function pickedAttachment(path: string): Promise<PendingAttachment> {
 /** A message box's attachments, with ways to add files (dropped, pasted or chosen) and take them out. */
 export function useAttachments(initial: () => PendingAttachment[] = () => []) {
   const [attachments, setAttachments] = useState<PendingAttachment[]>(initial)
+  // Files still being read (a pasted image is saved first): what is sent waits for them.
+  const [reading, setReading] = useState(0)
   // A file already in the box is not added twice.
-  const add = (added: readonly (PendingAttachment | null)[]) => {
-    const found = added.filter((a): a is PendingAttachment => a !== null)
-    if (found.length) setAttachments((now) => [...now, ...found.filter((a) => !now.some((n) => n.path === a.path))])
+  const add = (adding: Promise<readonly (PendingAttachment | null)[]>) => {
+    setReading((n) => n + 1)
+    void adding
+      .then((added) => {
+        const found = added.filter((a): a is PendingAttachment => a !== null)
+        if (found.length) setAttachments((now) => [...now, ...found.filter((a) => !now.some((n) => n.path === a.path))])
+      })
+      .finally(() => setReading((n) => n - 1))
   }
   return {
     attachments,
-    addFiles: (files: readonly File[]) => void Promise.all(files.map(pendingAttachment)).then(add),
-    addPaths: (paths: readonly string[]) => void Promise.all(paths.map(pickedAttachment)).then(add),
+    /** True while dropped or pasted files are still being read; send once it turns false. */
+    loading: reading > 0,
+    addFiles: (files: readonly File[]) => add(Promise.all(files.map(pendingAttachment))),
+    addPaths: (paths: readonly string[]) => add(Promise.all(paths.map(pickedAttachment))),
     remove: (id: number) => setAttachments((now) => now.filter((a) => a.id !== id)),
     clear: () => setAttachments([]),
   }
