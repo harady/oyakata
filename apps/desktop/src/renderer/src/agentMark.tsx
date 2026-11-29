@@ -2,13 +2,24 @@
 // THIRD-PARTY-NOTICES.md), shown as images so nothing in them can run. A plain
 // shell gets a terminal glyph of our own.
 
-import type { VendorId } from '@oyakata/core'
+import type { SessionStatus, VendorId } from '@oyakata/core'
 import antigravity from './assets/agents/antigravity.svg'
 import claude from './assets/agents/claude.svg'
 import codex from './assets/agents/codex.svg'
 import grok from './assets/agents/grok.svg'
 
 const ICONS: Partial<Record<VendorId, string>> = { claude, codex, grok, antigravity }
+
+/** A session's status as a shape: a grey dot when idle, a question mark when it needs you, a check when done. */
+export const STATUS_ICON: Record<SessionStatus, string> = {
+  'not-started': '○',
+  running: '●',
+  working: '◐',
+  'needs-approval': '?',
+  waiting: '✓',
+  quiet: '✓',
+  exited: '■',
+}
 
 export function AgentMark(props: { vendor: VendorId; size?: number }) {
   const size = props.size ?? 14

@@ -72,6 +72,25 @@ test('a finished turn folds to its answer; the turn still going stays open', () 
   assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
 })
 
+test('a notification the agent answers starts a turn, so the answer before it is not folded away', () => {
+  const blocks = groupToolRuns([
+    { kind: 'user', id: 'q', text: 'What is X?', images: [] },
+    tool('t1', 'Read'),
+    { kind: 'text', id: 'A', text: 'X is ...' },
+    { kind: 'notice', id: 'n', text: 'A scheduled task ran', startsTurn: true },
+    tool('t2', 'Bash'),
+    { kind: 'text', id: 'B', text: 'Report.' },
+  ])
+  const shown = foldFinishedTurns(blocks, false)
+  assert.deepEqual(
+    shown.map((b) => (b.kind === 'turn-steps' ? `steps(${toolsIn(b.blocks).map((x) => x.id).join(',')})` : b.id)),
+    ['q', 'steps(t1)', 'A', 'n', 'steps(t2)', 'B'],
+  )
+  // A notice that starts no turn (an interruption) stays inside its turn.
+  const interrupted = foldFinishedTurns(groupToolRuns([{ kind: 'user', id: 'q', text: 'Go', images: [] }, tool('t1', 'Read'), { kind: 'notice', id: 'i', text: 'Interrupted' }, { kind: 'text', id: 'A', text: 'Stopped.' }]), false)
+  assert.deepEqual(interrupted.map((b) => b.kind), ['user', 'turn-steps', 'text'])
+})
+
 test('a finished turn that changed files says which after its answer; failed edits changed nothing', () => {
   const edited = (id: string, path: string, failed = false): ChatTool => tool(id, 'Edit', { edits: [{ path, added: 2, removed: 1, lines: [] }], ...(failed ? { isError: true } : {}) })
   const blocks = groupToolRuns([
