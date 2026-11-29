@@ -25,7 +25,6 @@ import {
   unreadCount,
   type Attention,
   followAgentChange,
-  followedWithinChosen,
   cycleTab,
   moveTab,
   paneHolding,
@@ -376,18 +375,20 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // Started no looser than chosen: its options say what it started with.
+  useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
   useEffect(() => startAgentRenames(() => stateRef.current, () => claudeNamesRef.current.current), [])
   // A change the agent made itself (its /model or /effort, Shift+Tab in Claude Code) becomes the
-  // session's launch option: the chips show it, and a restart starts the agent the same way. A
-  // permission mode looser than a person chose is not followed (see followedWithinChosen).
+  // session's launch option: the chips show it, and a restart starts the agent the same way, its
+  // permission mode no looser than a person chose (see startLaunchOptions).
   useEffect(
     () =>
       terminals.onInfo((id, info, before) => {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
         const next = session ? followAgentChange(session.launch, before, info) : null
-        if (next && session) update((s) => setLaunchOptions(s, id, followedWithinChosen(session, next)))
+        if (next) update((s) => setLaunchOptions(s, id, next))
       }),
     [update],
   )

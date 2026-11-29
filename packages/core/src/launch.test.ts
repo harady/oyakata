@@ -13,11 +13,11 @@ import {
   parseSignIn,
   parseState,
   permissionChoices,
-  followedWithinChosen,
   planLaunch,
   sameLaunchOptions,
   setLaunchOptions,
   setVendorCommand,
+  startLaunchOptions,
   vendorCommand,
   type Session,
 } from './index.ts'
@@ -67,13 +67,9 @@ test('a session starts no looser than a person chose, whatever the agent says of
   assert.match(planLaunch(codex, NEW).command, /read-only/)
   assert.doesNotMatch(planLaunch(codex, NEW).command, /danger|full/)
   assert.doesNotMatch(planLaunch(session('codex', { launch: { permission: 'full-access' } }), NEW).command, /danger|full/)
-  // What the agent reports is followed only where it is no looser than chosen.
-  const chosen = session('claude', { launch: { permission: 'acceptEdits' }, chosenPermission: 'acceptEdits' })
-  assert.deepEqual(followedWithinChosen(chosen, { model: 'sonnet', permission: 'bypassPermissions' }), { model: 'sonnet', permission: 'acceptEdits' })
-  assert.deepEqual(followedWithinChosen(chosen, { permission: 'plan' }), { permission: 'plan' })
-  assert.deepEqual(followedWithinChosen({ ...chosen, launch: { permission: 'plan' } }, { permission: 'manual' }), { permission: 'manual' })
   // A shell has none.
-  assert.deepEqual(followedWithinChosen(session('shell'), { permission: 'bypassPermissions' }), { permission: 'bypassPermissions' })
+  assert.deepEqual(startLaunchOptions(session('shell', { launch: { permission: 'bypassPermissions' } })), { permission: 'bypassPermissions' })
+  assert.deepEqual(startLaunchOptions(said), { model: 'opus', permission: 'manual' })
 })
 
 test('state saved before the chosen mode was kept takes the mode it starts with as chosen, once', () => {

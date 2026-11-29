@@ -199,22 +199,13 @@ export function withinChosenPermission(session: Pick<Session, 'vendor' | 'chosen
 
 /**
  * The options a session starts with: its own, with a permission mode no looser than a person
- * chose. A mode the agent took up itself (or said it did) is never started with when it lets
- * the agent do more: the chosen one is.
+ * chose. The options follow the mode the agent runs in (its chip shows it), however it got
+ * there; one that lets the agent do more than the chosen one is never started with: the
+ * chosen one is.
  */
 export function startLaunchOptions(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): LaunchOptions | undefined {
   if (withinChosenPermission(session, session.launch?.permission)) return session.launch
   return cleanLaunchOptions({ ...session.launch, permission: session.chosenPermission })
-}
-
-/**
- * The options to keep from what the agent reports of itself (its /model, Shift+Tab): all of
- * them, but its permission mode only where it is no looser than a person chose (anything can
- * report to the app in the agent's name); otherwise the mode stays as it was.
- */
-export function followedWithinChosen(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>, next: LaunchOptions): LaunchOptions {
-  if (withinChosenPermission(session, next.permission)) return next
-  return { ...next, permission: session.launch?.permission }
 }
 
 /** The permission choice a session starts with, or undefined for the vendor's default. */

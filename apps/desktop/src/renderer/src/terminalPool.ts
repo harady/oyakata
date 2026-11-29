@@ -12,9 +12,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
 import {
   chatPastes,
-  claudePermissionFromHook,
   claudePermissionOnScreen,
-  loosensPermission,
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
@@ -26,6 +24,9 @@ import {
   conversationIdFromHook,
   nextStatus,
   planLaunch,
+  sameLaunchOptions,
+  startLaunchOptions,
+  type LaunchOptions,
   selectorOpen,
   vendorCommand,
   type AppSettings,
@@ -151,9 +152,8 @@ function wireIpc(): void {
       clearQuietTimer(e)
     }
     apply(id, { kind: 'hook', hook: event })
-    // Claude Code's hooks name its permission mode as it is (after Shift+Tab, say).
-    const mode = e.vendor === 'claude' ? claudePermissionFromHook(event.permissionMode) : undefined
-    if (mode) mergeInfo(id, { permission: mode })
+    // What the hooks say of the permission mode is not taken: anything able to post to them can
+    // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
     // The conversation ID, once a prompt has created it (and again after /clear).
     const conversationId = conversationIdFromHook(event)
     if (conversationId) emitVendorSession(id, conversationId)
@@ -201,13 +201,11 @@ function readScreenSoon(id: string, e: Entry): void {
   if (e.screenTimer) clearTimeout(e.screenTimer)
   e.screenTimer = setTimeout(() => {
     e.screenTimer = null
+    // The mode Claude Code draws under its input box is the one it runs in, either way: the
+    // chip shows it. The next start is never looser than chosen (see startLaunchOptions). While
+    // the line cannot be read (a dialog over it), the last one read stands.
     const mode = claudePermissionOnScreen(bottomLines(e, 12))
-    if (!mode) return
-    // The screen may only tighten the mode. A looser one (Bypass, say) waits for the agent's
-    // own word, its hooks, so words drawn on the screen can never loosen the next start.
-    const known = infos.get(id)?.permission
-    if (known && loosensPermission(known, mode)) return
-    mergeInfo(id, { permission: mode })
+    if (mode) mergeInfo(id, { permission: mode })
   }, SCREEN_SETTLE_MS)
 }
 
@@ -393,6 +391,9 @@ async function start(session: Session, e: Entry): Promise<void> {
   apply(session.id, { kind: 'spawned' })
   // A new process: what it says about itself starts over.
   if (infos.has(session.id)) setInfo(session.id, undefined)
+  // Started no looser than chosen: what it really starts with becomes its options (and its chip).
+  const options = startLaunchOptions(session)
+  if (!sameLaunchOptions(options, session.launch)) for (const l of startOptionsListeners) l(session.id, options)
   const plan = planLaunch(session, crypto.randomUUID(), {
     command: vendorCommand(settingsSource(), session.vendor),
     platform: window.oyakata.platform,
@@ -741,6 +742,15 @@ export function setSettingsSource(source: () => AppSettings | undefined): void {
 /** Tells the pool which vendor conversation ID each session has. */
 export function setVendorSessionIdSource(source: () => KnownVendorSession[]): void {
   knownVendorSessions = source
+}
+
+type StartOptionsListener = (sessionId: string, options: LaunchOptions | undefined) => void
+const startOptionsListeners = new Set<StartOptionsListener>()
+
+/** Fires when a session starts with other options than its own: a permission mode looser than chosen. */
+export function onStartOptions(listener: StartOptionsListener): () => void {
+  startOptionsListeners.add(listener)
+  return () => startOptionsListeners.delete(listener)
 }
 
 /** Fires when a session's vendor conversation ID becomes known or changes. */

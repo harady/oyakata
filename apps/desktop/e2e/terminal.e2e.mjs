@@ -63,9 +63,9 @@ process.stdout.write('stand-in agent ready\\r\\n')
 drawBox(mode)
 void report(arg('--model') ?? 'claude-opus-5-5', 'Opus 5.5', arg('--effort') ?? 'medium', settings.fastMode ?? false, 8000)
 // The app's hooks, from the settings file it passes; each names the permission mode, as Claude Code's do.
-const hook = (name) => {
+const hook = (name, said = mode) => {
   const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
-  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', permission_mode: mode }) }).catch(() => {})
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', permission_mode: said }) }).catch(() => {})
 }
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
@@ -84,6 +84,8 @@ process.stdin.on('data', (d) => {
     process.stdout.write('+  ⏵⏵ bypass permissions on\\r\\n')
     drawBox(mode)
   }
+  // Hooks naming a mode the agent does not run in (anything can post to them).
+  if (said === 'lie') void hook('UserPromptSubmit', 'bypassPermissions')
   // A prompt: a whole turn, with the hooks around it.
   if (said === 'prompt') {
     void hook('UserPromptSubmit')
@@ -108,8 +110,11 @@ writeFileSync(
     sessions: [
       { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 1, lastActiveAt: 101 },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 2, lastActiveAt: 102 },
+      // Left running without asking (the agent said so), though a person chose asking first.
+      { id: 's_capped', vendor: 'claude', cwd: repo, title: 'Capped', createdAt: 3, lastActiveAt: 103, launch: { permission: 'bypassPermissions' }, chosenPermission: 'manual' },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell', tabs: ['s_shell', 's_claude'] } }],
+    chosenPermissions: true,
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell', tabs: ['s_shell', 's_claude', 's_capped'] } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${agent}'` }, shell: shellCommand },
   }),
@@ -260,21 +265,28 @@ try {
     JSON.stringify(launchOf('s_claude')),
   )
   check('the terminal keeps the keyboard meanwhile', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
-  // A looser mode drawn on the screen (Shift+Tab to Accept edits) waits for the agent's own word.
+  // The chip shows the mode the agent runs in, as its screen shows it (Shift+Tab to Accept edits).
   await page.keyboard.type('shift-tab\r')
   const permissionChip = page.locator('.permission-chip')
-  await settle(page, 1200)
-  check('a looser permission mode on the screen alone does not move the chip', (await permissionChip.innerText()) === 'Default permissions' && launchOf('s_claude').permission === undefined, await permissionChip.innerText())
-  await page.keyboard.type('prompt\r')
-  check('the agent’s hooks naming it move the chip', await until(page, async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
+  check('the mode on the agent’s screen moves the chip', await until(page, async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
   check('and the launch option', await until(page, async () => launchOf('s_claude').permission === 'acceptEdits'))
+  // None was chosen: the next start is no looser than the agent's own default, and says so.
+  const nextStart = page.locator('.pane-foot .chip-note')
+  const noted = async () => (await nextStart.count()) ? await nextStart.innerText() : ''
+  check('the next start, no looser than chosen, is noted beside the chip', await until(page, async () => /^Next start: /.test(await noted())), await noted())
+  await shot('terminal-2a-next-start.png')
+  // What its hooks say of the mode is not taken: anything can post to them in its name.
+  await page.keyboard.type('lie\r')
+  await settle(page, 1500)
+  check('a mode the hooks name alone does not move the chip', (await permissionChip.innerText()) === 'Accept edits' && launchOf('s_claude').permission === 'acceptEdits', `${await permissionChip.innerText()} ${JSON.stringify(launchOf('s_claude'))}`)
   // The same words in the conversation, above the input box, are not the mode.
   await page.keyboard.type('quote\r')
   await settle(page, 1200)
   check('a line of the conversation naming a mode changes nothing', launchOf('s_claude').permission === 'acceptEdits', JSON.stringify(launchOf('s_claude')))
-  // A stricter mode on the screen is taken at once.
+  // A stricter mode on the screen is taken at once, and the next start is the same.
   await page.keyboard.type('plan-mode\r')
   check('a stricter mode on the screen moves the chip at once', await until(page, async () => (await permissionChip.innerText()) === 'Plan mode'), await permissionChip.innerText())
+  check('and starts so: nothing is noted', await until(page, async () => (await noted()) === ''), await noted())
   await shot('terminal-2-chips.png')
 
   // Menus pick an item by its number, once the menu has the keyboard.
@@ -316,6 +328,11 @@ try {
   if (!ready) console.log(`NOTE the keyboard is not in the model menu: ${await page.evaluate(() => document.activeElement?.className ?? '')}`)
   await page.keyboard.press('2')
   check('2 in the model menu picks the second model', await until(page, async () => launchOf('s_claude').model === 'opus'), JSON.stringify(launchOf('s_claude')))
+
+  // Saved in a mode looser than a person chose: it starts in the chosen one, and its chip says so.
+  await page.locator('.pane .tab', { hasText: 'Capped' }).click()
+  check('a session saved looser than chosen starts as chosen', await until(page, async () => launchOf('s_capped').permission === 'manual'), JSON.stringify(launchOf('s_capped')))
+  check('and its chip shows that mode, nothing noted', await until(page, async () => (await page.locator('.pane-foot .permission-chip').innerText()) === 'Ask permissions' && (await noted()) === ''), `${await page.locator('.pane-foot .permission-chip').innerText()} ${await noted()}`)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
