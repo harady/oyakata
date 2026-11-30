@@ -130,6 +130,7 @@ const api: OyakataApi = {
     }
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
+  picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),

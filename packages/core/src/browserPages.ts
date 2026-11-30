@@ -66,16 +66,16 @@ export function setBrowserPage(state: AppState, id: string, change: { url?: stri
   return { ...state, browserPages: next }
 }
 
-/** The pages whose tab is in none of the layouts are let go (a tab closed, a pane closed). */
+/** The pages whose tab is in none of the layouts are let go (a tab closed, a pane closed), and their notes for an agent. */
 export function forgetClosedPages(state: AppState): AppState {
   const pages = state.browserPages ?? []
   if (!pages.length) return state
   const open = new Set(state.workbenches.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)).filter(isWebTab).map(webTabPage))
   const kept = pages.filter((p) => open.has(p.id))
   if (kept.length === pages.length) return state
-  if (kept.length) return { ...state, browserPages: kept }
-  const { browserPages: _gone, ...rest } = state
-  return rest
+  const { browserPages: _gone, pageNotes, ...rest } = state
+  const notes = (pageNotes ?? []).filter((n) => open.has(n.pageId))
+  return { ...rest, ...(kept.length ? { browserPages: kept } : {}), ...(notes.length ? { pageNotes: notes } : {}) }
 }
 
 /** Pages as saved state has them, cleaned: what cannot be loaded is left out. */

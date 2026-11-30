@@ -1031,3 +1031,19 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .web-address { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; font-size: 12px; background: var(--field); color: inherit; }
 .web-address:focus { outline: none; border-color: var(--focus); }
 .web-address.refused { border-color: var(--ask); }
+.web-bar .annotate { display: inline-flex; align-items: center; justify-content: center; }
+.web-bar .annotate.on { background: var(--run-soft); color: var(--run); }
+/* Notes on parts of the page, for an agent (pageNotes.tsx): under the bar while there are any. */
+.page-notes { border-bottom: 1px solid var(--line); background: var(--head); max-height: 40%; overflow: auto; }
+.page-note-list { list-style: none; margin: 0; padding: 6px 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.page-note { display: flex; gap: 8px; align-items: flex-start; }
+.page-note-picture { width: 72px; height: 48px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); flex: none; }
+.page-note-picture.none { display: block; }
+.page-note-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.page-note-head { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.page-note-label { font-family: Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.page-note-size, .page-note-source { color: var(--muted); white-space: nowrap; }
+.page-note-x { margin-left: auto; }
+.page-note textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; padding: 4px 7px; font: inherit; font-size: 12px; resize: vertical; }
+.page-note textarea:focus { outline: none; border-color: var(--focus); }
+.page-notes .notes-bar { margin: 6px 8px; }
