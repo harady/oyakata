@@ -26,7 +26,7 @@ type RpcId = number | string
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
   | { kind: 'turn-start'; threadId: string; turnId: string }
-  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string }
+  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true }
   | { kind: 'text-delta'; itemId: string; text: string }
   /** A command or a file change to allow. */
   | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string }
@@ -96,7 +96,8 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const status = turn ? str(turn.status) : undefined
       if (!turnId || !threadId || (status !== 'completed' && status !== 'interrupted' && status !== 'failed')) return []
       const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
-      return [{ kind: 'turn-end', threadId, turnId, status, ...(error ? { error } : {}) }]
+      const signInFailed = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'unauthorized'
+      return [{ kind: 'turn-end', threadId, turnId, status, ...(error ? { error } : {}), ...(signInFailed ? { signInFailed: true as const } : {}) }]
     }
     case 'item/agentMessage/delta': {
       const itemId = str(p.itemId)

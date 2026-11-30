@@ -3,6 +3,7 @@ import {
   activeWorkbench,
   canHandOffFrom,
   handOffSession,
+  signInSession,
   continueInChat,
   continueInTerminal,
   claudeStreamLiveChange,
@@ -144,6 +145,7 @@ import {
   type LayoutNode,
   type ChatAttachment,
   type PullRequest,
+  type PullRequestCheck,
   type Session,
   type Workbench,
   type MobileAct,
@@ -165,7 +167,8 @@ import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { ChatView, keptChatViews, restoreChatViews } from './chat'
+import { addToChatDraft, ChatView, keptChatViews, restoreChatViews } from './chat'
+import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -175,6 +178,7 @@ import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
+import { SignInBar } from './signIn'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -270,6 +274,19 @@ const STATE_SEND_MS = 50
 
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
 const PULL_REQUEST_LOOK_MS = 2 * 60_000
+/** While a pull request's checks run and its session is shown, they are read this often (else with the pull requests). */
+const CHECKS_RUNNING_LOOK_MS = 60_000
+
+/** The open pull requests of the sessions' branches (each its repository and number), of the sessions given when `only`. */
+function openPullRequests(sessions: readonly Session[], pulls: Record<string, Record<string, PullRequest>>, only?: ReadonlySet<string>): { root: string; number: number }[] {
+  const found = new Map<string, { root: string; number: number }>()
+  for (const s of sessions) {
+    if (s.draft || s.archived || !s.worktree?.branch || (only && !only.has(s.id))) continue
+    const pr = pulls[s.worktree.root]?.[s.worktree.branch]
+    if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${s.worktree.root}\n${pr.number}`, { root: s.worktree.root, number: pr.number })
+  }
+  return [...found.values()]
+}
 /** Archived sessions' worktrees are looked at this long after the start, then this often (see the sweep below). */
 const SWEEP_FIRST_MS = 15_000
 const SWEEP_EVERY_MS = 6 * 60 * 60_000
@@ -425,6 +442,7 @@ export function App() {
   // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
   // looked up at the start, every two minutes and when the window comes back, never while hidden.
   const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
+  const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
   const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
   useEffect(() => {
     if (!pullRoots) return
@@ -434,7 +452,12 @@ export function App() {
     const look = (force: boolean) => {
       if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS)) return
       last = Date.now()
-      void window.oyakata.pullRequests(roots).then((found) => live && setPulls(found))
+      void window.oyakata.pullRequests(roots).then((found) => {
+        if (!live) return
+        setPulls(found)
+        // With them, the checks of the open ones (only those of sessions' branches).
+        readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found))
+      })
     }
     look(true)
     const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
@@ -449,6 +472,33 @@ export function App() {
     }
   }, [pullRoots])
   const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
+  // The checks (CI) of the open ones, read with them; while some run and the session is shown in a
+  // pane here, every minute too. Never while the window is hidden.
+  const [checks, setChecks] = useState<Record<string, PullRequestCheck[]>>({})
+  const readChecks = useCallback((items: { root: string; number: number }[]) => {
+    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) => setChecks((before) => ({ ...before, ...found })))
+  }, [])
+  const checksOf = useCallback((s: Session) => {
+    const pr = pullRequestOf(s)
+    return pr && s.worktree ? checks[`${s.worktree.root}\n${pr.number}`] : undefined
+  }, [pullRequestOf, checks])
+  const shownHereIds = state ? new Set(panesOf(activeWorkbench(state).layout).flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []))) : new Set<string>()
+  const runningChecks = state
+    ? openPullRequests(state.sessions, pulls, shownHereIds)
+        .map((i) => `${i.root}\n${i.number}`)
+        .filter((key) => checks[key]?.some((c) => c.state === 'pending'))
+        .sort()
+        .join('\t')
+    : ''
+  readChecksRef.current = readChecks
+  useEffect(() => {
+    if (!runningChecks) return
+    const items = runningChecks.split('\t').map((key) => ({ root: key.slice(0, key.lastIndexOf('\n')), number: Number(key.slice(key.lastIndexOf('\n') + 1)) }))
+    const timer = setInterval(() => {
+      if (!document.hidden) readChecks(items)
+    }, CHECKS_RUNNING_LOOK_MS)
+    return () => clearInterval(timer)
+  }, [runningChecks, readChecks])
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: status }))), [])
@@ -1042,6 +1092,19 @@ export function App() {
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
       terminals.sendWhenReady(id, text)
     },
+    // In its own terminal where it has one; else in a shell beside its chat.
+    onSignIn: (session: Session) => {
+      if (!runsChatOnly(session)) {
+        update((s) => setSessionView(s, session.id, 'terminal'))
+        terminals.signInHere(session)
+        setTimeout(() => terminals.focusSession(session.id), 0)
+        return
+      }
+      const id = newId('s')
+      const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
+      update((s) => signInSession(s, session.id, title, id)?.state ?? s)
+      terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
+    },
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
@@ -1160,6 +1223,25 @@ export function App() {
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  /**
+   * Asks a session's agent to fix its pull request's failing checks: the message (the checks, the
+   * ends of their logs) is put in the session's box, shown, and not sent; the person reads it over
+   * and sends it. Why it could not be, or null.
+   */
+  const fixChecks = async (s: Session): Promise<string | null> => {
+    const pr = pullRequestOf(s)
+    if (!pr || !s.worktree) return t('There is no pull request.')
+    const made = await window.oyakata.fixChecksText(s.worktree.root, pr.number)
+    if (!made.ok) return t(made.error)
+    goTo(s.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(s.id))?.id ?? null)
+    if (s.view === 'chat' || s.chatOnly) {
+      addToChatDraft(s.id, made.text)
+      return null
+    }
+    if (terminals.pasteWithoutSending(s.id, made.text)) return null
+    window.oyakata.copyText(made.text)
+    return t('Its agent is not running: the message was copied, to paste once it runs.')
+  }
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
@@ -1314,6 +1396,8 @@ export function App() {
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
           pullRequestOf={pullRequestOf}
+          checksOf={checksOf}
+          onFixChecks={fixChecks}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -1380,6 +1464,8 @@ type PaneProps = {
   onClose: (paneId: string) => void
   onResize: (splitId: string, index: number, delta: number) => void
   onStartFresh: (session: Session) => void
+  /** Starts the sign-in of the agent of a session, when it no longer works. */
+  onSignIn: (session: Session) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -1458,6 +1544,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onNewHere={() => props.onNewHere(node.id)}
         draft={props}
         onStartFresh={props.onStartFresh}
+        onSignIn={props.onSignIn}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
@@ -1773,6 +1860,10 @@ function Sidebar(props: {
   folderGone: (session: Session) => boolean
   /** The pull request of a session's branch, when one was found. */
   pullRequestOf: (session: Session) => PullRequest | undefined
+  /** Its checks (CI), when read. */
+  checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
+  /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
+  onFixChecks: (session: Session) => Promise<string | null>
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page. */
@@ -2050,12 +2141,16 @@ function Sidebar(props: {
                             <button
                               className={`session ${s.unread ? 'unread' : ''}`}
                               data-vendor={s.vendor}
-                              onClick={() => props.onShow(s.id)}
+                              onClick={(e) => {
+                                // React also receives a click before the double-click event. Show the session only once.
+                                if (e.detail < 2) props.onShow(s.id)
+                              }}
+                              onDoubleClick={() => setRenaming(s.id)}
                               onContextMenu={(e) => {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
                               }}
-                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}`}
+                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -2067,6 +2162,7 @@ function Sidebar(props: {
                               <span className="s-mark" aria-hidden="true" />
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
+                              {props.pullRequestOf(s) && <ChecksMark pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                               {s.pinned && (
                                 <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
                                   <title>{t('Pinned')}</title>
@@ -2724,6 +2820,8 @@ function Pane(props: {
   onNewHere: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
+  /** Starts the sign-in of the agent of a session, when it no longer works. */
+  onSignIn: (session: Session) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -3197,6 +3295,9 @@ function Pane(props: {
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+          )}
+          {!isDraft && !gone && (
+            <SignInBar key={session.id} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
