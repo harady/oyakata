@@ -115,7 +115,16 @@ export interface ChatToolResult {
   /** For each image, the file the agent saved it to, when it says (Codex's generated images); '' when none. */
   imageFiles?: string[]
 }
-export type ChatEntry = ChatItem | ChatToolResult
+/**
+ * An item shown already, written again as it changed: a reply that grew, a tool call that ended.
+ * Only a conversation built as it goes sends these (acpChat.ts); one read from a file never does.
+ */
+export interface ChatRevision {
+  kind: 'revision'
+  item: ChatItem
+}
+
+export type ChatEntry = ChatItem | ChatToolResult | ChatRevision
 
 /** Longest tool result kept, in characters. The full output stays in the terminal. */
 export const TOOL_RESULT_LIMIT = 4000
@@ -604,6 +613,16 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
   const next = [...items]
   const { seen, tools } = indexOf(items)
   for (const e of entries) {
+    if (e.kind === 'revision') {
+      const key = `${e.item.kind}:${e.item.id}`
+      const at = next.findIndex((i) => `${i.kind}:${i.id}` === key)
+      if (at >= 0) next[at] = e.item
+      else {
+        seen.add(key)
+        next.push(e.item)
+      }
+      continue
+    }
     if (e.kind === 'tool-result') {
       const at = tools.get(e.toolId) ?? -1
       if (at >= 0) {

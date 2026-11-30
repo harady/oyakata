@@ -28,6 +28,7 @@ import {
   planLaunch,
   isValidVendorSessionId,
   runsChatOnly,
+  usesAcp,
   usesCodexAppServer,
   sameLaunchOptions,
   startLaunchOptions,
@@ -499,10 +500,11 @@ async function start(session: Session, e: Entry): Promise<void> {
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
-  const codex = usesCodexAppServer(session)
+  // Codex and agents over ACP name their conversation; it is continued once they have.
+  const named = usesCodexAppServer(session) || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   const options = startLaunchOptions(session)
-  const plan = codex
+  const plan = named
     ? { start: { ...(conversation ? { resume: conversation } : {}), ...(options ? { options } : {}) }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)

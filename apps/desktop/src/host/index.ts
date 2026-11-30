@@ -320,9 +320,11 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
     const lines = new JsonLineSplitter()
     // What in its output tells its status, as its protocol says it.
     const statusOf: (line: string) => AgentHookEvent[] =
-      spawn.protocol === 'codex-app-server'
-        ? (line) => parseCodexServerLine(line).flatMap((e) => codexServerStatusEvent(e) ?? [])
-        : (line) => parseClaudeStreamLine(line).flatMap((e) => claudeStreamStatusEvent(e) ?? [])
+      spawn.protocol === 'acp'
+        ? () => []
+        : spawn.protocol === 'codex-app-server'
+          ? (line) => parseCodexServerLine(line).flatMap((e) => codexServerStatusEvent(e) ?? [])
+          : (line) => parseClaudeStreamLine(line).flatMap((e) => claudeStreamStatusEvent(e) ?? [])
     let errors = ''
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (d: string) => {
