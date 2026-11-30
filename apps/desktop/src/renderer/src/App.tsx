@@ -3333,7 +3333,7 @@ function Pane(props: {
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
-            <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+            <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {!isDraft && !gone && (
             <WorktreeSetupBar
@@ -3345,7 +3345,7 @@ function Pane(props: {
             />
           )}
           {!isDraft && !gone && (
-            <SignInBar key={session.id} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
+            <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
