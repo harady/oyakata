@@ -29,16 +29,9 @@ See [docs/requirements.md](docs/requirements.md) for the full list.
 
 ## How agents are run
 
-Oyakata runs each vendor's **official CLI**, signed in with your own account. It does not resell tokens or proxy any vendor's API.
+Your agents, your subscriptions. Oyakata starts the official CLIs you installed and signed in to (Claude Code, Codex and others), as they are. Your sign-in stays with each CLI, and Oyakata never asks for an API key.
 
-For Claude Code in particular, Oyakata starts the official `claude` CLI you installed, unmodified, signed in as you signed it in. It never handles that sign-in, never reads or passes its tokens, and never asks for an API key. A Claude session runs one of two ways:
-
-- **In a terminal**: the interactive `claude`. Its chat view reads the conversation file Claude Code writes, and types your messages into its terminal.
-- **As a chat** (started with **Chat** on the New session page): `claude -p` in its stream-json mode, the way the Agent SDK runs it, with no terminal. Your messages, answers and interruptions go to it as JSON.
-
-Either can continue in the other: **Continue in terminal** opens a copy of a chat's conversation in a new terminal tab (the chat stays), and **Continue in chat** stops a terminal's `claude` and goes on with its conversation as a chat.
-
-Codex runs the same two ways: in a terminal, or as a chat (started with **Chat**) through `codex app-server`, the interface OpenAI offers for building Codex into other products. Continue in terminal opens the copy with `codex fork`.
+Claude Code and Codex can run in a terminal or as a chat, and either can continue in the other.
 
 ### Status hooks
 
