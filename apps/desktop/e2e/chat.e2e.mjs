@@ -791,7 +791,7 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path`, pathItems.join(','))
+  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path`, pathItems.join(','))
   await shot('chat-25b-path-menu.png')
   await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
@@ -810,6 +810,12 @@ try {
   await pathMenu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
   const copiedRelative = await app.evaluate(() => globalThis.oyakataTestClipboard)
   check('Copy relative path copies it from the session’s folder', copiedRelative === join(named), `${linkLabel} → ${copiedRelative}`)
+  // Attach to chat: the file in this chat's message box, as if dropped on it.
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.locator('.menu-item', { hasText: 'Attach to chat' }).click()
+  const attachedName = named.split('/').pop()
+  check('Attach to chat puts the file in the message box', await chat.locator('.attachment-name', { hasText: attachedName }).waitFor({ timeout: 4000 }).then(() => true, () => false))
+  await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
   // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
   // folder), a web page (a web link still), and another computer's share (never looked at).
