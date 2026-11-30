@@ -5,11 +5,11 @@
 // Like the changes (changes.ts), only the folders of the app's own sessions are looked at, a
 // folder is never read through a link, and git runs from outside the folder.
 
-import { watch, type FSWatcher } from 'node:fs'
-import { readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { constants, watch, type FSWatcher } from 'node:fs'
+import { copyFile, cp, lstat, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import type { IpcMain, WebContents } from 'electron'
-import { insidePath, sortEntries, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { copyName, insidePath, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
 
 /** Most rows one folder shows; a bigger one says there are more. */
@@ -205,7 +205,78 @@ export async function writeTextFile(path: unknown, text: unknown, expected: unkn
   }
 }
 
+/** Files and folders dropped into one copy at a time, at most. */
+const COPY_IN_MAX = 200
+
+/** Whether there is a link anywhere in a folder (its copy would point who knows where). */
+async function holdsLink(dir: string): Promise<boolean> {
+  const found = await readdir(dir, { withFileTypes: true, recursive: true })
+  return found.some((d) => d.isSymbolicLink())
+}
+
+/**
+ * Copies files and folders dropped from the file manager into a folder of a session's folder
+ * (`sub` from its top, `''` for the top). Nothing there is written over: a name taken gets the
+ * name file managers give a copy (copyName). A link, or a folder with one in it, is not copied,
+ * nor a folder into itself. Null when the folder is not one of a session's.
+ */
+export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unknown): Promise<CopiedIn | null> {
+  if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub))) return null
+  if (!Array.isArray(sources) || !sources.length || sources.length > COPY_IN_MAX || !sources.every((s) => typeof s === 'string' && isAbsolute(s))) return null
+  let dest: string
+  try {
+    // The real folder must be inside the session's: a link on the way could point anywhere.
+    const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+    const inside = relative(root, real)
+    if (inside.startsWith('..') || isAbsolute(inside) || !(await stat(real)).isDirectory()) return null
+    dest = real
+  } catch {
+    return null
+  }
+  const taken = async (name: string) =>
+    lstat(join(dest, name)).then(
+      () => true,
+      () => false,
+    )
+  const result: CopiedIn = { copied: [], skipped: [] }
+  for (const source of sources as string[]) {
+    const name = basename(source)
+    try {
+      const found = await lstat(source)
+      if (found.isSymbolicLink()) {
+        result.skipped.push({ name, why: 'link' })
+        continue
+      }
+      if (found.isDirectory()) {
+        const from = relative(await realpath(source), dest)
+        if (!from.startsWith('..') && !isAbsolute(from)) {
+          result.skipped.push({ name, why: 'inside' })
+          continue
+        }
+        if (await holdsLink(source)) {
+          result.skipped.push({ name, why: 'link' })
+          continue
+        }
+      } else if (!found.isFile()) {
+        result.skipped.push({ name, why: 'failed' })
+        continue
+      }
+      let n = 0
+      while ((await taken(copyName(name, n))) && n < 10_000) n++
+      const target = join(dest, copyName(name, n))
+      // Never over anything: the copy fails rather than write over a file that came meanwhile.
+      if (found.isDirectory()) await cp(source, target, { recursive: true, errorOnExist: true, force: false })
+      else await copyFile(source, target, constants.COPYFILE_EXCL)
+      result.copied.push({ name: copyName(name, n), renamed: n > 0 })
+    } catch {
+      result.skipped.push({ name, why: 'failed' })
+    }
+  }
+  return result
+}
+
 export function registerFileIpc(ipcMain: IpcMain): void {
+  ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))

@@ -18,6 +18,7 @@ import {
   sessionEnv,
   setSessionView,
   toolSummary,
+  undelivered,
   unshownMessages,
   type ChatEntry,
   type ChatItem,
@@ -399,6 +400,30 @@ test('a sent message with an image matches the conversation, which marks the ima
 test('a sent message with files matches the conversation, which puts the paths first', () => {
   const items = read({ type: 'user', uuid: 'u10', message: { content: 'C:\\tmp\\shot.png\nWhat is wrong here?' } })
   assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', files: 1, before: [] }], items), [])
+})
+
+test('a short message sent with files matches the conversation too', () => {
+  const items = read({ type: 'user', uuid: 'u11', message: { content: 'C:\\tmp\\notes.md\nSee' } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'See', files: 1, before: [] }], items), [])
+})
+
+test('a message still not shown once the agent stops counts as not delivered, when it can be told', () => {
+  const items = read(
+    { type: 'user', uuid: 'u1', message: { content: 'go ahead' } },
+    { type: 'user', uuid: 'u2', message: { content: 'any answer?' } },
+    { type: 'user', uuid: 'u3', message: { content: 'first thing\nsecond thing' } },
+  )
+  const sent = (text: string, before: string[] = [], files = 0) => ({ id: 1, text, files, before })
+  // Another message came in after it; this one never did.
+  assert.equal(undelivered(sent('please', ['u1']), items), true)
+  // Shown only before it was sent: that was an earlier one.
+  assert.equal(undelivered(sent('go ahead', ['u1', 'u2', 'u3']), items), true)
+  // Recorded together with another that waited with it.
+  assert.equal(undelivered(sent('second thing', ['u1', 'u2']), items), false)
+  // A command may record nothing, and files sent alone cannot be told.
+  assert.equal(undelivered(sent('/config'), items), false)
+  assert.equal(undelivered(sent('!ls'), items), false)
+  assert.equal(undelivered(sent('', [], 1), items), false)
 })
 
 test('files dropped on a terminal: paths quoted when they have spaces, images on their own for Claude Code', () => {

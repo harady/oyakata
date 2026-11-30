@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { parseClaudeHookPayload, signInAfter, signInCommand, signInNews, signedInShown, type SignInNeeds } from './index.ts'
+
+test('a turn that failed on the sign-in is told apart from other failures', () => {
+  const hook = (body: object) => signInNews(parseClaudeHookPayload(null, body)!)
+  assert.equal(hook({ hook_event_name: 'StopFailure', error: 'authentication_failed' }), 'failed')
+  assert.equal(hook({ hook_event_name: 'StopFailure', error: 'rate_limit' }), null)
+  assert.equal(hook({ hook_event_name: 'StopFailure' }), null)
+  assert.equal(hook({ hook_event_name: 'Stop' }), 'worked')
+  assert.equal(hook({ hook_event_name: 'UserPromptSubmit' }), 'tried-again')
+  assert.equal(hook({ hook_event_name: 'PreToolUse' }), null)
+})
+
+test('one sign-in serves all of an agent’s sessions', () => {
+  let all: SignInNeeds = {}
+  const states = () => Object.fromEntries(Object.entries(all).map(([id, s]) => [id, s.state]))
+  const told = (id: string, news: Parameters<typeof signInAfter>[3], vendor: 'claude' | 'codex' = 'claude') => (all = signInAfter(all, id, vendor, news))
+  // Nothing to say: the same object, however often a session works.
+  const empty = all
+  assert.equal(told('a', 'worked'), empty)
+  told('a', 'failed')
+  told('b', 'failed')
+  told('c', 'failed', 'codex')
+  told('a', 'signing-in')
+  assert.deepEqual(states(), { a: 'signing-in', b: 'expired', c: 'expired' })
+  // Signed in: both of Claude's may go on, Codex's still waits for its own.
+  told('a', 'signed-in')
+  assert.deepEqual(states(), { a: 'signed-in', b: 'signed-in', c: 'expired' })
+  told('a', 'worked')
+  told('b', 'tried-again')
+  assert.deepEqual(states(), { c: 'expired' })
+  // Signed in elsewhere: seen when another session of the agent works.
+  told('d', 'worked', 'codex')
+  assert.deepEqual(states(), { c: 'signed-in' })
+  // Writing to one does not say the others are signed in.
+  told('c', 'failed', 'codex')
+  told('d', 'tried-again', 'codex')
+  assert.deepEqual(states(), { c: 'expired' })
+})
+
+test('each agent signs in with its own command, and says when it went through', () => {
+  assert.equal(signInCommand('claude', 'claude'), 'claude auth login')
+  assert.equal(signInCommand('codex', '"C:\\tools\\codex.cmd"'), '"C:\\tools\\codex.cmd" login')
+  assert.equal(signInCommand('shell', ''), null)
+  assert.equal(signedInShown(['  Login successful. Press Enter to continue…', 'Successfully logged in', 'Login interrupted']), 2)
+})

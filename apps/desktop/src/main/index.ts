@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
@@ -16,10 +16,13 @@ import {
   mobileSnapshot,
   type MobileSnapshot,
   type MobileAct,
+  type SessionMailAct,
+  type AppState,
   claudeHookSettings,
   acpAgentArgs,
   vendorById,
   isValidOptionValue,
+  cleanCodexTurnOverrides,
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
@@ -82,8 +85,8 @@ import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwat
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
-import { guardWebviews } from './browser'
-import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
+import { guardWebviews, picturePart } from './browser'
+import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -91,6 +94,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli } from './cli'
+import { mailSessionStopped, mailStatusChanged, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -122,7 +126,7 @@ import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
-import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
@@ -218,6 +222,20 @@ if (!isFirstInstance) app.quit()
 else startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+// A test run never shows the system's error box for an error nothing caught (it would be on the
+// screen of the person at the computer, and wait for them): it is written to the log, and to the
+// file a run of the checks names (OYAKATA_E2E_UNCAUGHT), which fails the check that caused it.
+if (hiddenWindow)
+  process.on('uncaughtException', (err) => {
+    console.error('Uncaught in a test run:', err)
+    const file = process.env.OYAKATA_E2E_UNCAUGHT
+    if (!file) return
+    try {
+      appendFileSync(file, `${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n\n`)
+    } catch {
+      // The log has it.
+    }
+  })
 /**
  * Closing the window leaves the app running, with its icon in the notification area (Windows)
  * or the menu bar (macOS): the sessions go on, and so do their notifications and keeping the
@@ -594,10 +612,11 @@ function chatsShownChanged(): void {
 const phoneChats = new Map<string, string[]>()
 
 /**
- * What a phone asked to be done in a session's terminal (see MobileAct), waiting for the page
- * of the window that does it to take it (phone:acts), each with what to call once it is done.
+ * What a phone asked to be done in a session's terminal (see MobileAct), and messages from other
+ * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
+ * take it (phone:acts), each with what to call once it is done.
  */
-const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct }[]>()
+const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct }[]>()
 const phoneDone = new Map<number, (ok: boolean) => void>()
 let phoneActs = 0
 /** How long a phone's act may take before it counts as not done. */
@@ -619,7 +638,7 @@ function windowForPhone(sessionId: string): AppWindow | null {
 }
 
 /** Does what a phone asked in a session's terminal, through a window's page; whether it was done. */
-function phoneAct(sessionId: string, act: MobileAct): Promise<boolean> {
+function phoneAct(sessionId: string, act: MobileAct | SessionMailAct): Promise<boolean> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
@@ -924,6 +943,11 @@ function registerIpc(): void {
     return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
+  // A picture of a part of a page of the app's browser, saved as a pasted image is: where, or null.
+  ipcMain.handle('browser:picture-part', async (_e, webContentsId: unknown, rect: unknown) => {
+    const png = await picturePart(webContentsId, rect)
+    return png ? saveAttachment(app.getPath('userData'), new Uint8Array(png), 'image/png') : null
+  })
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
@@ -948,6 +972,9 @@ function registerIpc(): void {
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
+  // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
+  ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
+  ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
     const page = pullRequestPage(root, branch)
     if (!page) return false
@@ -1353,6 +1380,7 @@ function registerIpc(): void {
           const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
           if (read.seen) {
             endedAgents.add(req.sessionId)
+            mailSessionStopped(req.sessionId)
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
@@ -1366,6 +1394,7 @@ function registerIpc(): void {
         mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
+        mailStatusChanged(req.sessionId, status.status)
       })
       p.onExit(({ exitCode, error: printed }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
@@ -1379,6 +1408,7 @@ function registerIpc(): void {
         terminalSizes.delete(req.sessionId)
         statusSources.delete(req.sessionId)
         statuses.delete(req.sessionId)
+        mailSessionStopped(req.sessionId)
         agentsWorkingChanged()
         endedAgents.delete(req.sessionId)
         markTails.delete(req.sessionId)
@@ -1427,6 +1457,7 @@ function registerIpc(): void {
     const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
+  ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
@@ -2225,8 +2256,16 @@ app.whenReady().then(async () => {
         },
         (id) => endedAgents.has(id),
         (id) => sessionFolders.get(id),
+        sessionsCommand,
       ),
   }
+  startSessionMail({
+    state: () => (appState() as AppState | null) ?? null,
+    // A terminal whose status is not told yet counts as idle: the window looks at its screen before typing.
+    status: (id) => (ptys.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+    agentEnded: (id) => endedAgents.has(id),
+    type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+  })
   setHostHookHandlers(hookHandlers)
   grokHook = hookHandlers.event
   removeOldGrokHooks()

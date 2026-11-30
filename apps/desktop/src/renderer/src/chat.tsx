@@ -8,7 +8,6 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
-  askAnswered,
   pathPieces,
   fileLinkTarget,
   isDrivePath,
@@ -36,6 +35,7 @@ import {
   reduceChat,
   shedToolDetail,
   steeredIn,
+  undelivered,
   unshownMessages,
   vendorById,
   type ApprovalRequest,
@@ -59,7 +59,7 @@ import { t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
-import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 
@@ -1384,8 +1384,10 @@ function QuoteOffer(props: { listRef: RefObject<HTMLDivElement | null>; chatRef:
 }
 
 const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
-/** How long a sent message may stay unshown once the agent is no longer busy. */
-const SENT_SETTLE_MS = 5000
+/** How long a sent message may stay unshown, the agent no longer busy, before it counts as not delivered. */
+const SENT_SETTLE_MS = 8000
+/** Each session's messages not shown yet, kept while its chat is not on the page. */
+const sentCards = new Map<string, SentMessage[]>()
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
@@ -1425,8 +1427,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const label = vendorById(session.vendor).label
 
   // Messages sent from the box that the conversation does not show yet.
-  const [sent, setSent] = useState<SentMessage[]>([])
-  const nextSent = useRef(1)
+  const [sent, setSent] = useState<SentMessage[]>(() => {
+    const first = waitingFirstMessage(session.id)
+    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : (sentCards.get(session.id) ?? [])
+  })
+  useEffect(() => {
+    if (sent.length) sentCards.set(session.id, sent)
+    else sentCards.delete(session.id)
+  }, [session.id, sent])
+  const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
   const followLatest = () => {
     stick.current = true
     reading.current = []
@@ -1450,24 +1459,37 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
   const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
-  // A message the agent will not take in (it was cleared, or the agent stopped) is not held
-  // forever: once the agent is no longer busy for a few seconds, the waiting cards go. Not while
-  // the first message still waits for the agent to start.
+  // Once the agent has not been busy for a few seconds, a message still not in the conversation
+  // is not waiting any more. One that seems not to have arrived stays, said so, to be put back in
+  // the box; the others (a command that records nothing) go. Not while the first message still
+  // waits for the agent to start.
   const busy = status === 'working' || status === 'needs-approval'
+  // Counted from when it was sent or the agent stopped, not from the conversation's latest line:
+  // lines that go on coming (background work) would keep it waiting.
+  const latestItems = useRef(items)
+  latestItems.current = items
+  const waitingCount = sent.filter((m) => !m.lost).length
   useEffect(() => {
-    if (busy || firstWaiting || !sent.length) return
-    const timer = setTimeout(() => setSent([]), SENT_SETTLE_MS)
+    if (busy || firstWaiting || !loaded || !waitingCount) return
+    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, sent.length])
-  useEffect(() => {
-    const first = waitingFirstMessage(session.id)
-    setSent(first ? [{ id: nextSent.current++, text: first.text, files: first.files, before: [] }] : [])
-  }, [session.id])
+  }, [busy, firstWaiting, loaded, waitingCount])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
   const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
+  // A file attached from a file's menu (the file tree, a path a terminal printed).
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const { sessionId, paths } = (e as CustomEvent<{ sessionId: string; paths: string[] }>).detail
+      if (sessionId !== session.id) return
+      addPaths(paths)
+      document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
+    }
+    window.addEventListener(ATTACH_EVENT, onAttach)
+    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+  })
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
     else draftAttachments.delete(session.id)
@@ -1622,6 +1644,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         status={status}
         sent={waiting}
         onSent={onSent}
+        onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}
@@ -1660,6 +1683,19 @@ function draftText(sessionId: string): string {
   return typeof text === 'string' ? text : ''
 }
 
+/** A message put in a session's chat draft from elsewhere: its box shows it (see addToChatDraft). */
+const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
+
+/**
+ * Adds a message to the end of a session's chat draft, without sending it (a person reads it over
+ * and sends it): its box shows it at once, or when it is next shown.
+ */
+export function addToChatDraft(sessionId: string, text: string): void {
+  const now = draftText(sessionId)
+  saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
+  window.dispatchEvent(new CustomEvent(CHAT_DRAFT_EVENT, { detail: sessionId }))
+}
+
 function saveDraftText(sessionId: string, text: string): void {
   try {
     const drafts = readDrafts()
@@ -1677,6 +1713,8 @@ function Composer(props: {
   status: SessionStatus
   sent: readonly SentMessage[]
   onSent: (text: string, files: number) => void
+  /** Takes a message off the list of those not shown yet. */
+  onDropSent: (id: number) => void
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
@@ -1704,6 +1742,23 @@ function Composer(props: {
   const approval = approvals.useApproval(session.id)
   approvals.useChatShown(session.id)
   const picker = usePicker(session, text, setText, ref)
+  // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
+  useEffect(() => {
+    const put = (e: Event) => {
+      if ((e as CustomEvent).detail !== session.id) return
+      const value = draftText(session.id)
+      setTextState(value)
+      requestAnimationFrame(() => {
+        const box = ref.current
+        if (!box || box.value !== value) return
+        box.focus()
+        box.setSelectionRange(value.length, value.length)
+        box.scrollTop = box.scrollHeight
+      })
+    }
+    window.addEventListener(CHAT_DRAFT_EVENT, put)
+    return () => window.removeEventListener(CHAT_DRAFT_EVENT, put)
+  }, [session.id])
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
     props.addQuote.current = (quote: string) => {
@@ -1722,7 +1777,7 @@ function Composer(props: {
 
   // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
   // whatever is sent, so nothing is sent until it is answered there.
-  const choosing = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
+  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
@@ -1736,14 +1791,15 @@ function Composer(props: {
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading) return
     setSendQueued(false)
-    send(true)
+    send()
   })
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
    * seems to be waiting in the terminal, for when the screen was misread.
    */
   const send = (anyway = false): boolean => {
-    if (!hasMessage || (choosing && !anyway)) return false
+    // Looked at again now: a screen may have opened since the last look.
+    if (!hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -1798,7 +1854,7 @@ function Composer(props: {
     if (chord && e.shiftKey) {
       // Ctrl+Shift+Enter: the queued messages go now, whatever the box holds.
       e.preventDefault()
-      if (working && props.sent.length) steer()
+      if (working && props.sent.some((m) => !m.lost)) steer()
       return
     }
     if (e.shiftKey) return
@@ -1806,6 +1862,14 @@ function Composer(props: {
     // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
     if (send() && chord && working) steer()
   }
+
+  // A message that did not arrive goes back into the box, after anything typed since.
+  const putBack = (m: SentMessage) => {
+    setText(text.trim() ? `${text}\n${m.text}` : m.text)
+    props.onDropSent(m.id)
+    ref.current?.focus()
+  }
+  const firstQueued = props.sent.find((m) => !m.lost)
 
   return (
     <div className="composer">
@@ -1869,11 +1933,21 @@ function Composer(props: {
       {props.todos && props.todos.some((t) => t.status !== 'completed') && <TaskPanel todos={props.todos} />}
       {props.sent.length > 0 && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          {props.sent.map((m, i) => (
-            <li key={m.id} className="chat-sent-card">
-              <span className="chat-sent-state">{status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
+          {props.sent.map((m) => (
+            <li key={m.id} className={`chat-sent-card${m.lost ? ' lost' : ''}`}>
+              <span className="chat-sent-state">{m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
-              {i === 0 && working && (
+              {m.lost && (
+                <>
+                  <button type="button" className="mini" title={t('The conversation does not show this message. Puts it back in the box to send again.')} onClick={() => putBack(m)}>
+                    {t('Put back in the box')}
+                  </button>
+                  <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => props.onDropSent(m.id)}>
+                    ×
+                  </button>
+                </>
+              )}
+              {m === firstQueued && working && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
@@ -1944,9 +2018,10 @@ const SELECTOR_LOOK_MS = 600
 
 /**
  * Whether the agent is waiting on a selector of its own in the terminal, read off the
- * screen while `watching` (the agent runs, and no approval card is answering it).
+ * screen while `watching` (the agent runs, and no approval card is answering it), and a
+ * function that looks right now.
  */
-function useTerminalSelector(sessionId: string, watching: boolean): boolean {
+function useTerminalSelector(sessionId: string, watching: boolean): [boolean, () => boolean] {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!watching) {
@@ -1958,7 +2033,13 @@ function useTerminalSelector(sessionId: string, watching: boolean): boolean {
     const timer = setInterval(look, SELECTOR_LOOK_MS)
     return () => clearInterval(timer)
   }, [sessionId, watching])
-  return open
+  const lookNow = () => {
+    if (!watching) return false
+    const now = selectorOpen(chatTerminal().screenLines(sessionId))
+    setOpen(now)
+    return now
+  }
+  return [open, lookNow]
 }
 
 const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
@@ -1997,6 +2078,9 @@ function TaskPanel(props: { todos: readonly ChatTodo[] }) {
  * the terminal's selector. The selector stays in the terminal; whichever is answered first
  * counts, and the card goes once the agent moves on.
  */
+/** How long a picked answer shows as chosen before the card goes on: long enough to see, short enough to read as one motion. */
+const PICK_SHOWN_MS = 200
+
 function QuestionCard(props: {
   sessionId: string
   questions: readonly AskQuestion[]
@@ -2019,11 +2103,11 @@ function QuestionCard(props: {
     )
   const setOther = (qi: number, other: string) => setSelections((now) => now.map((sel, i) => (i === qi ? { ...sel, other } : sel)))
   const followLatest = useContext(FollowLatest)
-  const submit = () => {
+  const submit = (chosen: AskSelection[] = selections) => {
     followLatest()
     if (props.streamApproval) {
       setSent(true)
-      void approvals.answer(props.streamApproval, { behavior: 'answer', selections }).then((ok) => {
+      void approvals.answer(props.streamApproval, { behavior: 'answer', selections: chosen }).then((ok) => {
         if (!ok) {
           setSent(false)
           setFailed(true)
@@ -2031,43 +2115,106 @@ function QuestionCard(props: {
       })
       return
     }
-    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
+    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, chosen))) setSent(true)
     else setFailed(true)
   }
+  // One question at a time, with the way to the others at its top.
+  const [index, setIndex] = useState(0)
+  const answeredAt = (sel: readonly AskSelection[], i: number) => (sel[i]?.indices.length ?? 0) > 0 || Boolean(sel[i]?.other?.trim())
+  /** On from this question: the next one, or the first left unanswered, or the answers sent. */
+  const goOn = (sel: AskSelection[]) => {
+    if (index < questions.length - 1) return setIndex(index + 1)
+    const open = questions.findIndex((_, i) => !answeredAt(sel, i))
+    if (open === -1) submit(sel)
+    else setIndex(open)
+  }
+  // An answer to pick, not marks to make: picking it shows it chosen, then goes on, with no button
+  // to press after. Picked again meanwhile, it is taken back.
+  const goingOn = useRef<{ timer: ReturnType<typeof setTimeout>; qi: number; oi: number } | null>(null)
+  const stopGoingOn = () => {
+    if (goingOn.current) clearTimeout(goingOn.current.timer)
+    goingOn.current = null
+  }
+  useEffect(() => stopGoingOn, [])
+  const pick = (qi: number, oi: number) => {
+    if (questions[qi]?.multiSelect) return choose(qi, oi)
+    const takenBack = goingOn.current?.qi === qi && goingOn.current.oi === oi
+    stopGoingOn()
+    const next = selections.map((s, i) => (i === qi ? { ...s, indices: takenBack ? [] : [oi] } : s))
+    setSelections(next)
+    if (takenBack) return
+    const timer = setTimeout(() => {
+      goingOn.current = null
+      goOn(next)
+    }, PICK_SHOWN_MS)
+    goingOn.current = { timer, qi, oi }
+  }
+  // The question set aside, as Esc does in the terminal.
+  const dismiss = () => {
+    stopGoingOn()
+    followLatest()
+    setSent(true)
+    if (props.streamApproval) void approvals.answer(props.streamApproval, { behavior: 'deny' }).then((ok) => !ok && setSent(false))
+    else chatTerminal().sendEscape(props.sessionId)
+  }
+  const q = questions[index]!
+  const qi = index
+  const last = index === questions.length - 1
+  // Marks to make, or words typed: a button goes on (on the last question, sends).
+  const needsButton = q.multiSelect || Boolean(selections[qi]?.other?.trim())
   return (
-    <div className="approval question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
-      {questions.map((q, qi) => (
-        <fieldset key={qi} className="question">
-          <legend>
-            {q.header && <span className="question-header">{q.header}</span>}
-            <span className="question-text">{q.question}</span>
-            {q.multiSelect && <span className="question-hint">{t('Choose any')}</span>}
-          </legend>
-          <div className="question-options">
-            {q.options.map((o, oi) => {
-              const on = selections[qi]?.indices.includes(oi) ?? false
-              return (
-                <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => choose(qi, oi)}>
-                  <span className="question-option-label">{o.label}</span>
-                  {o.description && <span className="question-option-detail">{o.description}</span>}
-                </button>
-              )
-            })}
-          </div>
-          <input
-            className="question-other"
-            placeholder={t('Something else…')}
-            value={selections[qi]?.other ?? ''}
-            disabled={sent}
-            onChange={(e) => setOther(qi, e.target.value)}
-          />
-        </fieldset>
-      ))}
+    <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
+      <div className="question-head">
+        <span className="question-text">{q.question}</span>
+        {questions.length > 1 && (
+          <span className="question-steps">
+            <button className="question-step" aria-label={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
+              ‹
+            </button>
+            {t('{n} of {all}', { n: index + 1, all: questions.length })}
+            <button className="question-step" aria-label={t('Next question')} disabled={last} onClick={() => setIndex(index + 1)}>
+              ›
+            </button>
+          </span>
+        )}
+        <button className="question-dismiss" aria-label={t('Dismiss')} title={t('Dismiss')} disabled={sent} onClick={dismiss}>
+          ×
+        </button>
+      </div>
+      {q.multiSelect && <div className="question-hint">{t('Choose any')}</div>}
+      <div className="question-options">
+        {q.options.map((o, oi) => {
+          const on = selections[qi]?.indices.includes(oi) ?? false
+          return (
+            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => pick(qi, oi)}>
+              <span className="question-badge" aria-hidden>
+                {on ? '✓' : oi + 1}
+              </span>
+              <span className="question-option-words">
+                <span className="question-option-label">{o.label}</span>
+                {o.description && <span className="question-option-detail">{o.description}</span>}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <input
+        className="question-other"
+        placeholder={t('Something else…')}
+        value={selections[qi]?.other ?? ''}
+        disabled={sent}
+        onChange={(e) => setOther(qi, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && answeredAt(selections, qi)) goOn(selections)
+        }}
+      />
       {failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
       <div className="approval-actions">
-        <button className="primary" disabled={sent || !askAnswered(questions, selections)} onClick={submit}>
-          {sent ? t('Sent') : t('Submit')}
-        </button>
+        {(needsButton || sent) && (
+          <button className="primary" disabled={sent || !answeredAt(selections, qi)} onClick={() => goOn(selections)}>
+            {sent ? t('Sent') : last ? t('Submit') : t('Next')}
+          </button>
+        )}
         {props.onShowTerminal && (
           <button className="link approval-terminal" onClick={props.onShowTerminal}>
             {t('Show terminal')}

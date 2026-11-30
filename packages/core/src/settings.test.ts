@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   chatTextSize,
   createInitialState,
+  agentShown,
+  setAgentShown,
   defaultVendor,
   newSessionDefaults,
   parseState,
@@ -196,6 +198,17 @@ test('a terminal keeps 5,000 lines to scroll back to unless more are chosen', ()
   // Only the choices offered are kept.
   assert.equal(terminalScrollback(updateSettings(createInitialState(), { terminalScrollback: 12345 }).settings), 5000)
   assert.equal(parseSettings({ terminalScrollback: 999999 }).terminalScrollback, undefined)
+})
+
+test('an agent can be left out of the new session list, a shell never, and only those left out are kept', () => {
+  const state = createInitialState()
+  assert.equal(agentShown(state.settings, 'codex'), true)
+  const off = setAgentShown(state, 'codex', false)
+  assert.equal(agentShown(parseSettings(JSON.parse(JSON.stringify(off.settings))), 'codex'), false)
+  assert.equal(agentShown(off.settings, 'claude'), true)
+  assert.equal(setAgentShown(state, 'shell', false), state)
+  assert.equal(parseSettings({ hiddenAgents: ['shell', 'nope', 'codex', 'codex'] }).hiddenAgents?.join(), 'codex')
+  assert.equal('hiddenAgents' in (setAgentShown(off, 'codex', true).settings ?? {}), false)
 })
 
 test('the terminals’ font, line spacing and cursor: kept only when not the default, and nothing unsafe taken', () => {

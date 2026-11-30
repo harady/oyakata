@@ -60,6 +60,7 @@ export function parseClaudeHookPayload(
   const event: AgentHookEvent & { vendorSessionId?: string } = { name }
   if (typeof b.notification_type === 'string') event.notificationType = b.notification_type
   if (typeof b.reason === 'string') event.reason = b.reason
+  if (typeof b.error === 'string' && /^[a-z_]{1,60}$/.test(b.error)) event.error = b.error
   if (typeof b.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(b.permission_mode)) event.permissionMode = b.permission_mode
   // A subagent's start and stop name it; its record is beside the conversation's.
   if (typeof b.agent_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(b.agent_id)) event.agentId = b.agent_id
