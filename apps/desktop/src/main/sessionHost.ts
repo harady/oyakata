@@ -1,10 +1,9 @@
 // What the sessions run, run by the session host (src/host/index.ts) when it can be started:
 // their terminals for now, else in this process as before.
 //
-// The host runs on the Node runtime the app ships for it, from a copy of its files outside the
-// app's installation folder (see hostFiles.ts), so an update can be installed while it runs on;
-// without that runtime (a development build without it, a system it is not made for), on
-// Electron's own runtime as plain Node, from the app's files. It is started on a pipe of a random
+// The host runs on the app's own Electron, run as Node, from a copy of its files outside the app's
+// installation folder (see hostFiles.ts), so an update can be installed while it runs on; when
+// the copy cannot be made, from the app's own files. It is started on a pipe of a random
 // name with a token of its own, and connected to once it says it listens. Each terminal is handed
 // out as a `Terminal`, which works the same either way. If the host goes away, every terminal
 // it ran is reported ended (its session shows so, as when its process ends), and the next
@@ -447,7 +446,7 @@ function inProcess(spawn: HostSpawn): Terminal {
 
 let dataDir = ''
 let hostScript = ''
-/** The runtime the app ships for the host, where the host's copies go, and the terminal library's folder. */
+/** The Electron the host's copy is made of, where the host's copies go, and the terminal library's folder. */
 let runtime: HostRuntime | null = null
 let hostHome = ''
 let ptyDir = ''
@@ -468,13 +467,13 @@ let hostUnavailable = false
 let hostOfOtherCode = false
 let ownFingerprint: string | null = null
 function fingerprint(): string {
-  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion(), runtimeLabel(runtime ? { node: runtime.node } : process.versions))
+  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion(), runtimeLabel(process.versions))
   return ownFingerprint
 }
 
 /**
- * Where the host's script is and where it writes what it is (the app's data folder); the runtime
- * the app ships for it (or null), the folder its copies go in (`home`), and the terminal library's
+ * Where the host's script is and where it writes what it is (the app's data folder); the Electron
+ * its copy is made of (or null, to run it from the app's own files), the folder its copies go in (`home`), and the terminal library's
  * folder. With `OYAKATA_SESSION_HOST=0`, every terminal runs in this process.
  */
 export function initSessionHost(options: { dataDir: string; script: string; runtime: HostRuntime | null; home: string; ptyDir: string; linkRuntime: boolean }): void {
@@ -487,27 +486,26 @@ export function initSessionHost(options: { dataDir: string; script: string; runt
   if (process.env.OYAKATA_SESSION_HOST === '0') hostUnavailable = true
 }
 
-/** How the host is started: on what, from where, and whether apart from the app's files. */
+/** How the host is started: on what, and from where. */
 interface HostLaunch {
   exe: string
   script: string
   cwd?: string
-  asNode: boolean
 }
 let launching: Promise<HostLaunch> | null = null
 
-/** The host's copy, made once; or, without the runtime or when the copy cannot be made, the app's own files. */
+/** The host's copy, made once; or, when the copy cannot be made, the app's own files. */
 function hostLaunch(): Promise<HostLaunch> {
   launching ??= (async () => {
     if (runtime && fingerprint()) {
       try {
         const files = await copyHostFiles({ home: hostHome, runtime, script: hostScript, ptyDir, fingerprint: fingerprint(), linkRuntime })
-        return { exe: files.exe, script: files.script, cwd: files.dir, asNode: false }
+        return { exe: files.exe, script: files.script, cwd: files.dir }
       } catch (err) {
         console.warn('The session host runs from the app\'s own files: its copy could not be made:', err)
       }
     }
-    return { exe: process.execPath, script: hostScript, asNode: true }
+    return { exe: process.execPath, script: hostScript }
   })()
   return launching
 }
@@ -645,8 +643,7 @@ async function startHost(): Promise<HostConnection | null> {
     // src/host/index.ts), and the app stops it when it quits.
     // In its own folder, so it holds none of the app's open (not even as its working folder).
     const env: NodeJS.ProcessEnv = { ...process.env, [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe }
-    if (how.asNode) env.ELECTRON_RUN_AS_NODE = '1'
-    else delete env.ELECTRON_RUN_AS_NODE
+    env.ELECTRON_RUN_AS_NODE = '1'
     const child = spawnProcess(how.exe, [how.script, dataDir], {
       env,
       ...(how.cwd ? { cwd: how.cwd } : {}),

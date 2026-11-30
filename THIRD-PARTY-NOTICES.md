@@ -57,6 +57,3 @@ The QR code that pairs a phone (Settings → Phone) is made with [QR Code Genera
 
 "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
 
-## The session host's runtime
-
-On Windows the installer ships [Node.js](https://nodejs.org/) 24.22.3 (the official `node.exe`, unchanged and still signed by its makers, only renamed `oyakata-host.exe`), which runs the app's session host (see `apps/desktop/scripts/host-runtime.cjs`). Node.js is MIT licensed and includes software under other licenses; its license file ships beside it as `resources/host-runtime/LICENSE.node.txt`, and is copied with it wherever the app copies the runtime to run it.
