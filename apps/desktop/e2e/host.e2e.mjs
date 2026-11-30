@@ -246,12 +246,15 @@ try {
     process.platform === 'win32'
       ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${crashHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
       : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(crashHost)], { encoding: 'utf8' }).stdout.trim())
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(crashMain), '/F'], { stdio: 'ignore' })
-  else process.kill(crashMain, 'SIGKILL')
+  // Not found, it is not killed: elsewhere than Windows, 0 would kill this check's own group.
+  if (crashMain > 1) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(crashMain), '/F'], { stdio: 'ignore' })
+    else process.kill(crashMain, 'SIGKILL')
+  }
   check(
     'when the app’s main process is killed outright, its host and the agent in it go too, with what it started',
     // Ending a whole tree of processes takes a while on a busy computer.
-    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
+    crashMain > 1 && crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
     `main ${crashMain} host ${crashHost} (${alive(crashHost)}) agent and its child ${crashAgent} (${crashAgent?.map(alive)})`,
   )
 } finally {
