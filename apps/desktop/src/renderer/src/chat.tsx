@@ -1464,11 +1464,16 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // the box; the others (a command that records nothing) go. Not while the first message still
   // waits for the agent to start.
   const busy = status === 'working' || status === 'needs-approval'
+  // Counted from when it was sent or the agent stopped, not from the conversation's latest line:
+  // lines that go on coming (background work) would keep it waiting.
+  const latestItems = useRef(items)
+  latestItems.current = items
+  const waitingCount = sent.filter((m) => !m.lost).length
   useEffect(() => {
-    if (busy || firstWaiting || !loaded || sent.every((m) => m.lost)) return
-    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, items) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
+    if (busy || firstWaiting || !loaded || !waitingCount) return
+    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, sent, items])
+  }, [busy, firstWaiting, loaded, waitingCount])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
