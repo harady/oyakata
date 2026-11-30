@@ -305,6 +305,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Scheduled: {name}': '予定：{name}',
   'Started in {folder}': '{folder} で始めました',
   'Started by {name}': '「{name}」が始めたセッション',
+  'Note: {note}': 'メモ：{note}',
   'Next start: {mode}': '次の起動は {mode}',
   'It is never started looser than the mode chosen for it': '選んだ権限より緩い権限では起動しません',
   'Show changes': '変更を見る',

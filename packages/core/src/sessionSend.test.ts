@@ -1,8 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  applyCliRequest,
   atRest,
   CLI_HELP,
+  cleanNote,
+  parseState,
   findSession,
   lastAnswerOf,
   latestTurnsOf,
@@ -249,6 +252,40 @@ test('session watch names a session to be told about once, with limits', () => {
   assert.match(sessionWatchRefusal(lead, lane, 'working', false, new Map([['a', 5], ['b', 5], ['c', 5], ['d', 5]]))!, /20 sessions are watched already/)
   assert.equal(sessionReportText({ title: 'Lane', vendor: 'codex' }, 'finished', 'ok', 'watched'), '[Oyakata: the session "Lane" (Codex) you watch finished its turn. Its answer:]\n\nok')
   assert.equal(sessionWatchStoppedText({ title: 'Lane', vendor: 'codex' }), '[Oyakata: the session "Lane" (Codex) you watch stopped before it finished a turn.]')
+})
+
+test('session note says what a session is doing now, kept with it and shown in the list', () => {
+  assert.deepEqual(parseCliArgs(['session', 'note', 'Reproduced', 'the', 'bug']), { kind: 'session-note', note: 'Reproduced the bug' })
+  assert.deepEqual(parseCliArgs(['session', 'note', 'Fixed\nnext: tests']), { kind: 'session-note', note: 'Fixed\nnext: tests' })
+  assert.deepEqual(parseCliArgs(['session', 'note', '--', '--verbose run']), { kind: 'session-note', note: '--verbose run' })
+  assert.deepEqual(parseCliArgs(['session', 'note', '--clear']), { kind: 'session-note', note: '' })
+  for (const [args, says] of [
+    [['session', 'note'], /give the note/],
+    [['session', 'note', '   '], /give the note/],
+    [['session', 'note', 'a', '--clear'], /--clear alone/],
+    [['session', 'note', '--all', 'x'], /unknown option/],
+  ] as const) {
+    const read = parseCliArgs([...args])
+    assert.ok('ok' in read && !read.ok, JSON.stringify(read))
+    assert.match((read as { message: string }).message, says)
+  }
+  assert.match(CLI_HELP, /session note <text> {7}Say what this session is doing now/)
+  // A few lines, each folded, at most 300 characters.
+  assert.equal(cleanNote('  one \t two \n\n three\r\nfour\nfive '), 'one two\nthree\nfour')
+  assert.equal(cleanNote('x\u0007y'), 'x y')
+  assert.equal([...cleanNote('あ'.repeat(400))].length, 300)
+  // Set, replaced and taken away; kept through a save, and shown under the session in the list.
+  const s = state([session('s_a', 'A'), session('s_b', 'B')])
+  const noted = applyCliRequest(s, 's_a', { kind: 'session-note', note: 'Fixing the loader\nthen the docs' }, 1)
+  assert.equal(noted.reply.message, 'Noted on "A": Fixing the loader\nthen the docs')
+  assert.equal(noted.state.sessions[0]!.note, 'Fixing the loader\nthen the docs')
+  assert.equal(noted.state.sessions[1]!.note, undefined)
+  const reread = parseState(JSON.parse(JSON.stringify({ ...noted.state, workbenches: [{ id: 'w', name: 'W', layout: { kind: 'pane', id: 'p', sessionId: null } }] })))
+  assert.equal(reread?.sessions[0]!.note, 'Fixing the loader\nthen the docs')
+  assert.ok(sessionListText(noted.state, 's_b', () => 'working').includes('\n  "A"  Claude  Working  s_a  s_a\n      Fixing the loader\n      then the docs\n* "B"'))
+  const cleared = applyCliRequest(noted.state, 's_a', { kind: 'session-note', note: '' }, 2)
+  assert.equal(cleared.reply.message, 'Took the note away from "A"')
+  assert.ok(!('note' in cleared.state.sessions[0]!))
 })
 
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {

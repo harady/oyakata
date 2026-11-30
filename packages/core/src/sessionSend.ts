@@ -317,7 +317,9 @@ export function sessionListText(state: AppState, callerId: string, statusOf: (se
   const lines = sessions.map((s) => {
     const status = statusOf(s.id) ?? 'not-started'
     const notes = [s.id === callerId ? 'this session' : '', s.vendor === 'shell' ? 'a shell: cannot be sent to' : ''].filter(Boolean)
-    return `${s.id === callerId ? '*' : ' '} ${JSON.stringify(s.title)}  ${vendorById(s.vendor).label}  ${STATUS_LABEL[status]}  ${folder(s.cwd)}  ${s.id}${notes.length ? `  (${notes.join('; ')})` : ''}`
+    const line = `${s.id === callerId ? '*' : ' '} ${JSON.stringify(s.title)}  ${vendorById(s.vendor).label}  ${STATUS_LABEL[status]}  ${folder(s.cwd)}  ${s.id}${notes.length ? `  (${notes.join('; ')})` : ''}`
+    // What it is doing now, as it said (oyakata session note), under it.
+    return s.note ? [line, ...s.note.split('\n').map((l) => `      ${l}`)].join('\n') : line
   })
   return [`${sessions.length} session${sessions.length === 1 ? '' : 's'} (send to one with: oyakata session send --to "<name>" --message "...")`, ...lines].join('\n')
 }

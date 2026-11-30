@@ -2153,7 +2153,7 @@ function Sidebar(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
                               }}
-                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -2166,6 +2166,13 @@ function Sidebar(props: {
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
                               {props.pullRequestOf(s) && <ChecksMark pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                              {/* What its agent says it is doing now (oyakata session note): a mark, the words in the row's tooltip. */}
+                              {s.note && (
+                                <svg className="s-note" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Note: {note}', { note: s.note })}>
+                                  <title>{t('Note: {note}', { note: s.note })}</title>
+                                  <path d="M3 2h10a1 1 0 0 1 1 1v6.6L9.6 14H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm6 11.2L13.2 9H9v4.2ZM4.5 5h7v1.2h-7V5Zm0 2.6h4.5v1.2H4.5V7.6Z" fill="currentColor" fillRule="evenodd" />
+                                </svg>
+                              )}
                               {s.pinned && (
                                 <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
                                   <title>{t('Pinned')}</title>

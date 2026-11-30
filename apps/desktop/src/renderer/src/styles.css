@@ -987,6 +987,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }
 /* Pinned sessions stay at the top of their group; the pin says why. */
 .s-pin { flex-shrink: 0; color: var(--muted); }
+.s-note { flex-shrink: 0; color: var(--muted); }
 /* The pull request of a session's branch: its number, in the color of its state. */
 .s-pr { flex-shrink: 0; display: inline-flex; align-items: center; gap: 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .s-pr.pr-open { color: var(--done); }
