@@ -40,6 +40,7 @@ import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { KeepAwakeSetting } from './keepAwake'
+import { PhoneGroup } from './mobileSettings'
 import * as terminals from './terminalPool'
 
 type Update = (fn: (s: AppState) => AppState) => void
@@ -48,6 +49,7 @@ const GROUPS = [
   { id: 'general', label: () => t('General') },
   { id: 'new-sessions', label: () => t('New sessions') },
   { id: 'agents', label: () => t('Agents') },
+  { id: 'phone', label: () => t('Phone') },
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
@@ -95,6 +97,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
             {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
             {group === 'new-sessions' && <NewSessionsGroup settings={settings} update={props.update} />}
             {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
+            {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
           </div>
         </div>
       </section>
@@ -399,7 +402,7 @@ function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefine
   const { vendor } = props
   // Kept here as typed, so a half-typed model name is not thrown away; what is saved is cleaned.
   const [draft, setDraft] = useState<LaunchOptions>(() => newSessionDefaults(props.settings, vendor))
-  const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor))
+  const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor), undefined, true)
   return (
     <fieldset className="defaults-row">
       <legend>{vendorById(vendor).label}</legend>
@@ -540,7 +543,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const { vendor } = props
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
-  const { check, recheck } = useAgentCheck(vendor, command)
+  const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row">

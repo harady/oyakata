@@ -1,7 +1,42 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+
+/** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
+export interface MobileStatus {
+  open: boolean
+  port: number
+  error?: string
+}
+
+/** What Tailscale has on this computer, for reaching the phone's page (see mobile.ts in main). */
+export interface TailscaleState {
+  installed: boolean
+  running?: boolean
+  /** This computer's name in the tailnet (`name.tailnet.ts.net`). */
+  host?: string
+  /** The person this computer belongs to, as Tailscale names them. */
+  ownerLogin?: string
+  /** Whether the tailnet gives HTTPS certificates (turned on once, in Tailscale's admin console). */
+  httpsReady?: boolean
+  /** The page's address, while Tailscale serves it. */
+  url?: string
+}
+
+/** A pairing code, for the QR code a phone reads (once, before it expires). */
+export interface MobilePairing {
+  code: string
+  expiresAt: number
+}
+
+/** A phone paired with this computer. */
+export interface MobileDevice {
+  id: string
+  name: string
+  createdAt: number
+  lastSeenAt?: number
+}
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -166,6 +201,23 @@ export interface OyakataApi {
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
+  /** Opens or closes the phone's page (see MobileStatus). */
+  mobileOpen(open: boolean): Promise<MobileStatus>
+  /** What a phone asked this window to do in sessions' terminals (taken once), and each done. */
+  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct }[]>
+  phoneActDone(n: number, ok: boolean): void
+  /** Called when a phone has asked this window for something (see phoneActs). */
+  onPhoneActsWaiting(listener: () => void): () => void
+  mobileStatus(): Promise<MobileStatus>
+  tailscaleState(): Promise<TailscaleState>
+  /** Serves the phone's page through Tailscale (in the tailnet only), or stops. */
+  tailscaleServe(on: boolean): Promise<{ ok: boolean; error?: string }>
+  /** A new pairing code; null while the page is closed. */
+  mobilePair(): Promise<MobilePairing | null>
+  mobileDevices(): Promise<MobileDevice[]>
+  removeMobileDevice(id: string): Promise<void>
+  /** Called when a phone is paired or removed. */
+  onMobileDevices(listener: () => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
   showSessionInWindow(workbenchId: string, sessionId: string): void
@@ -237,9 +289,10 @@ export interface OyakataApi {
   composerFiles(cwd: string): Promise<string[]>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
-   * settings are read again each time. `cwd` adds that folder's own settings.
+   * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
+   * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
-  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string): Promise<AgentCheck>
+  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /**
