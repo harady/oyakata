@@ -1,0 +1,42 @@
+// What the chat view does to a session's terminal, wherever the terminal is drawn: in this window
+// (the app's own page, through terminalPool.ts), or on the computer a phone's page is served from
+// (the phone asks the app to do it). The page sets it once, as it starts.
+
+import type { ChatAttachment, KeyStep, SessionStatus } from '@oyakata/core'
+
+export interface ChatTerminal {
+  /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
+  sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean
+  statusOf(sessionId: string): SessionStatus
+  /** Esc: stops the agent's turn. */
+  sendEscape(sessionId: string): void
+  /** Types keys into the terminal (answering a question or a plan); false when it could not. */
+  typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean
+  /** The lines its screen shows now; none where the screen is not drawn here. */
+  screenLines(sessionId: string): string[]
+  /** A permission prompt was answered from the chat. */
+  approvalAnswered(id: string): void
+}
+
+let current: ChatTerminal | null = null
+
+export function setChatTerminal(terminal: ChatTerminal): void {
+  current = terminal
+}
+
+export function chatTerminal(): ChatTerminal {
+  if (!current) throw new Error('The chat view has no terminal to talk to')
+  return current
+}
+
+/** A file or web address in a terminal's output (or in a chat), for the menu it opens. */
+export interface TerminalLink {
+  kind: 'url' | 'file'
+  target: string
+  sessionId: string
+  /** The folder a relative path is read from. */
+  cwd?: string
+}
+
+/** Asks for a link's menu at a point: { link, x, y } in the event's detail. */
+export const LINK_MENU_EVENT = 'oyakata:terminal-link-menu'
