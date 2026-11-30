@@ -14,7 +14,7 @@
 // repository are listed for the New session page, made by git, by another
 // tool or for another session.
 
-import { execFile } from 'node:child_process'
+import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
@@ -78,12 +78,11 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
     else running.delete(about)
   }
   return new Promise<GitResult>((done) => {
-    const child = execFile(
+    const child = execFileHidden(
       'git',
       [...SAFE_GIT, ...args],
       {
         cwd,
-        windowsHide: true,
         timeout,
         maxBuffer: 64 * 1024 * 1024,
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
