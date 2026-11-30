@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -62,6 +62,22 @@ const api: OyakataApi = {
     ipcRenderer.on('phone:acts-waiting', handler)
     return () => ipcRenderer.removeListener('phone:acts-waiting', handler)
   },
+  scheduledStarts: () => ipcRenderer.invoke('scheduled:starts'),
+  scheduledStarted: (n, result) => ipcRenderer.send('scheduled:started', n, result),
+  onScheduledWaiting: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:waiting', handler)
+    return () => ipcRenderer.removeListener('scheduled:waiting', handler)
+  },
+  scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
+  saveScheduledTask: (task) => ipcRenderer.invoke('scheduled:save', task),
+  removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
+  runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
+  onScheduledChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:changed', handler)
+    return () => ipcRenderer.removeListener('scheduled:changed', handler)
+  },
   mobileStatus: () => ipcRenderer.invoke('mobile:status'),
   tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
   tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),
@@ -97,6 +113,7 @@ const api: OyakataApi = {
   menuAction: (action) => ipcRenderer.send('menu:action', action),
   setLanguage: (language) => ipcRenderer.send('language:set', language),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
+  copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
@@ -113,6 +130,7 @@ const api: OyakataApi = {
     }
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
+  picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
@@ -121,7 +139,14 @@ const api: OyakataApi = {
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
+  onBrowserOpen: (cb) => {
+    const listener = (_e: unknown, url: string) => cb(url)
+    ipcRenderer.on('browser:open', listener)
+    return () => ipcRenderer.removeListener('browser:open', listener)
+  },
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
+  pastConversations: (limit, fresh) => ipcRenderer.invoke('history:list', limit, fresh),
+  pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
@@ -129,6 +154,7 @@ const api: OyakataApi = {
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
+  copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
@@ -141,8 +167,11 @@ const api: OyakataApi = {
   },
   changeDiff: (folder, group, path, oldPath) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
+  pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
+  fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
   removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
+  makeWorktreeAgain: (root, path, branch) => ipcRenderer.invoke('worktree:again', root, path, branch),
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
@@ -151,6 +180,7 @@ const api: OyakataApi = {
   watchChat: (sessionId, vendor, vendorSessionId, from) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
   readConversation: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:read', vendor, vendorSessionId),
+  readToolDetail: (vendor, vendorSessionId, toolIds) => ipcRenderer.invoke('chat:toolDetail', vendor, vendorSessionId, toolIds),
   onChatEntries: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean, at: number) => listener(id, entries, reset, at)
     ipcRenderer.on('chat:entries', handler)
@@ -192,6 +222,7 @@ const api: OyakataApi = {
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   onStreamEvent: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
     ipcRenderer.on('stream:event', handler)
@@ -239,7 +270,7 @@ const api: OyakataApi = {
   },
   readCodexInfo: (vendorSessionId) => ipcRenderer.invoke('agent:codex-info', vendorSessionId),
   onCliRequest: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => listener(id, sessionId, request)
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: WindowCliRequest) => listener(id, sessionId, request)
     ipcRenderer.on('cli:request', handler)
     return () => ipcRenderer.removeListener('cli:request', handler)
   },

@@ -1,0 +1,84 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { addRuns, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+
+// Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
+const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
+const show = (t: number | null) => (t === null ? null : new Date(t).toString().slice(0, 21))
+
+test('the usual schedules come due at their next minute, never at the one asked from', () => {
+  assert.equal(show(nextDue({ kind: 'hourly', minute: 15 }, at(2026, 12, 7, 9, 10))), show(at(2026, 12, 7, 9, 15)))
+  assert.equal(show(nextDue({ kind: 'hourly', minute: 15 }, at(2026, 12, 7, 9, 15))), show(at(2026, 12, 7, 10, 15)))
+  assert.equal(show(nextDue({ kind: 'hourly', minute: 15 }, at(2026, 12, 7, 9, 15, 30))), show(at(2026, 12, 7, 10, 15)))
+  assert.equal(show(nextDue({ kind: 'daily', hour: 8, minute: 0 }, at(2026, 12, 7, 9, 0))), show(at(2026, 12, 8, 8, 0)))
+  // Friday evening: weekdays skip to Monday.
+  assert.equal(show(nextDue({ kind: 'weekdays', hour: 9, minute: 30 }, at(2026, 12, 11, 18, 0))), show(at(2026, 12, 14, 9, 30)))
+  // Tuesdays and Thursdays.
+  assert.equal(show(nextDue({ kind: 'weekly', days: [2, 4], hour: 7, minute: 5 }, at(2026, 12, 8, 7, 5))), show(at(2026, 12, 10, 7, 5)))
+  // Across a month and a year.
+  assert.equal(show(nextDue({ kind: 'daily', hour: 0, minute: 0 }, at(2026, 12, 31, 12, 0))), show(at(2027, 1, 1, 0, 0)))
+})
+
+test('cron lines: lists, ranges, steps, either day, Sunday as 0 or 7, and the 29th of February', () => {
+  const cron = (expression: string): Schedule => ({ kind: 'cron', expression })
+  assert.equal(show(nextDue(cron('*/20 9-10 * * 1-5'), at(2026, 12, 7, 10, 41))), show(at(2026, 12, 8, 9, 0)))
+  assert.equal(show(nextDue(cron('0 12 * * 7'), at(2026, 12, 7))), show(at(2026, 12, 13, 12, 0)))
+  assert.equal(show(nextDue(cron('0 12 * * 0'), at(2026, 12, 7))), show(at(2026, 12, 13, 12, 0)))
+  // Day of the month and of the week both given: either matches (the 10th, or a Saturday).
+  assert.equal(show(nextDue(cron('0 6 10 * 6'), at(2026, 12, 7))), show(at(2026, 12, 10, 6, 0)))
+  assert.equal(show(nextDue(cron('0 6 10 * 6'), at(2026, 12, 10, 6, 0))), show(at(2026, 12, 12, 6, 0)))
+  const started = Date.now()
+  assert.equal(show(nextDue(cron('0 0 29 2 *'), at(2026, 12, 7))), show(at(2028, 2, 29, 0, 0)))
+  assert.ok(Date.now() - started < 500, 'a rare time is found without trying each minute')
+  // Never (the 31st of February): none, and quickly.
+  assert.equal(nextDue(cron('0 0 31 2 *'), at(2026, 12, 7)), null)
+  for (const bad of ['', '* * * *', '60 * * * *', '* 24 * * *', '* * 0 * *', '* * * 13 *', '* * * * 8', '*/0 * * * *', '5-1 * * * *', 'a * * * *']) {
+    assert.equal(parseCron(bad), null, bad)
+  }
+})
+
+test('schedules as saved are checked', () => {
+  assert.deepEqual(parseSchedule({ kind: 'weekly', days: [4, 2], hour: 7, minute: 5 }), { kind: 'weekly', days: [2, 4], hour: 7, minute: 5 })
+  assert.deepEqual(parseSchedule({ kind: 'cron', expression: ' 0 9 * * 1 ' }), { kind: 'cron', expression: '0 9 * * 1' })
+  for (const bad of [null, {}, { kind: 'hourly', minute: 60 }, { kind: 'daily', hour: 24, minute: 0 }, { kind: 'weekly', days: [], hour: 1, minute: 0 }, { kind: 'weekly', days: [7], hour: 1, minute: 0 }, { kind: 'cron', expression: 'x' }, { kind: 'often' }]) {
+    assert.equal(parseSchedule(bad), null, JSON.stringify(bad))
+  }
+})
+
+test('what a task does now: the latest due time runs, missed ones before it are only recorded', () => {
+  const task = { id: 't1', enabled: true, schedule: { kind: 'hourly', minute: 0 } as Schedule }
+  // Looked at each minute: nothing, then the hour.
+  assert.deepEqual(decideDue(task, at(2026, 12, 7, 9, 58), at(2026, 12, 7, 9, 59), false), { run: null, skipped: [] })
+  assert.deepEqual(decideDue(task, at(2026, 12, 7, 9, 59), at(2026, 12, 7, 10, 0, 20), false), { run: at(2026, 12, 7, 10, 0), skipped: [] })
+  // Back after three hours asleep: the latest runs, the two before are skipped as missed.
+  const back = decideDue(task, at(2026, 12, 7, 9, 30), at(2026, 12, 7, 12, 10), false)
+  assert.equal(back.run, at(2026, 12, 7, 12, 0))
+  assert.deepEqual(back.skipped.map((r) => [show(r.dueAt), r.status]), [[show(at(2026, 12, 7, 10, 0)), 'skipped-missed'], [show(at(2026, 12, 7, 11, 0)), 'skipped-missed']])
+  // Its previous run still going: skipped, and said why.
+  const busy = decideDue(task, at(2026, 12, 7, 9, 59), at(2026, 12, 7, 10, 0), true)
+  assert.equal(busy.run, null)
+  assert.deepEqual(busy.skipped.map((r) => r.status), ['skipped-running'])
+  // Paused: nothing.
+  assert.deepEqual(decideDue({ ...task, enabled: false }, at(2026, 12, 7, 9, 0), at(2026, 12, 7, 12, 0), false), { run: null, skipped: [] })
+})
+
+test('after a long time away, only the last week is looked at, and many missed times make few records', () => {
+  const task = { id: 't1', enabled: true, schedule: { kind: 'hourly', minute: 0 } as Schedule }
+  const back = decideDue(task, at(2026, 11, 1), at(2026, 12, 7, 12, 30), false)
+  assert.equal(back.run, at(2026, 12, 7, 12, 0))
+  assert.equal(back.skipped.length, 20)
+  assert.match(back.skipped[0]!.detail ?? '', /^\d+ times missed up to this one$/)
+  // A daily task last due more than a week ago runs nothing older than a week.
+  const daily = { id: 't2', enabled: true, schedule: { kind: 'daily', hour: 3, minute: 0 } as Schedule }
+  const old = decideDue(daily, at(2026, 11, 1), at(2026, 12, 7, 2, 0), false)
+  assert.equal(old.run, at(2026, 12, 6, 3, 0))
+  assert.ok(dueBetween(daily.schedule, at(2026, 11, 30, 2, 0), at(2026, 12, 7, 2, 0)).length === 7)
+})
+
+test('a task keeps its latest runs only', () => {
+  const run = (i: number): ScheduledRun => ({ taskId: 't', dueAt: i, at: i, status: 'started' })
+  const many = addRuns(Array.from({ length: SCHEDULED_RUNS_KEPT }, (_, i) => run(i)), [run(1000), run(1001)])
+  assert.equal(many.length, SCHEDULED_RUNS_KEPT)
+  assert.deepEqual(many.slice(-2).map((r) => r.dueAt), [1000, 1001])
+  assert.equal(many[0]!.dueAt, 2)
+})

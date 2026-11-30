@@ -1,0 +1,106 @@
+// End-to-end check of the terminals' font, line spacing and cursor settings: changed in Settings,
+// a terminal shown takes them at once, and they are kept; each goes back to its default. Drives a
+// build of the app with Playwright.
+//
+//   pnpm build && node e2e/terminal-look.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const work = join(userData, 'work')
+mkdirSync(work)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok || !detail ? '' : ` (${detail})`}`)
+  if (!ok) failed++
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (test, ms = 10_000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await test()) return true
+    await sleep(200)
+  }
+  return false
+}
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_1', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 1 }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_1' } }],
+    activeWorkbenchId: 'wb',
+  }),
+)
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings ?? {}
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+try {
+  const page = await app.firstWindow({ timeout: 20_000 })
+  await page.locator('.pane .xterm').first().waitFor({ timeout: 20_000 })
+  await sleep(1500)
+  /** What the terminal shown draws with: its font, the height of a row, and its cursor's shape. */
+  const drawn = async () => {
+    // The cursor is drawn as itself in a terminal that has the keyboard.
+    await page.locator('.pane .xterm').first().click()
+    await sleep(300)
+    return page.evaluate(() => {
+      const rows = document.querySelector('.pane .xterm-rows')
+      const row = rows?.querySelector(':scope > div')
+      const cursor = document.querySelector('.pane .xterm-cursor')
+      return {
+        font: rows ? getComputedStyle(rows).fontFamily : '',
+        rowHeight: row ? row.getBoundingClientRect().height : 0,
+        cursor: cursor ? [...cursor.classList].find((c) => /^xterm-cursor-(bar|underline|block)$/.test(c)) ?? 'xterm-cursor-block' : '',
+      }
+    })
+  }
+  const before = await drawn()
+  check('by default: the usual font, a block cursor', /Cascadia Mono/.test(before.font) && before.cursor === 'xterm-cursor-block', JSON.stringify(before))
+
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  const dialog = page.locator('.settings')
+  await dialog.getByRole('radio', { name: 'Bar' }).click()
+  await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'More' }).click()
+  await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'More' }).click()
+  const font = dialog.getByRole('textbox', { name: 'Terminal font' })
+  await font.fill('Consolas, monospace')
+  await font.press('Enter')
+  await sleep(300)
+  await page.screenshot({ path: join(shotsDir, 'terminal-look-settings.png') }).catch(() => {})
+  check('kept as chosen', await until(() => saved().terminalCursor === 'bar' && saved().terminalLineHeight === 1.2 && saved().terminalFontFamily === 'Consolas, monospace'), JSON.stringify(saved()))
+  await page.keyboard.press('Escape')
+  await sleep(500)
+  const after = await drawn()
+  check('the terminal takes the font at once', /Consolas/.test(after.font), after.font)
+  check('and the cursor', after.cursor === 'xterm-cursor-bar', after.cursor)
+  check('and the line spacing (its rows taller)', after.rowHeight > before.rowHeight * 1.1, `${before.rowHeight} → ${after.rowHeight}`)
+
+  // Back to the defaults: nothing is kept of them.
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  await dialog.getByRole('radio', { name: 'Block' }).click()
+  await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'Reset' }).click()
+  await dialog.locator('.setting', { has: page.getByRole('textbox', { name: 'Terminal font' }) }).getByRole('button', { name: 'Reset' }).click()
+  check('back to the defaults, nothing of them is kept', await until(() => !('terminalCursor' in saved()) && !('terminalLineHeight' in saved()) && !('terminalFontFamily' in saved())), JSON.stringify(saved()))
+} finally {
+  await app.close()
+  await sleep(1000)
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
