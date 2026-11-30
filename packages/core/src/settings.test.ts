@@ -189,7 +189,7 @@ test('a terminal keeps 5,000 lines to scroll back to unless more are chosen', ()
   assert.equal(parseSettings(JSON.parse(JSON.stringify(state.settings))).terminalScrollback, 25000)
   // The default is not stored, so a later change of the default reaches those who never chose.
   state = updateSettings(state, { terminalScrollback: 5000 })
-  assert.equal('terminalScrollback' in state.settings, false)
+  assert.equal('terminalScrollback' in (state.settings ?? {}), false)
   // Only the choices offered are kept.
   assert.equal(terminalScrollback(updateSettings(createInitialState(), { terminalScrollback: 12345 }).settings), 5000)
   assert.equal(parseSettings({ terminalScrollback: 999999 }).terminalScrollback, undefined)
