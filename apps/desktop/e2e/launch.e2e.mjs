@@ -22,8 +22,11 @@ const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
-// Prints each argument on its own line, in the shell the sessions use.
-const echo = process.platform === 'win32' ? 'Write-Output' : 'printf "%s\\n"'
+// Prints each argument on its own line, and runs on as an agent does (an agent that has ended
+// reads as exited, and is not started again when its options change).
+const printArgs = join(userData, 'print-args.mjs')
+writeFileSync(printArgs, "process.stdout.write(process.argv.slice(2).join('\\r\\n') + '\\r\\n')\nprocess.stdin.resume()\n")
+const echo = `node '${printArgs}'`
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -330,7 +333,7 @@ try {
   )
 } finally {
   await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
