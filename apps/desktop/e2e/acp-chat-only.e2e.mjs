@@ -175,6 +175,21 @@ try {
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
 
+  // From the New session page, Antigravity starts as a chat with no terminal too.
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  await draft.getByRole('radio', { name: /Antigravity/ }).click()
+  await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('the New session page offers Antigravity as a chat, and in the terminal', (await draft.getByRole('button', { name: /Start chat/ }).count()) === 1 && (await draft.getByRole('button', { name: /Start in the terminal/ }).count()) === 1)
+  const before = readFileSync(argsLog, 'utf8').trim().split('\n').length
+  await draft.getByRole('textbox').fill('hello again')
+  await draft.getByRole('button', { name: /Start chat/ }).click()
+  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft)
+  check('started as a chat, it runs over ACP with no terminal', await until(() => started()?.chatOnly === true && readFileSync(argsLog, 'utf8').trim().split('\n').length > before), JSON.stringify(started()))
+  check('and its first message goes as a prompt', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello again')).length === 1))
+  await idle(page)
+
   // Started again: the session loads its conversation, which the agent replays.
   await app.close()
   app = await launch()

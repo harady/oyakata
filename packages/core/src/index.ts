@@ -489,9 +489,10 @@ export function startDraft(
         next.worktree = worktree
       }
       if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code and Codex started as a chat run as one, with no terminal (Claude Code's stream
-      // mode, Codex's app-server: see claudeStream.ts, codexAppServer.ts).
-      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex')) next.chatOnly = true
+      // Claude Code, Codex and the agents run over ACP, started as a chat, run as one with no
+      // terminal (Claude Code's stream mode, Codex's app-server, ACP: see claudeStream.ts,
+      // codexAppServer.ts, acp.ts).
+      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex' || acpAgentArgs(s.vendor))) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
