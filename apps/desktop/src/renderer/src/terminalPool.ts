@@ -461,6 +461,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       cols: e.term.cols,
       rows: e.term.rows,
       adopt: true,
+      ...(session.vendor === 'grok' && session.vendorSessionId ? { conversationId: session.vendorSessionId } : {}),
       ...(e.stream ? { stream: {} } : {}),
     })
     if (res.ok) {
@@ -496,6 +497,8 @@ async function start(session: Session, e: Entry): Promise<void> {
     cols: e.term.cols,
     rows: e.term.rows,
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
+    // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
+    ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
