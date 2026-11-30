@@ -1,13 +1,14 @@
 // Finding text in a terminal (Ctrl+F), and the menu a right-click on a link
 // in a terminal opens (open it, or copy it).
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browser'
 import { fileAddress } from '@oyakata/core'
 import * as terminals from './terminalPool'
+import { ATTACH_EVENT, chatTakesFiles } from './attachments'
 
 /**
  * A search box over a session's terminal, at its top right. Typing finds as you go, marking
@@ -89,16 +90,39 @@ function sayWhy(why: string): void {
   if (why) alert(t(why))
 }
 
-/** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
+/**
+ * A file's full path, written with the separator its folder uses, and its path from that folder
+ * (null when it is not inside it).
+ */
+export function pathsOf(absolute: string, folder: string | undefined): { full: string; relative: string | null } {
+  const sep = /\\/.test(folder ?? absolute) ? '\\' : '/'
+  const full = absolute.replace(/[\\/]+/g, sep)
+  if (!folder) return { full, relative: null }
+  const root = folder.replace(/[\\/]+$/, '').replace(/[\\/]+/g, sep)
+  // Windows paths are the same in any case.
+  const same = sep === '\\' ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase() : (a: string, b: string) => a === b
+  const inside = full.length > root.length + 1 && full[root.length] === sep && same(full.slice(0, root.length), root)
+  return { full, relative: inside ? full.slice(root.length + 1) : null }
+}
+
 /** Showing a file in its folder, in the words of the system's own file manager. */
 export function revealLabel(): string {
   const platform = window.oyakata.platform
   return platform === 'win32' ? t('Reveal in File Explorer') : platform === 'darwin' ? t('Reveal in Finder') : t('Open Containing Folder')
 }
 
-export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; onClose: () => void }) {
+/** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
+/** `chatSession`: the session whose chat a file can be attached to (the one it was printed in, or for the file tree, the one in use). */
+export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; chatSession: string | null; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
+  // Kept inside the window by its size as drawn (its items depend on the link), before it shows.
+  const [at, setAt] = useState({ left: props.x, top: props.y })
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect()
+    if (!box) return
+    setAt({ left: Math.max(4, Math.min(props.x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4)) })
+  }, [props.x, props.y])
   useEffect(() => {
     // Taken first: Esc closes the menu and must not reach the terminal, where it would stop the agent.
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -124,6 +148,8 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
   // What the app's browser opens of it: a web page's address, or an HTML file (made absolute from where it was printed).
   const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
   const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
+  const paths = isUrl ? null : pathsOf(absolute, link.cwd)
+  const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
   // The first editor installed here (VS Code, then Cursor, …).
   const editor = useEditors()[0]
   return (
@@ -132,7 +158,7 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
       role="menu"
       aria-label={t('Link')}
       ref={ref}
-      style={{ left: Math.min(props.x, window.innerWidth - 268), top: Math.min(props.y, window.innerHeight - 170) }}
+      style={at}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -143,9 +169,19 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
           <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
         )}
         {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {/* To the agent: the file in the chat's message box, as if dropped on it. */}
+        {chat && paths && <MenuItem label={t('Attach to chat')} onPick={pick(() => window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chat, paths: [paths.full] } })))} />}
         {/* The file itself, to paste in the file manager; beside it, its path as text. */}
         {!isUrl && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
-        <MenuItem label={isUrl ? t('Copy link') : t('Copy path')} onPick={pick(() => window.oyakata.copyText(link.target))} />
+        {paths ? (
+          <>
+            <MenuItem label={t('Copy path')} onPick={pick(() => window.oyakata.copyText(paths.full))} />
+            {/* From the session's folder (or where the terminal printed it); not for a file outside it. */}
+            {paths.relative && <MenuItem label={t('Copy relative path')} detail={paths.relative} onPick={pick(() => window.oyakata.copyText(paths.relative!))} />}
+          </>
+        ) : (
+          <MenuItem label={t('Copy link')} onPick={pick(() => window.oyakata.copyText(link.target))} />
+        )}
       </MenuList>
     </div>
   )

@@ -6,6 +6,8 @@ import {
   continueInChat,
   continueInTerminal,
   claudeStreamLiveChange,
+  codexTurnOverrides,
+  usesCodexAppServer,
   runsChatOnly,
   usesClaudeStream,
   newId,
@@ -15,6 +17,8 @@ import {
   type PastConversation,
   forgetClosedPages,
   isWebTab,
+  isScheduledTab,
+  SCHEDULED_TAB,
   openBrowserPage,
   setBrowserPage,
   webTabId,
@@ -23,6 +27,12 @@ import {
   type BrowserPage,
   addDiffNote,
   diffNotesMessage,
+  pageNoteTargets,
+  pageNotesOf,
+  addPageNote,
+  editPageNote,
+  removePageNotes,
+  type PageNote,
   diffNotesOf,
   diffNoteTargets,
   editDiffNote,
@@ -86,6 +96,7 @@ import {
   updateSettings,
   themeSetting,
   vendorCommand,
+  agentShown,
   worktreeOptions,
   type LaunchOptions,
   panesOf,
@@ -149,6 +160,7 @@ import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
+import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
@@ -163,6 +175,7 @@ import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { FileEditor, setEditorLook } from './fileEditor'
+import { ScheduledPage } from './scheduled'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -279,6 +292,8 @@ export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
+  // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
+  const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const side = useSide()
@@ -845,6 +860,37 @@ export function App() {
     shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere)) : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
+  /**
+   * Sends notes for an agent (on a diff, on a page) to a session as one message, with any files.
+   * Running here: sent at once. Else taken up (unseen when not shown), and sent once its agent has
+   * drawn its prompt. Whether it went.
+   */
+  const deliverNotes = async (targetId: string, text: string, attachments: readonly ChatAttachment[] = []) => {
+    const session = stateRef.current?.sessions.find((s) => s.id === targetId)
+    if (!session) return false
+    const status = terminals.statusOf(targetId)
+    return terminals.drawsHere(targetId) && status !== 'not-started' && status !== 'exited'
+      ? terminals.sendMessage(targetId, text, session.vendor, attachments)
+      : await new Promise<boolean>((done) => {
+          if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
+          terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments })
+        })
+  }
+  // Notes on parts of web pages, kept with the state; they go to an agent: the one in use first,
+  // then those shown here. A page let go takes its notes (forgetClosedPages).
+  const pageNotesSending: PageNotesActions = {
+    notesOf: (pageId: string) => pageNotesOf(state, pageId),
+    add: (note: PageNote) => update((s) => addPageNote(s, note)),
+    edit: (id: string, body: string) => update((s) => editPageNote(s, id, body)),
+    remove: (ids: readonly string[]) => update((s) => removePageNotes(s, ids)),
+    targets: pageNoteTargets(state, shownSession && !shownSession.draft ? shownSession.id : null, new Set(sessionsInLayout(wb.layout))).map((s) => ({
+      id: s.id,
+      title: s.title,
+      vendor: s.vendor,
+      status: statuses[s.id] ?? terminals.statusOf(s.id),
+    })),
+    send: deliverNotes,
+  }
   // Notes on the folder's changes, for an agent: kept with the state, sent together as one message.
   const sideNotes = sideFolder
     ? {
@@ -861,18 +907,8 @@ export function App() {
         send: async (targetId: string, ids: readonly string[]) => {
           const chosen = new Set(ids)
           const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id))
-          const session = stateRef.current?.sessions.find((s) => s.id === targetId)
-          if (!notes.length || !session) return false
-          const text = diffNotesMessage(notes)
-          const status = terminals.statusOf(targetId)
-          // Running here: sent at once. Else taken up (unseen when not shown), and sent once its agent has drawn its prompt.
-          const sent =
-            terminals.drawsHere(targetId) && status !== 'not-started' && status !== 'exited'
-              ? terminals.sendMessage(targetId, text, session.vendor)
-              : await new Promise<boolean>((done) => {
-                  if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
-                  terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments: [] })
-                })
+          if (!notes.length) return false
+          const sent = await deliverNotes(targetId, diffNotesMessage(notes))
           if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
           return sent
         },
@@ -946,6 +982,9 @@ export function App() {
   const folders = recentFolders(state.sessions)
 
   const paneProps = {
+    scheduledChosen,
+    onChooseScheduled: setScheduledChosen,
+    onOpenSession: (id: string) => showSessionRef.current(id),
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
@@ -1063,6 +1102,7 @@ export function App() {
       void terminals.continueInChat({ ...session, chatOnly: true, view: 'chat' })
     },
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
+    shownFor: (vendor: VendorId) => agentShown(state.settings, vendor),
     onSetView: (session: Session, view: SessionView) => {
       update((s) => setSessionView(s, session.id, view))
       if (view === 'terminal') setTimeout(() => terminals.focusSession(session.id), 0)
@@ -1078,6 +1118,12 @@ export function App() {
         void window.oyakata.streamSetOptions(session.id, live).then((ok) => !ok && terminals.restart(next))
         return
       }
+      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
+      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
+      if (nextTurn) {
+        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((ok) => !ok && terminals.restart(next))
+        return
+      }
       // The stored conversation is kept, so the restart resumes it with the new options.
       if (restart) terminals.restart(next)
     },
@@ -1090,6 +1136,7 @@ export function App() {
     onKeepFile: keepFile,
     folderOfFile,
     pagesById,
+    pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
@@ -1216,6 +1263,12 @@ export function App() {
     setFocusedPaneId(focusedId)
   }
   openPageRef.current = openPage
+  /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
+  const openScheduled = () => {
+    const holder = paneHolding(wb.layout, SCHEDULED_TAB)
+    changeLayout((l) => (holder ? activateTab(l, holder.id, SCHEDULED_TAB) : setPaneSession(l, focusedId, SCHEDULED_TAB)))
+    setFocusedPaneId(holder ? holder.id : focusedId)
+  }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
   const goTo = (id: string, workbenchId: string | null) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
@@ -1303,6 +1356,7 @@ export function App() {
           elsewhere={elsewhere}
           onGoTo={goTo}
           onNew={(cwd) => openNew({ cwd })}
+          onScheduled={openScheduled}
           onShow={(id) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
             const holder = paneHolding(wb.layout, id)
@@ -1340,7 +1394,7 @@ export function App() {
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
-      {linkMenu && <TerminalLinkMenu {...linkMenu} onClose={closeLinkMenu} />}
+      {linkMenu && <TerminalLinkMenu {...linkMenu} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
         <JumpPalette
           state={state}
@@ -1359,6 +1413,11 @@ export function App() {
 
 type PaneProps = {
   sessionsById: Map<string, Session>
+  /** The scheduled task chosen on its page ('new' for one being made), or none. */
+  scheduledChosen: string | null
+  onChooseScheduled: (id: string | null) => void
+  /** Shows a session wherever it is (a scheduled run's). */
+  onOpenSession: (id: string) => void
   folders: string[]
   onNewHere: (paneId: string) => void
   onDraftVendor: (session: Session, vendor: VendorId) => void
@@ -1390,6 +1449,8 @@ type PaneProps = {
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
+  /** Whether an agent is in the new session list (see the settings). */
+  shownFor: (vendor: VendorId) => boolean
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -1412,6 +1473,7 @@ type PaneProps = {
   folderOfFile: (path: string) => string | null
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
+  pageNotes: PageNotesActions
 }
 
 /** What a pane needs for the New session page. */
@@ -1423,7 +1485,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
   if (node.kind === 'pane') {
     const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
     // Tabs of sessions and pages no longer there are left out; files stay.
-    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
+    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
     return (
       <Pane
         key={node.id}
@@ -1432,7 +1494,10 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         tabIds={tabIds}
         shownFile={node.sessionId && isFileTab(node.sessionId) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
+        shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
+        scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession }}
         pagesById={props.pagesById}
+        pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
         folderOfFile={props.folderOfFile}
@@ -1462,6 +1527,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
+        shownFor={props.shownFor}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
@@ -1779,6 +1845,8 @@ function Sidebar(props: {
   onFixChecks: (session: Session) => Promise<string | null>
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
+  /** Opens the scheduled tasks' page. */
+  onScheduled: () => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
@@ -1837,6 +1905,10 @@ function Sidebar(props: {
     <aside className="sidebar">
       <button className="side-new block" onClick={open}>
         ＋ {t('New session')}
+      </button>
+      <button className="side-nav" onClick={props.onScheduled}>
+        <ClockIcon />
+        {t('Scheduled')}
       </button>
 
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
@@ -2726,6 +2798,8 @@ function Pane(props: {
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
+  /** Whether an agent is in the new session list (see the settings). */
+  shownFor: (vendor: VendorId) => boolean
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -2741,7 +2815,12 @@ function Pane(props: {
   shownFile: string | null
   /** The page of the app's browser shown (its tab's ID), when the shown tab is one. */
   shownPage: string | null
+  /** The scheduled tasks' page is the shown tab. */
+  shownScheduled: boolean
+  scheduled: Parameters<typeof ScheduledPage>[0]
   pagesById: ReadonlyMap<string, BrowserPage>
+  /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
+  pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
   folderOfFile: (path: string) => string | null
@@ -2764,7 +2843,7 @@ function Pane(props: {
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
   const shownPage = props.shownPage
-  const shownTab = shownFile ?? shownPage ?? session?.id ?? null
+  const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
@@ -2922,9 +3001,46 @@ function Pane(props: {
     />
   )
 
-  /** One tab of the row: a session, a file (see fileTab) or a page (see webTab). */
+  /** The scheduled tasks' page's tab. */
+  const scheduledTab = (id: string, i: number) => {
+    const on = id === shownTab
+    return (
+      <div
+        key={id}
+        role="tab"
+        aria-selected={on}
+        tabIndex={on ? 0 : -1}
+        className={`tab scheduled-tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
+        onClick={() => props.onActivate(id)}
+        onMouseDown={(e) => {
+          // Middle click closes the tab.
+          if (e.button === 1) {
+            e.preventDefault()
+            props.onCloseTab(id)
+          }
+        }}
+      >
+        <ClockIcon className="file-tab-icon" />
+        <span className="tab-title">{t('Scheduled')}</span>
+        <button
+          className="tab-x"
+          aria-label={t('Close tab {title}', { title: t('Scheduled') })}
+          title={t('Close')}
+          onClick={(e) => {
+            e.stopPropagation()
+            props.onCloseTab(id)
+          }}
+        >
+          ×
+        </button>
+      </div>
+    )
+  }
+
+  /** One tab of the row: a session, a file (see fileTab), a page (see webTab) or the scheduled tasks' page. */
   const renderTab = (id: string, i: number) => {
     if (isFileTab(id)) return fileTab(id, i)
+    if (isScheduledTab(id)) return scheduledTab(id, i)
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
@@ -3017,7 +3133,7 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
-      {shownFile || shownPage ? (
+      {shownFile || shownPage || props.shownScheduled ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
             <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
@@ -3030,9 +3146,12 @@ function Pane(props: {
             <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
-              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} />
+              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />
+              <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
+          ) : props.shownScheduled ? (
+            <ScheduledPage {...props.scheduled} />
           ) : null}
         </>
       ) : session ? (
@@ -3136,6 +3255,7 @@ function Pane(props: {
               session={session}
               folders={props.draft.folders}
               commandFor={props.commandFor}
+              shownFor={props.shownFor}
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
@@ -3240,6 +3360,16 @@ function TabStatus(props: { status: SessionStatus }) {
 }
 
 /** A page's tab: a globe, and its title as the page says. */
+/** A clock: the scheduled tasks' mark, in the sidebar and on their page's tab. */
+function ClockIcon(props: { className?: string }) {
+  return (
+    <svg className={props.className} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
+      <path d="M6 3.2V6l1.8 1.2" fill="none" stroke="currentColor" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void }) {
   const title = usePageTabTitle(props.page)
   return (

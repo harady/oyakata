@@ -97,7 +97,7 @@ try {
   const fold = modal.locator('details.other-agents')
   await fold.locator('> summary').click()
   const row = (name) => fold.locator('.agent-row', { hasText: name })
-  check('settings list the other agents, each with its command', (await row('GitHub Copilot').locator('input').inputValue()).includes('fake-copilot'))
+  check('settings list the other agents, each with its command', (await row('GitHub Copilot').locator('input:not([type=checkbox])').inputValue()).includes('fake-copilot'))
   check('saying which are found', await row('GitHub Copilot').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false))
   check('and which are not', (await row('Muse Code').textContent()).includes('Not installed'))
   const env = row('GitHub Copilot').locator('details.agent-env')

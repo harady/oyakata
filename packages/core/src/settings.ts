@@ -126,6 +126,8 @@ export interface AppSettings {
   commands?: Partial<Record<VendorId, string>>
   /** Environment variables an agent's sessions start with, as `NAME=value` lines. */
   agentEnv?: Partial<Record<VendorId, string>>
+  /** Agents left out of the new session list (found here, not used). Never a shell. */
+  hiddenAgents?: VendorId[]
   /**
    * The shell a Shell session starts, with its arguments, as one command line (`pwsh -NoLogo`,
    * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
@@ -485,6 +487,21 @@ export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId): 
   return vendor === 'shell' ? {} : parseEnvLines(settings?.agentEnv?.[vendor])
 }
 
+/** Whether an agent is in the new session list (see AppSettings.hiddenAgents). */
+export function agentShown(settings: AppSettings | undefined, vendor: VendorId): boolean {
+  return vendor === 'shell' || !settings?.hiddenAgents?.includes(vendor)
+}
+
+/** Puts an agent in the new session list, or leaves it out. A shell is always in it. */
+export function setAgentShown(state: AppState, vendor: VendorId, shown: boolean): AppState {
+  if (vendor === 'shell' || agentShown(state.settings, vendor) === shown) return state
+  const hidden = (state.settings?.hiddenAgents ?? []).filter((v) => v !== vendor)
+  if (!shown) hidden.push(vendor)
+  const settings: AppSettings = { ...state.settings, hiddenAgents: hidden }
+  if (!hidden.length) delete settings.hiddenAgents
+  return { ...state, settings }
+}
+
 /** Sets (or with nothing usable, resets) the environment variables for a vendor, kept as written. */
 export function setVendorEnv(state: AppState, vendor: VendorId, text: string): AppState {
   if (vendor === 'shell') return state
@@ -519,6 +536,10 @@ export function parseSettings(raw: unknown): AppSettings {
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (r.chatTextSize === 'large') settings.chatTextSize = 'large'
+  if (Array.isArray(r.hiddenAgents)) {
+    const hidden = [...new Set(r.hiddenAgents.filter((v): v is VendorId => isVendorId(v) && v !== 'shell'))]
+    if (hidden.length) settings.hiddenAgents = hidden
+  }
   const family = cleanFontFamily(r.terminalFontFamily)
   if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) settings.terminalFontFamily = family
   const height = cleanLineHeight(r.terminalLineHeight)

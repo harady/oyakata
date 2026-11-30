@@ -124,6 +124,10 @@ try {
   const menu = page.locator('.link-menu')
   check('right-click gives the file’s menu', await menu.waitFor({ timeout: 3000 }).then(() => true, () => false))
   check('with Open in VS Code, the file manager and Copy path', (await menu.locator('.menu-item').allTextContents()).join('|').includes('Open in VS Code') && (await menu.locator('.menu-item').allTextContents()).join('|').includes('Copy path'))
+  await menu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
+  check('Copy relative path copies it from the session’s folder', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('src', 'main.ts'), await app.evaluate(() => globalThis.oyakataTestClipboard))
+  await row('src/main.ts').click({ button: 'right' })
+  await menu.waitFor({ timeout: 3000 })
   // Copy: the file itself, to paste in the file manager (a test run leaves the clipboard as it is,
   // the same hidden PowerShell reading the file instead; a window it showed fails the run).
   await menu.locator('.menu-item', { hasText: /^Copy\s*The file itself/ }).click()

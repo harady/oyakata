@@ -1,0 +1,269 @@
+// The scheduled tasks' page, a tab of a pane: the tasks down the left, and the one chosen on the
+// right, to change, run now, pause or remove, with its latest runs. When each runs is the main
+// process's (scheduledTasks.ts); this only lists and saves them.
+
+import { useEffect, useState } from 'react'
+import {
+  folderName,
+  newId,
+  nextDue,
+  parseCron,
+  permissionChoices,
+  VENDORS,
+  type Schedule,
+  type ScheduledRun,
+  type ScheduledTask,
+  type VendorId,
+} from '@oyakata/core'
+import { t } from './i18n'
+
+type Kind = Schedule['kind']
+const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron']
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+/** The agents a task can run: those known well (other CLIs and a plain shell are left out). */
+const AGENTS = VENDORS.filter((v) => !v.extra)
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** A schedule in words, as the list and the page say it. */
+export function scheduleWords(s: Schedule): string {
+  switch (s.kind) {
+    case 'hourly':
+      return t('Every hour at :{minute}', { minute: pad(s.minute) })
+    case 'daily':
+      return t('Every day at {time}', { time: `${s.hour}:${pad(s.minute)}` })
+    case 'weekdays':
+      return t('Weekdays at {time}', { time: `${s.hour}:${pad(s.minute)}` })
+    case 'weekly':
+      return t('{days} at {time}', { days: s.days.map((d) => t(DAY_NAMES[d]!)).join(', '), time: `${s.hour}:${pad(s.minute)}` })
+    case 'cron':
+      return t('Custom ({expression})', { expression: s.expression })
+  }
+}
+
+/** When it runs next, in words; or that it does not. */
+function nextWords(task: ScheduledTask): string {
+  if (!task.enabled) return t('Paused')
+  const at = nextDue(task.schedule, Date.now())
+  return at === null ? t('Never') : t('Next: {when}', { when: new Date(at).toLocaleString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
+}
+
+const RUN_WORDS: Record<ScheduledRun['status'], string> = {
+  started: 'Ran',
+  'skipped-running': 'Skipped: the previous run was still going',
+  'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
+  failed: 'Failed',
+}
+
+/** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
+function blankTask(cwd: string): ScheduledTask {
+  return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
+}
+
+export function ScheduledPage(props: { folders: string[]; chosen: string | null; onChoose: (id: string | null) => void; onOpenSession: (sessionId: string) => void }) {
+  const [list, setList] = useState<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>({ tasks: [], runs: {} })
+  const [draft, setDraft] = useState<ScheduledTask | null>(null)
+  const [problem, setProblem] = useState('')
+  useEffect(() => {
+    const load = () => void window.oyakata.scheduledTasks().then(setList)
+    load()
+    return window.oyakata.onScheduledChanged(load)
+  }, [])
+  // The task chosen (from the sidebar or the list) is the one edited; "new" starts a blank one.
+  const saved = list.tasks.find((x) => x.id === props.chosen) ?? null
+  useEffect(() => {
+    if (props.chosen === 'new') setDraft((d) => (d && !list.tasks.some((x) => x.id === d.id) ? d : blankTask(props.folders[0] ?? '')))
+    else setDraft(saved)
+    setProblem('')
+    // Not again when the saved list changes under an edit in progress.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.chosen, saved?.id])
+  const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
+  const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
+  const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
+  const changeSchedule = (s: Schedule) => change({ schedule: s })
+  const s = draft?.schedule
+  const at = s && 'hour' in s ? `${pad(s.hour)}:${pad(s.minute)}` : '09:00'
+  const setTime = (value: string) => {
+    const [h, m] = value.split(':').map(Number)
+    if (!s || !Number.isInteger(h) || !Number.isInteger(m)) return
+    if (s.kind === 'daily' || s.kind === 'weekdays' || s.kind === 'weekly') changeSchedule({ ...s, hour: h!, minute: m! })
+  }
+  const setKind = (kind: Kind) => {
+    const [hour, minute] = at.split(':').map(Number) as [number, number]
+    if (kind === 'hourly') changeSchedule({ kind, minute: s?.kind === 'hourly' ? s.minute : 0 })
+    else if (kind === 'weekly') changeSchedule({ kind, days: [1], hour, minute })
+    else if (kind === 'cron') changeSchedule({ kind, expression: `${minute} ${hour} * * 1-5` })
+    else changeSchedule({ kind, hour, minute })
+  }
+  const save = async () => {
+    if (!draft) return
+    if (!draft.prompt.trim()) return setProblem(t('Write what the agent is to do.'))
+    if (!draft.cwd) return setProblem(t('Choose a folder.'))
+    if (draft.schedule.kind === 'cron' && !parseCron(draft.schedule.expression)) return setProblem(t('That is not a cron line of five fields.'))
+    const done = await window.oyakata.saveScheduledTask(draft)
+    if (!done) return setProblem(t('It could not be saved.'))
+    setProblem('')
+    props.onChoose(done.id)
+  }
+  const remove = async () => {
+    if (!draft || !confirm(t('Remove the scheduled task "{name}"? Its sessions stay.', { name: draft.name || draft.prompt.slice(0, 40) }))) return
+    await window.oyakata.removeScheduledTask(draft.id)
+    props.onChoose(null)
+  }
+
+  return (
+    <div className="scheduled-page">
+      <nav className="scheduled-list" aria-label={t('Scheduled tasks')}>
+        <button className="primary block" onClick={() => props.onChoose('new')}>
+          ＋ {t('New task')}
+        </button>
+        {!list.tasks.length && <p className="scheduled-empty">{t('Run an agent at set times: every morning, every Monday, every hour. It runs while Oyakata does, with its window closed too.')}</p>}
+        <ul>
+          {list.tasks.map((x) => (
+            <li key={x.id}>
+              <button className={`scheduled-item ${x.id === props.chosen ? 'on' : ''} ${x.enabled ? '' : 'paused'}`} onClick={() => props.onChoose(x.id)}>
+                <span className="si-name">{x.name}</span>
+                <span className="si-when">{scheduleWords(x.schedule)}</span>
+                <span className="si-next">{nextWords(x)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {draft ? (
+        <section className="scheduled-edit" aria-label={isNew ? t('New task') : draft.name}>
+          <label>
+            {t('Name')}
+            <input value={draft.name} placeholder={t('Morning check')} onChange={(e) => change({ name: e.target.value })} />
+          </label>
+          <label>
+            {t('What to do')}
+            <textarea rows={5} value={draft.prompt} placeholder={t('The message the agent is given each time')} onChange={(e) => change({ prompt: e.target.value })} />
+          </label>
+          <div className="scheduled-row">
+            <label>
+              {t('Agent')}
+              <select value={draft.vendor} onChange={(e) => change({ vendor: e.target.value as VendorId, launch: undefined })}>
+                {AGENTS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('Permission')}
+              <select value={draft.launch?.permission ?? ''} onChange={(e) => change({ launch: e.target.value ? { ...draft.launch, permission: e.target.value } : undefined })}>
+                <option value="">{t('Default')}</option>
+                {permissionChoices(draft.vendor).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {t(p.label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="scheduled-row">
+            <label className="grow">
+              {t('Folder')}
+              <select value={draft.cwd} onChange={(e) => change({ cwd: e.target.value })}>
+                {!draft.cwd && <option value="">{t('Choose a folder…')}</option>}
+                {[...new Set([draft.cwd, ...props.folders].filter(Boolean))].map((f) => (
+                  <option key={f} value={f} title={f}>
+                    {folderName(f)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
+            {t('Each run in a new worktree')}
+          </label>
+          <fieldset className="scheduled-when">
+            <legend>{t('When')}</legend>
+            <div className="scheduled-row">
+              <select aria-label={t('How often')} value={draft.schedule.kind} onChange={(e) => setKind(e.target.value as Kind)}>
+                {KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {t({ hourly: 'Every hour', daily: 'Every day', weekdays: 'Weekdays', weekly: 'Chosen days', cron: 'Custom (cron)' }[k])}
+                  </option>
+                ))}
+              </select>
+              {s?.kind === 'hourly' && (
+                <label className="inline">
+                  {t('at minute')}
+                  <input type="number" min={0} max={59} value={s.minute} onChange={(e) => changeSchedule({ kind: 'hourly', minute: Math.min(59, Math.max(0, Number(e.target.value) || 0)) })} />
+                </label>
+              )}
+              {s && (s.kind === 'daily' || s.kind === 'weekdays' || s.kind === 'weekly') && <input type="time" aria-label={t('Time')} value={at} onChange={(e) => setTime(e.target.value)} />}
+              {s?.kind === 'cron' && <input className="grow" aria-label={t('Cron line')} value={s.expression} onChange={(e) => changeSchedule({ kind: 'cron', expression: e.target.value })} />}
+            </div>
+            {s?.kind === 'weekly' && (
+              <div className="scheduled-days" role="group" aria-label={t('Days')}>
+                {DAY_NAMES.map((d, i) => (
+                  <label key={d} className="check">
+                    <input
+                      type="checkbox"
+                      checked={s.days.includes(i)}
+                      onChange={(e) => {
+                        const days = e.target.checked ? [...s.days, i].sort() : s.days.filter((x) => x !== i)
+                        if (days.length) changeSchedule({ ...s, days })
+                      }}
+                    />
+                    {t(d)}
+                  </label>
+                ))}
+              </div>
+            )}
+            {s?.kind === 'cron' && <p className="hint">{t('Minute, hour, day of the month, month, day of the week (0 is Sunday), in this computer’s time.')}</p>}
+          </fieldset>
+          <label className="check">
+            <input type="checkbox" checked={draft.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
+            {t('On')}
+          </label>
+          {problem && <p className="scheduled-problem">{problem}</p>}
+          <div className="scheduled-actions">
+            <button className="primary" onClick={() => void save()}>
+              {t('Save')}
+            </button>
+            {!isNew && <button onClick={() => void window.oyakata.runScheduledTaskNow(draft.id)}>{t('Run now')}</button>}
+            {!isNew && (
+              <button className="danger" onClick={() => void remove()}>
+                {t('Remove')}
+              </button>
+            )}
+          </div>
+          {!isNew && (
+            <section className="scheduled-runs" aria-label={t('Runs')}>
+              <h3>{t('Runs')}</h3>
+              {!runs.length && <p className="hint">{t('None yet.')}</p>}
+              <ul>
+                {runs.map((r) => (
+                  <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status}>
+                    <span className="sr-when">{new Date(r.dueAt).toLocaleString()}</span>
+                    <span className="sr-what">
+                      {t(RUN_WORDS[r.status])}
+                      {r.detail ? ` (${r.detail})` : ''}
+                    </span>
+                    {r.sessionId && (
+                      <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>
+                        {t('Open session')}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </section>
+      ) : (
+        <section className="scheduled-edit empty">
+          <p className="hint">{list.tasks.length ? t('Choose a task, or make a new one.') : ''}</p>
+        </section>
+      )}
+    </div>
+  )
+}

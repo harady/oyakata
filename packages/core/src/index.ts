@@ -197,6 +197,7 @@ export * from './windowPlace.ts'
 export * from './history.ts'
 export * from './diffNotes.ts'
 export * from './browserPages.ts'
+export * from './pageNotes.ts'
 export * from './statePatch.ts'
 export * from './mobile.ts'
 export * from './devData.ts'
@@ -208,6 +209,7 @@ export * from './scheduled.ts'
 import { cleanName } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
+import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -253,6 +255,8 @@ export interface AppState {
   diffNotes?: DiffNote[]
   /** Web pages open in the app's browser, each a tab of a pane (see browserPages.ts). Unset when there are none. */
   browserPages?: BrowserPage[]
+  /** Notes on parts of those pages, for an agent (see pageNotes.ts). Unset when there are none. */
+  pageNotes?: PageNote[]
 }
 
 export function createInitialState(): AppState {
@@ -695,7 +699,19 @@ export function parseState(raw: unknown): AppState | null {
   const settings = parseSettings((raw as { settings?: unknown }).settings)
   const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
   const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
-  const state: AppState = { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true, ...(diffNotes.length ? { diffNotes } : {}), ...(browserPages.length ? { browserPages } : {}) }
+  // Notes on pages still open.
+  const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
+  const state: AppState = {
+    version: 2,
+    sessions,
+    workbenches,
+    activeWorkbenchId,
+    settings,
+    chosenPermissions: true,
+    ...(diffNotes.length ? { diffNotes } : {}),
+    ...(browserPages.length ? { browserPages } : {}),
+    ...(pageNotes.length ? { pageNotes } : {}),
+  }
   // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
   return forgetClosedPages(state)
 }
