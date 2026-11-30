@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +23,7 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const work = join(userData, 'work')
 mkdirSync(work)
+const claudeHome = join(userData, 'claude-home')
 
 // A shell that says which session it runs for, then says back each line typed into it.
 const shell = join(userData, 'stand-in-shell.mjs')
@@ -71,7 +72,7 @@ const launch = () =>
   electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome },
   })
 let app = await launch()
 const shot = async (page, name) => {
@@ -173,6 +174,36 @@ try {
   const [a, b] = [await termText(first), await termText(second)]
   check('what it printed lately came once to the window drawing it anew, and not again to the other', count(a, 'shell-ready s_one') === 1 && count(b, 'shell-ready s_one') === 1, `${count(a, 'shell-ready s_one')}, ${count(b, 'shell-ready s_one')}`)
   await shot(second, 'windows-2-drawn-in-both.png')
+
+  // A chat followed in both windows: each follows it on its own, and one that stops leaves the
+  // other following.
+  const conversation = '11111111-2222-4333-8444-555555555555'
+  const record = join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`)
+  mkdirSync(dirname(record), { recursive: true })
+  let said = 0
+  const say = (text) => appendFileSync(record, JSON.stringify({ type: 'assistant', uuid: `a${++said}`, message: { content: [{ type: 'text', text }] } }) + '\n')
+  say('first words')
+  const follow = (page) =>
+    page.evaluate((id) => {
+      window.__chatEntries = 0
+      window.oyakata.onChatEntries((sessionId, entries) => {
+        if (sessionId === 's_chatty') window.__chatEntries += entries.length
+      })
+      return window.oyakata.watchChat('s_chatty', 'claude', id, 0)
+    }, conversation)
+  const heard = (page) => page.evaluate(() => window.__chatEntries)
+  await follow(first)
+  await follow(second)
+  check('a chat followed in two windows reaches both', await until(async () => (await heard(first)) >= 1 && (await heard(second)) >= 1))
+  say('second words')
+  check('and so does what comes next', await until(async () => (await heard(first)) >= 2 && (await heard(second)) >= 2), `${await heard(first)}, ${await heard(second)}`)
+  await second.evaluate(() => window.oyakata.unwatchChat('s_chatty'))
+  const secondHad = await heard(second)
+  say('third words')
+  check('one window no longer following leaves the other following', await until(async () => (await heard(first)) >= 3), String(await heard(first)))
+  await first.waitForTimeout(1200)
+  check('and that one hears no more', (await heard(second)) === secondHad, `${secondHad} then ${await heard(second)}`)
+  await first.evaluate(() => window.oyakata.unwatchChat('s_chatty'))
   // Drawn at two sizes: the window coming to the front sets its own, and one at its size already sets nothing.
   const sizesSet = async () => (await app.evaluate(() => globalThis.oyakataTestTerminalSizes?.s_one ?? [])) ?? []
   const before = await sizesSet()
