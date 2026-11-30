@@ -94,7 +94,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli } from './cli'
-import { mailSessionStopped, mailStatusChanged, sessionsCommand, startSessionMail } from './sessionMail'
+import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -2257,6 +2257,7 @@ app.whenReady().then(async () => {
         (id) => endedAgents.has(id),
         (id) => sessionFolders.get(id),
         sessionsCommand,
+        reportTo,
       ),
   }
   startSessionMail({

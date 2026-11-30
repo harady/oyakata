@@ -4,7 +4,15 @@ import {
   atRest,
   CLI_HELP,
   findSession,
+  lastAnswerOf,
+  latestTurnsOf,
+  sessionReportOf,
+  sessionReportText,
+  sessionWatchRefusal,
+  sessionWatchStoppedText,
   parseCliArgs,
+  sessionReadRefusal,
+  sessionReadText,
   SESSION_SEND_MESSAGE_MAX,
   sessionListText,
   sessionMailLostText,
@@ -127,6 +135,120 @@ test('the list names each session to send to, with its agent, status and folder'
   assert.equal(lines[2], '  "Codex lane"  Codex  Working  sub3  s_c')
   assert.equal(lines[3], '  "Logs"  Shell  Not started  s_sh  s_sh  (a shell: cannot be sent to)')
   assert.ok(!text.includes('Old'))
+})
+
+test('session read names the session, and how many of its latest turns', () => {
+  assert.deepEqual(parseCliArgs(['session', 'read', 'Codex', 'lane']), { kind: 'session-read', name: 'Codex lane', last: 6 })
+  assert.deepEqual(parseCliArgs(['session', 'read', '--last', '2', 'Docs']), { kind: 'session-read', name: 'Docs', last: 2 })
+  assert.deepEqual(parseCliArgs(['session', 'read', 'Docs', '--last=40']), { kind: 'session-read', name: 'Docs', last: 40 })
+  for (const [args, says] of [
+    [['session', 'read'], /give the session to read/],
+    [['session', 'read', 'Docs', '--last', '0'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', '41'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', 'x'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', '2', '--last', '3'], /--last once/],
+    [['session', 'read', 'Docs', '--to', 'x'], /unknown option/],
+  ] as const) {
+    const read = parseCliArgs([...args])
+    assert.ok('ok' in read && !read.ok, JSON.stringify(read))
+    assert.match((read as { message: string }).message, says)
+  }
+  assert.match(CLI_HELP, /session read <name> \[--last <n>\]/)
+})
+
+test('only Claude Code and Codex conversations are read, once they have one', () => {
+  assert.equal(sessionReadRefusal(session('s_a', 'A', { vendorSessionId: 'abc' })), null)
+  assert.equal(sessionReadRefusal(session('s_b', 'B', { vendor: 'codex', vendorSessionId: 'abc' })), null)
+  assert.match(sessionReadRefusal(session('s_c', 'C'))!, /"C" has no conversation yet/)
+  assert.match(sessionReadRefusal(session('s_d', 'D', { vendor: 'grok', vendorSessionId: 'abc' }))!, /cannot be read; only those of Claude Code and Codex can/)
+  assert.match(sessionReadRefusal(session('s_e', 'E', { vendor: 'shell' }))!, /cannot be read/)
+})
+
+test('what session read prints: the session, how it stands, then each turn, the oldest first', () => {
+  const turns = [
+    { who: 'user' as const, text: 'Fix the loader' },
+    { who: 'agent' as const, text: 'Done: the loader reads both.' },
+  ]
+  assert.equal(
+    sessionReadText({ title: 'Docs', vendor: 'codex' }, 'waiting', turns),
+    '"Docs" (Codex), Done: its latest 2 turns, the oldest first.\n\n--- asked ---\nFix the loader\n\n--- answered ---\nDone: the loader reads both.',
+  )
+  assert.match(sessionReadText({ title: 'Docs', vendor: 'claude' }, 'working', turns.slice(0, 1)), /^"Docs" \(Claude\), Working: its latest 1 turn, the oldest first\. It is at work, so the answer to the last may not be here yet\./)
+  assert.equal(sessionReadText({ title: 'Docs', vendor: 'claude' }, undefined, []), '"Docs" (Claude), Not started: nothing asked or answered yet')
+})
+
+test('a conversation’s latest turns can be read longer than the History tab shows them', () => {
+  const line = (role: string, text: string) => JSON.stringify({ type: role, message: { role, content: [{ type: 'text', text }] } })
+  const tail = [line('user', 'Q'), line('assistant', 'A'.repeat(3000))].join('\n')
+  assert.equal(latestTurnsOf('claude', tail, true)[1]!.text.length, 1201)
+  assert.equal(latestTurnsOf('claude', tail, true, 6, 4000)[1]!.text.length, 3000)
+  assert.equal(latestTurnsOf('claude', tail, true, 1, 4000).length, 1)
+})
+
+test('session new --report asks a new agent to report to the one that started it', () => {
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'codex', '--report', '--message', 'Fix it']), { kind: 'session-new', agent: 'codex', report: true, message: 'Fix it' })
+  const twice = parseCliArgs(['session', 'new', '--agent', 'codex', '--report', '--report'])
+  assert.ok('ok' in twice && /--report once/.test(twice.message))
+  const shell = parseCliArgs(['session', 'new', '--agent', 'shell', '--report'])
+  assert.ok('ok' in shell && /a shell has no turns/.test(shell.message))
+  assert.match(CLI_HELP, /--report {14}Tell this session each time it finishes a turn/)
+})
+
+test('a session reports when it finishes a turn or waits for a person, once each', () => {
+  assert.equal(sessionReportOf('working', 'waiting'), 'finished')
+  assert.equal(sessionReportOf('background', 'waiting'), 'finished')
+  assert.equal(sessionReportOf('needs-approval', 'waiting'), 'finished')
+  assert.equal(sessionReportOf('working', 'quiet'), 'finished')
+  assert.equal(sessionReportOf('working', 'needs-approval'), 'needs-you')
+  assert.equal(sessionReportOf('needs-approval', 'needs-approval'), null)
+  // Nothing done yet: started, or idle to idle.
+  assert.equal(sessionReportOf(undefined, 'running'), null)
+  assert.equal(sessionReportOf('running', 'waiting'), null)
+  assert.equal(sessionReportOf('waiting', 'waiting'), null)
+  assert.equal(sessionReportOf('working', 'working'), null)
+  assert.equal(sessionReportOf('working', 'exited'), null)
+})
+
+test('a report says who finished, with its answer, cut where long', () => {
+  const worker = { title: 'Worker', vendor: 'codex' as const }
+  assert.equal(sessionReportText(worker, 'finished', 'Done: 3 files.'), '[Oyakata: the session "Worker" (Codex) you started finished its turn. Its answer:]\n\nDone: 3 files.')
+  assert.equal(sessionReportText(worker, 'finished'), '[Oyakata: the session "Worker" (Codex) you started finished its turn. To read what it answered: oyakata session read "Worker"]')
+  const long = sessionReportText(worker, 'finished', 'x'.repeat(2000))
+  assert.match(long, /^\[Oyakata: the session "Worker" \(Codex\) you started finished its turn\. Its answer, cut \(all of it: oyakata session read "Worker"\):\]\n\nx{1500}…$/)
+  assert.equal(sessionReportText(worker, 'needs-you'), '[Oyakata: the session "Worker" (Codex) you started is waiting for a person: a permission prompt or a question, answered in that session.]')
+  // The answer is the agent's last words after what it was last asked; none when it has not answered.
+  assert.equal(lastAnswerOf([{ who: 'user', text: 'Q' }, { who: 'agent', text: 'A' }]), 'A')
+  assert.equal(lastAnswerOf([{ who: 'agent', text: 'A' }, { who: 'user', text: 'Q2' }]), undefined)
+  assert.equal(lastAnswerOf([]), undefined)
+})
+
+test('session watch names a session to be told about once, with limits', () => {
+  assert.deepEqual(parseCliArgs(['session', 'watch', 'Codex', 'lane']), { kind: 'session-watch', name: 'Codex lane' })
+  assert.deepEqual(parseCliArgs(['session', 'watch', '--name', 'Codex lane']), { kind: 'session-watch', name: 'Codex lane' })
+  assert.deepEqual(parseCliArgs(['session', 'watch', '--name=Docs']), { kind: 'session-watch', name: 'Docs' })
+  for (const [args, says] of [
+    [['session', 'watch'], /give the session to watch/],
+    [['session', 'watch', '--name', 'A', 'B'], /give the name once/],
+    [['session', 'watch', 'A', '--last', '2'], /unknown option/],
+  ] as const) {
+    const read = parseCliArgs([...args])
+    assert.ok('ok' in read && !read.ok, JSON.stringify(read))
+    assert.match((read as { message: string }).message, says)
+  }
+  assert.match(CLI_HELP, /session watch <name> {6}Be told once/)
+  const lead = session('s_lead', 'Lead')
+  const lane = session('s_lane', 'Lane', { vendor: 'codex' })
+  const none = new Map<string, number>()
+  assert.equal(sessionWatchRefusal(lead, lane, 'working', false, none), null)
+  assert.match(sessionWatchRefusal(session('s_sh', 'Sh', { vendor: 'shell' }), lane, 'working', false, none)!, /a shell cannot watch/)
+  assert.match(sessionWatchRefusal(lead, lead, 'working', false, none)!, /itself/)
+  assert.match(sessionWatchRefusal(lead, session('s_sh', 'Sh', { vendor: 'shell' }), 'running', false, none)!, /no turns to watch/)
+  assert.match(sessionWatchRefusal(lead, lane, 'exited', false, none)!, /not running/)
+  assert.match(sessionWatchRefusal(lead, lane, 'waiting', true, none)!, /not running/)
+  assert.match(sessionWatchRefusal(lead, lane, 'working', false, new Map([['s_lead', 5]]))!, /watches 5 sessions already/)
+  assert.match(sessionWatchRefusal(lead, lane, 'working', false, new Map([['a', 5], ['b', 5], ['c', 5], ['d', 5]]))!, /20 sessions are watched already/)
+  assert.equal(sessionReportText({ title: 'Lane', vendor: 'codex' }, 'finished', 'ok', 'watched'), '[Oyakata: the session "Lane" (Codex) you watch finished its turn. Its answer:]\n\nok')
+  assert.equal(sessionWatchStoppedText({ title: 'Lane', vendor: 'codex' }), '[Oyakata: the session "Lane" (Codex) you watch stopped before it finished a turn.]')
 })
 
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {
