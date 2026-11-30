@@ -522,6 +522,18 @@ export const ja: Readonly<Record<string, string>> = {
   '{n} lines': '{n} 行',
   Queued: '順番待ち',
   'Sending…': '送信中…',
+  // A new worktree's setup command.
+  'The setup command failed.': '準備の命令が失敗しました。',
+  'The agent starts once the setup command has finished.': '準備の命令が終わったら、エージェントを起こします。',
+  'Run it again': 'もう一度',
+  'Start the agent anyway': 'このまま起こす',
+  'Setup: {branch}': '準備：{branch}',
+  'Setup command for new worktrees': '作業ブランチを作ったら走らせる命令',
+  'Runs in a terminal in each new worktree of the project, such as installing what it needs.': 'プロジェクトの作業ブランチを新しく作るたびに、そこの端末で走らせます（必要なものの取り込みなど）。',
+  'Projects show here once they have a session, or one being set up on the New session page.': 'セッション（新しいセッションの画面で用意中のものも）があるプロジェクトが、ここに並びます。',
+  'Unless the box is on, the agent starts at once, and may run tests before the setup has finished.': 'チェックを入れないとエージェントはすぐ起きるので、準備が終わる前に試験などを走らせることがあります。',
+  'Setup command for {folder}': '{folder} の準備の命令',
+  'Start the agent once it has finished': '準備が終わってから起こす',
   'Not delivered?': '届いていないようです',
   // A sign-in that no longer works.
   '{agent} could not sign in: its sign-in has expired.': '{agent} のサインインが切れました。',

@@ -173,6 +173,7 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './composerPicker.ts'
 export * from './signIn.ts'
+export * from './worktreeSetup.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
@@ -222,6 +223,7 @@ import {
   panesOf,
   parseLayout,
   placeBeside,
+  closePane,
   placeSession,
   sessionsInLayout,
   clearSession,
@@ -351,15 +353,28 @@ export function handOffSession(
 }
 
 /**
- * A shell beside a session, in its folder, for its agent to sign in at (a chat with no terminal
- * has none of its own). Null when there is no such session.
+ * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
+ * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
+ * session.
  */
-export function signInSession(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+}
+
+/**
+ * Removes a shell that was only there for a task of its own (a worktree's setup), and the pane
+ * it had to itself with it.
+ */
+export function removeTaskShell(state: AppState, id: string): AppState {
+  const workbenches = state.workbenches.map((w) => {
+    const pane = paneHolding(w.layout, id)
+    return pane && tabsOf(pane).length === 1 && panesOf(w.layout).length > 1 ? { ...w, layout: closePane(w.layout, pane.id) } : w
+  })
+  return removeSession({ ...state, workbenches }, id)
 }
 
 /**
