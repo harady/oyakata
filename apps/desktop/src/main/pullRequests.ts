@@ -79,9 +79,10 @@ function viewOf(root: string, n: number): Promise<{ json: string } | { error: st
         if (!err) return resolve({ json: String(stdout) })
         const said = String(stderr || err.message)
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return resolve({ error: 'The GitHub CLI (gh) is needed, signed in to GitHub.' })
+        // Before signing in: gh's words for a remote on no GitHub host end by telling to sign in to one.
+        if (/none of the git remotes|no git remotes|not a git repository/i.test(said)) return resolve({ error: 'This repository is not on GitHub.' })
+        if (/could not resolve to a pullrequest|no pull requests? found/i.test(said)) return resolve({ error: 'There is no such pull request in this repository.' })
         if (/auth login|not logged in|authentication/i.test(said)) return resolve({ error: 'Sign in to GitHub with the GitHub CLI first (gh auth login).' })
-        if (/could not resolve to a pullrequest|no pull requests? found|not found/i.test(said)) return resolve({ error: 'There is no such pull request in this repository.' })
-        if (/none of the git remotes|not a git repository|could not determine/i.test(said)) return resolve({ error: 'This repository is not on GitHub.' })
         resolve({ error: said.trim().split(/\r?\n/)[0] || 'gh pr view failed.' })
       },
     ),
