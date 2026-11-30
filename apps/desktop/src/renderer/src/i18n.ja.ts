@@ -869,4 +869,12 @@ export const ja: Readonly<Record<string, string>> = {
   Thu: '木',
   Fri: '金',
   Sat: '土',
+
+  // Notes on parts of a page in the app's browser (pageNotes.tsx)
+  Annotate: '注釈',
+  'Click a part of the page to note it for an agent (Esc stops)': 'ページの部品を押すと、エージェントへのメモになります（Esc でやめる）',
+  'Annotate: pick a part of the page to send to an agent': '注釈：ページの部品を選んで、エージェントに渡す',
+  'Notes on the page': 'ページへのメモ',
+  'No agent session to send to.': '送れるエージェントのセッションがありません。',
+  'What to change here': 'ここをどう変えるか',
 }

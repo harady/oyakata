@@ -27,6 +27,12 @@ import {
   type BrowserPage,
   addDiffNote,
   diffNotesMessage,
+  pageNoteTargets,
+  pageNotesOf,
+  addPageNote,
+  editPageNote,
+  removePageNotes,
+  type PageNote,
   diffNotesOf,
   diffNoteTargets,
   editDiffNote,
@@ -153,6 +159,7 @@ import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
+import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
@@ -805,6 +812,37 @@ export function App() {
     shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere)) : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
+  /**
+   * Sends notes for an agent (on a diff, on a page) to a session as one message, with any files.
+   * Running here: sent at once. Else taken up (unseen when not shown), and sent once its agent has
+   * drawn its prompt. Whether it went.
+   */
+  const deliverNotes = async (targetId: string, text: string, attachments: readonly ChatAttachment[] = []) => {
+    const session = stateRef.current?.sessions.find((s) => s.id === targetId)
+    if (!session) return false
+    const status = terminals.statusOf(targetId)
+    return terminals.drawsHere(targetId) && status !== 'not-started' && status !== 'exited'
+      ? terminals.sendMessage(targetId, text, session.vendor, attachments)
+      : await new Promise<boolean>((done) => {
+          if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
+          terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments })
+        })
+  }
+  // Notes on parts of web pages, kept with the state; they go to an agent: the one in use first,
+  // then those shown here. A page let go takes its notes (forgetClosedPages).
+  const pageNotesSending: PageNotesActions = {
+    notesOf: (pageId: string) => pageNotesOf(state, pageId),
+    add: (note: PageNote) => update((s) => addPageNote(s, note)),
+    edit: (id: string, body: string) => update((s) => editPageNote(s, id, body)),
+    remove: (ids: readonly string[]) => update((s) => removePageNotes(s, ids)),
+    targets: pageNoteTargets(state, shownSession && !shownSession.draft ? shownSession.id : null, new Set(sessionsInLayout(wb.layout))).map((s) => ({
+      id: s.id,
+      title: s.title,
+      vendor: s.vendor,
+      status: statuses[s.id] ?? terminals.statusOf(s.id),
+    })),
+    send: deliverNotes,
+  }
   // Notes on the folder's changes, for an agent: kept with the state, sent together as one message.
   const sideNotes = sideFolder
     ? {
@@ -821,18 +859,8 @@ export function App() {
         send: async (targetId: string, ids: readonly string[]) => {
           const chosen = new Set(ids)
           const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id))
-          const session = stateRef.current?.sessions.find((s) => s.id === targetId)
-          if (!notes.length || !session) return false
-          const text = diffNotesMessage(notes)
-          const status = terminals.statusOf(targetId)
-          // Running here: sent at once. Else taken up (unseen when not shown), and sent once its agent has drawn its prompt.
-          const sent =
-            terminals.drawsHere(targetId) && status !== 'not-started' && status !== 'exited'
-              ? terminals.sendMessage(targetId, text, session.vendor)
-              : await new Promise<boolean>((done) => {
-                  if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
-                  terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments: [] })
-                })
+          if (!notes.length) return false
+          const sent = await deliverNotes(targetId, diffNotesMessage(notes))
           if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
           return sent
         },
@@ -1060,6 +1088,7 @@ export function App() {
     onKeepFile: keepFile,
     folderOfFile,
     pagesById,
+    pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
@@ -1375,6 +1404,7 @@ type PaneProps = {
   folderOfFile: (path: string) => string | null
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
+  pageNotes: PageNotesActions
 }
 
 /** What a pane needs for the New session page. */
@@ -1398,6 +1428,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
         scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession }}
         pagesById={props.pagesById}
+        pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
         folderOfFile={props.folderOfFile}
@@ -2714,6 +2745,8 @@ function Pane(props: {
   shownScheduled: boolean
   scheduled: Parameters<typeof ScheduledPage>[0]
   pagesById: ReadonlyMap<string, BrowserPage>
+  /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
+  pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
   folderOfFile: (path: string) => string | null
@@ -3039,7 +3072,8 @@ function Pane(props: {
             <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
-              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} />
+              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />
+              <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
           ) : props.shownScheduled ? (
