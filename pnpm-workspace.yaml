@@ -10,3 +10,10 @@ onlyBuiltDependencies:
 ignoredBuiltDependencies:
   # Squirrel installer support pulled in by electron-builder; the NSIS target does not need it.
   - electron-winstaller
+
+patchedDependencies:
+  # node-pty, when it ends a terminal on Windows, starts a helper (conpty_console_list_agent)
+  # without windowsHide. Started from a process with no console of its own, the helper gets a new
+  # console, and with Windows Terminal as the default terminal that console opens as a window for
+  # a moment. The patch only adds windowsHide to that one call.
+  node-pty@1.1.0: patches/node-pty@1.1.0.patch
