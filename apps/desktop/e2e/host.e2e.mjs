@@ -17,7 +17,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { tempFolder, rootArgs } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -26,9 +26,6 @@ const userData = tempFolder()
 const work = join(userData, 'work')
 mkdirSync(work)
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
-// Run as root (a container, a WSL distro), Electron starts only without its sandbox; checks driven
-// through Playwright are given this flag by it.
-const rootArgs = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({

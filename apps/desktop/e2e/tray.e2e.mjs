@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
-import { tempFolder } from './testData.mjs'
+import { tempFolder, rootArgs } from './testData.mjs'
 
 if (process.platform === 'linux') {
   // Linux quits on closing, as before (the icon often has no place to show there).
@@ -25,9 +25,6 @@ if (process.platform === 'linux') {
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
-// Run as root (a container, a WSL distro), Electron starts only without its sandbox; checks driven
-// through Playwright are given this flag by it.
-const rootArgs = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
 mkdirSync(join(userData, 'work'))
 writeFileSync(
   join(userData, 'state.json'),

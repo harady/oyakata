@@ -204,6 +204,13 @@ function watch() {
 }
 
 /**
+ * What a check that starts the app itself (not through Playwright) passes it first: run as root on
+ * Linux (a container, a WSL distro), Electron starts only without its sandbox. Playwright passes
+ * this flag by itself.
+ */
+export const rootArgs = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
+
+/**
  * A new temporary folder for a check (`oyakata-e2e-<label><random>`), whose leftover processes are
  * ended when the check ends.
  */
