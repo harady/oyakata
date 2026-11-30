@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -99,6 +99,11 @@ export interface SpawnRequest {
   rows: number
   /** Codex: look for the conversation ID this fresh launch creates. */
   findVendorSession?: boolean
+  /**
+   * Grok Build in a terminal: the conversation it runs (the ID it was given with --session-id, or
+   * the one it resumes), whose record tells its status (see grokWatch.ts).
+   */
+  conversationId?: string
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
@@ -206,9 +211,25 @@ export interface OyakataApi {
   agentStatuses(): Promise<[string, SessionStatus][]>
   /** Opens or closes the phone's page (see MobileStatus). */
   mobileOpen(open: boolean): Promise<MobileStatus>
-  /** What a phone asked this window to do in sessions' terminals (taken once), and each done. */
-  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct }[]>
+  /**
+   * What this window is to do in sessions' terminals (taken once), and each done: what a phone
+   * asked, and messages from other sessions to type in (`oyakata session send`).
+   */
+  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct }[]>
   phoneActDone(n: number, ok: boolean): void
+  /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
+  scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
+  /** One of them started (or why not). */
+  scheduledStarted(n: number, result: { ok: true; sessionId: string } | { ok: false; error: string }): void
+  onScheduledWaiting(listener: () => void): () => void
+  /** The scheduled tasks and their latest runs. */
+  scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
+  /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
+  saveScheduledTask(task: ScheduledTask): Promise<ScheduledTask | null>
+  removeScheduledTask(id: string): Promise<void>
+  /** Runs a task now, apart from its schedule. */
+  runScheduledTaskNow(id: string): Promise<ScheduledRun | null>
+  onScheduledChanged(listener: () => void): () => void
   /** Called when a phone has asked this window for something (see phoneActs). */
   onPhoneActsWaiting(listener: () => void): () => void
   mobileStatus(): Promise<MobileStatus>
@@ -259,6 +280,8 @@ export interface OyakataApi {
   branchChanges(folder: string): Promise<BranchChanges>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
+  /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
+  copyIntoFolder(folder: string, sub: string, sources: string[]): Promise<CopiedIn | null>
   /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
   folderStatus(folder: string): Promise<{ out: string; under: string } | null>
   /** Tells onFolderChanged when something in a session's folder changes, until unwatchFolder. False when it cannot be watched. */
@@ -273,6 +296,10 @@ export interface OyakataApi {
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
+  /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
+  pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
+  fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
@@ -280,12 +307,23 @@ export interface OyakataApi {
   createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
+  /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
+  onBrowserOpen(cb: (url: string) => void): () => void
   worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
+  /**
+   * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
+   * whether there are older ones. A list found lately is given again unless `fresh`.
+   */
+  pastConversations(limit: number, fresh?: boolean): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
+  pastConversationDetails(file: string, vendor: HistoryVendor): Promise<{ firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
+  makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
@@ -316,6 +354,11 @@ export interface OyakataApi {
   setLanguage(language: 'en' | 'ja'): void
   /** Puts text on the clipboard through the main process, which works even when the window is not focused. */
   copyText(text: string): void
+  /**
+   * Puts a file itself (not its path) on the clipboard, to paste in the file manager: '' when it
+   * is there, else why not, in words to show.
+   */
+  copyFile(path: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
@@ -328,6 +371,8 @@ export interface OyakataApi {
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
   saveAttachment(data: Uint8Array, mime: string): Promise<string | null>
+  /** A picture of a part of a page of the app's browser (its <webview>'s contents ID, where the part is in its view), saved: where, or null. */
+  picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
   /** The name other Claude Code sessions send messages to for a conversation, or null when it is not running. */
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
@@ -337,6 +382,8 @@ export interface OyakataApi {
   unwatchChat(sessionId: string): void
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
+  /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */
+  readToolDetail(vendor: VendorId, vendorSessionId: string, toolIds: string[]): Promise<ChatEntry[]>
   /** New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file. */
   onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */
@@ -372,6 +419,8 @@ export interface OyakataApi {
   streamInterrupt(sessionId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
+  /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
+  codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
@@ -399,7 +448,7 @@ export interface OyakataApi {
   /** The same, read from the end of a Codex conversation file. */
   readCodexInfo(vendorSessionId: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
-  onCliRequest(listener: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => void): () => void
+  onCliRequest(listener: (id: string, sessionId: string, request: WindowCliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void
   /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
   claudeNames(): Promise<ClaudeNames>

@@ -10,6 +10,7 @@ import type { AppState, VendorId } from './index.ts'
 import { VENDORS, vendorById } from './index.ts'
 import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
+import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -56,6 +57,16 @@ export function keepAwakeBlocker(platform: string): 'prevent-display-sleep' | 'p
 const isKeepAwakeMode =(v: unknown): v is KeepAwakeMode => v === 'on' || v === 'agent' || v === 'off'
 
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
+/** The terminals' fonts, the first one there is used: a CSS font list. */
+export const TERMINAL_FONT_FAMILY_DEFAULT = 'Cascadia Mono, Consolas, Menlo, monospace'
+/** The space a terminal's line takes, as a multiple of its text's height. */
+export const TERMINAL_LINE_HEIGHT = { min: 1, max: 2, step: 0.1, default: 1 } as const
+export type TerminalCursor = 'block' | 'bar' | 'underline'
+export const TERMINAL_CURSOR_CHOICES: readonly { id: TerminalCursor; label: string }[] = [
+  { id: 'block', label: 'Block' },
+  { id: 'bar', label: 'Bar' },
+  { id: 'underline', label: 'Underline' },
+]
 
 /**
  * The chat view's text size: two steps rather than a slider, so the settings
@@ -87,6 +98,23 @@ export interface AppSettings {
   theme?: ThemeSetting
   /** Text size in the terminals, in pixels. */
   terminalFontSize?: number
+  /** The terminals' fonts (a CSS font list). Missing means TERMINAL_FONT_FAMILY_DEFAULT. */
+  terminalFontFamily?: string
+  /** The terminals' line spacing (see TERMINAL_LINE_HEIGHT). Missing means the default. */
+  terminalLineHeight?: number
+  /** The terminals' cursor shape. Missing means a block. */
+  terminalCursor?: 'bar' | 'underline'
+  /** The terminals' cursor blinks unless turned off; only `false` is stored. */
+  terminalCursorBlink?: false
+  /** The file editor wraps long lines unless turned off (Alt+Z in it); only `false` is stored. */
+  editorWordWrap?: false
+  /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
+  terminalScrollback?: number
+  /**
+   * Whether a program in a terminal (an editor, tmux, an agent's copy command) may put text on the
+   * clipboard (OSC 52). On unless turned off; only `false` is stored.
+   */
+  terminalClipboardWrites?: false
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -99,6 +127,8 @@ export interface AppSettings {
   commands?: Partial<Record<VendorId, string>>
   /** Environment variables an agent's sessions start with, as `NAME=value` lines. */
   agentEnv?: Partial<Record<VendorId, string>>
+  /** Agents left out of the new session list (found here, not used). Never a shell. */
+  hiddenAgents?: VendorId[]
   /**
    * The shell a Shell session starts, with its arguments, as one command line (`pwsh -NoLogo`,
    * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
@@ -108,6 +138,8 @@ export interface AppSettings {
   worktreeFolder?: string
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
+  /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
+  worktreeSetups?: Record<string, WorktreeSetup>
   /**
    * A folder holding electron-builder's output (`latest.yml` and the
    * installer) to update from instead of GitHub Releases. For builds made on
@@ -172,6 +204,55 @@ export function chatTextSize(settings: AppSettings | undefined): ChatTextSize {
   return settings?.chatTextSize === 'large' ? 'large' : 'standard'
 }
 
+/**
+ * Lines a terminal keeps to scroll back to. More cost memory in the window for each terminal
+ * (about 20 MB for 5,000 lines of a wide one): 5,000 by default, as is usual for such apps, and
+ * more when chosen.
+ */
+export const TERMINAL_SCROLLBACK_CHOICES = [5_000, 10_000, 25_000, 50_000] as const
+export const DEFAULT_TERMINAL_SCROLLBACK = 5_000
+
+function isScrollbackChoice(value: unknown): value is number {
+  return typeof value === 'number' && (TERMINAL_SCROLLBACK_CHOICES as readonly number[]).includes(value)
+}
+
+export function terminalScrollback(settings: AppSettings | undefined): number {
+  return isScrollbackChoice(settings?.terminalScrollback) ? settings.terminalScrollback : DEFAULT_TERMINAL_SCROLLBACK
+}
+
+/** The terminals' fonts, line spacing and cursor, as set or by default. */
+export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; cursor: TerminalCursor; cursorBlink: boolean } {
+  return {
+    fontFamily: cleanFontFamily(settings?.terminalFontFamily) ?? TERMINAL_FONT_FAMILY_DEFAULT,
+    lineHeight: cleanLineHeight(settings?.terminalLineHeight) ?? TERMINAL_LINE_HEIGHT.default,
+    cursor: settings?.terminalCursor === 'bar' || settings?.terminalCursor === 'underline' ? settings.terminalCursor : 'block',
+    cursorBlink: settings?.terminalCursorBlink !== false,
+  }
+}
+
+/** A font list as typed: one line, no more than a few hundred characters, nothing that ends a CSS value. */
+function cleanFontFamily(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const v = value.trim()
+  if (!v || v.length > 300 || /[;{}<>\\\u0000-\u001f]/.test(v)) return undefined
+  return v
+}
+
+function cleanLineHeight(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.round(Math.min(TERMINAL_LINE_HEIGHT.max, Math.max(TERMINAL_LINE_HEIGHT.min, value)) * 10) / 10
+}
+
+/** Whether the file editor wraps long lines (see AppSettings.editorWordWrap). */
+export function editorWordWrap(settings: AppSettings | undefined): boolean {
+  return settings?.editorWordWrap !== false
+}
+
+/** Whether a program in a terminal may put text on the clipboard (see AppSettings.terminalClipboardWrites). */
+export function terminalClipboardWrites(settings: AppSettings | undefined): boolean {
+  return settings?.terminalClipboardWrites !== false
+}
+
 export function terminalFontSize(settings: AppSettings | undefined): number {
   return cleanFontSize(settings?.terminalFontSize) ?? TERMINAL_FONT_SIZE.default
 }
@@ -197,9 +278,15 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
+    terminalFontFamily?: string
+    terminalLineHeight?: number
+    terminalCursor?: TerminalCursor
+    terminalCursorBlink?: boolean
+    editorWordWrap?: boolean
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean
+    terminalClipboardWrites?: boolean
     notifyNeedsYou?: boolean
     mobile?: boolean
     language?: LanguageSetting
@@ -210,6 +297,10 @@ export function updateSettings(
   if ('chatTextSize' in patch) {
     if (patch.chatTextSize === 'large') next.chatTextSize = 'large'
     else delete next.chatTextSize
+  }
+  if ('terminalScrollback' in patch) {
+    if (isScrollbackChoice(patch.terminalScrollback) && patch.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) next.terminalScrollback = patch.terminalScrollback
+    else delete next.terminalScrollback
   }
   if ('theme' in patch) {
     if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
@@ -223,6 +314,28 @@ export function updateSettings(
     const size = cleanFontSize(patch.terminalFontSize)
     if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) next.terminalFontSize = size
     else delete next.terminalFontSize
+  }
+  if ('terminalFontFamily' in patch) {
+    const family = cleanFontFamily(patch.terminalFontFamily)
+    if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) next.terminalFontFamily = family
+    else delete next.terminalFontFamily
+  }
+  if ('terminalLineHeight' in patch) {
+    const height = cleanLineHeight(patch.terminalLineHeight)
+    if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) next.terminalLineHeight = height
+    else delete next.terminalLineHeight
+  }
+  if ('terminalCursor' in patch) {
+    if (patch.terminalCursor === 'bar' || patch.terminalCursor === 'underline') next.terminalCursor = patch.terminalCursor
+    else delete next.terminalCursor
+  }
+  if ('editorWordWrap' in patch) {
+    if (patch.editorWordWrap === false) next.editorWordWrap = false
+    else delete next.editorWordWrap
+  }
+  if ('terminalCursorBlink' in patch) {
+    if (patch.terminalCursorBlink === false) next.terminalCursorBlink = false
+    else delete next.terminalCursorBlink
   }
   if ('defaultVendor' in patch) {
     if (isVendorId(patch.defaultVendor) && patch.defaultVendor !== 'claude') next.defaultVendor = patch.defaultVendor
@@ -241,7 +354,7 @@ export function updateSettings(
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
     else delete next.keepAwake
   }
-  for (const key of ['notifyFinished', 'notifyNeedsYou'] as const) {
+  for (const key of ['notifyFinished', 'notifyNeedsYou', 'terminalClipboardWrites'] as const) {
     if (!(key in patch)) continue
     if (patch[key] === false) next[key] = false
     else delete next[key]
@@ -377,6 +490,21 @@ export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId): 
   return vendor === 'shell' ? {} : parseEnvLines(settings?.agentEnv?.[vendor])
 }
 
+/** Whether an agent is in the new session list (see AppSettings.hiddenAgents). */
+export function agentShown(settings: AppSettings | undefined, vendor: VendorId): boolean {
+  return vendor === 'shell' || !settings?.hiddenAgents?.includes(vendor)
+}
+
+/** Puts an agent in the new session list, or leaves it out. A shell is always in it. */
+export function setAgentShown(state: AppState, vendor: VendorId, shown: boolean): AppState {
+  if (vendor === 'shell' || agentShown(state.settings, vendor) === shown) return state
+  const hidden = (state.settings?.hiddenAgents ?? []).filter((v) => v !== vendor)
+  if (!shown) hidden.push(vendor)
+  const settings: AppSettings = { ...state.settings, hiddenAgents: hidden }
+  if (!hidden.length) delete settings.hiddenAgents
+  return { ...state, settings }
+}
+
 /** Sets (or with nothing usable, resets) the environment variables for a vendor, kept as written. */
 export function setVendorEnv(state: AppState, vendor: VendorId, text: string): AppState {
   if (vendor === 'shell') return state
@@ -411,6 +539,18 @@ export function parseSettings(raw: unknown): AppSettings {
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (r.chatTextSize === 'large') settings.chatTextSize = 'large'
+  if (Array.isArray(r.hiddenAgents)) {
+    const hidden = [...new Set(r.hiddenAgents.filter((v): v is VendorId => isVendorId(v) && v !== 'shell'))]
+    if (hidden.length) settings.hiddenAgents = hidden
+  }
+  const family = cleanFontFamily(r.terminalFontFamily)
+  if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) settings.terminalFontFamily = family
+  const height = cleanLineHeight(r.terminalLineHeight)
+  if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) settings.terminalLineHeight = height
+  if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
+  if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
+  if (r.editorWordWrap === false) settings.editorWordWrap = false
+  if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
@@ -421,8 +561,11 @@ export function parseSettings(raw: unknown): AppSettings {
   if (worktreeFolder) settings.worktreeFolder = worktreeFolder
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
+  const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
+  if (worktreeSetups) settings.worktreeSetups = worktreeSetups
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false) settings.notifyFinished = false
+  if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false
   if (r.mobile === true) settings.mobile = true
 

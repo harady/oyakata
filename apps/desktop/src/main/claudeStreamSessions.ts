@@ -42,7 +42,7 @@ interface StreamSession {
 const sessions = new Map<string, StreamSession>()
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
-const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit'])
+const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'sign-in-failed'])
 
 /** Largest image sent with a message; a larger one is left out rather than slow the session. */
 const IMAGE_LIMIT = 10 * 1024 * 1024

@@ -1,0 +1,323 @@
+// The app's own browser: web pages as tabs of panes, beside sessions and files.
+//
+// Every page of the window lives in one layer over the window (BrowserLayer), each in a <webview>
+// that is made once and never moved in the page: a pane showing a page's tab holds only its place
+// (BrowserSlot), and the page is laid over that place. So switching tabs, splitting a pane or
+// moving a tab never loads a page again, and the app's menus and dialogs still show above it. A
+// page not shown is hidden, kept as it was. A page is let go when its tab is closed. What a page
+// may do is kept apart from the app by the main process (main/browser.ts).
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { browserAddress, type BrowserPage } from '@oyakata/core'
+import { t } from './i18n'
+import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
+
+/** The session every page shares, kept on disk (see main/browser.ts). */
+const BROWSER_PARTITION = 'persist:oyakata-browser'
+
+/** What the app needs of a <webview> element. */
+interface WebviewElement extends HTMLElement {
+  src: string
+  loadURL(url: string): Promise<void>
+  getURL(): string
+  getTitle(): string
+  canGoBack(): boolean
+  canGoForward(): boolean
+  goBack(): void
+  goForward(): void
+  reload(): void
+  stop(): void
+  openDevTools(): void
+  isLoading(): boolean
+  executeJavaScript(code: string): Promise<unknown>
+  getWebContentsId(): number
+}
+
+/**
+ * Lets the user pick a part of a page (see pagePick.ts): what it is, and the contents ID its
+ * picture is taken from; null when nothing was picked (Esc, the page went, or it is not loaded).
+ */
+export async function pickOnPage(pageId: string): Promise<{ picked: PickResult; webContentsId: number } | null> {
+  const view = views.get(pageId)
+  if (!view || !ready.has(pageId)) return null
+  view.focus()
+  const picked = (await view.executeJavaScript(PICK_SCRIPT).catch(() => null)) as PickResult | null
+  if (!picked || views.get(pageId) !== view) return null
+  return { picked, webContentsId: view.getWebContentsId() }
+}
+
+/** Stops a pick under way on a page. */
+export function cancelPickOnPage(pageId: string): void {
+  void views.get(pageId)?.executeJavaScript(CANCEL_PICK_SCRIPT).catch(() => {})
+}
+
+/** Where a page is and what it can do now, for its bar. */
+export interface PageNav {
+  url: string
+  title: string
+  loading: boolean
+  canBack: boolean
+  canForward: boolean
+}
+
+const views = new Map<string, WebviewElement>()
+const ready = new Set<string>()
+const navs = new Map<string, PageNav>()
+const listeners = new Set<() => void>()
+const changed = () => {
+  for (const l of listeners) l()
+}
+const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
+
+function useNav(pageId: string): PageNav {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => navs.get(pageId) ?? NO_NAV,
+  )
+}
+
+// ---- Places: where in the window each shown page goes ------------------------------------
+
+const slots = new Map<string, HTMLElement>()
+const slotListeners = new Set<() => void>()
+const slotsChanged = () => {
+  for (const l of slotListeners) l()
+}
+
+/** Where a page is shown in a pane (under its bar): the page is laid over this place. */
+export function BrowserSlot(props: { pageId: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    slots.set(props.pageId, el)
+    slotsChanged()
+    const watch = new ResizeObserver(slotsChanged)
+    watch.observe(el)
+    return () => {
+      watch.disconnect()
+      if (slots.get(props.pageId) === el) slots.delete(props.pageId)
+      slotsChanged()
+    }
+  }, [props.pageId])
+  return <div ref={ref} className="web-slot" data-page={props.pageId} />
+}
+
+/** Asks the window to open a web page (or a file) in the app's browser, as a tab of the pane in use. */
+export const OPEN_IN_BROWSER_EVENT = 'oyakata:open-in-browser'
+export function openInBrowser(url: string): void {
+  window.dispatchEvent(new CustomEvent(OPEN_IN_BROWSER_EVENT, { detail: url }))
+}
+
+type Rect = { left: number; top: number; width: number; height: number }
+
+/**
+ * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
+ * when not. `onChange` is told where a page went and its title, to keep with the state.
+ */
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+  const [rects, setRects] = useState<Map<string, Rect>>(new Map())
+  const measure = useCallback(() => {
+    const next = new Map<string, Rect>()
+    for (const [id, el] of slots) {
+      const r = el.getBoundingClientRect()
+      if (r.width > 0 && r.height > 0) next.set(id, { left: r.left, top: r.top, width: r.width, height: r.height })
+    }
+    setRects((was) => (same(was, next) ? was : next))
+  }, [])
+  useLayoutEffect(() => {
+    measure()
+    slotListeners.add(measure)
+    window.addEventListener('resize', measure)
+    return () => {
+      slotListeners.delete(measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [measure])
+  // A page let go of (its tab closed) is forgotten.
+  const ids = props.pages.map((p) => p.id).join('\n')
+  useEffect(() => {
+    const open = new Set(ids.split('\n'))
+    for (const id of [...navs.keys()]) if (!open.has(id)) navs.delete(id)
+  }, [ids])
+  return (
+    <div className="web-layer">
+      {props.pages.map((p) => (
+        <PageFrame key={p.id} page={p} rect={rects.get(p.id) ?? null} onChange={props.onChange} />
+      ))}
+    </div>
+  )
+}
+
+function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
+  if (a.size !== b.size) return false
+  for (const [id, r] of b) {
+    const o = a.get(id)
+    if (!o || o.left !== r.left || o.top !== r.top || o.width !== r.width || o.height !== r.height) return false
+  }
+  return true
+}
+
+/** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
+function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+  const { page } = props
+  const onChange = useRef(props.onChange)
+  onChange.current = props.onChange
+  const holder = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = holder.current
+    if (!box) return
+    const view = document.createElement('webview') as WebviewElement
+    view.className = 'web-view'
+    view.setAttribute('allowpopups', '')
+    // The browser's own session, apart from the app's (the main process refuses any other).
+    view.setAttribute('partition', BROWSER_PARTITION)
+    const id = page.id
+    const update = () => {
+      if (!ready.has(id)) return
+      navs.set(id, { url: view.getURL(), title: view.getTitle(), loading: view.isLoading(), canBack: view.canGoBack(), canForward: view.canGoForward() })
+      changed()
+    }
+    const went = (e: Event) => {
+      const url = (e as Event & { url?: string; isMainFrame?: boolean }).url
+      if ((e as { isMainFrame?: boolean }).isMainFrame === false) return
+      update()
+      if (url) onChange.current(id, { url })
+    }
+    view.addEventListener('dom-ready', () => {
+      ready.add(id)
+      update()
+    })
+    view.addEventListener('did-navigate', went)
+    view.addEventListener('did-navigate-in-page', went)
+    view.addEventListener('page-title-updated', (e) => {
+      update()
+      onChange.current(id, { title: (e as Event & { title?: string }).title ?? '' })
+    })
+    view.addEventListener('did-start-loading', update)
+    view.addEventListener('did-stop-loading', update)
+    view.src = page.url || 'about:blank'
+    navs.set(id, { ...NO_NAV, url: page.url, title: page.title ?? '' })
+    box.appendChild(view)
+    views.set(id, view)
+    changed()
+    return () => {
+      views.delete(id)
+      ready.delete(id)
+      view.remove()
+    }
+    // Made once for the page: its address changing (it went somewhere) does not load it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.id])
+  const r = props.rect
+  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}`} data-page={page.id} style={r ? { left: r.left, top: r.top, width: r.width, height: r.height } : undefined} />
+}
+
+/**
+ * A page's bar, in its pane: back, forward, reload (or stop), its address, and opening it outside.
+ * `tools` go after the address (picking a part of the page for an agent, see pageNotes.tsx).
+ */
+export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: ReactNode }) {
+  const nav = useNav(props.pageId)
+  const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
+  const [typed, setTyped] = useState<string | null>(null)
+  const [refused, setRefused] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  // A new page with nothing loaded: its address is to be typed.
+  useEffect(() => {
+    if (!props.initialUrl) input.current?.focus()
+  }, [props.initialUrl])
+  const view = () => views.get(props.pageId)
+  const go = () => {
+    const address = browserAddress(typed ?? url)
+    if (!address) return setRefused(true)
+    setRefused(false)
+    setTyped(null)
+    void view()?.loadURL(address).catch(() => {})
+    view()?.focus()
+  }
+  const keys = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      go()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      setTyped(null)
+      setRefused(false)
+      input.current?.blur()
+    }
+  }
+  return (
+    <div className="web-bar" role="toolbar" aria-label={t('Browser')}>
+      <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => view()?.goBack()}>
+        ←
+      </button>
+      <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => view()?.goForward()}>
+        →
+      </button>
+      {nav.loading ? (
+        <button className="mini" aria-label={t('Stop')} title={t('Stop')} onClick={() => view()?.stop()}>
+          ×
+        </button>
+      ) : (
+        <button className="mini" disabled={!url} aria-label={t('Reload')} title={t('Reload')} onClick={() => view()?.reload()}>
+          ↻
+        </button>
+      )}
+      <input
+        ref={input}
+        className={`web-address${refused ? ' refused' : ''}`}
+        value={typed ?? url}
+        placeholder={t('Type an address (localhost:3000, example.com)')}
+        aria-label={t('Address')}
+        aria-invalid={refused || undefined}
+        title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
+        spellCheck={false}
+        onChange={(e) => {
+          setTyped(e.target.value)
+          setRefused(false)
+        }}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={keys}
+      />
+      {props.tools}
+      <button
+        className="mini"
+        disabled={!/^https?:\/\//i.test(url)}
+        aria-label={t('Open in your browser')}
+        title={t('Open in your browser')}
+        onClick={() => window.open(url)}
+      >
+        ↗
+      </button>
+      <button className="mini" disabled={!url} aria-label={t('Developer tools')} title={t('Developer tools')} onClick={() => view()?.openDevTools()}>
+        {'</>'}
+      </button>
+    </div>
+  )
+}
+
+/** A page's tab title: its title, else where it is, else a new tab. */
+export function pageTabTitle(page: BrowserPage | undefined, nav?: PageNav): string {
+  const url = nav?.url || page?.url || ''
+  // A page with no title of its own is given its address as one: that is no title.
+  const title = [nav?.title, page?.title].find((t) => t && t !== url && t !== 'about:blank')
+  if (title) return title
+  try {
+    if (url && url !== 'about:blank') return new URL(url).host || url
+  } catch {
+    // Not an address to read: shown as it is.
+  }
+  return url && url !== 'about:blank' ? url : t('New tab')
+}
+
+/** A page's tab title, following the page. */
+export function usePageTabTitle(page: BrowserPage | undefined): string {
+  const nav = useNav(page?.id ?? '')
+  return pageTabTitle(page, page ? nav : undefined)
+}

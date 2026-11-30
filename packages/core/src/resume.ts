@@ -74,7 +74,9 @@ function planResume(session: Session, newId: string, base: string, sessions: rea
       if (!isValidVendorSessionId(newId)) return { command: base, resumed: false }
       return { command: `${base} --session-id ${newId}`, resumed: false, assignedId: newId }
     case 'antigravity':
-      // Antigravity continues the latest conversation of the folder it runs in (checked with
+      // One whose conversation is known (resumed from the History tab) goes back to it by its ID.
+      if (id) return { command: `${base} --conversation ${id}`, resumed: true }
+      // Else Antigravity continues the latest conversation of the folder it runs in (checked with
       // Antigravity CLI 1.5.20), and starts one when there is none.
       return continuesConversation(session, sessions) ? { command: `${base} --continue`, resumed: true } : { command: base, resumed: false }
     default:

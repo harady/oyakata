@@ -47,7 +47,7 @@ writeFileSync(template, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { exec } from 'node:child_process'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -120,7 +120,7 @@ process.stdin.setEncoding('utf8')
 // A busy turn ends early on Esc, and what was queued is taken in at once, as Claude Code does.
 let busyTimer = null
 function endBusy(how) {
-  clearTimeout(busyTimer)
+  clearInterval(busyTimer)
   // Esc stops the turn, which Claude Code records as interrupted, with the time.
   if (how === 'Steered in') {
     appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'i' + ++n, timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }) + '\\n')
@@ -161,6 +161,14 @@ function closeSelector(words) {
   void post('PostToolUse', { tool_name: 'AskUserQuestion' }).then(() => post('Stop', {}))
 }
 process.stdin.on('data', (d) => {
+  // The screen after signing in, with nothing to pick from: Enter passes it.
+  if (selector === 'press') {
+    if (d.includes('\\r')) {
+      selector = null
+      process.stdout.write('\\x1b[3A\\r\\x1b[J' + 'signed in\\r\\n')
+    }
+    return
+  }
   // A command's own menu (as /model or /chrome open), waiting in the terminal; Esc closes it.
   if (selector === 'menu') {
     if (d === '\\x1b') {
@@ -286,6 +294,25 @@ process.stdin.on('data', (d) => {
       say('It fails at one.')
       continue
     }
+    if (text === '/login') {
+      selector = 'press'
+      process.stdout.write('\\r\\n Login successful. Press Enter to continue…\\r\\n')
+      continue
+    }
+    if (text === 'This one is lost') continue
+    // The sign-in no longer works: the turn fails, and the hook says why.
+    if (text === 'Try with an old sign-in') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('Login reached its time limit · Please run /login')
+      void post('UserPromptSubmit', { prompt: text }).then(() => post('StopFailure', { error: 'authentication_failed' }))
+      continue
+    }
+    // A command whose screen is a bare list, which Enter would choose from.
+    if (text === '/accounts') {
+      selector = 'press'
+      process.stdout.write('\\r\\n Choose an account\\r\\n ❯ 1. First\\r\\n')
+      continue
+    }
     if (text === '/pick-color') {
       selector = 'menu'
       process.stdout.write('\\r\\n Pick a color\\r\\n\\r\\n ❯ 1. Red\\r\\n   2. Blue\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
@@ -311,12 +338,20 @@ process.stdin.on('data', (d) => {
       continue
     }
     // 'busy' starts a turn that takes a while. What is sent meanwhile is held, then taken
-    // in mid-turn and recorded as Claude Code does: an attachment, not a user turn.
+    // in mid-turn and recorded as Claude Code does: an attachment, not a user turn. It goes on
+    // until stopped (Esc) or the check says it is done (a busy-done file): not after a set time, which
+    // a busy computer can use up before the check has looked at the working turn.
     if (text === 'busy') {
       busy = true
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
       void post('UserPromptSubmit', { prompt: text })
-      busyTimer = setTimeout(() => endBusy('Took in'), 6000)
+      const done = join(process.env.CLAUDE_CONFIG_DIR, 'busy-done')
+      const started = Date.now()
+      busyTimer = setInterval(() => {
+        if (existsSync(done)) rmSync(done, { force: true })
+        else if (Date.now() - started < 120000) return
+        endBusy('Took in')
+      }, 100)
       continue
     }
     if (busy) {
@@ -495,6 +530,8 @@ try {
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
+  // The turn ends now (the stand-in looks for busy-done), taking in what was queued.
+  writeFileSync(join(claudeConfig, 'busy-done'), '')
   await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
   check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))
@@ -525,7 +562,7 @@ try {
   check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
   await shot('chat-26-sent-now.png')
 
-  // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
+  // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
@@ -733,7 +770,7 @@ try {
   check('Show terminal shows the terminal', await soon(async () => (await page.locator('.chat').count()) === 0))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('menu closed'), null, { timeout: 5_000 })
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('menu closed'), null, { timeout: 15_000 })
   await showAs('Chat')
   check('once it is answered, the note goes', await chat.locator('.composer-note', { hasText: 'Waiting for a choice in the terminal' }).waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').press('Enter')
@@ -748,8 +785,79 @@ try {
   await showAs('Terminal')
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/menu closed/g) ?? []).length >= 2, null, { timeout: 5_000 })
+  await page.waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/menu closed/g) ?? []).length >= 2, null, { timeout: 15_000 })
   await showAs('Chat')
+
+  // /login, typed in all the same, opens the terminal for its screen; that screen has no list to
+  // pick from, and still takes nothing from the box.
+  await box.fill('/login')
+  await box.press('Enter')
+  check('/login shows the terminal, where its screen is', await soon(async () => (await page.locator('.chat').count()) === 0))
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Press Enter to continue'), null, { timeout: 15_000 })
+  await showAs('Chat')
+  await waitingNote.waitFor({ timeout: 5_000 }).catch(() => {})
+  await box.fill('Please')
+  await box.press('Enter')
+  await page.waitForTimeout(300)
+  check('a message is not sent into a screen waiting for Enter', (await box.inputValue()) === 'Please' && (await waitingNote.isVisible()))
+  await showAs('Terminal')
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('signed in'), null, { timeout: 15_000 })
+  await showAs('Chat')
+  await waitingNote.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
+  await box.press('Enter')
+  check('and goes once the screen has passed', await chat.getByText('Echo: Please').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+
+  // A command is entered once: a second Enter would choose from the screen it opened.
+  const passes = () => page.evaluate(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/signed in/g) ?? []).length)
+  await box.fill('/accounts')
+  await box.press('Enter')
+  await showAs('Terminal')
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Choose an account'), null, { timeout: 15_000 })
+  const passedBefore = await passes()
+  // Past the times an unanswered message is entered again.
+  await page.waitForTimeout(7_000)
+  check('a command is not entered again', (await passes()) === passedBefore, `${passedBefore} → ${await passes()}`)
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await showAs('Chat')
+
+  // A sign-in that no longer works is said above the session, with the agent's own sign-in a
+  // press away: nothing opens by itself.
+  const signInBar = page.locator('.pane .sign-in-bar')
+  await box.fill('Try with an old sign-in')
+  await box.press('Enter')
+  check('a turn that failed on the sign-in says so, with a button', await signInBar.getByRole('button', { name: 'Sign in' }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  check('and nothing opens by itself', (await page.locator('.chat').count()) === 1)
+  await shot('chat-28-sign-in.png')
+  await signInBar.getByRole('button', { name: 'Sign in' }).click()
+  check('pressed, it shows the terminal', await soon(async () => (await page.locator('.chat').count()) === 0))
+  check('and runs /login there, then says signed in', await signInBar.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 15_000 }).then(() => true, () => false), await signInBar.innerText().catch(() => 'no bar'))
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await showAs('Chat')
+  await signInBar.getByRole('button', { name: 'Continue' }).click()
+  check('Continue asks the agent to go on, and the bar goes', (await chat.getByText('Echo: Please continue from where you left off.').waitFor({ timeout: 10_000 }).then(() => true, () => false)) && (await signInBar.count()) === 0)
+
+  // A message that never shows in the conversation is not dropped without a word.
+  await box.fill('This one is lost')
+  await box.press('Enter')
+  const lost = chat.locator('.chat-sent-card.lost', { hasText: 'This one is lost' })
+  check('a message that never arrives is said to be not delivered', await lost.waitFor({ timeout: 20_000 }).then(() => true, () => false))
+  await shot('chat-27-not-delivered.png')
+  await showAs('Terminal')
+  await showAs('Chat')
+  check('it stays across switching views', await soon(async () => (await lost.count()) === 1))
+  await box.fill('Typed since')
+  await lost.getByRole('button', { name: 'Put back in the box' }).click()
+  check('and goes back into the box, after what was typed since', (await box.inputValue()) === 'Typed since\nThis one is lost' && (await lost.count()) === 0, await box.inputValue())
+  await box.fill('')
+  // The one Send anyway put into the menu above never arrived either; it can be closed.
+  const swallowed = chat.locator('.chat-sent-card.lost', { hasText: 'Sent anyway' })
+  check('as is the one a menu took in', (await swallowed.count()) === 1)
+  await swallowed.getByRole('button', { name: 'Close' }).click()
+  check('which can be closed', (await chat.locator('.chat-sent-card').count()) === 0)
 
   // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
   await box.fill('Why does this paste fail?')
@@ -791,7 +899,7 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy path`, pathItems.join(','))
+  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path`, pathItems.join(','))
   await shot('chat-25b-path-menu.png')
   await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
@@ -803,7 +911,19 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   const copiedPath = await app.evaluate(() => globalThis.oyakataTestClipboard)
-  check('Copy path copies the path (without the line number)', copiedPath === linkLabel.replace(/:\d+$/, ''), `${linkLabel} → ${copiedPath}`)
+  // The path the reply names, from the session's folder, without its line number.
+  const named = linkLabel.replace(/:\d+$/, '')
+  check('Copy path copies its full path (without the line number)', copiedPath === join(repo, named), `${linkLabel} → ${copiedPath}`)
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
+  const copiedRelative = await app.evaluate(() => globalThis.oyakataTestClipboard)
+  check('Copy relative path copies it from the session’s folder', copiedRelative === join(named), `${linkLabel} → ${copiedRelative}`)
+  // Attach to chat: the file in this chat's message box, as if dropped on it.
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.locator('.menu-item', { hasText: 'Attach to chat' }).click()
+  const attachedName = named.split('/').pop()
+  check('Attach to chat puts the file in the message box', await chat.locator('.attachment-name', { hasText: attachedName }).waitFor({ timeout: 4000 }).then(() => true, () => false))
+  await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
   // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
   // folder), a web page (a web link still), and another computer's share (never looked at).
@@ -884,6 +1004,11 @@ try {
   const listed = await picker.locator('.picker-label').allInnerTexts()
   check('/ lists the built-in commands and the user’s skills', listed.includes('/compact') && listed.includes('/voice-check'), listed.join(' '))
   await shot('chat-11-commands.png')
+  const order = await picker.locator('li').evaluateAll((all) => all.map((li) => (li.classList.contains('picker-heading') ? `[${li.textContent}]` : li.querySelector('.picker-label')?.textContent)))
+  const skillsAt = order.indexOf('[Skills]')
+  check('commands come first under their heading, then skills under theirs', order[0] === '[Commands]' && order.indexOf('/compact') < skillsAt && order.indexOf('/voice-check') > skillsAt, order.join(' '))
+  const compactRow = picker.locator('li', { has: page.locator('.picker-label', { hasText: /^\/compact$/ }) })
+  check('a command’s description is under its name', await compactRow.evaluate((li) => li.querySelector('.picker-detail').getBoundingClientRect().top >= li.querySelector('.picker-label').getBoundingClientRect().bottom - 1))
   await input.type('comp')
   check('typing narrows the list', await soon(async () => (await picker.locator('.picker-label').first().innerText()) === '/compact'))
   await input.press('Enter')
@@ -1148,17 +1273,16 @@ try {
   await changes.getByRole('button', { name: 'Open', exact: true }).click()
   check('Open says when the file is not there', await changes.getByText('docs/e2e-missing.md: The file is not there').waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
-  // The agent's question, answered in the chat: the card shows the options, and Submit
-  // presses the option's number in the terminal's selector.
+  // The agent's question, answered in the chat: the card shows the options, and picking one
+  // presses its number in the terminal's selector.
   await box.fill('ask color')
   await box.press('Enter')
   const question = chat.locator('.question-card')
   await question.waitFor({ timeout: 15_000 })
   check('a question shows as a card with its options', (await question.locator('.question-option-label').allInnerTexts()).join(',') === 'Red,Blue')
-  check('Submit waits for an answer', await question.getByRole('button', { name: 'Submit' }).isDisabled())
-  await question.locator('.question-option', { hasText: 'Blue' }).click()
+  check('with no header above it, and a × to set it aside', (await question.getByText('Color', { exact: true }).count()) === 0 && (await question.getByRole('button', { name: 'Dismiss' }).count()) === 1)
   await shot('chat-14-question.png')
-  await question.getByRole('button', { name: 'Submit' }).click()
+  await question.locator('.question-option', { hasText: 'Blue' }).click()
   check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
@@ -1422,7 +1546,11 @@ try {
   await draft.getByRole('button', { name: /Start chat/ }).click()
   // The message shows the moment it is sent, waiting for the agent to start: not an empty chat.
   const firstCard = page.locator('.pane .chat-sent-card', { hasText: 'Look at this' })
-  check('the first message shows the moment the chat starts, waiting to be sent', await firstCard.waitFor({ timeout: 1_000 }).then(() => true, () => false), `${Date.now() - startedAt}ms`)
+  // Shown before the agent has started (still waiting to be sent), rather than within a set time,
+  // which a busy computer can use up.
+  const firstShown = await firstCard.waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  const firstState = await firstCard.locator('.chat-sent-state').innerText().catch(() => '')
+  check('the first message shows the moment the chat starts, waiting to be sent', firstShown && /^Sending/.test(firstState), `${firstState || 'not shown'} after ${Date.now() - startedAt}ms`)
   check('with its file counted', (await firstCard.textContent().catch(() => '')).includes('1 attached'), await firstCard.textContent().catch(() => ''))
   const emptyLine = (await page.locator('.pane .chat-empty').textContent().catch(() => '')) ?? ''
   check('and the chat says the agent is starting, not that there are no messages', !emptyLine.includes('No messages yet'), emptyLine)

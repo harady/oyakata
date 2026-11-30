@@ -36,6 +36,8 @@ export type ClaudeStreamEvent =
       /** Commands the session takes, without the slash. */
       slashCommands: string[]
     }
+  /** The turn failed because the agent's sign-in no longer works. */
+  | { kind: 'sign-in-failed' }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }
@@ -109,6 +111,8 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'rate_limit_event':
       return rateLimit(o.rate_limit_info)
     case 'assistant':
+      // Claude Code's own message saying a request failed names why.
+      if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
       return contextEvent(o)
     default:
       return []

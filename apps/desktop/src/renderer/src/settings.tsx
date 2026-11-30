@@ -17,11 +17,20 @@ import {
   cleanBranchPrefix,
   DEFAULT_BRANCH_PREFIX,
   setVendorCommand,
+  agentShown,
+  setAgentShown,
   setVendorEnv,
   CHAT_TEXT_CHOICES,
   chatTextSize,
   terminalFontSize,
+  terminalClipboardWrites,
+  terminalScrollback,
+  TERMINAL_SCROLLBACK_CHOICES,
   TERMINAL_FONT_SIZE,
+  TERMINAL_FONT_FAMILY_DEFAULT,
+  TERMINAL_LINE_HEIGHT,
+  TERMINAL_CURSOR_CHOICES,
+  terminalLook,
   THEME_CHOICES,
   LANGUAGE_CHOICES,
   languageSetting,
@@ -29,6 +38,11 @@ import {
   updateSettings,
   vendorById,
   vendorProgram,
+  folderName,
+  projectFolder,
+  projectKey,
+  setWorktreeSetup,
+  worktreeSetup,
   vendorCommand,
   VENDORS,
   type AppSettings,
@@ -95,7 +109,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
           </nav>
           <div className="settings-page">
             {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
-            {group === 'new-sessions' && <NewSessionsGroup settings={settings} update={props.update} />}
+            {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
             {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
             {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
           </div>
@@ -110,6 +124,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
   const language = languageSetting(props.settings)
   const size = terminalFontSize(props.settings)
   const chatText = chatTextSize(props.settings)
+  const scrollback = terminalScrollback(props.settings)
   const setSize =(terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
   return (
     <>
@@ -169,6 +184,40 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           )}
         </div>
       </div>
+      <TerminalLookSettings settings={props.settings} update={props.update} />
+      <div className="setting">
+        <span className="setting-name" id="scrollback-label">
+          {t('Terminal scrollback')}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="scrollback-label">
+          {TERMINAL_SCROLLBACK_CHOICES.map((lines) => (
+            <button
+              key={lines}
+              role="radio"
+              aria-checked={lines === scrollback}
+              className={lines === scrollback ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { terminalScrollback: lines }))}
+            >
+              {t('{n} lines', { n: lines.toLocaleString('en-US') })}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="hint setting-note">{t('Each terminal keeps this many lines to scroll back to. More use more memory.')}</p>
+      <div className="setting">
+        <span className="setting-name">{t('Terminal clipboard')}</span>
+        <div className="checks">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={terminalClipboardWrites(props.settings)}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalClipboardWrites: e.target.checked }))}
+            />
+            {t('Let programs in a terminal copy to the clipboard (OSC 52)')}
+          </label>
+        </div>
+      </div>
+      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
       <div className="setting">
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}
@@ -316,7 +365,7 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
   )
 }
 
-function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Update }) {
+function NewSessionsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
   return (
     <>
       <h2>{t('New sessions')}</h2>
@@ -341,6 +390,7 @@ function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Up
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
       <WorktreeSettings settings={props.settings} update={props.update} />
+      <WorktreeSetupSettings state={props.state} update={props.update} />
     </>
   )
 }
@@ -394,6 +444,60 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
         {t('A new worktree’s branch is named {example}. Worktrees already made stay where they are.', { example: `${branchPrefix}<${t('name')}>` })}
       </p>
     </>
+  )
+}
+
+/** Each project's command for its new worktrees, and whether the agent waits for it. */
+function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
+  const platform = window.oyakata.platform
+  const saved = Object.values(props.state.settings?.worktreeSetups ?? {})
+  // The projects there are sessions in, and those with a command already.
+  const folders = new Map<string, string>()
+  for (const folder of [...props.state.sessions.map(projectFolder), ...saved.map((s) => s.folder)]) if (folder) folders.set(projectKey(folder, platform), folder)
+  const sorted = [...folders.values()].sort((a, b) => folderName(a).localeCompare(folderName(b)))
+  return (
+    <>
+      <h3 className="setting-group">{t('Setup command for new worktrees')}</h3>
+      <p className="hint">{t('Runs in a terminal in each new worktree of the project, such as installing what it needs.')}</p>
+      {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
+      {sorted.map((folder) => (
+        <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
+      ))}
+      {sorted.length > 0 && (
+        <p className="hint setting-note">{t('Unless the box is on, the agent starts at once, and may run tests before the setup has finished.')}</p>
+      )}
+    </>
+  )
+}
+
+function SetupRow(props: { folder: string; settings: AppSettings | undefined; update: Update }) {
+  const platform = window.oyakata.platform
+  const setup = worktreeSetup(props.settings, [props.folder], platform)
+  const [draft, setDraft] = useState(setup?.command ?? '')
+  const save = (command: string, wait: boolean) => props.update((s) => setWorktreeSetup(s, props.folder, command, wait, platform))
+  const name = folderName(props.folder)
+  return (
+    <div className="setting setup-row">
+      <span className="setting-name" title={props.folder}>
+        {name}
+      </span>
+      <div className="update-row">
+        <input
+          className="setup-command"
+          aria-label={t('Setup command for {folder}', { folder: name })}
+          value={draft}
+          placeholder="pnpm install"
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => save(draft, setup?.wait === true)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <label className="check">
+          <input type="checkbox" checked={setup?.wait === true} disabled={!draft.trim()} onChange={(e) => save(draft, e.target.checked)} />
+          {t('Start the agent once it has finished')}
+        </label>
+      </div>
+    </div>
   )
 }
 
@@ -488,6 +592,16 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
   )
 }
 
+/** Whether the agent is in the new session list: one found here and not used can be left out. */
+function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  return (
+    <label className="agent-shown">
+      <input type="checkbox" checked={agentShown(props.settings, props.vendor)} onChange={(e) => props.update((s) => setAgentShown(s, props.vendor, e.target.checked))} />
+      {t('In the new session list')}
+    </label>
+  )
+}
+
 function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null }) {
   const { vendor } = props
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
@@ -508,6 +622,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
       <div className="agent-status">
         <span className="hint">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</span>
       </div>
+      {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
   )
@@ -564,7 +679,92 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
           {t('Check again')}
         </button>
       </div>
+      <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
+  )
+}
+
+/** The terminals' font, line spacing and cursor, below their text size. */
+function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
+  const look = terminalLook(props.settings)
+  const [font, setFont] = useState(props.settings?.terminalFontFamily ?? '')
+  const saveFont = (family: string) => props.update((s) => updateSettings(s, { terminalFontFamily: family }))
+  const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
+  const step = TERMINAL_LINE_HEIGHT.step
+  return (
+    <>
+      <div className="setting">
+        <span className="setting-name" id="term-font-label">
+          {t('Terminal font')}
+        </span>
+        <div className="stepper">
+          <input
+            className="setting-text"
+            value={font}
+            placeholder={TERMINAL_FONT_FAMILY_DEFAULT}
+            spellCheck={false}
+            aria-labelledby="term-font-label"
+            onChange={(e) => setFont(e.target.value)}
+            onBlur={() => saveFont(font)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+          {props.settings?.terminalFontFamily && (
+            <button
+              className="link"
+              onClick={() => {
+                setFont('')
+                saveFont('')
+              }}
+            >
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name" id="term-line-label">
+          {t('Terminal line spacing')}
+        </span>
+        <div className="stepper" role="group" aria-labelledby="term-line-label">
+          <button aria-label={t('Less')} disabled={look.lineHeight <= TERMINAL_LINE_HEIGHT.min} onClick={() => setHeight(look.lineHeight - step)}>
+            −
+          </button>
+          <output aria-live="polite">{look.lineHeight.toFixed(1)}</output>
+          <button aria-label={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
+            ＋
+          </button>
+          {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
+            <button className="link" onClick={() => setHeight(TERMINAL_LINE_HEIGHT.default)}>
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name" id="term-cursor-label">
+          {t('Terminal cursor')}
+        </span>
+        <div className="stepper">
+        <div className="segmented" role="radiogroup" aria-labelledby="term-cursor-label">
+          {TERMINAL_CURSOR_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === look.cursor}
+              className={choice.id === look.cursor ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { terminalCursor: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={look.cursorBlink} onChange={(e) => props.update((s) => updateSettings(s, { terminalCursorBlink: e.target.checked }))} />
+          {t('Blink')}
+        </label>
+        </div>
+      </div>
+    </>
   )
 }

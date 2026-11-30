@@ -27,6 +27,8 @@ import {
   type VendorId,
   claudeStreamLiveChange,
   usesClaudeStream,
+  codexTurnOverrides,
+  usesCodexAppServer,
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { t } from './i18n'
@@ -215,8 +217,9 @@ export function SessionOptionsChips(props: {
   const running = RUNNING.includes(status)
   const apply = (next: LaunchOptions, permissionChosen = false) => {
     if (sameLaunchOptions(next, session.launch)) return true
-    // A chat-only session takes a new model or permission mode as it runs, so nothing is cut off.
-    const live = usesClaudeStream(session) && claudeStreamLiveChange(session.launch, next) !== null
+    // A chat-only session takes a new model or permission mode as it runs (Claude Code at once,
+    // Codex with its next turn), so nothing is cut off.
+    const live = usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, next) !== null : usesCodexAppServer(session) && codexTurnOverrides(session.launch, next) !== null
     if (running && !live && BUSY.includes(status) && !confirm(t('The agent is in the middle of a turn. Restart it now with this change? The turn will stop.'))) {
       return false
     }
@@ -410,8 +413,10 @@ export function ChipMenu(props: {
   openRequest?: number
   /** `byKeys`: this time the menu was opened by its shortcut. */
   children: (close: () => void, byKeys: boolean) => ReactNode
+  /** The menu opens below the chip (one near the top of the window), not above it. */
+  below?: boolean
 }) {
-  const [at, setAt] = useState<{ right: number; bottom: number; byKeys: boolean } | null>(null)
+  const [at, setAt] = useState<{ right: number; bottom?: number; top?: number; byKeys: boolean } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -428,7 +433,7 @@ export function ChipMenu(props: {
     const r = button.current?.getBoundingClientRect()
     if (!r) return
     back.current = document.activeElement instanceof HTMLElement && document.activeElement !== button.current ? document.activeElement : null
-    setAt({ right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys })
+    setAt(props.below ? { right: window.innerWidth - r.right, top: r.bottom + 4, byKeys } : { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys })
     // The agent's settings may have changed since; read them again.
     props.onOpen?.()
   }
@@ -483,7 +488,7 @@ export function ChipMenu(props: {
           className="options-menu"
           role="menu"
           aria-label={props.title}
-          style={{ right: at.right, bottom: at.bottom }}
+          style={{ right: at.right, bottom: at.bottom, top: at.top }}
           ref={menu}
           onKeyDown={(e) => menuKeys(e.nativeEvent)}
         >

@@ -6,6 +6,7 @@
 // Runs hidden like the other checks. The sessions are plain shells, so no agent is started.
 
 import { _electron as electron } from 'playwright-core'
+import { questionsOf } from './dialogs.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -123,6 +124,22 @@ try {
   const menu = page.locator('.link-menu')
   check('right-click gives the file’s menu', await menu.waitFor({ timeout: 3000 }).then(() => true, () => false))
   check('with Open in VS Code, the file manager and Copy path', (await menu.locator('.menu-item').allTextContents()).join('|').includes('Open in VS Code') && (await menu.locator('.menu-item').allTextContents()).join('|').includes('Copy path'))
+  await menu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
+  check('Copy relative path copies it from the session’s folder', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('src', 'main.ts'), await app.evaluate(() => globalThis.oyakataTestClipboard))
+  await row('src/main.ts').click({ button: 'right' })
+  await menu.waitFor({ timeout: 3000 })
+  // Copy: the file itself, to paste in the file manager (a test run leaves the clipboard as it is,
+  // the same hidden PowerShell reading the file instead; a window it showed fails the run).
+  await menu.locator('.menu-item', { hasText: /^Copy\s*The file itself/ }).click()
+  const copiedFile = () => app.evaluate(() => globalThis.oyakataTestClipboardFile ?? '')
+  check('Copy puts the file itself on the clipboard', await until(page, async () => (await copiedFile()) === join(repo, 'src', 'main.ts')), await copiedFile())
+  // Not a folder: it says so.
+  const questions = questionsOf(page)
+  await questions.clear()
+  await row('src').click({ button: 'right' })
+  await menu.locator('.menu-item', { hasText: /^Copy\s*The file itself/ }).click()
+  const said = async () => JSON.stringify(await questions.asked())
+  check('a folder is not copied, and it says why', await until(page, async () => (await said()).includes('Only a file can be copied')), await said())
   await page.keyboard.press('Escape')
 
   // The list follows the pane in use.
@@ -168,8 +185,8 @@ try {
   check('and closes it', await side.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'View' }).click()
-  await page.locator('.app-menu-sub').getByRole('menuitem', { name: /Files and changes/ }).click()
-  check('the menu’s View › Files and changes opens it', await side.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  await page.locator('.app-menu-sub').getByRole('menuitem', { name: /Files, changes and history/ }).click()
+  check('the menu’s View › Files, changes and history opens it', await side.waitFor({ timeout: 3000 }).then(() => true, () => false))
   await page.reload()
   await page.waitForSelector('.pane .xterm')
   check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))

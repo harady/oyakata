@@ -13,6 +13,7 @@ import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type L
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
+import { SESSION_SEND_HELP, parseSessionSend, type SessionListRequest, type SessionSendRequest } from './sessionSend.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -59,7 +60,12 @@ export interface SessionNewRequest {
   callerEnded?: true
 }
 
-export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest | AskRequest
+export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest | AskRequest | SessionListRequest | SessionSendRequest
+
+/** The requests the app's main process answers itself; the others go to the window. */
+export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest
+/** The requests the window answers, as it holds the state they change. */
+export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
 /** The longest first message `oyakata session new` takes. */
 export const SESSION_NEW_MESSAGE_MAX = 20000
@@ -84,11 +90,12 @@ export const CLI_HELP = [
   '      --message <text>      Its first message (for a shell, a command it runs)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
+  ...SESSION_SEND_HELP,
   ...ASK_HELP,
   '  help                      Show this help',
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
-  'A session can start at most 3 others a minute (all sessions together, 5).',
+  'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 5).',
 ].join('\n')
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
@@ -98,6 +105,8 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   const [target, action, ...rest] = words
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
+  if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
+  if (target === 'session' && action === 'send') return parseSessionSend(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
@@ -215,6 +224,33 @@ export function sessionNewPermission(
   return { permission: fit.id, note: `in ${fit.label}, not the default ${wanted ? label(wanted) : ''}, which would let it do more than this session may`.replace('  ', ' ') }
 }
 
+/** The permission level of the mode a session runs in now; a mode not known counts as doing anything. */
+function runningLevel(session: Pick<Session, 'vendor' | 'launch'>): number {
+  const mode = session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]
+  return (mode !== undefined ? PERMISSION_LEVELS[mode] : undefined) ?? 4
+}
+
+/**
+ * Why a session may not send a message to another (`oyakata session send`), or null when it may.
+ * The message is input, as a person's would be, and the other agent acts on it within its own
+ * permission mode. But a session that runs commands unasked (no one sees them first) can be
+ * steered by what it reads (a page, a file), and could pass on to an agent that may do more what
+ * it may not do itself: such a session sends only to one that may do no more than it may. One
+ * that asks first sends to any, as a person sees each command, and the message in it, before it
+ * runs; so does a shell (and a shell an agent left, where the command is not the agent's).
+ */
+export function sessionSendPermission(
+  caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
+  target: Pick<Session, 'vendor' | 'launch' | 'title'>,
+  callerEnded = false,
+): string | null {
+  if (caller.vendor === 'shell' || callerEnded || runningLevel(caller) < 3) return null
+  if (runningLevel(target) <= sessionPermissionLevel(caller)) return null
+  const mode = target.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[target.vendor]
+  const label = mode ? (permissionChoices(target.vendor).find((c) => c.id === mode)?.label ?? mode) : 'a mode not known'
+  return `oyakata: "${target.title}" may do more than this session (it runs in ${label}), and this session runs commands without asking, so it cannot send to it`
+}
+
 /** How many sessions `oyakata session new` may start in a minute: from one session, and from all. */
 export const SESSION_NEW_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as const
 
@@ -288,7 +324,7 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<CliRequest, SessionNewRequest | AskRequest>, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {

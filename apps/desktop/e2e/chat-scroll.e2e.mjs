@@ -49,8 +49,9 @@ process.stdin.on('data', (d) => {
 )
 const ID = '00000000-0000-4000-8000-000000000001'
 const transcript = join(project, `${ID}.jsonl`)
-// 300 questions and answers: far more than is kept on the page.
-const TURNS = 300
+// 450 questions and answers: far more than is kept on the page, and enough for its older calls
+// to be kept short (see keepShort in the chat).
+const TURNS = 450
 const line = (o) => JSON.stringify(o) + '\n'
 let text = ''
 for (let t = 0; t < TURNS; t++) {
@@ -58,7 +59,7 @@ for (let t = 0; t < TURNS; t++) {
   // Now and then a turn with work before its answer, which shows folded into a row of its steps.
   if (t % 50 === 10) {
     text += line({ type: 'assistant', uuid: `c${t}`, message: { content: [{ type: 'tool_use', id: `tool_${t}`, name: 'Read', input: { file_path: `src/step${t}.ts` } }] } })
-    text += line({ type: 'user', uuid: `r${t}`, message: { content: [{ type: 'tool_result', tool_use_id: `tool_${t}`, content: 'read' }] } })
+    text += line({ type: 'user', uuid: `r${t}`, message: { content: [{ type: 'tool_result', tool_use_id: `tool_${t}`, content: 'a line of the file as it was read\n'.repeat(40) + `END-OF-RESULT-${t}` }] } })
   }
   text += line({ type: 'assistant', uuid: `a${t}`, message: { content: [{ type: 'text', text: `Answer ${t}.\n\nA second paragraph, so that each answer takes some room on the page.` }] } })
 }
@@ -251,6 +252,33 @@ With a second paragraph about it.` }] } })
     await page.waitForTimeout(400)
   }
   check('and comes back still open', (await rowFor()) === true, String(await rowFor()))
+
+  // The oldest call, far back: kept short on the page, it is read again from the file as it opens.
+  for (let i = 0; i < 12 && !(await page.locator('.chat-list .chat-user-text', { hasText: /^Question 10$/ }).count()); i++) {
+    await scroll('top')
+    await page.waitForTimeout(400)
+  }
+  const oldest = await page.evaluate(() => {
+    const user = [...document.querySelectorAll('.chat-list .chat-user')].find((u) => u.textContent.trim() === 'Question 10')
+    let row = user?.nextElementSibling
+    while (row && !row.classList.contains('turn-steps')) row = row.nextElementSibling
+    if (!row) return false
+    row.setAttribute('data-oldest', '')
+    if (!row.open) row.querySelector('summary').click()
+    return true
+  })
+  check('the oldest turn’s steps are on the page and open', oldest)
+  const oldCall = page.locator('.chat-list .turn-steps[data-oldest] .chat-tool').first()
+  check('closed, it holds none of its result (it was kept short)', (await oldCall.locator('.tool-loading').count()) === 1 && !(await oldCall.textContent()).includes('END-OF-RESULT'))
+  await oldCall.locator('summary').click()
+  check(
+    'an old call opened shows all of its result, read again',
+    await until(page, async () => /a line of the file[\s\S]*END-OF-RESULT-10$/.test((await oldCall.innerText()).trim()), 10000),
+    (await oldCall.innerText()).slice(-120),
+  )
+  await oldCall.locator('summary').click()
+  await button.click()
+  await until(page, atEnd)
 
   // Answering a permission brings the view back to the latest, as one's own message does.
   await box.fill('please ask')

@@ -15,7 +15,8 @@
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
+import { takeTurn } from './turn.mjs'
 
 const OWNER_FILE = '.e2e-owner'
 const PREFIX = 'oyakata-e2e-'
@@ -184,6 +185,8 @@ function watch() {
  * ended when the check ends.
  */
 export function tempFolder(label = '') {
+  // A check run on its own waits for its turn here (see turn.mjs); within run-all it has one.
+  takeTurn(basename(process.argv[1] ?? 'check'))
   watch()
   const folder = mkdtempSync(join(tmpdir(), PREFIX + label))
   writeFileSync(join(folder, OWNER_FILE), String(process.pid))

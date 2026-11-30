@@ -1,0 +1,113 @@
+// On macOS, an app opened from the Finder, the Dock or Spotlight is given a bare environment: its
+// PATH is /usr/bin:/bin:/usr/sbin:/sbin, without what the person's shell adds (Homebrew, npm's and
+// nvm's folders, ~/.local/bin). An agent CLI installed there is then not found, by the checks, the
+// chats run without a terminal and the hooks' scripts alike. Linux desktops can do the same.
+//
+// As other editors and agent workbenches do, the app asks the person's own shell, started as a
+// terminal would start it (interactive and as a login shell, so it reads the same startup files),
+// for its PATH, and takes its folders first, keeping those it was started with after them. Only
+// the PATH (and what version managers keep with it): the rest of the environment is the app's own. Startup files can take
+// several seconds: the window waits for it a moment at most (see index.ts), and the sessions
+// started after it is read find their CLIs by it. Not on Windows, where programs get the PATH the
+// system keeps.
+
+import { spawnHidden } from '../shared/hiddenChild.ts'
+
+/** How long the shell may take to start before the app goes on without its environment. */
+const SHELL_ENV_TIMEOUT_MS = 10_000
+const MARK = '_OYAKATA_SHELL_ENV_'
+const WITH_PATH = ['__MISE_DIFF', 'FNM_MULTISHELL_PATH']
+
+/** Variables of the shell's that the app does not take: those of the shell itself, and of this asking. */
+const LEAVE = new Set(['_', 'SHLVL', 'PWD', 'OLDPWD', 'ELECTRON_RUN_AS_NODE', 'ELECTRON_NO_ATTACH_CONSOLE'])
+
+/** The environment from what the shell printed: the JSON between the marks (startup files may print other things around it). */
+export function parseShellEnv(output: string): Record<string, string> | null {
+  const start = output.indexOf(MARK)
+  const end = output.lastIndexOf(MARK)
+  if (start < 0 || end <= start) return null
+  try {
+    const env: unknown = JSON.parse(output.slice(start + MARK.length, end))
+    if (!env || typeof env !== 'object' || Array.isArray(env)) return null
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(env)) if (typeof v === 'string' && !LEAVE.has(k)) out[k] = v
+    return typeof out.PATH === 'string' && out.PATH ? out : null
+  } catch {
+    return null
+  }
+}
+
+/** The person's shell's environment, or null (it did not answer in time, or could not start). */
+export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_ENV_TIMEOUT_MS): Promise<Record<string, string> | null> {
+  // The app's own program, run as Node, prints the environment it was given: no other program is needed.
+  const print = `'${execPath.replace(/'/g, `'\\''`)}' -e 'process.stdout.write(${JSON.stringify(MARK)} + JSON.stringify(process.env) + ${JSON.stringify(MARK)})'`
+  return new Promise((resolve) => {
+    let output = ''
+    let done = false
+    const finish = (env: Record<string, string> | null) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve(env)
+    }
+    let child: ReturnType<typeof spawnHidden>
+    try {
+      child = spawnHidden(shell, ['-i', '-l', '-c', print], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ELECTRON_NO_ATTACH_CONSOLE: '1' },
+        detached: true,
+      })
+    } catch {
+      return resolve(null)
+    }
+    const timer = setTimeout(() => {
+      try {
+        // The shell and what its startup files started.
+        if (child.pid) process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        child.kill('SIGKILL')
+      }
+      finish(null)
+    }, timeoutMs)
+    child.stdout?.on('data', (d: Buffer) => (output += d.toString()))
+    child.on('error', () => finish(null))
+    child.on('close', () => finish(parseShellEnv(output)))
+  })
+}
+
+let taken: Promise<void> | null = null
+
+/** The shell's folders first, then those of `current` it does not have, each once. */
+export function mergePath(shell: string, current: string | undefined, delimiter = ':'): string {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const dir of [...shell.split(delimiter), ...(current ?? '').split(delimiter)]) {
+    if (!dir || seen.has(dir)) continue
+    seen.add(dir)
+    out.push(dir)
+  }
+  return out.join(delimiter)
+}
+
+/**
+ * Takes the person's shell's PATH as the app's own, once (not on Windows, nor when the app was
+ * started from a terminal, which gave it that PATH already). Resolves when done or given up.
+ */
+export function takeLoginShellEnv(): Promise<void> {
+  taken ??= (async () => {
+    if (process.platform === 'win32' || process.env.OYAKATA_SHELL_ENV === '0') return
+    // Started from a terminal: its environment is the shell's already.
+    if (process.env.TERM && process.env.TERM !== 'dumb' && process.stdout.isTTY) return
+    const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
+    const env = await readShellEnv(shell, process.execPath)
+    if (!env) {
+      console.warn(`Oyakata could not read the environment of ${shell}: agent CLIs are looked for in ${process.env.PATH ?? ''}`)
+      return
+    }
+    process.env.PATH = mergePath(env.PATH!, process.env.PATH)
+    // What version managers keep beside the PATH they made, which goes with it: mise's record of
+    // the folders it added (without it, a CLI it wraps can call itself again and again), fnm's.
+    for (const name of WITH_PATH) if (env[name]) process.env[name] = env[name]
+  })()
+  return taken
+}

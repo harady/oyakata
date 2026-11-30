@@ -18,9 +18,12 @@ import {
   sessionEnv,
   setSessionView,
   toolSummary,
+  undelivered,
   unshownMessages,
   type ChatEntry,
   type ChatItem,
+  type ChatTool,
+  shedToolDetail,
 } from './index.ts'
 
 const line = (o: object) => JSON.stringify(o)
@@ -399,6 +402,30 @@ test('a sent message with files matches the conversation, which puts the paths f
   assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', files: 1, before: [] }], items), [])
 })
 
+test('a short message sent with files matches the conversation too', () => {
+  const items = read({ type: 'user', uuid: 'u11', message: { content: 'C:\\tmp\\notes.md\nSee' } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'See', files: 1, before: [] }], items), [])
+})
+
+test('a message still not shown once the agent stops counts as not delivered, when it can be told', () => {
+  const items = read(
+    { type: 'user', uuid: 'u1', message: { content: 'go ahead' } },
+    { type: 'user', uuid: 'u2', message: { content: 'any answer?' } },
+    { type: 'user', uuid: 'u3', message: { content: 'first thing\nsecond thing' } },
+  )
+  const sent = (text: string, before: string[] = [], files = 0) => ({ id: 1, text, files, before })
+  // Another message came in after it; this one never did.
+  assert.equal(undelivered(sent('please', ['u1']), items), true)
+  // Shown only before it was sent: that was an earlier one.
+  assert.equal(undelivered(sent('go ahead', ['u1', 'u2', 'u3']), items), true)
+  // Recorded together with another that waited with it.
+  assert.equal(undelivered(sent('second thing', ['u1', 'u2']), items), false)
+  // A command may record nothing, and files sent alone cannot be told.
+  assert.equal(undelivered(sent('/config'), items), false)
+  assert.equal(undelivered(sent('!ls'), items), false)
+  assert.equal(undelivered(sent('', [], 1), items), false)
+})
+
 test('files dropped on a terminal: paths quoted when they have spaces, images on their own for Claude Code', () => {
   const shot = { path: 'C:\\My Shots\\a.png', image: true }
   const plain = { path: 'C:\\tmp\\b.png', image: true }
@@ -449,6 +476,27 @@ test('what /context reports is shown in the chat, as its tables, in place of wha
   assert.deepEqual(reduceChat([], entries.slice(0, 2))[1], { kind: 'command-output', id: 'o', text: 'Context usage\n⛁ ⛁  12k/200k tokens (6%)', isError: false, command: 'context' })
   // Other lines Claude Code writes for itself stay out.
   assert.deepEqual(parseClaudeTranscriptLine(JSON.stringify({ type: 'user', uuid: 'm', isMeta: true, message: { content: 'Caveat: the messages below…' } })), [])
+})
+
+test('an old call is kept short: a long result and its edit lines go, what its row shows stays', () => {
+  const long: ChatItem = { kind: 'tool', id: 't1', name: 'Read', summary: 'a.ts', result: 'x'.repeat(5000) }
+  const short = shedToolDetail(long as ChatTool)
+  assert.equal(short.result, '')
+  assert.equal(short.cut, true)
+  assert.equal(short.summary, 'a.ts')
+  // A short result is kept as it is: nothing to let go.
+  const small: ChatTool = { kind: 'tool', id: 't2', name: 'Bash', summary: 'ls', result: 'a.ts' }
+  assert.equal(shedToolDetail(small), small)
+  // An edit keeps its counts, not its lines.
+  const edit: ChatTool = { kind: 'tool', id: 't3', name: 'Edit', summary: 'a.ts', result: 'ok', edits: [{ path: 'a.ts', added: 2, removed: 1, lines: [{ kind: 'add', text: 'b', newNo: 1 }] }] }
+  const edited = shedToolDetail(edit)
+  assert.deepEqual(edited.edits, [{ path: 'a.ts', added: 2, removed: 1, lines: [] }])
+  assert.equal(edited.result, 'ok')
+  assert.equal(edited.cut, true)
+  // One still running has nothing to let go; one kept short already stays as it is.
+  const running: ChatTool = { kind: 'tool', id: 't4', name: 'Bash', summary: 'npm test' }
+  assert.equal(shedToolDetail(running), running)
+  assert.equal(shedToolDetail(short), short)
 })
 
 test('a question put to the user keeps its questions, answered by its result', () => {

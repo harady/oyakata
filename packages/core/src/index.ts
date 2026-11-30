@@ -166,11 +166,15 @@ export * from './acpAgents.ts'
 export * from './acpChat.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
+export * from './grokEvents.ts'
 export * from './resume.ts'
 export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
+export * from './pullRequestChecks.ts'
 export * from './composerPicker.ts'
+export * from './signIn.ts'
+export * from './worktreeSetup.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
@@ -188,17 +192,27 @@ export * from './quickOpen.ts'
 export * from './agentDefaults.ts'
 export * from './projects.ts'
 export * from './settings.ts'
+export * from './osc52.ts'
 export * from './usage.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
+export * from './history.ts'
+export * from './diffNotes.ts'
+export * from './browserPages.ts'
+export * from './pageNotes.ts'
 export * from './statePatch.ts'
 export * from './mobile.ts'
 export * from './devData.ts'
 export * from './cli.ts'
 export * from './ask.ts'
+export * from './sessionSend.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
+export * from './scheduled.ts'
 import { cleanName } from './names.ts'
+import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
+import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
+import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -211,6 +225,7 @@ import {
   panesOf,
   parseLayout,
   placeBeside,
+  closePane,
   placeSession,
   sessionsInLayout,
   clearSession,
@@ -240,6 +255,12 @@ export interface AppState {
    * state saved before: there, the mode a session starts with is taken as the chosen one.
    */
   chosenPermissions?: true
+  /** Notes left on lines of folders' changes, for an agent (see diffNotes.ts). Unset when there are none. */
+  diffNotes?: DiffNote[]
+  /** Web pages open in the app's browser, each a tab of a pane (see browserPages.ts). Unset when there are none. */
+  browserPages?: BrowserPage[]
+  /** Notes on parts of those pages, for an agent (see pageNotes.ts). Unset when there are none. */
+  pageNotes?: PageNote[]
 }
 
 export function createInitialState(): AppState {
@@ -331,6 +352,31 @@ export function handOffSession(
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
+}
+
+/**
+ * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
+ * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
+ * session.
+ */
+export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from) return null
+  const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
+  const withSession = { ...state, sessions: [...state.sessions, session] }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+}
+
+/**
+ * Removes a shell that was only there for a task of its own (a worktree's setup), and the pane
+ * it had to itself with it.
+ */
+export function removeTaskShell(state: AppState, id: string): AppState {
+  const workbenches = state.workbenches.map((w) => {
+    const pane = paneHolding(w.layout, id)
+    return pane && tabsOf(pane).length === 1 && panesOf(w.layout).length > 1 ? { ...w, layout: closePane(w.layout, pane.id) } : w
+  })
+  return removeSession({ ...state, workbenches }, id)
 }
 
 /**
@@ -680,5 +726,21 @@ export function parseState(raw: unknown): AppState | null {
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
-  return { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true }
+  const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
+  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
+  // Notes on pages still open.
+  const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
+  const state: AppState = {
+    version: 2,
+    sessions,
+    workbenches,
+    activeWorkbenchId,
+    settings,
+    chosenPermissions: true,
+    ...(diffNotes.length ? { diffNotes } : {}),
+    ...(browserPages.length ? { browserPages } : {}),
+    ...(pageNotes.length ? { pageNotes } : {}),
+  }
+  // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
+  return forgetClosedPages(state)
 }

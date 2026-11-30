@@ -54,6 +54,11 @@ export interface ChatTool {
   edits?: FileEdit[]
   /** Images its result holds: one made (image generation), a screenshot, an image file read. */
   images?: string[]
+  /**
+   * Kept short (see shedToolDetail): a long result left out (''), and none of its edits' lines.
+   * The rest is read again from the conversation's file when it is opened.
+   */
+  cut?: true
   /** The questions the call puts to the user (Claude Code's AskUserQuestion, Codex's request_user_input), each answered once its result comes. */
   asks?: ChatAsk[]
   /** The plan the call asks to go ahead with (Claude Code's ExitPlanMode), in Markdown. */
@@ -607,6 +612,29 @@ function indexOf(items: readonly ChatItem[]): ChatIndex {
   return { seen, tools }
 }
 
+/** A result at most this long is kept with an old call: reading it again would cost more than it holds. */
+export const KEPT_RESULT_CHARS = 200
+
+/**
+ * A finished tool call kept short, for a conversation's older part: what it holds that is shown
+ * only when the call is opened (a longer result, its edits' lines) is let go (the result becomes
+ * ''), and read again from the file when needed. What its row shows closed stays: the name, the
+ * summary, the line counts, whether it failed. The same call when there is nothing to let go.
+ */
+export function shedToolDetail(tool: ChatTool): ChatTool {
+  // A question or a plan is small, and its row shows its result: kept whole.
+  if (tool.cut || tool.result === undefined || tool.asks || tool.plan) return tool
+  const longResult = tool.result.length > KEPT_RESULT_CHARS
+  const editLines = tool.edits?.some((e) => e.lines.length > 0) ?? false
+  if (!longResult && !editLines) return tool
+  return {
+    ...tool,
+    ...(longResult ? { result: '' } : {}),
+    ...(editLines && tool.edits ? { edits: tool.edits.map((e) => ({ ...e, lines: [] })) } : {}),
+    cut: true,
+  }
+}
+
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */
 export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[]): ChatItem[] {
   if (!entries.length) return items as ChatItem[]
@@ -667,15 +695,19 @@ export interface SentMessage {
   files?: number
   /** The user messages already in the conversation when it was sent. */
   before: readonly string[]
+  /** The agent stopped working and it never showed: it seems not to have arrived. */
+  lost?: boolean
 }
 
-function sameMessage(sent: string, shown: string): boolean {
+const oneSpaced = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+function sameMessage(sent: string, shown: string, files = 0): boolean {
   // Claude Code writes an attached image into the text as "[Image #1]"; the box had none.
-  const a = sent.replace(/\s+/g, ' ').trim()
-  const b = shown.replace(/\[Image #\d+\]/g, ' ').replace(/\s+/g, ' ').trim()
+  const a = oneSpaced(sent)
+  const b = oneSpaced(shown.replace(/\[Image #\d+\]/g, ' '))
   if (a === b) return true
   // Attached files' paths come first in the message, before what was typed.
-  if (a.length >= 8 && b.endsWith(a)) return true
+  if ((a.length >= 8 || (files > 0 && a)) && b.endsWith(a)) return true
   // The agent may record a long message differently; the start is enough to tell it apart.
   const head = Math.min(a.length, b.length, 60)
   return head >= 20 && a.slice(0, head) === b.slice(0, head)
@@ -687,11 +719,24 @@ export function unshownMessages(sent: readonly SentMessage[], items: readonly Ch
   const used = new Set<string>()
   return sent.filter((m) => {
     const before = new Set(m.before)
-    const shown = items.find((i) => i.kind === 'user' && !before.has(i.id) && !used.has(i.id) && sameMessage(m.text, i.text))
+    const shown = items.find((i) => i.kind === 'user' && !before.has(i.id) && !used.has(i.id) && sameMessage(m.text, i.text, m.files))
     if (!shown) return true
     used.add(shown.id)
     return false
   })
+}
+
+/**
+ * Whether a message still not shown, with the agent no longer working, seems not to have
+ * reached it. Told only for words: a command (`/…`, `!…`) may leave nothing in the
+ * conversation, and files sent alone are recorded in the agent's own words. Messages that
+ * waited together may be recorded as one, so holding the text is enough.
+ */
+export function undelivered(m: SentMessage, items: readonly ChatItem[]): boolean {
+  const text = oneSpaced(m.text)
+  if (!text || /^[/!]/.test(text)) return false
+  const before = new Set(m.before)
+  return !items.some((i) => i.kind === 'user' && !before.has(i.id) && (sameMessage(m.text, i.text, m.files) || oneSpaced(i.text).includes(text)))
 }
 
 /** A file added to the message box, by dropping or pasting it. */
