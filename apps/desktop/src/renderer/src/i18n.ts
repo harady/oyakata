@@ -19,7 +19,8 @@ export function setLanguage(next: Language): void {
   if (next === language) return
   language = next
   document.documentElement.lang = next
-  window.oyakata.setLanguage(next)
+  // Not on the phone's page, which has no bridge to the app.
+  window.oyakata?.setLanguage(next)
 }
 
 export function currentLanguage(): Language {
@@ -28,7 +29,7 @@ export function currentLanguage(): Language {
 
 /** The system's language: OYAKATA_LANGUAGE when set (tests run in English), else the system's. */
 export function systemLanguage(): string {
-  return window.oyakata.languageOverride || navigator.language || 'en'
+  return window.oyakata?.languageOverride || navigator.language || 'en'
 }
 
 /** An English text in the current language. `{name}` placeholders are filled from `values`. */

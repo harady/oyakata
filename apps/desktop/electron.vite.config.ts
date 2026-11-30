@@ -43,7 +43,11 @@ export default defineConfig({
     },
     build: {
       rollupOptions: {
-        input: resolve(__dirname, 'src/renderer/index.html'),
+        // The app's window, and the page it serves to a phone (see src/main/mobile.ts).
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          mobile: resolve(__dirname, 'src/renderer/mobile.html'),
+        },
       },
     },
     plugins: [react()],
