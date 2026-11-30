@@ -61,8 +61,20 @@ export type ClaudeStreamEvent =
       costUsd?: number
       inputTokens?: number
       outputTokens?: number
+      /** The context window of the model the turn ran on, when it says. */
+      contextWindow?: number
     }
-  | { kind: 'rate-limit'; status: string; window?: string; resetsAt?: number; utilization?: number }
+  | {
+      kind: 'rate-limit'
+      status: string
+      window?: string
+      resetsAt?: number
+      utilization?: number
+      /** Every window it reports (`five_hour`, `seven_day`…): how much of it is used (0 to 1), and when it resets (ms). */
+      windows: { key: string; utilization: number; resetsAt?: number }[]
+    }
+  /** A reply of the session's own (not a subagent's) came: what it sent in fills the context. */
+  | { kind: 'context'; model?: string; usedTokens: number }
   /** The answer to a request the app sent. */
   | { kind: 'control-response'; requestId: string; ok: boolean; error?: string }
 
@@ -95,6 +107,8 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       return [turnEnd(o)]
     case 'rate_limit_event':
       return rateLimit(o.rate_limit_info)
+    case 'assistant':
+      return contextEvent(o)
     default:
       return []
   }
@@ -181,14 +195,30 @@ function turnEnd(o: Record<string, unknown>): ClaudeStreamEvent {
     if (input !== undefined) event.inputTokens = input + (num(o.usage.cache_read_input_tokens) ?? 0) + (num(o.usage.cache_creation_input_tokens) ?? 0)
     if (output !== undefined) event.outputTokens = output
   }
+  // The model the turn ran on is not named here: the largest window of those it used stands for it.
+  if (isRecord(o.modelUsage)) {
+    const windows = Object.values(o.modelUsage).flatMap((m) => (isRecord(m) && num(m.contextWindow) ? [num(m.contextWindow)!] : []))
+    if (windows.length) event.contextWindow = Math.max(...windows)
+  }
   return event
+}
+
+function contextEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  if (o.parent_tool_use_id !== null && o.parent_tool_use_id !== undefined) return []
+  const m = o.message
+  if (!isRecord(m) || !isRecord(m.usage)) return []
+  const input = num(m.usage.input_tokens)
+  if (input === undefined) return []
+  const usedTokens = input + (num(m.usage.cache_read_input_tokens) ?? 0) + (num(m.usage.cache_creation_input_tokens) ?? 0)
+  const model = str(m.model)
+  return [model ? { kind: 'context', model, usedTokens } : { kind: 'context', usedTokens }]
 }
 
 function rateLimit(info: unknown): ClaudeStreamEvent[] {
   if (!isRecord(info)) return []
   const status = str(info.status)
   if (!status) return []
-  const event: Extract<ClaudeStreamEvent, { kind: 'rate-limit' }> = { kind: 'rate-limit', status }
+  const event: Extract<ClaudeStreamEvent, { kind: 'rate-limit' }> = { kind: 'rate-limit', status, windows: [] }
   const window = str(info.rateLimitType)
   if (window) event.window = window
   const resetsAt = num(info.resetsAt)
@@ -197,6 +227,14 @@ function rateLimit(info: unknown): ClaudeStreamEvent[] {
   if (window && isRecord(windows) && isRecord(windows[window])) {
     const utilization = num(windows[window].utilization)
     if (utilization !== undefined) event.utilization = utilization
+  }
+  if (isRecord(windows)) {
+    for (const [key, w] of Object.entries(windows)) {
+      const utilization = isRecord(w) ? num(w.utilization) : undefined
+      if (!/^[a-z_]{1,40}$/.test(key) || utilization === undefined) continue
+      const at = num((w as Record<string, unknown>).resetsAt)
+      event.windows.push(at === undefined ? { key, utilization } : { key, utilization, resetsAt: at * 1000 })
+    }
   }
   return [event]
 }
@@ -435,4 +473,39 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
   if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
   const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
   return controlAnswer(ask.requestId, { behavior: 'allow', updatedInput: ask.input, ...(picked ? { updatedPermissions: [picked.update] } : {}) })
+}
+
+// --- What a terminal's status line would say ---
+
+/** What the stream has said so far of the session's model and context. */
+export interface ClaudeStreamStatus {
+  model?: string
+  usedTokens?: number
+  contextWindow?: number
+}
+
+/**
+ * The stream mode runs no status line, which tells the app a session's model, how full its
+ * context is and the plan's usage limits. This makes what the status line would have passed in
+ * from what the stream says, so the app reads it the same way (see agentInfo.ts and usage.ts).
+ * Null when the event says nothing new.
+ */
+export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: ClaudeStreamEvent): { status: ClaudeStreamStatus; payload: Record<string, unknown> | null } {
+  let next = status
+  if (event.kind === 'init' && event.model) next = { ...status, model: event.model }
+  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, ...(event.model ? { model: event.model } : {}) }
+  else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
+  else if (event.kind === 'rate-limit') {
+    if (!event.windows.length) return { status, payload: null }
+    const limits: Record<string, unknown> = {}
+    for (const w of event.windows) limits[w.key] = { used_percentage: w.utilization * 100, ...(w.resetsAt ? { resets_at: Math.round(w.resetsAt / 1000) } : {}) }
+    return { status, payload: { rate_limits: limits } }
+  } else return { status, payload: null }
+  if (next === status) return { status, payload: null }
+  const payload: Record<string, unknown> = {}
+  if (next.model) payload.model = { id: next.model }
+  if (next.usedTokens !== undefined && next.contextWindow) {
+    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens } }
+  }
+  return { status: next, payload: Object.keys(payload).length ? payload : null }
 }

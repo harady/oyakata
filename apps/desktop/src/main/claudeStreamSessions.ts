@@ -21,10 +21,12 @@ import {
   claudeInterruptLine,
   claudeStreamAnswerLine,
   claudeStreamApproval,
+  claudeStreamStatusLine,
   claudeUserMessageLine,
   parseClaudeStreamLine,
   type ChatAttachment,
   type ClaudeStreamEvent,
+  type ClaudeStreamStatus,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
@@ -32,6 +34,8 @@ import type { Terminal } from './sessionHost'
 interface StreamSession {
   p: Terminal
   lines: JsonLineSplitter
+  /** What it has said of its model and context, for what a status line would say. */
+  status: ClaudeStreamStatus
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -51,14 +55,23 @@ export function isStreamSession(sessionId: string): boolean {
  * A stream-mode session's process started, or was taken up: returns what to do with what it
  * prints. `page` sends to the window.
  */
-export function streamStarted(sessionId: string, p: Terminal, page: (channel: string, ...args: unknown[]) => void): (data: string) => void {
-  const s: StreamSession = { p, lines: new JsonLineSplitter() }
+export function streamStarted(
+  sessionId: string,
+  p: Terminal,
+  page: (channel: string, ...args: unknown[]) => void,
+  /** Takes what a status line would have passed in (the stream mode runs none): the model, the context, the limits. */
+  statusLine: (payload: Record<string, unknown>) => void,
+): (data: string) => void {
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {} }
   sessions.set(sessionId, s)
   return (data) => {
     if (sessions.get(sessionId) !== s) return
     for (const line of s.lines.push(data)) {
       for (const event of parseClaudeStreamLine(line)) {
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
+        const told = claudeStreamStatusLine(s.status, event)
+        s.status = told.status
+        if (told.payload) statusLine(told.payload)
         // The turn ended (or was stopped): what it asked and was not answered goes with it.
         if (event.kind === 'turn-end') releaseSession(sessionId)
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
