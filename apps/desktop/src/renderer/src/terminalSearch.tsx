@@ -89,13 +89,28 @@ function sayWhy(why: string): void {
   if (why) alert(t(why))
 }
 
-/** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
+/**
+ * A file's full path, written with the separator its folder uses, and its path from that folder
+ * (null when it is not inside it).
+ */
+export function pathsOf(absolute: string, folder: string | undefined): { full: string; relative: string | null } {
+  const sep = /\\/.test(folder ?? absolute) ? '\\' : '/'
+  const full = absolute.replace(/[\\/]+/g, sep)
+  if (!folder) return { full, relative: null }
+  const root = folder.replace(/[\\/]+$/, '').replace(/[\\/]+/g, sep)
+  // Windows paths are the same in any case.
+  const same = sep === '\\' ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase() : (a: string, b: string) => a === b
+  const inside = full.length > root.length + 1 && full[root.length] === sep && same(full.slice(0, root.length), root)
+  return { full, relative: inside ? full.slice(root.length + 1) : null }
+}
+
 /** Showing a file in its folder, in the words of the system's own file manager. */
 export function revealLabel(): string {
   const platform = window.oyakata.platform
   return platform === 'win32' ? t('Reveal in File Explorer') : platform === 'darwin' ? t('Reveal in Finder') : t('Open Containing Folder')
 }
 
+/** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
 export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -124,6 +139,7 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
   // What the app's browser opens of it: a web page's address, or an HTML file (made absolute from where it was printed).
   const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
   const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
+  const paths = isUrl ? null : pathsOf(absolute, link.cwd)
   // The first editor installed here (VS Code, then Cursor, …).
   const editor = useEditors()[0]
   return (
@@ -145,7 +161,15 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
         {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
         {/* The file itself, to paste in the file manager; beside it, its path as text. */}
         {!isUrl && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
-        <MenuItem label={isUrl ? t('Copy link') : t('Copy path')} onPick={pick(() => window.oyakata.copyText(link.target))} />
+        {paths ? (
+          <>
+            <MenuItem label={t('Copy path')} onPick={pick(() => window.oyakata.copyText(paths.full))} />
+            {/* From the session's folder (or where the terminal printed it); not for a file outside it. */}
+            {paths.relative && <MenuItem label={t('Copy relative path')} detail={paths.relative} onPick={pick(() => window.oyakata.copyText(paths.relative!))} />}
+          </>
+        ) : (
+          <MenuItem label={t('Copy link')} onPick={pick(() => window.oyakata.copyText(link.target))} />
+        )}
       </MenuList>
     </div>
   )
