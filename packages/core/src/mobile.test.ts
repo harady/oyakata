@@ -1,0 +1,91 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  addSession,
+  archiveSession,
+  createInitialState,
+  mobileDeviceName,
+  parseMobileAct,
+  parseMobileAnswer,
+  mobileSnapshot,
+  parseSettings,
+  setSessionUnread,
+  tailscaleCallerAllowed,
+  updateSettings,
+  type AppState,
+} from './index.ts'
+
+test('the phone lists the sessions not put away, last active first, with what it can show', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Docs' }).state
+  state = addSession(state, { vendor: 'shell', cwd: '/work/web', title: 'Build' }).state
+  state = addSession(state, { vendor: 'codex', cwd: '/work/api', title: 'Old' }).state
+  const [docs, build, old] = state.sessions
+  state = { ...state, sessions: state.sessions.map((s) => ({ ...s, lastActiveAt: s.id === build!.id ? 300 : s.id === docs!.id ? 200 : 100 })) }
+  state = setSessionUnread(state, docs!.id, true)
+  state = archiveSession(state, old!.id)
+  const snap = mobileSnapshot(state, (id) => (id === docs!.id ? 'needs-approval' : 'running'), 'ja')
+  assert.equal(snap.language, 'ja')
+  assert.deepEqual(
+    snap.sessions.map((s) => [s.title, s.agent, s.folder, s.status, s.unread, s.hasChat]),
+    [
+      ['Build', 'Shell', 'web', 'running', false, false],
+      ['Docs', 'Claude', 'app', 'needs-approval', true, true],
+    ],
+  )
+})
+
+test('the phone is opened only when asked, and so kept', () => {
+  let state: AppState = createInitialState()
+  assert.equal(state.settings?.mobile, undefined)
+  state = updateSettings(state, { mobile: true })
+  assert.equal(state.settings?.mobile, true)
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(state.settings))).mobile, true)
+  state = updateSettings(state, { mobile: false })
+  assert.equal(state.settings?.mobile, undefined)
+  assert.equal(parseSettings({ mobile: 'yes' }).mobile, undefined)
+})
+
+test('through Tailscale, only the person this computer belongs to is let in', () => {
+  // Not through Tailscale: from this computer itself.
+  assert.equal(tailscaleCallerAllowed(undefined, null), true)
+  assert.equal(tailscaleCallerAllowed('me@example.com', 'Me@Example.com'), true)
+  assert.equal(tailscaleCallerAllowed('friend@example.com', 'me@example.com'), false)
+  // The owner not known: no one through Tailscale.
+  assert.equal(tailscaleCallerAllowed('me@example.com', null), false)
+})
+
+test('a paired phone is named in one short line', () => {
+  assert.equal(mobileDeviceName('  iPhone\n Safari  '), 'iPhone Safari')
+  assert.equal(mobileDeviceName(''), 'Phone')
+  assert.equal(mobileDeviceName(42), 'Phone')
+  assert.equal(mobileDeviceName('x'.repeat(100)).length, 60)
+})
+
+test('a phone asks only for what the chat does: a message, keys, or Esc', () => {
+  assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
+  assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
+  assert.deepEqual(parseMobileAct({ kind: 'keys', steps: [{ raw: '\x1b[B' }, { text: 'Blue' }, { raw: '\r' }] }), { kind: 'keys', steps: [{ raw: '\x1b[B' }, { text: 'Blue' }, { raw: '\r' }] })
+  // Nothing else, and nothing too big.
+  assert.equal(parseMobileAct({ kind: 'message', text: '   ' }), null)
+  assert.equal(parseMobileAct({ kind: 'message', text: 'x'.repeat(100_001) }), null)
+  assert.equal(parseMobileAct({ kind: 'keys', steps: [] }), null)
+  assert.equal(parseMobileAct({ kind: 'keys', steps: [{ raw: 'x'.repeat(17) }] }), null)
+  assert.equal(parseMobileAct({ kind: 'keys', steps: [{ raw: 'a', text: 'b' }] }), null)
+  assert.equal(parseMobileAct({ kind: 'run', command: 'rm -rf /' }), null)
+  assert.equal(parseMobileAct(null), null)
+})
+
+test('a phone answers an approval only as the chat does', () => {
+  assert.deepEqual(parseMobileAnswer({ behavior: 'allow' }), { behavior: 'allow' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'allow', suggestion: 0 }), { behavior: 'allow', suggestion: 0 })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'deny', extra: 1 }), { behavior: 'deny' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'acceptEdits' }), { behavior: 'plan', approve: true, mode: 'acceptEdits' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: false, feedback: 'smaller steps' }), { behavior: 'plan', approve: false, feedback: 'smaller steps' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] }), { behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] })
+  assert.equal((parseMobileAnswer({ behavior: 'allow', suggestion: 'all' }) as { suggestion?: number } | null)?.suggestion, undefined)
+  assert.equal((parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'bypass Permissions!' }) as { mode?: string } | null)?.mode, undefined)
+  assert.equal(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: ['x'] }] }), null)
+  assert.equal(parseMobileAnswer({ behavior: 'yes' }), null)
+  assert.equal(parseMobileAnswer('allow'), null)
+})

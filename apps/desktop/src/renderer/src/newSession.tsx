@@ -414,7 +414,7 @@ function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<V
 }
 
 function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; onPick: () => void }) {
-  const { check } = useAgentCheck(props.vendor, props.command)
+  const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
   const v = vendorById(props.vendor)
   const note =
     props.vendor === 'shell'

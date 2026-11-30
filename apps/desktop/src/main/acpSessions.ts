@@ -56,15 +56,21 @@ interface AcpSession {
   turn: boolean
   chat: AcpChat
   /** The page's chat, following this session's (see acpWatch). */
-  watcher: ((entries: ChatEntry[], reset: boolean, at: number) => void) | null
+  /** The pages following its chat (one per window showing it), each with what it was last sent. */
+  watchers: Map<string, Watcher>
   flush: ReturnType<typeof setTimeout> | null
-  /** The items as the page's chat was last sent them, to send only what changed since. */
-  sent: ChatItem[]
 }
 
 const sessions = new Map<string, AcpSession>()
 /** The page's chats that came before their session started: they follow it once it has. */
-const waitingWatchers = new Map<string, (entries: ChatEntry[], reset: boolean, at: number) => void>()
+type ChatSend = (entries: ChatEntry[], reset: boolean, at: number) => void
+/** A page following a chat, and the items as it was last sent them (to send it only what changed since). */
+interface Watcher {
+  send: ChatSend
+  sent: ChatItem[]
+}
+/** Pages that came to follow a session's chat before it started, by session. */
+const waitingWatchers = new Map<string, Map<string, ChatSend>>()
 
 /** Chunks come many a second; the page's chat is told at most this often. */
 const CHAT_FLUSH_MS = 150
@@ -99,17 +105,19 @@ function tell(s: AcpSession): void {
   if (s.flush) return
   s.flush = setTimeout(() => {
     s.flush = null
-    if (!s.watcher) return
-    const changes = acpChatChanges(s.sent, s.chat.items)
-    if (changes === null) s.watcher(s.chat.items, true, s.chat.items.length)
-    else if (changes.length) s.watcher(changes, false, s.chat.items.length)
-    s.sent = s.chat.items
+    for (const w of s.watchers.values()) {
+      const changes = acpChatChanges(w.sent, s.chat.items)
+      if (changes === null) w.send(s.chat.items, true, s.chat.items.length)
+      else if (changes.length) w.send(changes, false, s.chat.items.length)
+      w.sent = s.chat.items
+    }
   }, CHAT_FLUSH_MS)
 }
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watcher: waitingWatchers.get(sessionId) ?? null, flush: null, sent: [] }
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), flush: null }
+  for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: [] })
   waitingWatchers.delete(sessionId)
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
@@ -255,23 +263,26 @@ export function acpCancel(sessionId: string): boolean {
 }
 
 /**
- * The page's chat follows a session's: everything so far now, then as it changes. One that comes
- * before the session has started (a chat shown as the app starts again) follows it once it has.
+ * A page's chat follows a session's: everything so far now, then as it changes. Each window's page
+ * follows on its own (`key`). One that comes before the session has started (a chat shown as the
+ * app starts again) follows it once it has.
  */
-export function acpWatch(sessionId: string, send: (entries: ChatEntry[], reset: boolean, at: number) => void): boolean {
+export function acpWatch(sessionId: string, key: string, send: ChatSend): boolean {
   const s = sessions.get(sessionId)
   if (!s) {
-    waitingWatchers.set(sessionId, send)
+    const waiting = waitingWatchers.get(sessionId) ?? new Map<string, ChatSend>()
+    waiting.set(key, send)
+    waitingWatchers.set(sessionId, waiting)
     return true
   }
-  s.watcher = send
   send(s.chat.items, true, s.chat.items.length)
-  s.sent = s.chat.items
+  s.watchers.set(key, { send, sent: s.chat.items })
   return true
 }
 
-export function acpUnwatch(sessionId: string): void {
-  waitingWatchers.delete(sessionId)
-  const s = sessions.get(sessionId)
-  if (s) s.watcher = null
+export function acpUnwatch(sessionId: string, key: string): void {
+  const waiting = waitingWatchers.get(sessionId)
+  waiting?.delete(key)
+  if (waiting && !waiting.size) waitingWatchers.delete(sessionId)
+  sessions.get(sessionId)?.watchers.delete(key)
 }

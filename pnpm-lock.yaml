@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  node-pty@1.1.0:
+    hash: d2f2862a9595d1822b41452813411fa5cf5302eab1b487b48cf8ca381e2b1377
+    path: patches/node-pty@1.1.0.patch
+
 importers:
 
   .: {}
@@ -15,7 +20,7 @@ importers:
         version: 6.8.12
       node-pty:
         specifier: 1.1.0
-        version: 1.1.0
+        version: 1.1.0(patch_hash=d2f2862a9595d1822b41452813411fa5cf5302eab1b487b48cf8ca381e2b1377)
     devDependencies:
       '@oyakata/core':
         specifier: workspace:*
@@ -62,6 +67,9 @@ importers:
       playwright-core:
         specifier: 1.65.0
         version: 1.65.0
+      qrcode-generator:
+        specifier: 2.0.4
+        version: 2.0.4
       react:
         specifier: 19.1.10
         version: 19.1.10
@@ -1917,6 +1925,9 @@ packages:
   pvutils@1.2.0:
     resolution: {integrity: sha512-BbubeCEyTuQjVMakvJQ/Sxbc93F2pwmbsxONT/ZRrwU7Ua38d8unYTwXpTVLAKJ4BDuH9IGztCjQcd/N/39Dvg==}
     engines: {node: '>=16.0.0'}
+
+  qrcode-generator@2.0.4:
+    resolution: {integrity: sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==}
 
   quick-lru@5.1.1:
     resolution: {integrity: sha512-WuyALRjWPDGtt/wzJiadO5AXY+8hZ80hVpe6MyivgraREW751X3SbhRvG3eLKOYN+8VEvqLcf3wdnt44Z4S4SA==}
@@ -4423,7 +4434,7 @@ snapshots:
 
   node-int64@0.4.0: {}
 
-  node-pty@1.1.0:
+  node-pty@1.1.0(patch_hash=d2f2862a9595d1822b41452813411fa5cf5302eab1b487b48cf8ca381e2b1377):
     dependencies:
       node-addon-api: 7.1.1
 
@@ -4536,6 +4547,8 @@ snapshots:
       tslib: 2.9.1
 
   pvutils@1.2.0: {}
+
+  qrcode-generator@2.0.4: {}
 
   quick-lru@5.1.1: {}
 

@@ -127,7 +127,7 @@ try {
   const modal = page.locator('.modal.settings')
   await modal.waitFor()
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
-  check('settings have three groups', groups.join(',') === 'General,New sessions,Agents', groups.join(','))
+  check('settings have four groups', groups.join(',') === 'General,New sessions,Agents,Phone', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   check('the theme follows the system at first', (await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
   // Updates: a development build shows its version and never checks. The version is read once the group opens.
@@ -204,7 +204,7 @@ try {
   await page.waitForTimeout(500)
   check('choosing 日本語 is saved', saved().settings.language === 'ja')
   const jaNav = await page.locator('.modal.settings .settings-nav button').allInnerTexts()
-  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント', jaNav.join(','))
+  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマホ', jaNav.join(','))
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   await shot('settings-5-japanese.png')
@@ -239,6 +239,16 @@ try {
     await first.evaluate(() => window.oyakata.menuAction('reload'))
     await first.waitForURL(/theme=light/, { timeout: 10_000 }).catch(() => {})
     check('a reload is told the theme in use then', new URL(first.url()).searchParams.get('theme') === 'light', first.url())
+    // The state is the main process's: a change is kept there at once, so a reload right after it
+    // (before it is written) finds it.
+    await first.waitForSelector('.sidebar')
+    await first.getByRole('button', { name: 'Settings' }).click()
+    await first.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click()
+    await first.waitForTimeout(120)
+    await first.evaluate(() => window.oyakata.menuAction('reload'))
+    await first.waitForURL(/theme=dark/, { timeout: 10_000 }).catch(() => {})
+    await first.waitForSelector('.sidebar')
+    check('a change reloaded at once is kept', new URL(first.url()).searchParams.get('theme') === 'dark' && (await first.evaluate(() => document.documentElement.dataset.theme)) === 'dark', first.url())
   } finally {
     await again.close()
   }
