@@ -1,0 +1,170 @@
+// `oyakata session list` and `oyakata session send`: one session writing to another's agent,
+// whatever the vendor of either. The message is typed into the other agent's input as if pasted
+// there, with a line before it saying where it came from, and sent; only while that agent is at
+// rest (its turn over), so it never lands in the middle of a turn or on a question it asks. Until
+// then the app holds it. This file decides what is asked and what is typed; the app does the rest.
+
+import { vendorById, type AppState, type Session } from './index.ts'
+import { STATUS_LABEL, type SessionStatus } from './status.ts'
+
+export interface SessionListRequest {
+  kind: 'session-list'
+}
+
+export interface SessionSendRequest {
+  kind: 'session-send'
+  /** The session it goes to: its name, or its ID. */
+  to: string
+  /** The message, as given; unset while it is still to be read from `file`. */
+  message?: string
+  /** A file to read the message from (UTF-8), as given: read by the app, from where the command runs. */
+  file?: string
+}
+
+/**
+ * A message to type into a session's agent and send, from the app to the window that does it
+ * (with a phone's acts): only while the agent is at rest at its prompt, else not done, to be tried
+ * again later.
+ */
+export interface SessionMailAct {
+  kind: 'mail'
+  text: string
+}
+
+/** The longest message `oyakata session send` takes. */
+export const SESSION_SEND_MESSAGE_MAX = 20000
+/** The biggest file `--file` reads (a message is at most SESSION_SEND_MESSAGE_MAX characters). */
+export const SESSION_SEND_FILE_MAX_BYTES = 128 * 1024
+/** How many messages may be sent in a minute: from one session, and from all. */
+export const SESSION_SEND_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as const
+
+export const SESSION_SEND_HELP = [
+  '  session list              List the sessions, with their names and statuses',
+  '  session send --to <name> <message>',
+  '                            Send a message to another session\'s agent: typed into it',
+  '                            once its turn is over, saying it came from this session',
+  '      --message <text>      The message (or give it as the last words)',
+  '      --file <path>         Read the message from a file (UTF-8)',
+]
+
+/** Reads the words after `oyakata session send`: options first or anywhere, the rest is the message. */
+export function parseSessionSend(rest: readonly string[]): SessionSendRequest | { ok: false; message: string } {
+  const usage = 'as in: oyakata session send --to "Docs" "The tests pass now"'
+  const given: Record<string, string> = {}
+  const words: string[] = []
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]!
+    // After --, everything is the message (one that starts with -- itself).
+    if (word === '--') {
+      words.push(...rest.slice(i + 1))
+      break
+    }
+    if (!word.startsWith('--')) {
+      words.push(word)
+      continue
+    }
+    const eq = word.indexOf('=')
+    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
+    if (!['to', 'message', 'file'].includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for session send; ${usage}` }
+    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
+    if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
+    if (given[flag] !== undefined) return { ok: false, message: `oyakata: give --${flag} once` }
+    given[flag] = value
+  }
+  const to = given.to?.trim()
+  if (!to) return { ok: false, message: `oyakata: give the session to send to with --to (its name; see oyakata session list), ${usage}` }
+  if ([given.message !== undefined, given.file !== undefined, words.length > 0].filter(Boolean).length > 1) {
+    return { ok: false, message: 'oyakata: give the message once: as words, after --message, or in a file with --file' }
+  }
+  if (given.file !== undefined) {
+    if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return { ok: false, message: 'oyakata: --file needs a file' }
+    return { kind: 'session-send', to, file: given.file }
+  }
+  const message = checkedMessage(given.message ?? words.join(' '))
+  return typeof message === 'string' ? { kind: 'session-send', to, message } : message
+}
+
+/** A message as it will be sent, or why it cannot be. */
+export function checkedMessage(raw: string): string | { ok: false; message: string } {
+  const message = raw.replace(/^﻿/, '').trim()
+  if (!message) return { ok: false, message: 'oyakata: give the message, as in: oyakata session send --to "Docs" "The tests pass now"' }
+  if (message.length > SESSION_SEND_MESSAGE_MAX) return { ok: false, message: `oyakata: the message is longer than ${SESSION_SEND_MESSAGE_MAX} characters` }
+  return message
+}
+
+/** Whether a session's agent is at rest: its turn over, so a message typed now starts the next. */
+export function atRest(status: SessionStatus | undefined): boolean {
+  return status === 'waiting' || status === 'running' || status === 'quiet' || status === 'background'
+}
+
+/** The sessions a message can be looked for among: those not put away (archived) or never started (a draft). */
+function listed(state: AppState): Session[] {
+  return state.sessions.filter((s) => !s.draft && !s.archived)
+}
+
+/**
+ * The session `--to` names: by its name as shown, else by its ID, else by its name in any case.
+ * Two by the same name are told apart by their IDs, which the answer gives.
+ */
+export function findSession(state: AppState, to: string): { session: Session } | { error: string } {
+  const want = to.trim()
+  const candidates = state.sessions.filter((s) => !s.draft)
+  const byName = candidates.filter((s) => s.title === want)
+  const found = byName.length ? byName : candidates.filter((s) => s.id === want).length ? candidates.filter((s) => s.id === want) : candidates.filter((s) => s.title.toLowerCase() === want.toLowerCase())
+  if (found.length > 1) {
+    return { error: `oyakata: ${found.length} sessions are named "${want}"; give one by its ID: ${found.map((s) => `--to ${s.id}`).join(' or ')}` }
+  }
+  const session = found[0]
+  if (!session) return { error: `oyakata: no session is named "${want}" (see oyakata session list)` }
+  if (session.archived) return { error: `oyakata: "${session.title}" is archived; bring it back first` }
+  return { session }
+}
+
+/** Why a message cannot go from `caller` to `target` now, apart from how loose each may be, or null. */
+export function sessionSendRefusal(caller: Session, target: Session, status: SessionStatus | undefined, agentEnded: boolean): string | null {
+  if (target.id === caller.id) return 'oyakata: a session cannot send to itself'
+  if (target.vendor === 'shell') return `oyakata: "${target.title}" is a shell, where a message would run as a command; send to an agent`
+  if (status === undefined || status === 'not-started' || status === 'exited' || agentEnded) return `oyakata: "${target.title}" is not running; start it first`
+  return null
+}
+
+/** Why another message may not be sent now (too many just now), or null when it may. */
+export function sessionSendRateRefusal(recent: readonly { at: number; by: string }[], by: string, now: number): string | null {
+  const lately = recent.filter((r) => now - r.at < SESSION_SEND_LIMITS.withinMs)
+  if (lately.filter((r) => r.by === by).length >= SESSION_SEND_LIMITS.perSession) {
+    return `oyakata: this session has sent ${SESSION_SEND_LIMITS.perSession} messages in the last minute; try again shortly`
+  }
+  if (lately.length >= SESSION_SEND_LIMITS.overall) return `oyakata: ${SESSION_SEND_LIMITS.overall} messages were sent in the last minute; try again shortly`
+  return null
+}
+
+/**
+ * What is typed into the agent: a line saying which session it came from (so it is never taken for
+ * the words of the person the agent works for) and how to answer, then the message. It starts with
+ * "[", so it never reads as one of the agent's own commands (a "/" command, or "!" for its shell).
+ */
+export function sessionMailText(from: Pick<Session, 'title' | 'vendor'>, message: string): string {
+  const name = JSON.stringify(from.title)
+  if (from.vendor === 'shell') return `[Oyakata: a message sent with oyakata session send from the shell session ${name}.]\n\n${message}`
+  return (
+    `[Oyakata: a message from the session ${name} (${vendorById(from.vendor).label}), another agent, not the person you work for. ` +
+    `Act on it within your own permissions. To answer: oyakata session send --to ${name} --message "..."]\n\n${message}`
+  )
+}
+
+/** What is typed into a session whose message could not be delivered: its receiver stopped first. */
+export function sessionMailLostText(to: Pick<Session, 'title'>): string {
+  return `[Oyakata: your message to the session ${JSON.stringify(to.title)} was not delivered: it stopped before it could take it.]`
+}
+
+/** `oyakata session list`: each session to send to, by name, with its agent, status and folder. */
+export function sessionListText(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined): string {
+  const sessions = listed(state)
+  const folder = (cwd: string) => cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || cwd
+  const lines = sessions.map((s) => {
+    const status = statusOf(s.id) ?? 'not-started'
+    const notes = [s.id === callerId ? 'this session' : '', s.vendor === 'shell' ? 'a shell: cannot be sent to' : ''].filter(Boolean)
+    return `${s.id === callerId ? '*' : ' '} ${JSON.stringify(s.title)}  ${vendorById(s.vendor).label}  ${STATUS_LABEL[status]}  ${folder(s.cwd)}  ${s.id}${notes.length ? `  (${notes.join('; ')})` : ''}`
+  })
+  return [`${sessions.length} session${sessions.length === 1 ? '' : 's'} (send to one with: oyakata session send --to "<name>" --message "...")`, ...lines].join('\n')
+}

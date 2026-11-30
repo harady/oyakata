@@ -137,6 +137,7 @@ import {
   type Session,
   type Workbench,
   type MobileAct,
+  type SessionMailAct,
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
@@ -601,7 +602,7 @@ export function App() {
     void take()
     return window.oyakata.onPhoneActsWaiting(() => void take())
   }, [])
-  const doPhoneAct = async (sessionId: string, act: MobileAct): Promise<boolean> => {
+  const doPhoneAct = async (sessionId: string, act: MobileAct | SessionMailAct): Promise<boolean> => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
@@ -614,6 +615,8 @@ export function App() {
       return true
     }
     if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
+    // A message from another session (`oyakata session send`): only if the agent is at rest now.
+    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor)
     return terminals.sendMessage(sessionId, act.text, session.vendor)
   }
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.

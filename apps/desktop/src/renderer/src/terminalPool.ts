@@ -152,6 +152,7 @@ function wireIpc(): void {
     // screen before the first message may go.
     e.term.write(data, () => {
       if (first) first.lastOutputAt = Date.now()
+      outputAt.set(id, Date.now())
     })
     if (e.vendor === 'claude') readScreenSoon(id, e)
     if (first) first.lastOutputAt = Date.now()
@@ -833,6 +834,32 @@ export function sendWhenReady(
   firstMessageWaiting(sessionId, { text, files: files.attachments.length })
 }
 
+/** When each terminal last drew what its process printed. */
+const outputAt = new Map<string, number>()
+/** A message from another session waits this long after anything typed in the terminal. */
+const MAIL_AFTER_INPUT_MS = 5000
+
+/**
+ * Types a message from another session (`oyakata session send`) and sends it, if the agent is at
+ * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
+ * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
+ * message never takes in someone's half-written words. False when not now: the app tries again.
+ */
+export function typeMail(sessionId: string, text: string, vendor: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
+  if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
+  if (!e.stream) {
+    if (!e.opened) return false
+    const lines = screenLines(sessionId)
+    if (!lines.some((line) => line.trim()) || selectorOpen(lines)) return false
+    const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
+    if (vendor === 'claude' && empty !== true) return false
+    if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return false
+  }
+  return sendMessage(sessionId, text, vendor)
+}
+
 /**
  * Types one of the agent's own commands (such as `/rename …`): one paste and one Enter,
  * never pressed again. A command that runs in the agent starts no turn, so the status
@@ -977,6 +1004,7 @@ export function dispose(sessionId: string): void {
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
   startedIn.delete(sessionId)
+  outputAt.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   if (e.screenTimer) clearTimeout(e.screenTimer)

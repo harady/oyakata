@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -265,7 +265,7 @@ const api: OyakataApi = {
   },
   readCodexInfo: (vendorSessionId) => ipcRenderer.invoke('agent:codex-info', vendorSessionId),
   onCliRequest: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => listener(id, sessionId, request)
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: WindowCliRequest) => listener(id, sessionId, request)
     ipcRenderer.on('cli:request', handler)
     return () => ipcRenderer.removeListener('cli:request', handler)
   },

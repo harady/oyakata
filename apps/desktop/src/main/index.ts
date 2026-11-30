@@ -16,6 +16,8 @@ import {
   mobileSnapshot,
   type MobileSnapshot,
   type MobileAct,
+  type SessionMailAct,
+  type AppState,
   claudeHookSettings,
   acpAgentArgs,
   vendorById,
@@ -91,6 +93,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli } from './cli'
+import { mailSessionStopped, mailStatusChanged, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -598,10 +601,11 @@ function chatsShownChanged(): void {
 const phoneChats = new Map<string, string[]>()
 
 /**
- * What a phone asked to be done in a session's terminal (see MobileAct), waiting for the page
- * of the window that does it to take it (phone:acts), each with what to call once it is done.
+ * What a phone asked to be done in a session's terminal (see MobileAct), and messages from other
+ * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
+ * take it (phone:acts), each with what to call once it is done.
  */
-const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct }[]>()
+const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct }[]>()
 const phoneDone = new Map<number, (ok: boolean) => void>()
 let phoneActs = 0
 /** How long a phone's act may take before it counts as not done. */
@@ -623,7 +627,7 @@ function windowForPhone(sessionId: string): AppWindow | null {
 }
 
 /** Does what a phone asked in a session's terminal, through a window's page; whether it was done. */
-function phoneAct(sessionId: string, act: MobileAct): Promise<boolean> {
+function phoneAct(sessionId: string, act: MobileAct | SessionMailAct): Promise<boolean> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
@@ -1357,6 +1361,7 @@ function registerIpc(): void {
           const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
           if (read.seen) {
             endedAgents.add(req.sessionId)
+            mailSessionStopped(req.sessionId)
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
@@ -1370,6 +1375,7 @@ function registerIpc(): void {
         mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
+        mailStatusChanged(req.sessionId, status.status)
       })
       p.onExit(({ exitCode, error: printed }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
@@ -1383,6 +1389,7 @@ function registerIpc(): void {
         terminalSizes.delete(req.sessionId)
         statusSources.delete(req.sessionId)
         statuses.delete(req.sessionId)
+        mailSessionStopped(req.sessionId)
         agentsWorkingChanged()
         endedAgents.delete(req.sessionId)
         markTails.delete(req.sessionId)
@@ -2229,8 +2236,16 @@ app.whenReady().then(async () => {
         },
         (id) => endedAgents.has(id),
         (id) => sessionFolders.get(id),
+        sessionsCommand,
       ),
   }
+  startSessionMail({
+    state: () => (appState() as AppState | null) ?? null,
+    // A terminal whose status is not told yet counts as idle: the window looks at its screen before typing.
+    status: (id) => (ptys.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+    agentEnded: (id) => endedAgents.has(id),
+    type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+  })
   setHostHookHandlers(hookHandlers)
   grokHook = hookHandlers.event
   removeOldGrokHooks()
