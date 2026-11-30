@@ -457,9 +457,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 .composer-box .send.stop { font-size: 11px; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
-.chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+/* Of a set height: the mark's shapes come from whichever font has each, of different heights, and
+   a row that grew and shrank with them moved the whole conversation by a pixel back and forth. */
+.chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; height: 18px; line-height: 18px; min-width: 0; }
 /* Its shapes are not all as wide: a fixed box keeps the time beside it still. */
-.chat-working-mark { display: inline-block; width: 1em; text-align: center; }
+.chat-working-mark { flex: 0 0 auto; display: inline-block; width: 1em; height: 18px; line-height: 18px; text-align: center; overflow: hidden; }
 .chat-working-time { font-variant-numeric: tabular-nums; }
 .chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
@@ -508,6 +510,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .wb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
+/* A new worktree's name and the branch it starts from, in the worktree menu. */
+.worktree-choice { display: flex; flex-direction: column; gap: 4px; margin: 2px 8px 6px 28px; font-size: 12px; }
+.wc-field { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px; }
+.wc-label { color: var(--muted); }
+.wc-field input { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; background: var(--panel); color: inherit; }
+.wc-hint { margin: 0 0 0 70px; color: var(--muted); font-size: 11px; }
+.wc-branches { display: flex; flex-direction: column; max-height: 168px; overflow-y: auto; margin-left: 70px; border: 1px solid var(--line); border-radius: 6px; }
+.wc-branches button { text-align: left; border: 0; background: none; padding: 3px 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wc-branches button:hover { background: var(--off-soft); }
+.wc-branches button.on { background: var(--field); font-weight: 600; }
+.wc-branches .wc-hint { margin: 4px 6px; }
 .menu-item:disabled { opacity: .45; cursor: default; background: transparent; }
 .session .status { flex: 0 0 auto; }
 
