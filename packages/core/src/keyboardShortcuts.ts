@@ -73,7 +73,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the terminal', group: 'Panes' },
-  { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files and changes', group: 'Panes' },
+  { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },

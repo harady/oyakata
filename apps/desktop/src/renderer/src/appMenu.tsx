@@ -47,7 +47,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
     {
       name: t('View'),
       items: [
-        { label: t('Files and changes'), keys: 'Ctrl+Shift+L', run: toggleSide },
+        { label: t('Files, changes and history'), keys: 'Ctrl+Shift+L', run: toggleSide },
         // A tab of the app's browser, in the pane in use, to type an address in.
         { label: t('New browser tab'), run: () => openInBrowser('') },
         'separator',
