@@ -1,0 +1,288 @@
+// Sessions run over the Agent Client Protocol (see acp.ts in core), as the app's main process sees
+// them: the ACP counterpart of claudeStreamSessions.ts and codexAppServerSessions.ts.
+//
+// Such a session's process is a pipe in the session host (the agent's own ACP command, such as
+// `agy acp`). The app says hello, opens the session (or loads the session's own, which replays its
+// history), sends each message as a prompt, and cancels a turn when asked. As the agent keeps its
+// conversations in a form it does not document, the chat is built here from what it says
+// (acpChat.ts) and sent to the page as a conversation file's entries would be. Besides:
+//
+//   - a permission request becomes one of the chat's approvals, answered with the option that
+//     matches; any other request is declined at once;
+//   - the status comes from here (a prompt sent, its answer, a permission asked), told to the
+//     host as a hook's would be;
+//   - the context used goes to the chips.
+
+import { randomBytes } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
+import { extname } from 'node:path'
+import {
+  JsonLineSplitter,
+  NEW_ACP_CHAT,
+  acpApproval,
+  acpApprovalAnswerLine,
+  acpCancelLine,
+  acpChatChanges,
+  acpChatTurnEnded,
+  acpChatUserMessage,
+  acpDeclineLine,
+  acpInitializeLine,
+  acpLoadSessionLine,
+  acpNewSessionLine,
+  acpPromptLine,
+  acpTurnEndStatus,
+  chatInput,
+  parseAcpLine,
+  reduceAcpChat,
+  type AcpChat,
+  type AgentInfo,
+  type ChatAttachment,
+  type ChatEntry,
+  type ChatItem,
+} from '@oyakata/core'
+import { holdStreamApproval, releaseSession } from './approvals'
+import type { Terminal } from './sessionHost'
+
+interface AcpSession {
+  p: Terminal
+  lines: JsonLineSplitter
+  nextId: number
+  answers: Map<number | string, (result: unknown, error?: string) => void>
+  /** The agent's session, once opened. */
+  acpSessionId: string | null
+  /** Prompts waiting for the session to open. */
+  queued: { text: string; images: string[] }[]
+  /** A prompt is being answered (a turn is under way). */
+  turn: boolean
+  chat: AcpChat
+  /** The page's chat, following this session's (see acpWatch). */
+  /** The pages following its chat (one per window showing it), each with what it was last sent. */
+  watchers: Map<string, Watcher>
+  flush: ReturnType<typeof setTimeout> | null
+}
+
+const sessions = new Map<string, AcpSession>()
+/** The page's chats that came before their session started: they follow it once it has. */
+type ChatSend = (entries: ChatEntry[], reset: boolean, at: number) => void
+/** A page following a chat, and the items as it was last sent them (to send it only what changed since). */
+interface Watcher {
+  send: ChatSend
+  sent: ChatItem[]
+}
+/** Pages that came to follow a session's chat before it started, by session. */
+const waitingWatchers = new Map<string, Map<string, ChatSend>>()
+
+/** Chunks come many a second; the page's chat is told at most this often. */
+const CHAT_FLUSH_MS = 150
+const IMAGE_LIMIT = 10 * 1024 * 1024
+const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
+
+export function isAcpSession(sessionId: string): boolean {
+  return sessions.has(sessionId)
+}
+
+export interface AcpStart {
+  cwd: string
+  /** The session's own, to load; unset opens a new one. */
+  resume?: string
+  version: string
+}
+
+export interface AcpCallbacks {
+  /** The agent's session ID, once it is open. */
+  onSession: (acpSessionId: string) => void
+  /** A status event, as a hook's (see acpTurnEndStatus). */
+  onStatus: (event: { name: string; notificationType?: string }) => void
+  onInfo: (info: AgentInfo) => void
+  onFailed: (message: string) => void
+}
+
+/**
+ * Sends the page's chat what changed: the items added, and those written again (a reply that grew)
+ * as revisions; everything afresh only when the items cannot be followed (see acpChatChanges).
+ */
+function tell(s: AcpSession): void {
+  if (s.flush) return
+  s.flush = setTimeout(() => {
+    s.flush = null
+    for (const w of s.watchers.values()) {
+      const changes = acpChatChanges(w.sent, s.chat.items)
+      if (changes === null) w.send(s.chat.items, true, s.chat.items.length)
+      else if (changes.length) w.send(changes, false, s.chat.items.length)
+      w.sent = s.chat.items
+    }
+  }, CHAT_FLUSH_MS)
+}
+
+/** A session's ACP agent started: returns what to do with what it prints. */
+export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), flush: null }
+  for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: [] })
+  waitingWatchers.delete(sessionId)
+  sessions.set(sessionId, s)
+  const write = (line: string) => p.write(line + '\n')
+  const request = (line: (id: number) => string, then: (result: unknown, error?: string) => void) => {
+    const id = s.nextId++
+    s.answers.set(id, then)
+    write(line(id))
+  }
+  const opened = (acpSessionId: string) => {
+    s.acpSessionId = acpSessionId
+    on.onSession(acpSessionId)
+    for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
+  }
+  request(
+    (id) => acpInitializeLine(id, start.version),
+    (_r, error) => {
+      if (error) return on.onFailed(error)
+      if (start.resume) {
+        const resume = start.resume
+        // Loading replays the history as updates, which fill the chat; then the answer comes.
+        request(
+          (id) => acpLoadSessionLine(id, resume, start.cwd),
+          (_res, err) => (err ? on.onFailed(err) : opened(resume)),
+        )
+      } else {
+        request(
+          (id) => acpNewSessionLine(id, start.cwd),
+          (result, err) => {
+            const id = (result as { sessionId?: unknown } | undefined)?.sessionId
+            if (typeof id === 'string') opened(id)
+            else on.onFailed(err ?? 'The agent did not open a session')
+          },
+        )
+      }
+    },
+  )
+  promptOf.set(sessionId, (text, images) => {
+    if (!s.acpSessionId) {
+      s.queued.push({ text, images })
+      return
+    }
+    s.chat = acpChatUserMessage(s.chat, text, images, Date.now())
+    tell(s)
+    s.turn = true
+    on.onStatus({ name: 'UserPromptSubmit' })
+    const acpSessionId = s.acpSessionId
+    request(
+      (id) => acpPromptLine(id, acpSessionId, text, images),
+      (result, error) => {
+        s.turn = false
+        const end = acpTurnEndStatus(result, error)
+        s.chat = acpChatTurnEnded(s.chat, end.name, error)
+        tell(s)
+        // What the turn asked and was not answered goes with it.
+        releaseSession(sessionId)
+        on.onStatus(end)
+      },
+    )
+  })
+  return (data) => {
+    if (sessions.get(sessionId) !== s) return
+    for (const line of s.lines.push(data)) {
+      for (const event of parseAcpLine(line)) {
+        switch (event.kind) {
+          case 'response': {
+            const then = s.answers.get(event.id)
+            s.answers.delete(event.id)
+            then?.(event.result, event.error)
+            break
+          }
+          case 'update':
+            if (event.update.type === 'usage') {
+              const { used, size } = event.update
+              on.onInfo({ context: { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) } })
+            } else {
+              s.chat = reduceAcpChat(s.chat, event.update)
+              tell(s)
+            }
+            break
+          case 'permission': {
+            const ask = event
+            const approval = acpApproval(`acp-${randomBytes(8).toString('hex')}`, sessionId, ask)
+            on.onStatus({ name: 'Notification', notificationType: 'permission_prompt' })
+            holdStreamApproval(approval, (answer) => {
+              if (sessions.get(sessionId) === s) write(acpApprovalAnswerLine(ask, answer))
+            })
+            break
+          }
+          case 'unsupported-request':
+            write(acpDeclineLine(event.rpcId, event.method))
+            break
+        }
+      }
+    }
+  }
+}
+
+const promptOf = new Map<string, (text: string, images: string[]) => void>()
+
+function prompt(sessionId: string, text: string, images: string[]): void {
+  promptOf.get(sessionId)?.(text, images)
+}
+
+/** Its process ended. What it asked is let go of; its chat stays for the page, as a file's would. */
+export function acpEnded(sessionId: string, p: Terminal): void {
+  const s = sessions.get(sessionId)
+  if (s?.p !== p) return
+  if (s.flush) clearTimeout(s.flush)
+  sessions.delete(sessionId)
+  promptOf.delete(sessionId)
+  releaseSession(sessionId)
+}
+
+function imageData(path: string): string | null {
+  const type = IMAGE_TYPES[extname(path).toLowerCase()]
+  if (!type) return null
+  try {
+    if (statSync(path).size > IMAGE_LIMIT) return null
+    return `data:${type};base64,${readFileSync(path).toString('base64')}`
+  } catch {
+    return null
+  }
+}
+
+/** Sends a message from the chat, with its images; other files are named at its top. False when it does not run. */
+export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
+  if (!sessions.has(sessionId)) return false
+  const images = attachments.filter((a) => a.image).map((a) => imageData(a.path))
+  const named = attachments.filter((a, i) => !a.image || images[i] === null).map((a) => a.path)
+  const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
+  const shown = images.filter((x): x is string => x !== null)
+  if (!body && !shown.length) return false
+  prompt(sessionId, body, shown)
+  return true
+}
+
+/** Stops the turn under way. */
+export function acpCancel(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  if (!s || !s.acpSessionId || !s.turn) return false
+  s.p.write(acpCancelLine(s.acpSessionId) + '\n')
+  return true
+}
+
+/**
+ * A page's chat follows a session's: everything so far now, then as it changes. Each window's page
+ * follows on its own (`key`). One that comes before the session has started (a chat shown as the
+ * app starts again) follows it once it has.
+ */
+export function acpWatch(sessionId: string, key: string, send: ChatSend): boolean {
+  const s = sessions.get(sessionId)
+  if (!s) {
+    const waiting = waitingWatchers.get(sessionId) ?? new Map<string, ChatSend>()
+    waiting.set(key, send)
+    waitingWatchers.set(sessionId, waiting)
+    return true
+  }
+  send(s.chat.items, true, s.chat.items.length)
+  s.watchers.set(key, { send, sent: s.chat.items })
+  return true
+}
+
+export function acpUnwatch(sessionId: string, key: string): void {
+  const waiting = waitingWatchers.get(sessionId)
+  waiting?.delete(key)
+  if (waiting && !waiting.size) waitingWatchers.delete(sessionId)
+  sessions.get(sessionId)?.watchers.delete(key)
+}

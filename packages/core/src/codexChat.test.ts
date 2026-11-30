@@ -135,3 +135,16 @@ test("an image generation call's own image is kept", () => {
   const [bad] = read(item({ type: 'image_generation_call', id: 'ig', status: 'completed', revised_prompt: 'a girl', result: 'not base64!' }))
   assert.ok(bad?.kind === 'tool' && bad.images === undefined)
 })
+
+test('Codex questions to the user are answered by the call output, by question ID', () => {
+  const items = read(
+    item({ type: 'function_call', name: 'request_user_input', arguments: JSON.stringify({ questions: [{ id: 'layout', header: 'Layout', question: 'Tabs or one page?', options: [] }, { id: 'names', question: 'Keep the old names?', options: [] }] }), call_id: 'c1' }),
+    item({ type: 'function_call_output', call_id: 'c1', output: JSON.stringify({ answers: { layout: { answers: ['Tabs'] } } }) }),
+  )
+  const tool = items[0]
+  assert.ok(tool && tool.kind === 'tool')
+  assert.deepEqual(tool.asks, [
+    { question: 'Tabs or one page?', id: 'layout', answer: 'Tabs' },
+    { question: 'Keep the old names?', id: 'names' },
+  ])
+})

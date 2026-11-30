@@ -426,6 +426,25 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-tool.done .tool-icon { color: var(--done); }
 .chat-tool.error .tool-icon { color: var(--ask); }
 .chat-tool.running .tool-icon { color: var(--work); }
+/* A question put to the user: the question and its answer on the row. */
+.chat-ask .ask-question { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chat-ask .ask-more { flex-shrink: 0; }
+.chat-ask .ask-answer { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; }
+.chat-ask .ask-answer::before { content: '→ '; color: var(--muted); font-weight: 400; }
+.chat-ask .ask-answer.none, .ask-item-answer.none { font-weight: 400; color: var(--muted); }
+.ask-list { margin: 2px 0 4px 18px; display: flex; flex-direction: column; gap: 6px; }
+.ask-item-question { color: var(--muted); }
+.ask-item-answer { color: var(--ink); font-weight: 700; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The plan the agent asked to go ahead with, in view. */
+.chat-plan { font-size: var(--chat-text, 13px); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
+.chat-plan-head { display: flex; gap: 6px; align-items: baseline; color: var(--muted); }
+.chat-plan-head .tool-name { font-weight: 700; color: var(--ink); }
+.chat-plan.done .tool-icon { color: var(--done); }
+.chat-plan.error .tool-icon { color: var(--ask); }
+.chat-plan.running .tool-icon { color: var(--work); }
+.chat-plan-more { align-self: flex-start; }
+.chat-plan .tool-result { margin-left: 0; }
+.chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer { padding: 6px 12px 2px; display: flex; flex-direction: column; gap: 4px; }
 .composer > * { max-width: 760px; width: 100%; margin: 0 auto; }
@@ -518,6 +537,13 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 /* A new worktree's name and the branch it starts from, in the worktree menu. */
 .worktree-choice { display: flex; flex-direction: column; gap: 4px; margin: 2px 8px 6px 28px; font-size: 12px; }
+/* A new branch, or one that is there to work on as it is: two choices side by side. */
+.wc-mode { display: flex; flex-direction: column; gap: 1px; }
+.wc-mode button { display: flex; align-items: center; gap: 7px; border: 0; border-radius: 5px; background: none; padding: 2px 4px; font-size: 12px; color: var(--muted); text-align: left; cursor: pointer; }
+.wc-mode button::before { content: ''; flex: 0 0 auto; box-sizing: border-box; width: 11px; height: 11px; border: 1px solid var(--focus); border-radius: 50%; }
+.wc-mode button:hover { background: var(--off-soft); }
+.wc-mode button.on { color: inherit; }
+.wc-mode button.on::before { border: 3.5px solid var(--ink); }
 .wc-field { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px; }
 .wc-label { color: var(--muted); }
 .wc-field input { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; background: var(--panel); color: inherit; }
@@ -527,6 +553,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .wc-branches button:hover { background: var(--off-soft); }
 .wc-branches button.on { background: var(--field); font-weight: 600; }
 .wc-branches .wc-hint { margin: 4px 6px; }
+.wc-pull-request { display: flex; flex-direction: column; gap: 2px; min-height: 16px; }
+.wc-pr-title { margin: 0 0 0 70px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-hint.wc-error { color: var(--warn); }
 .menu-item:disabled { opacity: .45; cursor: default; background: transparent; }
 .session .status { flex: 0 0 auto; }
 

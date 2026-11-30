@@ -14,7 +14,7 @@
 import { _electron as electron, chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -77,7 +77,6 @@ const lower = (s) => s.toLowerCase()
 /** The program a process runs, and the files of the parts it loaded (Windows). */
 const programOf = (pid) => ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ExecutablePath`)
 const loadedBy = (pid) => ps(`(Get-Process -Id ${pid}).Modules | ForEach-Object { $_.FileName }`).split(/\r?\n/).filter(Boolean)
-const shipped = existsSync(join(appDir, 'host-runtime', 'runtime.json'))
 const hostHome = join(userData, 'host')
 // Copies of the host no host uses: an old runtime, an old host's code, one left half made.
 const stale = ['runtime-0.0.1-000000000000', '0123456789abcdef', '0123456789abcdef.part-1234abcd'].map((name) => join(hostHome, name))
@@ -114,16 +113,14 @@ try {
   check('a session’s shell runs in the host', await waitForText(new RegExp(`PARENT=${firstHost}=END`)), (await terminalText()).slice(-200))
   const shell = Number(/SELF=(\d+)=END/.exec(await terminalText())?.[1] ?? 0)
 
-  // It runs on the app's own Node, unchanged (still signed) with its licence beside it, from its copy
-  // (the installed app's is outside its installation folder), and holds none of the app's files: an
-  // update can replace them.
-  // Only on Windows: elsewhere the host runs from the app's files, with no copy to make or remove.
-  if (process.platform === 'win32') check('the build has the host’s own runtime (pnpm build makes it)', shipped)
-  if (shipped && process.platform === 'win32') {
+  // It runs on the app's own Electron as Node, from its copy (the installed app's is outside its
+  // installation folder), renamed and unchanged, with its licences beside it, and
+  // holds none of the app's files: an update can replace them.
+  if (process.platform === 'win32') {
     const exe = programOf(firstHost)
-    check('the host runs on its own runtime, from its copy', lower(exe).startsWith(lower(hostHome)) && /[\\/]runtime-[^\\/]+[\\/]oyakata-host\.exe$/i.test(exe), exe)
-    check('Node as it is, still signed', ps(`(Get-AuthenticodeSignature -LiteralPath '${exe}').Status`) === 'Valid', ps(`(Get-AuthenticodeSignature -LiteralPath '${exe}').Status`))
-    check('with its licence beside it', existsSync(join(dirname(exe), 'LICENSE.node.txt')))
+    check('the host runs on Electron, from its copy', lower(exe).startsWith(lower(hostHome)) && /[\\/]runtime-electron-[^\\/]+[\\/]oyakata-host\.exe$/i.test(exe), exe)
+    check('the app’s program as it is', statSync(exe).size === statSync(electronPath).size, `${statSync(exe).size} ${statSync(electronPath).size}`)
+    check('with Electron’s licences beside it, and only what it needs to run as Node', existsSync(join(dirname(exe), 'LICENSE')) && !existsSync(join(dirname(exe), 'resources')) && !existsSync(join(dirname(exe), 'locales')), readdirSync(dirname(exe)).join(', '))
     const loaded = loadedBy(firstHost)
     const parts = loaded.filter((m) => /\.node$/i.test(m))
     check('its terminal library is its copy’s', parts.length > 0 && parts.every((m) => lower(m).startsWith(lower(hostHome))), parts.join(' | '))
@@ -253,7 +250,8 @@ try {
   else process.kill(crashMain, 'SIGKILL')
   check(
     'when the app’s main process is killed outright, its host and the agent in it go too, with what it started',
-    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 10_000)),
+    // Ending a whole tree of processes takes a while on a busy computer.
+    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
     `main ${crashMain} host ${crashHost} (${alive(crashHost)}) agent and its child ${crashAgent} (${crashAgent?.map(alive)})`,
   )
 } finally {

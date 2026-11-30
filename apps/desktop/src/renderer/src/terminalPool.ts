@@ -28,6 +28,7 @@ import {
   planLaunch,
   isValidVendorSessionId,
   runsChatOnly,
+  usesAcp,
   usesCodexAppServer,
   sameLaunchOptions,
   startLaunchOptions,
@@ -166,6 +167,10 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
+    // A session run over ACP says how it is through ACP itself: a hook the agent also runs for it
+    // (Grok Build's, which every Grok session runs) would say it twice.
+    const session = sessionsSource().find((s) => s.id === id)
+    if (!event.sessionId && session && usesAcp(session)) return
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
@@ -499,10 +504,11 @@ async function start(session: Session, e: Entry): Promise<void> {
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
-  const codex = usesCodexAppServer(session)
+  // Codex and agents over ACP name their conversation; it is continued once they have.
+  const named = usesCodexAppServer(session) || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   const options = startLaunchOptions(session)
-  const plan = codex
+  const plan = named
     ? { start: { ...(conversation ? { resume: conversation } : {}), ...(options ? { options } : {}) }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
