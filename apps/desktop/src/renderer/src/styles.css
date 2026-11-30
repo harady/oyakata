@@ -506,6 +506,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .workbench { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; border-radius: 8px; padding: 5px 8px; text-align: left; }
 .workbench-list li.on .workbench { color: var(--accent); font-weight: 700; }
 .wb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A workbench shown in another window: a quiet window beside its name (choosing it goes there). */
+.wb-elsewhere { flex: none; align-self: center; color: var(--muted); }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .menu-item:disabled { opacity: .45; cursor: default; background: transparent; }

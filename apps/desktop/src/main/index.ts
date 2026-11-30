@@ -673,6 +673,16 @@ function registerIpc(): void {
   ipcMain.on('window:open', (_e, workbenchId: unknown) => {
     if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId)
   })
+  ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
+  // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
+  ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  // A session to show where another window shows its workbench: that window comes to the front, and shows it.
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown) => {
+    const w = openWindows().find((o) => o.workbenchId === workbenchId)
+    if (!w || typeof sessionId !== 'string') return
+    showWindow(w.win)
+    w.win.webContents.send('notify:clicked', sessionId)
+  })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
     uiLanguage = language === 'ja' ? 'ja' : 'en'
@@ -1249,6 +1259,7 @@ function createWindow(workbenchId?: string): BrowserWindow {
   const page = w.webContents
   const me: AppWindow = { win: w, pageId: page.id, workbenchId: workbenchId ?? null, shown: new Set(), chats: [], applied: 0, owns: [] }
   appWindows.set(page.id, me)
+  if (workbenchId) tellWorkbenchesShown()
 
   if (hiddenWindow) w.once('ready-to-show', () => w.showInactive())
   if (place?.maximized) w.maximize()
@@ -1327,6 +1338,7 @@ function createWindow(workbenchId?: string): BrowserWindow {
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
+    tellWorkbenchesShown()
     // What it showed is shown no more: Codex's prompts for its chats go back to their terminals.
     chatsShownChanged()
     dropViewer(me.pageId)
@@ -1396,8 +1408,58 @@ function stateFor(w: AppWindow | undefined): unknown {
   const state = appState() as { activeWorkbenchId?: unknown; workbenches?: unknown } | null
   if (!w || !state || typeof state !== 'object') return state
   const has = (id: string | null) => !!id && Array.isArray(state.workbenches) && state.workbenches.some((b) => b && b.id === id)
-  if (!has(w.workbenchId)) w.workbenchId = typeof state.activeWorkbenchId === 'string' ? state.activeWorkbenchId : null
+  if (!has(w.workbenchId)) {
+    w.workbenchId = typeof state.activeWorkbenchId === 'string' ? state.activeWorkbenchId : null
+    tellWorkbenchesShown()
+  }
   return { ...state, activeWorkbenchId: w.workbenchId }
+}
+
+/** The workbenches shown in windows other than this one. */
+function shownElsewhere(w: AppWindow | undefined): string[] {
+  return openWindows().flatMap((o) => (o !== w && o.workbenchId ? [o.workbenchId] : []))
+}
+
+/** Each page is told the workbenches other windows show (the sidebar marks them), when that changes. */
+let workbenchesTold = new Map<number, string>()
+function tellWorkbenchesShown(): void {
+  const told = new Map<number, string>()
+  for (const w of openWindows()) {
+    const ids = shownElsewhere(w).sort()
+    told.set(w.pageId, ids.join('\n'))
+    if (workbenchesTold.get(w.pageId) !== ids.join('\n')) w.win.webContents.send('window:elsewhere', ids)
+  }
+  workbenchesTold = told
+}
+
+/** Changes the workbench a window shows, from here: its page is told as of another window's change. */
+function showWorkbenchIn(w: AppWindow, workbenchId: string): void {
+  w.workbenchId = workbenchId
+  w.win.webContents.send('state:patched', { set: { activeWorkbenchId: workbenchId } }, w.applied)
+}
+
+/**
+ * After a change, each window shows a workbench that is there and that no other window shows: one
+ * whose workbench was taken away shows one no window shows, or closes when there is none (its
+ * sessions run on).
+ */
+function settleWindows(): void {
+  const state = appState() as { workbenches?: unknown } | null
+  const ids = Array.isArray(state?.workbenches) ? state.workbenches.flatMap((b) => (b && typeof b.id === 'string' ? [b.id as string] : [])) : []
+  if (!ids.length) return
+  const taken = new Set<string>()
+  for (const w of openWindows()) {
+    if (w.workbenchId && ids.includes(w.workbenchId) && !taken.has(w.workbenchId)) {
+      taken.add(w.workbenchId)
+      continue
+    }
+    const free = ids.find((id) => !taken.has(id) && !openWindows().some((o) => o !== w && o.workbenchId === id))
+    if (free) {
+      taken.add(free)
+      showWorkbenchIn(w, free)
+    } else if (openWindows().length > 1) w.win.close()
+  }
+  tellWorkbenchesShown()
 }
 
 /**
@@ -1407,16 +1469,23 @@ function stateFor(w: AppWindow | undefined): unknown {
  */
 function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   const now = appState()
-  keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, patch))
+  const { activeWorkbenchId: own, ...set } = patch.set ?? {}
+  // Switching to a workbench another window shows: that window comes to the front, and this one
+  // stays as it was (whatever the change did to the workbench itself stands).
+  const showing = typeof own === 'string' ? openWindows().find((w) => w !== from && w.workbenchId === own) : undefined
+  const applied: StatePatch = showing ? { ...patch, set } : patch
+  keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, applied))
   from.applied = n
-  if (typeof patch.set?.activeWorkbenchId === 'string') from.workbenchId = patch.set.activeWorkbenchId
+  if (typeof own === 'string' && !showing) from.workbenchId = own
   from.win.webContents.send('state:applied', n)
-  const { activeWorkbenchId: _own, ...set } = patch.set ?? {}
+  if (showing && from.workbenchId) showWorkbenchIn(from, from.workbenchId)
+  if (showing) showWindow(showing.win)
   const passed: StatePatch = { ...patch }
   if (Object.keys(set).length) passed.set = set
   else delete passed.set
-  if (!Object.keys(passed).length) return
-  for (const w of openWindows()) if (w !== from) w.win.webContents.send('state:patched', passed, w.applied)
+  // Only what the other windows have to take (a switch of workbench is this window's own).
+  if (Object.keys(passed).length) for (const w of openWindows()) if (w !== from) w.win.webContents.send('state:patched', passed, w.applied)
+  settleWindows()
 }
 
 /** A change to the state: kept with the marks, written a moment later. */

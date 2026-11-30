@@ -46,6 +46,14 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('state:patched', handler)
   },
   openWindow: (workbenchId) => ipcRenderer.send('window:open', workbenchId),
+  workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
+  agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  onWorkbenchesElsewhere: (listener) => {
+    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
+    ipcRenderer.on('window:elsewhere', handler)
+    return () => ipcRenderer.removeListener('window:elsewhere', handler)
+  },
+  showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
   onOwnedTerminals: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
     ipcRenderer.on('pty:owns', handler)

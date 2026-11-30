@@ -126,7 +126,10 @@ function wireIpc(): void {
   })
   window.oyakata.onExit((id, code) => {
     const e = entries.get(id)
-    if (!e) return
+    if (!e) {
+      if (drawnElsewhere.has(id)) setStatusElsewhere(id, 'exited')
+      return
+    }
     e.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
     setChildren(id, NO_CHILDREN)
   })
@@ -134,7 +137,7 @@ function wireIpc(): void {
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
   window.oyakata.onAgentStatus((id, status, source) => {
     const e = entries.get(id)
-    if (!e) return
+    if (!e) return setStatusElsewhere(id, status)
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
   })
@@ -163,6 +166,9 @@ function wireIpc(): void {
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
   window.oyakata.onOwnedTerminals((ids) => (owned = new Set(ids)))
+  void window.oyakata.agentStatuses().then((list) => {
+    for (const [id, status] of list) setStatusElsewhere(id, status)
+  })
   // Several windows may draw a terminal, each at its own size: the window coming to the front
   // sets the size of those it shows (one at its size already is left as it is).
   window.addEventListener('focus', () => {
@@ -301,6 +307,18 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
   return (await interruptedAtStart).delete(sessionId)
 }
 
+/**
+ * The status of each session another window draws and this one does not, as the main process tells
+ * it: the sidebar here shows it too.
+ */
+const drawnElsewhere = new Map<string, SessionStatus>()
+
+function setStatusElsewhere(id: string, status: SessionStatus): void {
+  if (entries.has(id) || drawnElsewhere.get(id) === status) return
+  drawnElsewhere.set(id, status)
+  for (const l of statusListeners) l(id, status)
+}
+
 function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
@@ -388,6 +406,7 @@ function ensure(session: Session): Entry {
   )
   e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0 }
   entries.set(session.id, e)
+  drawnElsewhere.delete(session.id)
   return e
 }
 
@@ -905,7 +924,7 @@ export function messagePending(sessionId: string): boolean {
 }
 
 export function statusOf(sessionId: string): SessionStatus {
-  return entries.get(sessionId)?.status ?? 'not-started'
+  return entries.get(sessionId)?.status ?? drawnElsewhere.get(sessionId) ?? 'not-started'
 }
 
 export function onStatus(listener: StatusListener): () => void {
