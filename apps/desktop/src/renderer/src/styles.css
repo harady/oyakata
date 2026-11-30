@@ -616,6 +616,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .wb-twisty { flex: none; width: 16px; padding: 0; border: 0; background: transparent; color: var(--muted); border-radius: 6px; }
 .wb-twisty:hover:not(:disabled) { color: var(--ink); }
 .wb-count { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* A workbench put to sleep: its row dimmed, saying so. */
+.workbench-list li.asleep .wb-name { opacity: 0.55; }
+.wb-asleep { flex: none; font-size: 11px; color: var(--muted); }
 .workbench-list li.wb-sessions { display: block; padding-left: 18px; }
 .workbench-list li.wb-sessions:hover { background: transparent; }
 .wb-sessions .sessions { margin: 0 0 2px; }

@@ -114,6 +114,7 @@ import {
   prepareSessionHost,
   sessionHostOutlivesUpdate,
   sessionHostRunning,
+  endFound,
   onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
@@ -1505,6 +1506,8 @@ function killSession(sessionId: string): void {
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
   ptys.delete(sessionId)
+  // One a host left running runs, that no window took up: ended there.
+  endFound(sessionId)
   statusSources.delete(sessionId)
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)

@@ -128,6 +128,9 @@ import {
   type ClaudeNames,
   resizeSplit,
   setActiveWorkbench,
+  sessionsToSleep,
+  sleepWorkbench,
+  wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
   splitPane,
@@ -586,6 +589,19 @@ export function App() {
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // The workbench this window shows wakes, however it came to be shown (a click, another window,
+  // a jump to one of its sessions): its sessions start again in turn, their conversations continued
+  // (those in front start as they are shown).
+  const shownAsleep = state?.workbenches.find((w) => w.id === state.activeWorkbenchId)?.asleep === true
+  useEffect(() => {
+    const s = stateRef.current
+    if (!shownAsleep || !s) return
+    const id = s.activeWorkbenchId
+    update((x) => wakeWorkbench(x, id))
+    const w = s.workbenches.find((x) => x.id === id)
+    const byId = new Map(s.sessions.map((x) => [x.id, x]))
+    if (w) terminals.startInTurn(sessionsInLayout(w.layout).flatMap((sid) => byId.get(sid) ?? []))
+  }, [shownAsleep, update])
   // Every tab of every pane of every workbench runs from when the app opens, not only those in
   // front: one the session host runs still runs on there (see startInTurn), the others have their
   // conversations continued, one after another. Each window starts those of the workbench it shows
@@ -2021,7 +2037,7 @@ function Sidebar(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : ''].filter(Boolean).join(' ')}>
                 <button
                   className="wb-twisty chevron"
                   aria-expanded={open}
@@ -2067,6 +2083,7 @@ function Sidebar(props: {
                     }}
                   >
                     <span className="wb-name">{w.name}</span>
+                    {w.asleep && <span className="wb-asleep">{t('Sleeping')}</span>}
                     {props.elsewhere.has(w.id) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
                     {!open && inIt.length > 0 && (
                       <span className="wb-count" title={t('{n} sessions', { n: inIt.length })}>
@@ -2311,6 +2328,12 @@ function Sidebar(props: {
           here={menuWorkbench.id === props.state.activeWorkbenchId}
           elsewhere={props.elsewhere.has(menuWorkbench.id)}
           canRemove={props.state.workbenches.length > 1}
+          asleep={menuWorkbench.asleep === true}
+          onSleep={() => {
+            const ids = sessionsToSleep(props.state, menuWorkbench.id)
+            props.update((s) => sleepWorkbench(s, menuWorkbench.id))
+            terminals.sleepSessions(ids)
+          }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
           onRemove={() => removeWb(menuWorkbench)}
@@ -2394,6 +2417,9 @@ function WorkbenchRowMenu(props: {
   /** Shown in another window. */
   elsewhere: boolean
   canRemove: boolean
+  /** Put to sleep already. */
+  asleep: boolean
+  onSleep: () => void
   onOpen: () => void
   onRename: () => void
   onRemove: () => void
@@ -2421,6 +2447,10 @@ function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
+        {!props.here && !props.elsewhere && !props.asleep && (
+          <MenuItem label={t('Sleep')} detail={t('Stops its sessions to free memory and CPU. Opening it wakes it.')} onPick={pick(props.onSleep)} />
+        )}
         {props.canRemove && (
           <>
             <hr />
@@ -3460,12 +3490,9 @@ function TabStatus(props: { status: SessionStatus }) {
   )
 }
 
-/**
- * Whether a workbench's sessions start when the app opens (see startInTurn): every workbench for
- * now. A workbench put to sleep will be passed over here, to start only when it is woken.
- */
-function wakesOnOpen(_workbench: Workbench): boolean {
-  return true
+/** Whether a workbench's sessions start when the app opens (see startInTurn): not one put to sleep. */
+function wakesOnOpen(workbench: Workbench): boolean {
+  return !workbench.asleep
 }
 
 /** A page's tab: a globe, and its title as the page says. */
