@@ -218,6 +218,7 @@ const api: OyakataApi = {
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   onStreamEvent: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
     ipcRenderer.on('stream:event', handler)
