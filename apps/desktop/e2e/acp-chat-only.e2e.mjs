@@ -138,7 +138,9 @@ let app = await launch()
 try {
   let page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
-  check('it starts the agent’s ACP command, with no shell', await until(() => existsSync(argsLog) && JSON.parse(readFileSync(argsLog, 'utf8').trim().split('\n')[0])[0] === 'acp'))
+  // What else ran it first (a check of the agent's models) may come before, as the system times it.
+  const runs = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  check('it starts the agent’s ACP command, with no shell', await until(() => runs().some((a) => a[0] === 'acp')), JSON.stringify(runs()))
   check('says hello, offering no file system or terminal of its own', await until(() => sent().some((m) => m.method === 'initialize' && m.params.clientCapabilities.terminal === false)))
   check('and opens a session in the session’s folder', await until(() => sent().some((m) => m.method === 'session/new' && m.params.cwd === work)))
   check('whose ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === SESSION))
