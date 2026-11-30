@@ -7,21 +7,23 @@
 // only adds what neither of them says:
 //
 //   - the reply as it is being written (`--include-partial-messages`)
-//   - questions the user has to answer (AskUserQuestion), which Claude Code asks here even
-//     when a `PermissionRequest` hook has answered them
+//   - what the user has to answer: a tool to allow, a question (AskUserQuestion), a plan
+//     (ExitPlanMode), all asked here through `can_use_tool`. Claude Code also calls its
+//     `PermissionRequest` hook at the same time, but a question's answers are taken only from
+//     here, so the app answers here and lets the hook go
 //   - the end of a turn, its cost and why it stopped; usage limits
 //   - the answers to what was sent (an interrupt, a change of model or permission mode)
-//
-// Everything else is answered by the `PermissionRequest` hook, as for a session in a terminal,
-// so a permission prompt takes the same path in both.
 //
 // The format is Claude Code's own and changes between versions, so everything here is
 // defensive: a line that cannot be understood is skipped, never fatal.
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
+import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
-import { launchOptionArgv, type LaunchOptions } from './launch.ts'
+import { launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
+import type { Session } from './index.ts'
+import { isValidVendorSessionId } from './resume.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
@@ -39,11 +41,10 @@ export type ClaudeStreamEvent =
   | { kind: 'thinking-delta'; index: number; text: string }
   /** A question the user has to answer, asked through `can_use_tool`. */
   | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
-  /**
-   * Any other tool Claude Code asks about through `can_use_tool`: one the `PermissionRequest`
-   * hook did not decide (for example because the app was not there to answer).
-   */
-  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown> }
+  /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
+  | { kind: 'plan'; requestId: string; toolUseId?: string; input: Record<string, unknown>; plan: string }
+  /** Any other tool Claude Code asks to use through `can_use_tool`. */
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown>; suggestions: unknown[] }
   | {
       kind: 'turn-end'
       sessionId?: string
@@ -60,8 +61,20 @@ export type ClaudeStreamEvent =
       costUsd?: number
       inputTokens?: number
       outputTokens?: number
+      /** The context window of the model the turn ran on, when it says. */
+      contextWindow?: number
     }
-  | { kind: 'rate-limit'; status: string; window?: string; resetsAt?: number; utilization?: number }
+  | {
+      kind: 'rate-limit'
+      status: string
+      window?: string
+      resetsAt?: number
+      utilization?: number
+      /** Every window it reports (`five_hour`, `seven_day`…): how much of it is used (0 to 1), and when it resets (ms). */
+      windows: { key: string; utilization: number; resetsAt?: number }[]
+    }
+  /** A reply of the session's own (not a subagent's) came: what it sent in fills the context. */
+  | { kind: 'context'; model?: string; usedTokens: number }
   /** The answer to a request the app sent. */
   | { kind: 'control-response'; requestId: string; ok: boolean; error?: string }
 
@@ -94,6 +107,8 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       return [turnEnd(o)]
     case 'rate_limit_event':
       return rateLimit(o.rate_limit_info)
+    case 'assistant':
+      return contextEvent(o)
     default:
       return []
   }
@@ -138,11 +153,15 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const input = isRecord(r.input) ? r.input : {}
   if (!toolName) return []
   const toolUseId = str(r.tool_use_id)
+  if (toolName === 'ExitPlanMode' && typeof input.plan === 'string') {
+    return [{ kind: 'plan', requestId, ...(toolUseId ? { toolUseId } : {}), input, plan: input.plan }]
+  }
   if (toolName === 'AskUserQuestion') {
     const questions = parseAskQuestions(input)
     if (questions.length) return [{ kind: 'question', requestId, ...(toolUseId ? { toolUseId } : {}), input, questions }]
   }
-  return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input }]
+  const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
+  return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input, suggestions }]
 }
 
 function controlResponse(r: unknown): ClaudeStreamEvent[] {
@@ -176,14 +195,30 @@ function turnEnd(o: Record<string, unknown>): ClaudeStreamEvent {
     if (input !== undefined) event.inputTokens = input + (num(o.usage.cache_read_input_tokens) ?? 0) + (num(o.usage.cache_creation_input_tokens) ?? 0)
     if (output !== undefined) event.outputTokens = output
   }
+  // The model the turn ran on is not named here: the largest window of those it used stands for it.
+  if (isRecord(o.modelUsage)) {
+    const windows = Object.values(o.modelUsage).flatMap((m) => (isRecord(m) && num(m.contextWindow) ? [num(m.contextWindow)!] : []))
+    if (windows.length) event.contextWindow = Math.max(...windows)
+  }
   return event
+}
+
+function contextEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  if (o.parent_tool_use_id !== null && o.parent_tool_use_id !== undefined) return []
+  const m = o.message
+  if (!isRecord(m) || !isRecord(m.usage)) return []
+  const input = num(m.usage.input_tokens)
+  if (input === undefined) return []
+  const usedTokens = input + (num(m.usage.cache_read_input_tokens) ?? 0) + (num(m.usage.cache_creation_input_tokens) ?? 0)
+  const model = str(m.model)
+  return [model ? { kind: 'context', model, usedTokens } : { kind: 'context', usedTokens }]
 }
 
 function rateLimit(info: unknown): ClaudeStreamEvent[] {
   if (!isRecord(info)) return []
   const status = str(info.status)
   if (!status) return []
-  const event: Extract<ClaudeStreamEvent, { kind: 'rate-limit' }> = { kind: 'rate-limit', status }
+  const event: Extract<ClaudeStreamEvent, { kind: 'rate-limit' }> = { kind: 'rate-limit', status, windows: [] }
   const window = str(info.rateLimitType)
   if (window) event.window = window
   const resetsAt = num(info.resetsAt)
@@ -192,6 +227,14 @@ function rateLimit(info: unknown): ClaudeStreamEvent[] {
   if (window && isRecord(windows) && isRecord(windows[window])) {
     const utilization = num(windows[window].utilization)
     if (utilization !== undefined) event.utilization = utilization
+  }
+  if (isRecord(windows)) {
+    for (const [key, w] of Object.entries(windows)) {
+      const utilization = isRecord(w) ? num(w.utilization) : undefined
+      if (!/^[a-z_]{1,40}$/.test(key) || utilization === undefined) continue
+      const at = num((w as Record<string, unknown>).resetsAt)
+      event.windows.push(at === undefined ? { key, utilization } : { key, utilization, resetsAt: at * 1000 })
+    }
   }
   return [event]
 }
@@ -219,7 +262,7 @@ export class JsonLineSplitter {
  */
 export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEvent | null {
   if (event.kind === 'turn-end') return { name: event.interrupted ? 'Interrupt' : event.isError ? 'StopFailure' : 'Stop' }
-  if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
+  if (event.kind === 'question' || event.kind === 'plan') return { name: 'Notification', notificationType: 'elicitation_dialog' }
   return null
 }
 
@@ -331,7 +374,7 @@ export interface StreamingReply {
 
 export const NO_STREAMING_REPLY: StreamingReply = { blocks: [] }
 
-/** A reply's text is long, but never without bound: past this, the end is kept for the file. */
+/** A reply's text is long, but never without bound: past this, the rest waits for the file. */
 export const STREAMING_REPLY_LIMIT = 200_000
 
 /** Follows the stream: a new reply starts afresh, and the end of the turn clears it. */
@@ -363,4 +406,141 @@ export function streamingReplyText(reply: StreamingReply, items: readonly ChatIt
   if (!shown.length) return []
   const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
   return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
+}
+
+/**
+ * The user's answer to the agent's plan: go ahead (in the permission mode chosen, such as
+ * `acceptEdits`), or keep planning with what should change.
+ */
+export function claudePlanAnswerLine(
+  event: Extract<ClaudeStreamEvent, { kind: 'plan' }>,
+  answer: { approve: true; mode?: string } | { approve: false; feedback: string },
+): string {
+  if (!answer.approve) return claudeDenyLine(event.requestId, answer.feedback.trim() || 'Keep planning.')
+  const mode = answer.mode && /^[A-Za-z]{1,40}$/.test(answer.mode) ? answer.mode : undefined
+  return controlAnswer(event.requestId, {
+    behavior: 'allow',
+    updatedInput: event.input,
+    ...(mode ? { updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }] } : {}),
+  })
+}
+
+// --- Which sessions run this way ---
+
+/**
+ * Whether a session runs Claude Code in its stream mode: a Claude session started as a chat with
+ * no terminal (`chatOnly`). Any other runs in a terminal, which its chat view reads.
+ */
+export function usesClaudeStream(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
+  return session.vendor === 'claude' && session.chatOnly === true
+}
+
+/**
+ * How a stream-mode session starts: continuing its conversation, or a new one with an ID given
+ * now (so the conversation is known before its first hook reports it).
+ */
+export function claudeStreamPlan(session: Session, newId: string): { start: ClaudeStreamStart; resumed: boolean; assignedId?: string } {
+  const options = startLaunchOptions(session)
+  const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
+  if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
+  return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
+}
+
+// --- Asked in the stream, answered from the chat ---
+
+/** What the stream asks the user, as the chat's approvals show it. */
+export type ClaudeStreamAsk = Extract<ClaudeStreamEvent, { kind: 'question' | 'plan' | 'permission' }>
+
+/** The chat's approval for something the stream asks. */
+export function claudeStreamApproval(id: string, sessionId: string, ask: ClaudeStreamAsk): ApprovalRequest | null {
+  const toolName = ask.kind === 'question' ? 'AskUserQuestion' : ask.kind === 'plan' ? 'ExitPlanMode' : ask.toolName
+  const suggestions = ask.kind === 'permission' ? ask.suggestions : []
+  const request = parsePermissionRequest(id, sessionId, { tool_name: toolName, tool_input: ask.input, permission_suggestions: suggestions })
+  return request ? { ...request, answerInTerminal: false, viaStream: true } : null
+}
+
+/** The line that gives the user's answer back to the stream. No answer declines. */
+export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
+  if (!answer || answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (ask.kind === 'question') {
+    return answer.behavior === 'answer' ? claudeQuestionAnswerLine(ask, answer.selections) : claudeDenyLine(ask.requestId, 'The user did not answer.')
+  }
+  if (ask.kind === 'plan') {
+    if (answer.behavior !== 'plan') return claudeDenyLine(ask.requestId, 'Keep planning.')
+    return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(answer.mode ? { mode: answer.mode } : {}) } : { approve: false, feedback: answer.feedback })
+  }
+  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
+  return controlAnswer(ask.requestId, { behavior: 'allow', updatedInput: ask.input, ...(picked ? { updatedPermissions: [picked.update] } : {}) })
+}
+
+// --- What a terminal's status line would say ---
+
+/** What the stream has said so far of the session's model and context. */
+export interface ClaudeStreamStatus {
+  model?: string
+  usedTokens?: number
+  contextWindow?: number
+}
+
+/**
+ * The stream mode runs no status line, which tells the app a session's model, how full its
+ * context is and the plan's usage limits. This makes what the status line would have passed in
+ * from what the stream says, so the app reads it the same way (see agentInfo.ts and usage.ts).
+ * Null when the event says nothing new.
+ */
+export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: ClaudeStreamEvent): { status: ClaudeStreamStatus; payload: Record<string, unknown> | null } {
+  let next = status
+  if (event.kind === 'init' && event.model) next = { ...status, model: event.model }
+  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, ...(event.model ? { model: event.model } : {}) }
+  else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
+  else if (event.kind === 'rate-limit') {
+    if (!event.windows.length) return { status, payload: null }
+    const limits: Record<string, unknown> = {}
+    for (const w of event.windows) limits[w.key] = { used_percentage: w.utilization * 100, ...(w.resetsAt ? { resets_at: Math.round(w.resetsAt / 1000) } : {}) }
+    return { status, payload: { rate_limits: limits } }
+  } else return { status, payload: null }
+  if (next === status) return { status, payload: null }
+  const payload: Record<string, unknown> = {}
+  if (next.model) payload.model = { id: next.model }
+  if (next.usedTokens !== undefined && next.contextWindow) {
+    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens } }
+  }
+  return { status: next, payload: Object.keys(payload).length ? payload : null }
+}
+
+// --- Changing a running session's options ---
+
+/**
+ * What of a change to a stream-mode session's options can go to it as it runs (`set_model`,
+ * `set_permission_mode`), so it is not started again. Null when something else changed (the
+ * effort, fast mode), which Claude Code takes only when it starts.
+ * `model: null` goes back to the default model.
+ */
+export function claudeStreamLiveChange(before: LaunchOptions | undefined, after: LaunchOptions | undefined): { model?: string | null; permission?: string } | null {
+  const a = before ?? {}
+  const b = after ?? {}
+  if ((a.effort ?? '') !== (b.effort ?? '') || a.fast !== b.fast) return null
+  const change: { model?: string | null; permission?: string } = {}
+  if ((a.model ?? '') !== (b.model ?? '')) change.model = b.model ?? null
+  // Unset is Claude Code's own default mode, which it takes as `default`.
+  if ((a.permission ?? '') !== (b.permission ?? '')) change.permission = b.permission ?? 'default'
+  return change
+}
+
+/** The lines that make the change, in order. */
+export function claudeStreamLiveChangeLines(change: { model?: string | null; permission?: string }, nextId: () => string): string[] {
+  const lines: string[] = []
+  if (change.model !== undefined) lines.push(JSON.stringify({ type: 'control_request', request_id: nextId(), request: { subtype: 'set_model', ...(change.model ? { model: change.model } : {}) } }))
+  if (change.permission && /^[A-Za-z]{1,40}$/.test(change.permission)) lines.push(claudeSetPermissionModeLine(nextId(), change.permission))
+  return lines
+}
+
+/**
+ * Whether a session runs as a chat with no terminal: Claude Code in its stream mode, or Codex
+ * through its app-server (codexAppServer.ts).
+ */
+export function runsChatOnly(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
+  return (session.vendor === 'claude' || session.vendor === 'codex') && session.chatOnly === true
 }
