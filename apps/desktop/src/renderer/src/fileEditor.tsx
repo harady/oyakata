@@ -37,6 +37,27 @@ const users = new Map<string, number>()
 
 type Problem = null | 'changed' | 'failed'
 
+/** The editors' font (the terminals') and whether they wrap long lines, as the settings say. */
+export interface EditorLook {
+  fontFamily: string
+  wordWrap: boolean
+}
+let look: EditorLook = { fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', wordWrap: true }
+/** The editors open, to take a change of look at once. */
+const open = new Set<Monaco.editor.IStandaloneCodeEditor>()
+/** Told when Alt+Z is pressed in an editor: the settings turn wrapping the other way. */
+let toggleWrap: () => void = () => {}
+
+const optionsOf = (l: EditorLook): Monaco.editor.IEditorOptions => ({ fontFamily: l.fontFamily, wordWrap: l.wordWrap ? 'on' : 'off' })
+
+/** Applies the settings' font and wrapping to every editor, open now or later. */
+export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void {
+  toggleWrap = onToggleWrap
+  if (next.fontFamily === look.fontFamily && next.wordWrap === look.wordWrap) return
+  look = next
+  for (const e of open) e.updateOptions(optionsOf(look))
+}
+
 export function FileEditor(props: { path: string; folder: string | null; onEdited: () => void }) {
   const { path, folder } = props
   const box = useRef<HTMLDivElement>(null)
@@ -138,10 +159,16 @@ export function FileEditor(props: { path: string; folder: string | null; onEdite
         scrollBeyondLastLine: false,
         fontSize: 13,
         renderLineHighlight: 'line',
+        ...optionsOf(look),
       })
+      open.add(editor)
+      const shown = editor
+      cleanups.push(() => open.delete(shown))
       setState('ready')
       // Ctrl+S saves at once.
       editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => void save())
+      // Alt+Z wraps long lines or not, in every editor (as editors do).
+      editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
       const typed = model.onDidChangeContent((e) => {
         // Not the editor taking the file on disk.
         if (e.isFlush || taking) return

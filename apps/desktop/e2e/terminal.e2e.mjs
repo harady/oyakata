@@ -212,7 +212,7 @@ try {
   const linkMenu = page.locator('.link-menu')
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on it offers to open or copy it', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy path`, fileItems.join(','))
+  check('right-click on it offers to open or copy it', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path`, fileItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'apps/desktop/package.json')
   const urlPoint = await pointAt('https')

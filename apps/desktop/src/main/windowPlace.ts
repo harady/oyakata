@@ -6,9 +6,10 @@
 // quits are.
 
 import { app, screen, type BrowserWindow } from 'electron'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { restoreWindows, type KeptWindow, type WindowPlace } from '@oyakata/core'
+import { renameSyncInTime } from './fileInPlace'
 
 const file = (): string => join(app.getPath('userData'), 'window.json')
 
@@ -55,7 +56,7 @@ function write(): void {
   })
   try {
     writeFileSync(`${file()}.tmp`, JSON.stringify({ windows }))
-    renameSync(`${file()}.tmp`, file())
+    renameSyncInTime(`${file()}.tmp`, file())
   } catch (err) {
     console.error('Could not save the window places:', err)
   }

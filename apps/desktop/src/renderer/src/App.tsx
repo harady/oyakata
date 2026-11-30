@@ -81,6 +81,9 @@ import {
   chatTextSize,
   terminalFontSize,
   terminalScrollback,
+  terminalLook,
+  editorWordWrap,
+  updateSettings,
   themeSetting,
   vendorCommand,
   agentShown,
@@ -105,6 +108,7 @@ import {
   sessionNewRefusal,
   type CliReply,
   type SessionNewRequest,
+  type ScheduledTask,
   applyChosenNames,
   type ClaudeNames,
   resizeSplit,
@@ -157,7 +161,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { FileEditor } from './fileEditor'
+import { FileEditor, setEditorLook } from './fileEditor'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -184,13 +188,14 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   const scrollback = terminalScrollback(settings)
+  const { fontFamily, lineHeight, cursor, cursorBlink } = terminalLook(settings)
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)
   }, [setting, loaded])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    terminals.setAppearance({ theme, fontSize, scrollback })
-  }, [theme, fontSize, scrollback])
+    terminals.setAppearance({ theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink })
+  }, [theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {
@@ -435,6 +440,12 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // The file editors take the terminals' font, and wrap long lines unless turned off (Alt+Z).
+  const editorFont = terminalLook(state?.settings).fontFamily
+  const editorWrap = editorWordWrap(state?.settings)
+  useEffect(() => {
+    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
+  }, [editorFont, editorWrap, update])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
   // those the person can see, with the window in front, and notifies only of the others.
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
@@ -503,6 +514,62 @@ export function App() {
       }),
     [update],
   )
+  // A scheduled task's runs the main process asked this window to start (see scheduledTasks.ts).
+  useEffect(() => {
+    let taking = false
+    const take = async () => {
+      if (taking) return
+      taking = true
+      try {
+        for (;;) {
+          const starts = await window.oyakata.scheduledStarts()
+          if (!starts.length) break
+          for (const s of starts) {
+            const result = await startScheduledRef.current(s.task).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+            window.oyakata.scheduledStarted(s.n, result)
+          }
+        }
+      } finally {
+        taking = false
+      }
+    }
+    void take()
+    return window.oyakata.onScheduledWaiting(() => void take())
+  }, [])
+  const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
+  /**
+   * A scheduled task's run: a new session in its folder (in a new worktree if it asks for one),
+   * with the task's options, listed (in no pane, so nothing shown changes), unread, and started at
+   * once with the task's prompt. Said by the computer too when the window is not in front.
+   */
+  startScheduledRef.current = async (task) => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
+    const current = stateRef.current
+    if (!current) return { ok: false, error: 'The app is still loading' }
+    if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
+    let cwd = task.cwd
+    let worktree: SessionWorktree | undefined
+    if (task.worktree) {
+      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
+      if (!made.ok) return { ok: false, error: `The worktree could not be made: ${made.error}` }
+      worktree = { root: made.root, path: made.path, branch: made.branch }
+      cwd = made.cwd
+    } else {
+      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+    }
+    const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
+    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now() }
+    const { session } = addStartedSession(stateRef.current ?? current, '', input)
+    update((s) => addStartedSession(s, '', input).state)
+    window.oyakata.setUnread(session.id, true)
+    terminals.startHidden(session)
+    terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
+    if (!document.hasFocus()) {
+      window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
+    }
+    return { ok: true, sessionId: session.id }
+  }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string) => void>(() => {})
   useEffect(() => {
@@ -875,6 +942,19 @@ export function App() {
     onRemove: (session: Session) => {
       if (confirm(removeQuestion(state, session))) void removeWithWorktree(session.id)
     },
+    onMakeWorktreeAgain: async (session: Session): Promise<string | null> => {
+      const tree = session.worktree
+      if (!tree) return null
+      const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
+      if (!made.ok) return made.error
+      // Its folder is back: the session starts again, as for any folder that comes back.
+      setGoneFolders((before) => {
+        const next = new Set(before)
+        next.delete(sessionFolder(session))
+        return next
+      })
+      return null
+    },
     onMoveFolder: (session: Session) =>
       void window.oyakata.pickFolder().then((cwd) => {
         if (!cwd) return
@@ -1225,6 +1305,8 @@ type PaneProps = {
   folderGone: (session: Session) => boolean
   /** Asks, then removes a session (with its worktree when it was made for it). */
   onRemove: (session: Session) => void
+  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
+  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   /** Asks for the folder a session's folder became, moves the session there and starts it. */
   onMoveFolder: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
@@ -1321,6 +1403,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onRename={props.onRename}
         folderGone={session ? props.folderGone(session) : false}
         onRemove={props.onRemove}
+        onMakeWorktreeAgain={props.onMakeWorktreeAgain}
         onMoveFolder={props.onMoveFolder}
       />
     )
@@ -2494,17 +2577,45 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
   )
 }
 
-/** In a pane, a session whose worktree was taken away outside the app: what happened, and removing it. */
-function WorktreeGone(props: { session: Session; onRemove: () => void }) {
+/**
+ * In a pane, a session whose worktree was taken away outside the app: what happened, making it
+ * again where it was (on its branch, when that is still there: the session then goes on), and
+ * removing the session.
+ */
+/** Why the main process could not make a worktree again, in the app's language (git's own words stay as they are). */
+function whyInWords(why: string): string {
+  const branch = /^Its branch (.+) is not there either\.$/.exec(why)?.[1]
+  return branch ? t('Its branch {branch} is not there either.', { branch }) : t(why)
+}
+
+function WorktreeGone(props: { session: Session; onRemove: () => void; onMakeAgain: () => Promise<string | null> }) {
   const tree = props.session.worktree!
+  const [making, setMaking] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const again = () => {
+    setMaking(true)
+    setRefused(null)
+    void props.onMakeAgain().then((why) => {
+      setMaking(false)
+      setRefused(why)
+    })
+  }
   return (
     <div className="pane-gone" role="status">
       <h3>{t('This session’s worktree is gone')}</h3>
       <p>{t('{path} was taken away outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
-      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}.', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
-      <button className="mini" onClick={props.onRemove}>
-        {t('Remove the session')}
-      </button>
+      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}: made again on it, the session goes on (what was not committed went with the folder).', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
+      {refused && <p className="pane-gone-why">{t('It could not be made again: {why}', { why: whyInWords(refused) })}</p>}
+      <div className="pane-gone-actions">
+        {tree.branch && (
+          <button className="mini" disabled={making} onClick={again}>
+            {making ? t('Making it again…') : t('Make it again')}
+          </button>
+        )}
+        <button className="mini" onClick={props.onRemove}>
+          {t('Remove the session')}
+        </button>
+      </div>
     </div>
   )
 }
@@ -2554,6 +2665,8 @@ function Pane(props: {
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: boolean
   onRemove: (session: Session) => void
+  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
+  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   onMoveFolder: (session: Session) => void
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
@@ -2964,7 +3077,7 @@ function Pane(props: {
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}
-          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} />}
+          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
