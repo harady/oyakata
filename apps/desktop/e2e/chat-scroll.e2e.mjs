@@ -55,6 +55,9 @@ const TURNS = 450
 const line = (o) => JSON.stringify(o) + '\n'
 let text = ''
 for (let t = 0; t < TURNS; t++) {
+  // Halfway, lines the chat does not show, many megabytes of them (as a long session's file
+  // has): the file is read in pieces, the older half first.
+  if (t === TURNS / 2) for (let i = 0; i < 8; i++) text += line({ type: 'file-history-snapshot', messageId: `pad${i}`, snapshot: 'x'.repeat(600_000) })
   text += line({ type: 'user', uuid: `u${t}`, message: { role: 'user', content: `Question ${t}` } })
   // Now and then a turn with work before its answer, which shows folded into a row of its steps.
   if (t % 50 === 10) {

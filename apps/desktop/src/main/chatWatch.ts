@@ -136,8 +136,11 @@ export async function readToolDetail(vendor: ChatVendor, vendorSessionId: string
   return out
 }
 
-/** Reads what was added since the last read. `reset` is true when the file was replaced or shortened. */
-function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
+/**
+ * Reads what was added since the last read, at most CHUNK of it: `more` when there is more to read.
+ * `reset` is true when the file was replaced or shortened.
+ */
+function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean; more?: boolean } {
   // A new conversation's file appears once its first message is taken. Where it will be is
   // known from the session's folder: looked at on every poll (one file), so the message shows
   // at once; the search of every folder stays as slow as before.
@@ -182,7 +185,7 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
       from = nl + 1
     }
     w.partial = Buffer.from(data.subarray(from))
-    return { entries, reset }
+    return { entries, reset, more: w.offset < size }
   } finally {
     closeSync(fd)
   }
@@ -194,13 +197,14 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
  * end of the last whole line). Each reader follows on its own, from where it got to.
  * The first send holds everything so far, or, given where an earlier reading
  * stopped (`from`, for a chat shown again), what came after it: a file that is
- * shorter than that now is read again from its start.
+ * shorter than that now is read again from its start. A long file is read a piece at a time,
+ * one piece after another (each sent as it is read), and `caughtUp` says when the end is reached.
  */
 export function watchChat(
   key: string,
   vendor: ChatVendor,
   vendorSessionId: string,
-  send: (entries: ChatEntry[], reset: boolean, at: number) => void,
+  send: (entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean) => void,
   from = 0,
   folder?: () => string | undefined,
 ): boolean {
@@ -219,16 +223,29 @@ export function watchChat(
   const at = () => w.offset - w.partial.length
   const tick = () => {
     try {
-      const { entries, reset } = readNew(w)
-      if (entries.length || reset) send(entries, reset, at())
+      const { entries, reset, more } = readNew(w)
+      if (entries.length || reset) send(entries, reset, at(), !more)
     } catch {
       // A file being written can fail to read for a moment; the next poll tries again.
     }
   }
   watches.set(key, w)
-  // Everything so far (or since `from`), at once; from the start, it is marked as a fresh start.
+  // Everything so far (or since `from`); from the start, it is marked as a fresh start. A file
+  // longer than one read goes on being read at once, a piece at a time, not a piece per poll: the
+  // chat knows where it was read only once it has the end.
   const first = readNew(w)
-  send(first.entries, w.offset === 0 || first.reset || from === 0, at())
+  send(first.entries, w.offset === 0 || first.reset || from === 0, at(), !first.more)
+  const catchUp = () => {
+    if (watches.get(key) !== w) return
+    try {
+      const { entries, reset, more } = readNew(w)
+      send(entries, reset, at(), !more)
+      if (more) setImmediate(catchUp)
+    } catch {
+      // The polls go on from where it got to.
+    }
+  }
+  if (first.more) setImmediate(catchUp)
   return true
 }
 
