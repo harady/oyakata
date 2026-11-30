@@ -181,6 +181,7 @@ const capture = async (name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
     contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 400))
     return (await contents.capturePage()).toPNG().toString('base64')
   })
   writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
