@@ -356,6 +356,13 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - So with the window closed (to the notification area), or its page gone, sessions still notify, turn unread and keep the computer awake.
 - `e2e/attention.e2e.mjs` checks the session the closed window showed notifying when it needs the person, and a crashed page: a session still notifying and kept unread, shown unread by the page loaded again. `e2e/keep-awake.e2e.mjs` now drives a stand-in agent's hooks, and checks a reload keeping the hold.
 
+## Done (the windows open again as they were)
+
+- The windows open when the app goes are opened again at the next launch, as an editor reopens its windows: each on its screen, at its place and size, maximized or not, showing the workbench it showed (`window.json` in the data folder keeps them; `restoreWindows` in `packages/core/src/windowPlace.ts`, unit tested). A window whose screen has been unplugged opens centered on one that is there, and a file kept from when there was one window opens that window.
+- A window closed while others stay open is not opened again. The last one (closed to the notification area, or quitting where there is none), one folded, and every one open as the app quits are. A window folded opens again where it was.
+- A window opened again for a workbench that is gone, or that another window shows, shows one no window shows; with none, it closes.
+- `e2e/windows.e2e.mjs` quits with two windows open and checks both open again, each with its workbench, and that one closed while the other stays is not kept.
+
 ## Done (a workbench in a window of its own)
 
 - Right-click a workbench in the sidebar → **Open in new window**: a window like the first opens, a little below and to the right, showing that workbench. Each window has the whole app (the sidebar, the top bar, the bottom bar); each shows a workbench of its own, and no workbench is shown in two windows.
