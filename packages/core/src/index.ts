@@ -111,8 +111,9 @@ export interface Session {
    */
   chatOnly?: true
   /**
-   * Claude Code: the conversation this session starts from as a copy (`--fork-session`), when it
-   * continues a chat-only session's conversation in a terminal. Its own ID comes once it starts.
+   * Claude Code and Codex: the conversation this session starts from as a copy (Claude Code's
+   * `--fork-session`, `codex fork`), when it continues a chat-only session's conversation in a
+   * terminal. Its own ID comes once it starts.
    */
   forkOf?: string
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
@@ -323,9 +324,10 @@ export function handOffSession(
 }
 
 /**
- * Continues a chat-only Claude session's conversation in a terminal: a new session, as a tab beside
- * it, that starts from a copy of the conversation (as `--fork-session` makes one), so the two never
- * write the same one. The chat stays as it is. Null when it has no conversation yet.
+ * Continues a chat-only session's conversation in a terminal: a new session, as a tab beside it,
+ * that starts from a copy of the conversation (as Claude Code's `--fork-session` and `codex fork`
+ * make one), so the two never write the same one. The chat stays as it is. Null when it has no
+ * conversation yet.
  */
 export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s')): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
@@ -350,13 +352,13 @@ export function continueInTerminal(state: AppState, fromSessionId: string, id: s
 }
 
 /**
- * Continues a Claude session's conversation as a chat with no terminal (its stream mode). The
- * caller stops its terminal first, so only one process writes the conversation.
+ * Continues a Claude or Codex session's conversation as a chat with no terminal. The caller stops
+ * its terminal first, so only one process writes the conversation.
  */
 export function continueInChat(state: AppState, sessionId: string): AppState {
   return {
     ...state,
-    sessions: state.sessions.map((s) => (s.id === sessionId && s.vendor === 'claude' && !s.draft ? { ...s, chatOnly: true, view: 'chat' } : s)),
+    sessions: state.sessions.map((s) => (s.id === sessionId && (s.vendor === 'claude' || s.vendor === 'codex') && !s.draft ? { ...s, chatOnly: true, view: 'chat' } : s)),
   }
 }
 
@@ -479,8 +481,9 @@ export function startDraft(
         next.worktree = worktree
       }
       if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code started as a chat runs as one, with no terminal (its stream mode, see claudeStream.ts).
-      if (input.view === 'chat' && s.vendor === 'claude') next.chatOnly = true
+      // Claude Code and Codex started as a chat run as one, with no terminal (Claude Code's stream
+      // mode, Codex's app-server: see claudeStream.ts, codexAppServer.ts).
+      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex')) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
@@ -639,7 +642,7 @@ export function parseState(raw: unknown): AppState | null {
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex')) out.chatOnly = true
-    if (out.vendor === 'claude' && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
+    if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).

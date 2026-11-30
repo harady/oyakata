@@ -38,6 +38,8 @@ For Claude Code in particular, Oyakata starts the official `claude` CLI you inst
 
 Either can continue in the other: **Continue in terminal** opens a copy of a chat's conversation in a new terminal tab (the chat stays), and **Continue in chat** stops a terminal's `claude` and goes on with its conversation as a chat.
 
+Codex runs the same two ways: in a terminal, or as a chat (started with **Chat**) through `codex app-server`, the interface OpenAI offers for building Codex into other products. Continue in terminal opens the copy with `codex fork`.
+
 ### Status hooks
 
 To know whether a Claude Code session is working, needs approval or is waiting for you, Oyakata starts it as `claude --settings <file>`, where the file is generated for that session only. It adds HTTP hooks that post Claude Code's hook events to a local endpoint inside the app (127.0.0.1 only, random port, secret path). Your own `~/.claude/settings.json` is never changed, your own hooks keep running, and the file is deleted when the session ends. The `PermissionRequest` hook is how the chat view answers permission prompts: the app holds that request open until you click, while the same prompt stays in the terminal.

@@ -1887,7 +1887,7 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {!props.session.draft && usesClaudeStream(props.session) && !!props.session.vendorSessionId && (
+        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>
             <MenuItem
               label={t('Continue in terminal')}
@@ -1897,7 +1897,7 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {!props.session.draft && props.session.vendor === 'claude' && !usesClaudeStream(props.session) && (
+        {!props.session.draft && (props.session.vendor === 'claude' || props.session.vendor === 'codex') && !runsChatOnly(props.session) && (
           <>
             <MenuItem
               label={t('Continue in chat')}

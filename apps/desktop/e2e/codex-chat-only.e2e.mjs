@@ -36,6 +36,11 @@ writeFileSync(
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
+// Started in a terminal (Continue in terminal): it only says how it was started.
+if (!args.includes('app-server')) {
+  console.log('terminal codex ' + args.join(' '))
+  setInterval(() => {}, 1000)
+}
 const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '11', '30')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, 'rollout-2026-11-30T09-00-00-${THREAD}.jsonl')
@@ -58,7 +63,7 @@ const reply = async (text) => {
   out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: done, status: 'completed', error: null } } })
 }
 let rest = ''
-process.stdin.setEncoding('utf8').on('data', async (d) => {
+if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', async (d) => {
   rest += d
   let i
   while ((i = rest.indexOf('\\n')) >= 0) {
@@ -188,6 +193,29 @@ try {
   check('and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('its status is done again', await until(async () => (await page.locator('.composer .stop').count()) === 0))
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
+
+  // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
+  await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
+  const menu = page.locator('.tab-menu')
+  await menu.waitFor({ timeout: 5000 })
+  check('its tab offers Continue in terminal, not Show as', (await menu.getByText('Continue in terminal').count()) === 1 && (await menu.getByText('Show as').count()) === 0, await menu.innerText())
+  await menu.getByText('Continue in terminal').click()
+  const launches = () => readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  check('Continue in terminal starts codex fork with this conversation', await until(() => launches().some((a) => a[0] === 'fork' && a[1] === THREAD)), JSON.stringify(launches()))
+  check('in a new tab beside the chat', await until(async () => (await page.locator('.pane .tab').count()) === 2))
+  check('the chat stays chat-only', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')?.chatOnly === true)
+
+  // Continue in chat, from that terminal tab: its codex stops, and it goes on through app-server.
+  const servers = () => launches().filter((a) => a.includes('app-server')).length
+  const before = servers()
+  await page.locator('.pane .tab.on').click({ button: 'right' })
+  await menu.waitFor({ timeout: 5000 })
+  check('a terminal tab offers Continue in chat', (await menu.getByText('Continue in chat').count()) === 1, await menu.innerText())
+  await menu.getByText('Continue in chat').click()
+  check('Continue in chat starts it through app-server', await until(() => servers() === before + 1), JSON.stringify(launches()))
+  const moved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_codex')
+  check('and it is chat-only now, shown as a chat', await until(() => moved()?.chatOnly === true && moved()?.view === 'chat'), JSON.stringify(moved()))
+  check('with no terminal shown', await until(async () => (await page.locator('.pane .xterm:visible').count()) === 0))
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

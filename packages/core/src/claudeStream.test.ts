@@ -394,7 +394,13 @@ test('a chat-only conversation continues in a terminal as a copy, and a terminal
   const asChat = continueInChat({ ...state, sessions: [term] }, 's_t').sessions[0]!
   assert.equal(asChat.chatOnly, true)
   assert.equal(asChat.view, 'chat')
-  assert.equal(continueInChat({ ...state, sessions: [{ ...term, vendor: 'codex' }] }, 's_t').sessions[0]!.chatOnly, undefined)
+  assert.equal(continueInChat({ ...state, sessions: [{ ...term, vendor: 'codex' }] }, 's_t').sessions[0]!.chatOnly, true)
+  assert.equal(continueInChat({ ...state, sessions: [{ ...term, vendor: 'grok' }] }, 's_t').sessions[0]!.chatOnly, undefined)
+
+  // Codex: the copy is made with \`codex fork\`, and its own conversation is looked for as a new one's.
+  const codexChat: Session = { ...chat, vendor: 'codex', launch: undefined }
+  const codexMoved = continueInTerminal({ ...state, sessions: [codexChat] }, 's_chat', 's_ct')!
+  assert.deepEqual(planLaunch(codexMoved.session, 'x'), { command: `codex fork ${conv}`, resumed: false })
 })
 
 test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {
