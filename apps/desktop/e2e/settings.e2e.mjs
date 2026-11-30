@@ -239,6 +239,22 @@ try {
     await first.evaluate(() => window.oyakata.menuAction('reload'))
     await first.waitForURL(/theme=light/, { timeout: 10_000 }).catch(() => {})
     check('a reload is told the theme in use then', new URL(first.url()).searchParams.get('theme') === 'light', first.url())
+    // The state is the main process's: a change is kept there at once, so a reload right after it
+    // (before it is written) finds it.
+    await first.waitForSelector('.sidebar')
+    await first.getByRole('button', { name: 'Settings' }).click()
+    await first.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click()
+    await first.waitForTimeout(120)
+    await first.evaluate(() => window.oyakata.menuAction('reload'))
+    await first.waitForURL(/theme=dark/, { timeout: 10_000 }).catch(() => {})
+    await first.waitForSelector('.sidebar')
+    check('a change reloaded at once is kept', new URL(first.url()).searchParams.get('theme') === 'dark' && (await first.evaluate(() => document.documentElement.dataset.theme)) === 'dark', first.url())
+    // A change made elsewhere (another window) comes from the main process, and shows.
+    await first.waitForTimeout(800)
+    const now = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+    const elsewhere = { ...now, sessions: now.sessions.map((s, i) => (i === 0 ? { ...s, title: 'Renamed elsewhere' } : s)) }
+    await again.evaluate(({ BrowserWindow }, state) => BrowserWindow.getAllWindows()[0].webContents.send('state:changed', state), elsewhere)
+    check('a change made elsewhere shows', await first.locator('.sidebar .session', { hasText: 'Renamed elsewhere' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   } finally {
     await again.close()
   }

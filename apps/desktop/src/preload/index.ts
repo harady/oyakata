@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
+import type { AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, ClaudeStreamEvent, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -35,6 +35,11 @@ const api: OyakataApi = {
   },
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
+  onStateChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, state: unknown) => listener(state)
+    ipcRenderer.on('state:changed', handler)
+    return () => ipcRenderer.removeListener('state:changed', handler)
+  },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   checkAgent: (vendor, command, force, cwd) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
@@ -125,8 +130,6 @@ const api: OyakataApi = {
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
-  hostOfOtherCode: () => ipcRenderer.invoke('host:other-code'),
-  renewHost: () => ipcRenderer.invoke('host:renew'),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
@@ -137,9 +140,17 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
   onExit: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, code: number) => listener(id, code)
+    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string) => listener(id, code, typeof error === 'string' ? error : undefined)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
+  },
+  streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
+  streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  onStreamEvent: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
+    ipcRenderer.on('stream:event', handler)
+    return () => ipcRenderer.removeListener('stream:event', handler)
   },
   onAgentStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource) => listener(sessionId, status, source)

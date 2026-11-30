@@ -1,0 +1,289 @@
+// The Agent Client Protocol (ACP): JSON-RPC 2.0 over an agent's standard input and output, the
+// interface several coding agents offer for editors and other apps to run them (Antigravity's
+// `agy acp`, Grok Build's `grok agent stdio` and others). This is the part common to all of them;
+// what differs per agent is kept apart and small (see acpAgents.ts).
+//
+// The app is the client: it says hello (`initialize`), opens a session (`session/new`) or loads one
+// (`session/load`, which replays its history as updates), sends each message (`session/prompt`,
+// whose answer comes when the turn ends, with why it ended) and cancels a turn
+// (`session/cancel`). The agent tells what happens as `session/update` notifications: the reply
+// and the user's words in chunks, its thoughts, tool calls and their progress, its plan, the
+// context used. It asks the app too: `session/request_permission`, answered with one of the
+// options it gives. The app offers no file system or terminal of its own, so the agent uses its own.
+//
+// Agents add to the protocol and differ in details, so everything here is defensive: a line that
+// cannot be understood is skipped, never fatal.
+
+import type { ApprovalAnswer, ApprovalRequest } from './approval.ts'
+
+type RpcId = number | string
+
+/** One change to a session, as the app needs it. */
+export type AcpUpdate =
+  | { type: 'chunk'; role: 'user' | 'agent' | 'thought'; messageId?: string; text?: string; image?: string }
+  | {
+      type: 'tool-call'
+      toolCallId: string
+      /** Set on the first update of a call; later ones say only what changed. */
+      started: boolean
+      title?: string
+      kind?: string
+      status?: 'pending' | 'in_progress' | 'completed' | 'failed'
+      /** Text it shows: its output, or what it says it does. */
+      text?: string
+      /** The files it touches. */
+      paths?: string[]
+      diffs?: { path: string; oldText?: string; newText: string }[]
+      rawInput?: unknown
+    }
+  | { type: 'plan'; entries: { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }
+  | { type: 'usage'; used: number; size: number }
+  | { type: 'mode'; modeId: string }
+
+export type AcpEvent =
+  | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
+  | { kind: 'update'; sessionId: string; update: AcpUpdate }
+  | {
+      kind: 'permission'
+      rpcId: RpcId
+      sessionId: string
+      toolCallId: string
+      title: string
+      toolKind?: string
+      rawInput?: unknown
+      options: { optionId: string; name: string; kind: string }[]
+    }
+  /** A request the app does not answer, declined at once so the agent never waits. */
+  | { kind: 'unsupported-request'; rpcId: RpcId; method: string; params: unknown }
+
+const MAX_LINE = 4_000_000
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const rpcIdOf = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
+
+const TOOL_STATUSES = new Set(['pending', 'in_progress', 'completed', 'failed'])
+const PLAN_STATUSES = new Set(['pending', 'in_progress', 'completed'])
+
+/** Reads one line from an ACP agent. Lines the app has no use for give nothing. */
+export function parseAcpLine(line: string): AcpEvent[] {
+  if (!line || line.length > MAX_LINE) return []
+  let o: unknown
+  try {
+    o = JSON.parse(line)
+  } catch {
+    return []
+  }
+  if (!isRecord(o)) return []
+  const method = str(o.method)
+  const id = rpcIdOf(o.id)
+  if (!method) {
+    if (id === undefined) return []
+    const error = isRecord(o.error) ? (str(o.error.message) ?? 'Failed') : undefined
+    return [error !== undefined ? { kind: 'response', id, error } : { kind: 'response', id, result: o.result }]
+  }
+  const params = isRecord(o.params) ? o.params : {}
+  if (id !== undefined) {
+    if (method === 'session/request_permission') {
+      const permission = permissionRequest(id, params)
+      if (permission) return [permission]
+    }
+    return [{ kind: 'unsupported-request', rpcId: id, method, params: o.params }]
+  }
+  if (method !== 'session/update') return []
+  const sessionId = str(params.sessionId)
+  const update = isRecord(params.update) ? sessionUpdate(params.update) : null
+  return sessionId && update ? [{ kind: 'update', sessionId, update }] : []
+}
+
+function permissionRequest(id: RpcId, p: Record<string, unknown>): AcpEvent | null {
+  const sessionId = str(p.sessionId)
+  const call = isRecord(p.toolCall) ? p.toolCall : null
+  const toolCallId = call ? str(call.toolCallId) : undefined
+  const options = (Array.isArray(p.options) ? p.options : []).filter(isRecord).flatMap((o) => {
+    const optionId = str(o.optionId)
+    return optionId ? [{ optionId, name: str(o.name) ?? optionId, kind: str(o.kind) ?? '' }] : []
+  })
+  if (!sessionId || !call || !toolCallId || !options.length) return null
+  const kind = str(call.kind)
+  return {
+    kind: 'permission',
+    rpcId: id,
+    sessionId,
+    toolCallId,
+    title: str(call.title) ?? 'A tool',
+    ...(kind ? { toolKind: kind } : {}),
+    ...(call.rawInput !== undefined ? { rawInput: call.rawInput } : {}),
+    options,
+  }
+}
+
+/** The text of a content block, or of a tool call's content. */
+function blockText(block: unknown): string | undefined {
+  if (!isRecord(block)) return undefined
+  if (block.type === 'text') return str(block.text)
+  if (block.type === 'resource_link') return str(block.uri)
+  if (block.type === 'resource' && isRecord(block.resource)) return str(block.resource.text)
+  return undefined
+}
+
+function blockImage(block: unknown): string | undefined {
+  if (!isRecord(block) || block.type !== 'image') return undefined
+  const data = str(block.data)
+  const type = str(block.mimeType)
+  return data && type && /^image\/(png|jpeg|gif|webp)$/.test(type) ? `data:${type};base64,${data}` : undefined
+}
+
+function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
+  switch (u.sessionUpdate) {
+    case 'user_message_chunk':
+    case 'agent_message_chunk':
+    case 'agent_thought_chunk': {
+      const role = u.sessionUpdate === 'user_message_chunk' ? 'user' : u.sessionUpdate === 'agent_message_chunk' ? 'agent' : 'thought'
+      const text = blockText(u.content)
+      const image = blockImage(u.content)
+      if (text === undefined && image === undefined) return null
+      const messageId = str(u.messageId)
+      return { type: 'chunk', role, ...(messageId ? { messageId } : {}), ...(text !== undefined ? { text } : {}), ...(image ? { image } : {}) }
+    }
+    case 'tool_call':
+    case 'tool_call_update': {
+      const toolCallId = str(u.toolCallId)
+      if (!toolCallId) return null
+      const content = Array.isArray(u.content) ? u.content.filter(isRecord) : []
+      const texts = content.flatMap((c) => (c.type === 'content' ? [blockText(c.content)].filter((t): t is string => !!t) : []))
+      const diffs = content.flatMap((c) => {
+        const path = str(c.path)
+        const newText = str(c.newText)
+        return c.type === 'diff' && path && newText !== undefined ? [{ path, newText, ...(str(c.oldText) !== undefined ? { oldText: str(c.oldText)! } : {}) }] : []
+      })
+      const paths = (Array.isArray(u.locations) ? u.locations : []).filter(isRecord).flatMap((l) => (str(l.path) ? [str(l.path)!] : []))
+      const status = str(u.status)
+      const title = str(u.title)
+      const kind = str(u.kind)
+      return {
+        type: 'tool-call',
+        toolCallId,
+        started: u.sessionUpdate === 'tool_call',
+        ...(title ? { title } : {}),
+        ...(kind ? { kind } : {}),
+        ...(status && TOOL_STATUSES.has(status) ? { status: status as 'pending' | 'in_progress' | 'completed' | 'failed' } : {}),
+        ...(texts.length ? { text: texts.join('\n') } : {}),
+        ...(paths.length ? { paths } : {}),
+        ...(diffs.length ? { diffs } : {}),
+        ...(u.rawInput !== undefined ? { rawInput: u.rawInput } : {}),
+      }
+    }
+    case 'plan': {
+      const entries = (Array.isArray(u.entries) ? u.entries : []).filter(isRecord).flatMap((e) => {
+        const content = str(e.content)
+        const status = str(e.status)
+        return content ? [{ content, status: (status && PLAN_STATUSES.has(status) ? status : 'pending') as 'pending' | 'in_progress' | 'completed' }] : []
+      })
+      return { type: 'plan', entries }
+    }
+    case 'usage_update': {
+      const used = num(u.used)
+      const size = num(u.size)
+      return used !== undefined && size ? { type: 'usage', used, size } : null
+    }
+    case 'current_mode_update': {
+      const modeId = str(u.currentModeId) ?? str(u.modeId)
+      return modeId ? { type: 'mode', modeId } : null
+    }
+    default:
+      return null
+  }
+}
+
+// --- What the app sends ---
+
+const request = (id: RpcId, method: string, params: Record<string, unknown>) => JSON.stringify({ jsonrpc: '2.0', id, method, params })
+
+/** Hello: the protocol's version, and that the app offers no file system or terminal of its own. */
+export function acpInitializeLine(id: RpcId, version: string): string {
+  return request(id, 'initialize', {
+    protocolVersion: 1,
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+    clientInfo: { name: 'oyakata', title: 'Oyakata', version },
+  })
+}
+
+/** Opens a new session in a folder. */
+export function acpNewSessionLine(id: RpcId, cwd: string): string {
+  return request(id, 'session/new', { cwd, mcpServers: [] })
+}
+
+/** Loads a session the agent keeps: its history comes back as updates, then the answer. */
+export function acpLoadSessionLine(id: RpcId, sessionId: string, cwd: string): string {
+  return request(id, 'session/load', { sessionId, cwd, mcpServers: [] })
+}
+
+/** A message from the user, with images (data URLs) before the text. */
+export function acpPromptLine(id: RpcId, sessionId: string, text: string, images: readonly string[] = []): string {
+  const prompt: Record<string, unknown>[] = []
+  for (const url of images) {
+    const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url)
+    if (m) prompt.push({ type: 'image', mimeType: m[1], data: m[2] })
+  }
+  if (text) prompt.push({ type: 'text', text })
+  return request(id, 'session/prompt', { sessionId, prompt })
+}
+
+/** Stops the turn under way (a notification: no answer). */
+export function acpCancelLine(sessionId: string): string {
+  return JSON.stringify({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } })
+}
+
+/** Answers a permission request with one of its options, or as cancelled. */
+export function acpPermissionAnswerLine(rpcId: RpcId, optionId: string | null): string {
+  return JSON.stringify({ jsonrpc: '2.0', id: rpcId, result: { outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } })
+}
+
+/** Declines a request the app does not answer. */
+export function acpDeclineLine(rpcId: RpcId, method: string): string {
+  return JSON.stringify({ jsonrpc: '2.0', id: rpcId, error: { code: -32601, message: `Oyakata does not answer ${method}` } })
+}
+
+/**
+ * Why a turn ended, from the answer to its prompt, as a status event in the shape the hooks report
+ * (see claudeStream.ts): stopped by the user, failed, or done.
+ */
+export function acpTurnEndStatus(result: unknown, error: string | undefined): { name: 'Stop' | 'StopFailure' | 'Interrupt' } {
+  if (error !== undefined) return { name: 'StopFailure' }
+  const reason = isRecord(result) ? str(result.stopReason) : undefined
+  if (reason === 'cancelled') return { name: 'Interrupt' }
+  if (reason === 'refusal') return { name: 'StopFailure' }
+  return { name: 'Stop' }
+}
+
+// --- Asked of the user, answered from the chat ---
+
+type Permission = Extract<AcpEvent, { kind: 'permission' }>
+
+/** The chat's approval for a permission request: Yes, the agent's "always" choice if it gives one, No. */
+export function acpApproval(id: string, sessionId: string, ask: Permission): ApprovalRequest {
+  const always = ask.options.find((o) => o.kind === 'allow_always')
+  const detail = typeof ask.rawInput === 'string' ? ask.rawInput : ask.rawInput !== undefined ? JSON.stringify(ask.rawInput, null, 2) : ask.title
+  return {
+    id,
+    sessionId,
+    toolName: ask.toolKind ?? 'Tool',
+    summary: ask.title,
+    detail: detail.length > 4000 ? `${detail.slice(0, 4000)}\n…` : detail,
+    suggestions: always ? [{ label: always.name, update: { acpOptionId: always.optionId } }] : [],
+    answerInTerminal: false,
+    viaStream: true,
+  }
+}
+
+/** The line that answers it: the option that matches the user's answer. No answer cancels it. */
+export function acpApprovalAnswerLine(ask: Permission, answer: ApprovalAnswer | null): string {
+  const find = (...kinds: string[]) => kinds.map((k) => ask.options.find((o) => o.kind === k)).find(Boolean)
+  if (!answer) return acpPermissionAnswerLine(ask.rpcId, null)
+  if (answer.behavior === 'allow') {
+    const picked = answer.suggestion === 0 ? find('allow_always') : find('allow_once', 'allow_always')
+    return acpPermissionAnswerLine(ask.rpcId, picked?.optionId ?? null)
+  }
+  return acpPermissionAnswerLine(ask.rpcId, find('reject_once', 'reject_always')?.optionId ?? null)
+}

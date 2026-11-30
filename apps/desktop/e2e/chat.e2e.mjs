@@ -409,7 +409,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name, its changes and Open in on right-click', /^Chat,Terminal,Rename…,Copy message name,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name, its changes and Open in on right-click, and to continue in a chat', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -1052,8 +1052,19 @@ try {
   await box.fill('work')
   await box.press('Enter')
   await chat.getByText('Work done.').waitFor({ timeout: 15_000 })
+  // Seen working here, it stays open once it ends (its words may be being read), with the files
+  // it changed already listed; it folds when the next turn starts.
+  await page.waitForTimeout(1500)
+  check(
+    'a turn just ended stays open while it may be read, its files listed',
+    (await chat.getByText('Looked at the readme; now the tests.').isVisible()) && (await chat.locator('.turn-changes').count()) > 0,
+    `note shown: ${await chat.getByText('Looked at the readme; now the tests.').isVisible()}`,
+  )
+  await box.fill('fold now')
+  await box.press('Enter')
+  await chat.getByText('Echo: fold now').waitFor({ timeout: 15_000 })
   const steps = chat.locator('.turn-steps').last()
-  await steps.waitFor({ timeout: 10_000 })
+  check('the next turn folds it', await steps.waitFor({ timeout: 10_000 }).then(() => true, () => false))
   const stepsText = (await steps.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a finished turn folds its work to one row before the answer', stepsText === '4 steps · Read 1 file · Edited 1 file · Ran 1 command', stepsText)
   check('the answer stays in view, the note is folded away', (await chat.getByText('Work done.').isVisible()) && !(await chat.getByText('Looked at the readme; now the tests.').isVisible()))
@@ -1416,10 +1427,16 @@ try {
   const emptyLine = (await page.locator('.pane .chat-empty').textContent().catch(() => '')) ?? ''
   check('and the chat says the agent is starting, not that there are no messages', !emptyLine.includes('No messages yet'), emptyLine)
   await shot('chat-24-first-message-waiting.png')
-  // The stand-in agent prints what it got; a new session's chat waits for the agent to name its
-  // conversation, which the stand-in does not, so its terminal is read.
+  // Claude started as a chat runs with no terminal (chat-only.e2e.mjs), where an image goes as
+  // data. That it goes to an agent in a terminal by its path is checked with one started there.
   await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
-  await showAs('Terminal')
+  await openDraft()
+  await pasteOnDraft()
+  await draft.locator('.composer-attachments .attachment img').first().waitFor({ timeout: 5_000 })
+  await draft.getByRole('textbox').fill('Look at this')
+  await draft.getByRole('button', { name: /Start in the terminal/ }).click()
+  // The stand-in agent prints what it got, so its terminal is read.
+  await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
   const firstWithImage = await page
     .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })
     .then(() => true, () => false)
