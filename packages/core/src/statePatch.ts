@@ -1,0 +1,237 @@
+// The app's state is the main process's, and each window shows it (see apps/desktop's
+// main/index.ts). A window sends what it changed, not the whole state: the change as a patch,
+// which the main process applies to its state in the order the patches come, and passes on to
+// the other windows. Two windows changing it at once (a person in one, an agent's report in the
+// other) then both keep what they changed, unless they changed the very same field.
+//
+// A patch is made by comparing the state before and after (diffState), so the code that changes
+// the state stays as it is. Its two lists, the sessions and the workbenches, are compared item by
+// item (by id) and field by field; anything else is a field of the state, set whole.
+
+/** The lists of the state whose items have ids and are patched one by one. */
+const LISTS = ['sessions', 'workbenches'] as const
+type ListName = (typeof LISTS)[number]
+
+/** What changed in one of the state's lists. */
+export interface ListPatch {
+  /** Items added, whole. */
+  add?: Record<string, unknown>[]
+  /** Items changed: the fields set (whole), and the fields taken away. */
+  change?: { id: string; set?: Record<string, unknown>; unset?: string[] }[]
+  /** The ids of items taken away. */
+  remove?: string[]
+  /** The ids in their new order, when the order changed (not only by adding at the end). */
+  order?: string[]
+}
+
+/** What changed in the state. */
+export interface StatePatch {
+  /** Fields of the state set, each whole (the lists aside). */
+  set?: Record<string, unknown>
+  /** Fields of the state taken away. */
+  unset?: string[]
+  sessions?: ListPatch
+  workbenches?: ListPatch
+}
+
+type Obj = Record<string, unknown>
+
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+const isList = (name: string): name is ListName => (LISTS as readonly string[]).includes(name)
+
+/** The same value: the same object, or one that reads the same (a copy from another window). */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function idOf(item: unknown): string | null {
+  return isObj(item) && typeof item.id === 'string' ? item.id : null
+}
+
+function diffList(from: unknown, to: unknown): ListPatch | null {
+  const before = Array.isArray(from) ? from.filter(isObj) : []
+  const after = Array.isArray(to) ? to.filter(isObj) : []
+  const old = new Map<string, Obj>()
+  for (const item of before) {
+    const id = idOf(item)
+    if (id) old.set(id, item)
+  }
+  const now = new Set(after.map(idOf).filter((id): id is string => id !== null))
+  const patch: ListPatch = {}
+  const remove = [...old.keys()].filter((id) => !now.has(id))
+  if (remove.length) patch.remove = remove
+  const add: Obj[] = []
+  const change: NonNullable<ListPatch['change']> = []
+  for (const item of after) {
+    const id = idOf(item)
+    if (!id) continue
+    const was = old.get(id)
+    if (!was) {
+      add.push(item)
+      continue
+    }
+    if (was === item) continue
+    const set: Obj = {}
+    const unset: string[] = []
+    for (const [k, v] of Object.entries(item)) if (!(k in was) || !same(was[k], v)) set[k] = v
+    for (const k of Object.keys(was)) if (!(k in item)) unset.push(k)
+    if (Object.keys(set).length || unset.length) change.push({ id, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) })
+  }
+  if (add.length) patch.add = add
+  if (change.length) patch.change = change
+  // Adding puts an item at the end: the order is told only when that is not where they are.
+  const ids = after.map(idOf).filter((id): id is string => id !== null)
+  const kept = before.map(idOf).filter((id): id is string => id !== null && now.has(id))
+  const expected = [...kept, ...add.map(idOf).filter((id): id is string => id !== null)]
+  if (expected.join('\n') !== ids.join('\n')) patch.order = ids
+  return Object.keys(patch).length ? patch : null
+}
+
+/** What changed from one state to the other; null when nothing did. */
+export function diffState(from: unknown, to: unknown): StatePatch | null {
+  const a = isObj(from) ? from : {}
+  const b = isObj(to) ? to : {}
+  const patch: StatePatch = {}
+  const set: Obj = {}
+  const unset: string[] = []
+  for (const [k, v] of Object.entries(b)) {
+    if (isList(k)) {
+      const list = diffList(a[k], v)
+      if (list) patch[k] = list
+    } else if (!(k in a) || !same(a[k], v)) set[k] = v
+  }
+  for (const k of Object.keys(a)) if (!(k in b)) unset.push(k)
+  if (Object.keys(set).length) patch.set = set
+  if (unset.length) patch.unset = unset
+  return Object.keys(patch).length ? patch : null
+}
+
+function applyList(list: unknown, patch: ListPatch): Obj[] {
+  let items = Array.isArray(list) ? list.filter(isObj) : []
+  if (patch.remove?.length) {
+    const gone = new Set(patch.remove)
+    items = items.filter((item) => !gone.has(idOf(item) ?? ''))
+  }
+  if (patch.change?.length) {
+    const changes = new Map(patch.change.map((c) => [c.id, c]))
+    // An item another window took away meanwhile stays away.
+    items = items.map((item) => {
+      const c = changes.get(idOf(item) ?? '')
+      if (!c) return item
+      const next: Obj = { ...item, ...(c.set ?? {}) }
+      for (const k of c.unset ?? []) delete next[k]
+      return next
+    })
+  }
+  for (const added of patch.add ?? []) {
+    const id = idOf(added)
+    if (!id) continue
+    // Added already (the same patch applied again): the one added now stands.
+    const at = items.findIndex((item) => idOf(item) === id)
+    if (at >= 0) items = items.map((item, i) => (i === at ? added : item))
+    else items = [...items, added]
+  }
+  const order = patch.order
+  if (order) {
+    // Items the order does not name (added meanwhile by another window) keep their place after them.
+    const place = new Map(order.map((id, i) => [id, i]))
+    items = items
+      .map((item, i) => ({ item, at: place.get(idOf(item) ?? '') ?? order.length + i }))
+      .sort((x, y) => x.at - y.at)
+      .map((x) => x.item)
+  }
+  return items
+}
+
+/** The state with the patch applied. What it does not change is kept as it was (the same objects). */
+export function applyStatePatch<T>(state: T, patch: StatePatch): T {
+  if (!isObj(state)) return state
+  const next: Obj = { ...state, ...(patch.set ?? {}) }
+  for (const k of patch.unset ?? []) delete next[k]
+  for (const name of LISTS) {
+    const list = patch[name]
+    if (list) next[name] = applyList(state[name], list)
+  }
+  return next as T
+}
+
+/** Whether a value is a patch as diffState makes them (one from a window is checked before it is applied). */
+export function isStatePatch(value: unknown): value is StatePatch {
+  if (!isObj(value)) return false
+  if (value.set !== undefined && !isObj(value.set)) return false
+  if (value.unset !== undefined && !(Array.isArray(value.unset) && value.unset.every((k) => typeof k === 'string'))) return false
+  for (const name of LISTS) {
+    const list = value[name]
+    if (list === undefined) continue
+    if (!isObj(list)) return false
+    if (list.add !== undefined && !(Array.isArray(list.add) && list.add.every((item) => idOf(item) !== null))) return false
+    if (list.remove !== undefined && !(Array.isArray(list.remove) && list.remove.every((id) => typeof id === 'string'))) return false
+    if (list.order !== undefined && !(Array.isArray(list.order) && list.order.every((id) => typeof id === 'string'))) return false
+    if (
+      list.change !== undefined &&
+      !(
+        Array.isArray(list.change) &&
+        list.change.every(
+          (c) =>
+            isObj(c) &&
+            typeof c.id === 'string' &&
+            (c.set === undefined || isObj(c.set)) &&
+            (c.unset === undefined || (Array.isArray(c.unset) && c.unset.every((k) => typeof k === 'string'))),
+        )
+      )
+    )
+      return false
+  }
+  return true
+}
+
+/**
+ * A window's side of the state: what it shows, kept in step with the main process's.
+ *
+ * A change made here is sent as a patch (`sending`) and shown at once; the main process says
+ * when it has applied it (`applied`). A change from another window (`received`) comes in the
+ * order the main process applied it, after this window's patches up to the one it names: it is
+ * put under this window's patches not yet applied there, and under what is not sent yet, so the
+ * window shows what the main process will have once those come.
+ */
+export class StateFollower<T> {
+  /** The main process's state, as far as it has said. */
+  private known: T
+  /** That, with this window's patches it has not said it applied. */
+  private expected: T
+  private waiting: { n: number; patch: StatePatch }[] = []
+  private sent = 0
+
+  constructor(state: T) {
+    this.known = state
+    this.expected = state
+  }
+
+  /** The patch to send for the state shown now (with its number), or null when it changed nothing. */
+  sending(shown: T): { n: number; patch: StatePatch } | null {
+    const patch = diffState(this.expected, shown)
+    if (!patch) return null
+    const out = { n: ++this.sent, patch }
+    this.waiting.push(out)
+    this.expected = shown
+    return out
+  }
+
+  /** The main process applied this window's patches up to `n`. */
+  applied(n: number): void {
+    while (this.waiting.length && this.waiting[0]!.n <= n) this.known = applyStatePatch(this.known, this.waiting.shift()!.patch)
+  }
+
+  /** Another window's patch, applied after this one's up to `n`: the state to show now, given the one shown. */
+  received(patch: StatePatch, n: number, shown: T): T {
+    this.applied(n)
+    const notSent = diffState(this.expected, shown)
+    this.known = applyStatePatch(this.known, patch)
+    let next = this.known
+    for (const w of this.waiting) next = applyStatePatch(next, w.patch)
+    this.expected = next
+    return notSent ? applyStatePatch(next, notSent) : next
+  }
+}

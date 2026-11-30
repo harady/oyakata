@@ -14,11 +14,11 @@ import {
   isDrivePath,
   isNetworkPath,
   askAnswerKeys,
-  foldFinishedTurns,
+  shownConversation,
+  type ShownCache,
   formatChatQuote,
   type ChangedFile,
   type DiffLine,
-  groupToolRuns,
   toolsIn,
   type ChatShown,
   type ChatTurnSteps,
@@ -51,7 +51,7 @@ import {
 } from '@oyakata/core'
 import { useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
-import * as terminals from './terminalPool'
+import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
@@ -316,8 +316,8 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
 function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
   e.preventDefault()
   e.stopPropagation()
-  const link: terminals.TerminalLink = { kind: 'file', target: path, sessionId: '', cwd: folder || undefined }
-  window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+  const link: TerminalLink = { kind: 'file', target: path, sessionId: '', cwd: folder || undefined }
+  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
 }
 
 /** Tools whose one line is the file they work on. */
@@ -1169,7 +1169,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const { items, loaded } = useConversation(session)
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
-  const showTerminal = chatOnly ? undefined : props.onShowTerminal
+  const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
   const streamingText = useMemo(() => streamingReplyText(streaming, items), [streaming, items])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
@@ -1254,7 +1254,10 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   useEffect(() => {
     if (busy) setSawWorking(true)
   }, [busy])
-  const blocks = useMemo(() => foldFinishedTurns(groupToolRuns(shownItems), busy, sawWorking), [shownItems, busy, sawWorking])
+  // The turns before the last one are worked out once, not on every line added (see shownConversation).
+  const shownCache = useRef<ShownCache>({ items: [], shown: [] })
+  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
+  const todos = useMemo(() => latestTodos(items), [items])
   const end = Math.max(0, blocks.length - CHAT_WINDOW)
   const start = from === null ? end : Math.min(from, end)
   const onPage = start ? blocks.slice(start) : blocks
@@ -1395,7 +1398,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}
-        todos={latestTodos(items)}
+        todos={todos}
         onRemoveAttachment={remove}
         onClearAttachments={clear}
         attachmentsLoading={attachmentsLoading}
@@ -1517,7 +1520,7 @@ function Composer(props: {
       setSendQueued(true)
       return false
     }
-    if (terminals.sendMessage(session.id, text, session.vendor, attachments)) {
+    if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
       lastSentAt.current = Date.now()
       props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
@@ -1550,10 +1553,10 @@ function Composer(props: {
     const press = () => {
       // Pressed late (the message had to arrive first): only while the agent still works. If the
       // turn ended meanwhile, the agent takes the message in its next turn, and an Esc would stop that.
-      if (terminals.statusOf(session.id) !== 'working') return
+      if (chatTerminal().statusOf(session.id) !== 'working') return
       // The time is noted, so the interruption this causes shows as the message sent now.
       recordSteer(session.id)
-      terminals.sendEscape(session.id)
+      chatTerminal().sendEscape(session.id)
     }
     const wait = lastSentAt.current + STEER_AFTER_MS - Date.now()
     if (wait > 0) setTimeout(press, wait)
@@ -1601,7 +1604,12 @@ function Composer(props: {
       ) : (
         status === 'needs-approval' && (
           <div className="composer-note ask" role="status">
-            <span>! {t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}</span>
+            <span>
+              !{' '}
+              {chatTerminal().remote
+                ? t('{agent} is asking for your approval. Answer it on the computer.', { agent: label })
+                : t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}
+            </span>
             {props.onShowTerminal && (
               <button className="mini" onClick={props.onShowTerminal}>
                 {t('Show terminal')}
@@ -1626,7 +1634,7 @@ function Composer(props: {
       {!running && status !== 'not-started' && (
         <div className="composer-note" role="status">
           ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
-          {terminals.exitError(session.id) && <pre className="composer-error">{terminals.exitError(session.id)}</pre>}
+          {chatTerminal().exitError(session.id) && <pre className="composer-error">{chatTerminal().exitError(session.id)}</pre>}
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
@@ -1654,6 +1662,7 @@ function Composer(props: {
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
+        {!chatTerminal().remote && (
         <PlusMenu
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
@@ -1671,6 +1680,7 @@ function Composer(props: {
             })
           }}
         />
+        )}
         <textarea
           ref={ref}
           rows={1}
@@ -1688,7 +1698,7 @@ function Composer(props: {
         />
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
-          <button className="primary send stop" onClick={() => terminals.sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
+          <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
             ■
           </button>
         ) : (
@@ -1715,7 +1725,7 @@ function useTerminalSelector(sessionId: string, watching: boolean): boolean {
       setOpen(false)
       return
     }
-    const look = () => setOpen(selectorOpen(terminals.screenLines(sessionId)))
+    const look = () => setOpen(selectorOpen(chatTerminal().screenLines(sessionId)))
     look()
     const timer = setInterval(look, SELECTOR_LOOK_MS)
     return () => clearInterval(timer)
@@ -1793,7 +1803,7 @@ function QuestionCard(props: {
       })
       return
     }
-    if (terminals.typeKeys(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
+    if (chatTerminal().typeKeys(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
     else setFailed(true)
   }
   return (
@@ -1917,7 +1927,7 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
     // The selector appears a moment after the request; look for it for a few seconds.
     let tries = 0
     const timer = setInterval(() => {
-      const found = screenChoices(terminals.screenLines(props.sessionId))
+      const found = screenChoices(chatTerminal().screenLines(props.sessionId))
       if (found.length || ++tries > 30) {
         setChoices(found)
         clearInterval(timer)
@@ -1928,7 +1938,7 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
   const followLatest = useContext(FollowLatest)
   const press = (steps: KeyStep[]) => {
     followLatest()
-    if (terminals.typeKeys(props.sessionId, steps)) setSent(true)
+    if (chatTerminal().typeKeys(props.sessionId, steps)) setSent(true)
   }
   return (
     <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>

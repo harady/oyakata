@@ -10,6 +10,8 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
+import { quietSelectionRedraws } from './xtermQuietSelection'
+import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import {
   chatPastes,
   claudePermissionOnScreen,
@@ -137,7 +139,10 @@ function wireIpc(): void {
   })
   window.oyakata.onExit((id, code, error) => {
     const e = entries.get(id)
-    if (!e) return
+    if (!e) {
+      if (drawnElsewhere.has(id)) setStatusElsewhere(id, 'exited')
+      return
+    }
     if (e.stream) e.exitError = error
     e.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
     setChildren(id, NO_CHILDREN)
@@ -146,7 +151,7 @@ function wireIpc(): void {
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
   window.oyakata.onAgentStatus((id, status, source) => {
     const e = entries.get(id)
-    if (!e) return
+    if (!e) return setStatusElsewhere(id, status)
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
   })
@@ -161,8 +166,9 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
-    // One that names no session reached no status yet: whose it is, is known here.
-    if (!event.sessionId) window.oyakata.statusHook(id, event)
+    // One that names no session reached no status yet: whose it is, is known here (and told by
+    // the one window that looks after the terminal).
+    if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
@@ -173,6 +179,26 @@ function wireIpc(): void {
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
+  window.oyakata.onOwnedTerminals((ids) => (owned = new Set(ids)))
+  void window.oyakata.agentStatuses().then((list) => {
+    for (const [id, status] of list) setStatusElsewhere(id, status)
+  })
+  // Several windows may draw a terminal, each at its own size: the window coming to the front
+  // sets the size of those it shows (one at its size already is left as it is).
+  window.addEventListener('focus', () => {
+    for (const [id, e] of entries) if (e.opened && e.host.isConnected && e.host.offsetParent) window.oyakata.resize(id, e.term.cols, e.term.rows)
+  })
+}
+
+/** The sessions whose terminal this window looks after (see onOwnedTerminals). */
+let owned = new Set<string>()
+
+/**
+ * Whether this window does what is done to a session's terminal unasked (typing a name into the
+ * agent, starting it again once its folder is back): when several windows draw it, only one does.
+ */
+export function looksAfter(sessionId: string): boolean {
+  return owned.has(sessionId)
 }
 
 // --- Subagents ----------------------------------------------------------------------
@@ -295,6 +321,18 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
   return (await interruptedAtStart).delete(sessionId)
 }
 
+/**
+ * The status of each session another window draws and this one does not, as the main process tells
+ * it: the sidebar here shows it too.
+ */
+const drawnElsewhere = new Map<string, SessionStatus>()
+
+function setStatusElsewhere(id: string, status: SessionStatus): void {
+  if (entries.has(id) || drawnElsewhere.get(id) === status) return
+  drawnElsewhere.set(id, status)
+  for (const l of statusListeners) l(id, status)
+}
+
 function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
@@ -382,6 +420,7 @@ function ensure(session: Session): Entry {
   )
   e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0, stream: runsChatOnly(session) }
   entries.set(session.id, e)
+  drawnElsewhere.delete(session.id)
   return e
 }
 
@@ -515,14 +554,20 @@ export function refusedForMissingFolder(sessionId: string): boolean {
   return refusedForFolder.has(sessionId)
 }
 
+/** Opens a session's terminal in its element, once. */
+function openTerminal(e: Entry): void {
+  if (e.opened) return
+  e.term.open(e.host)
+  e.opened = true
+  // Marked on its element, for a check that the change still fits the xterm the app ships.
+  e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
+}
+
 /** Shows a session's terminal inside a pane container, starting it on first show. */
 export function attach(session: Session, container: HTMLElement): void {
   const e = ensure(session)
   container.appendChild(e.host)
-  if (!e.opened) {
-    e.term.open(e.host)
-    e.opened = true
-  }
+  openTerminal(e)
   safeFit(e)
   if (e.status === 'not-started') void start(session, e)
 }
@@ -533,10 +578,7 @@ export function attach(session: Session, container: HTMLElement): void {
  */
 export function startHidden(session: Session): void {
   const e = ensure(session)
-  if (!e.opened) {
-    e.term.open(e.host)
-    e.opened = true
-  }
+  openTerminal(e)
   if (e.status === 'not-started') void start(session, e)
 }
 
@@ -984,8 +1026,13 @@ export function messagePending(sessionId: string): boolean {
   return firstMessages.has(sessionId)
 }
 
+/** Whether this window draws the session's terminal (one started or taken up here, shown or not). */
+export function drawsHere(sessionId: string): boolean {
+  return entries.get(sessionId)?.opened === true
+}
+
 export function statusOf(sessionId: string): SessionStatus {
-  return entries.get(sessionId)?.status ?? 'not-started'
+  return entries.get(sessionId)?.status ?? drawnElsewhere.get(sessionId) ?? 'not-started'
 }
 
 export function onStatus(listener: StatusListener): () => void {
@@ -1074,17 +1121,8 @@ export function onSearchResults(sessionId: string, listener: (index: number, cou
 
 // --- Links ----------------------------------------------------------------------
 
-export interface TerminalLink {
-  kind: 'url' | 'file'
-  /** The web address, or the file's path as written. */
-  target: string
-  sessionId: string
-  /** For a file: the session's folder, which a relative path is taken from. */
-  cwd?: string
-}
-
-/** A right-click on a link: the app offers to open or copy it (`{ link, x, y }`). */
-export const LINK_MENU_EVENT = 'oyakata:terminal-link-menu'
+// A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
+export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null

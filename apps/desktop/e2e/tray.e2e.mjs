@@ -10,11 +10,11 @@
 import { _electron as electron } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
+import { tempFolder } from './testData.mjs'
 
 if (process.platform === 'linux') {
   // Linux quits on closing, as before (the icon often has no place to show there).
@@ -23,7 +23,7 @@ if (process.platform === 'linux') {
 }
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 mkdirSync(join(userData, 'work'))
 writeFileSync(
@@ -145,7 +145,7 @@ try {
 // printed. Quitting completely meanwhile asks first when an agent works (the app itself asks, with
 // no page to).
 {
-  const foldData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const foldData = tempFolder()
   const cues = join(foldData, 'cues')
   for (const dir of [join(foldData, 'work'), cues, join(foldData, 'claude-home')]) mkdirSync(dir)
   const standIn = join(foldData, 'stand-in.mjs')

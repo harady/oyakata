@@ -6,17 +6,18 @@
 //   a restart, before a session replies again.
 // - Codex: `codex app-server` is started for a moment and asked
 //   `account/rateLimits/read`, at most every few minutes. It only reads.
-// - Antigravity: `agy -p /usage --output-format json`, at most every 15 minutes.
-// - Grok Build: `grok usage --json`, at most every 15 minutes. Its CLI does not give it yet
-//   (it says to use /usage in Grok); until it does, the bar says the usage cannot be told.
+// - Antigravity: not read. Its CLI offers outside apps only its ACP server, so it is not run in
+//   the background for its usage.
+// - Grok Build: its billing (cli-chat-proxy.grok.com/v1/billing), asked with the token Grok Build
+//   saved (~/.grok/auth.json), at most every 15 minutes. The token goes only there.
 // - Claude Code's plan: from `claude auth status`, the answer of its sign-in check.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { signInAnswer } from './agentCheck'
 import { isTestRun, runHidden } from './hiddenRun'
-import { claudePlanName, parseAgyUsage, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
+import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
 
 const CODEX_TIMEOUT_MS = 20_000
 /** Codex is asked again only after this long, unless the user presses refresh. */
@@ -111,15 +112,19 @@ export async function readUsage(commands: Partial<Record<VendorId, string>>, for
   // A test run asks only stand-ins, never an agent's own CLI or its sign-in (see isTestRun).
   const own = (vendor: VendorId, command: string | undefined) => isTestRun() && command === vendorById(vendor).command
   const codex = own('codex', commands.codex?.trim()) ? undefined : commands.codex?.trim()
-  const agy = own('antigravity', commands.antigravity?.trim()) ? undefined : commands.antigravity?.trim()
   const asks: Promise<void>[] = []
   if (codex) {
     codexCommand = codex
     if (due('codex', CODEX_MAX_AGE_MS)) asks.push(readCodex(codex).then(store))
   }
-  if (agy && due('antigravity', OTHERS_MAX_AGE_MS)) asks.push(readAgy(agy).then(store))
-  const grok = own('grok', commands.grok?.trim()) ? undefined : commands.grok?.trim()
-  if (grok && due('grok', OTHERS_MAX_AGE_MS)) asks.push(readGrok(grok).then(store))
+  // Grok's sign-in is read only for the user's own Grok Build, never in a test run (whose home
+  // folder is the user's: its stand-ins have no sign-in of their own).
+  if (commands.grok?.trim() && !isTestRun() && due('grok', OTHERS_MAX_AGE_MS))
+    asks.push(
+      readGrok().then((u) => {
+        if (u) store(u)
+      }),
+    )
   await Promise.all(asks)
   // Claude Code's plan, as its sign-in check says it, beside the usage its sessions report.
   const claude = readings.get('claude')
@@ -130,7 +135,7 @@ export async function readUsage(commands: Partial<Record<VendorId, string>>, for
   return list()
 }
 
-/** Antigravity and Grok are asked again only after this long, unless the user presses refresh. */
+/** Grok is asked again only after this long, unless the user presses refresh. */
 const OTHERS_MAX_AGE_MS = 15 * 60_000
 
 /** The last reading of a vendor, marked as not current, when a new one cannot be had. */
@@ -152,74 +157,51 @@ async function claudePlan(command: string): Promise<string | undefined> {
   }
 }
 
-/**
- * Antigravity's usage, as `agy -p /usage --output-format json` says it: the CLI itself is asked,
- * unchanged, and its sign-in is never touched. It runs no turn and uses nothing; it runs in a
- * folder of its own, so no project's files are near it.
- */
-function readAgy(command: string): Promise<VendorUsage> {
-  return new Promise((resolve) => {
-    const child = runHidden(`${command} -p /usage --output-format json`, { cwd: tmpdir(), env: sessionEnv(process.env) })
-    let out = ''
-    let done = false
-    const finish = (u: VendorUsage) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      resolve(u)
-    }
-    const timer = setTimeout(() => {
-      child.kill()
-      finish(stale('antigravity', 'Antigravity did not answer in time.'))
-    }, 30_000)
-    child.onData((chunk) => {
-      if (out.length < 1_000_000) out += chunk.toString('utf8')
-    })
-    child.onExit(() => {
-      const u = parseAgyUsage(out, Date.now())
-      finish(u.state === 'unavailable' ? stale('antigravity', u.detail ?? 'Antigravity did not say its usage.') : u)
-    })
-  })
-}
+/** Grok's own billing, which Grok Build itself asks for what it shows of its use. */
+const GROK_BILLING = 'https://cli-chat-proxy.grok.com/v1/billing'
 
 /**
- * Grok's usage, as Grok Build's own command says it: `grok usage --json`. Its sign-in is never
- * touched. Its CLI does not give it yet (it says to use /usage in Grok): until it does, the
- * usage cannot be told, and the bar says so.
+ * Grok's usage, from its billing, as Grok Build shows it: asked with the token Grok Build saved
+ * when the user signed in (`~/.grok/auth.json`, or under GROK_HOME), sent only to Grok's own
+ * billing. The token is read for each reading and never kept, logged or put in what is shown,
+ * errors included. Null when Grok Build has no sign-in saved here.
  */
-function readGrok(command: string): Promise<VendorUsage> {
-  return new Promise((resolve) => {
-    const child = runHidden(`${command} usage --json`, { cwd: tmpdir(), env: sessionEnv(process.env) })
-    let out = ''
-    let done = false
-    const finish = (u: VendorUsage) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      resolve(u)
+async function readGrok(): Promise<VendorUsage | null> {
+  let token = ''
+  let userId = ''
+  try {
+    const all = JSON.parse(readFileSync(join(process.env.GROK_HOME || join(homedir(), '.grok'), 'auth.json'), 'utf8')) as Record<string, { key?: unknown; user_id?: unknown }>
+    const issuer = Object.keys(all).find((k) => k === 'https://auth.x.ai' || k.startsWith('https://auth.x.ai::')) ?? Object.keys(all)[0]
+    const entry = issuer ? all[issuer] : undefined
+    token = typeof entry?.key === 'string' ? entry.key : ''
+    userId = typeof entry?.user_id === 'string' ? entry.user_id : ''
+  } catch {
+    return null
+  }
+  if (!token) return { vendor: 'grok', state: 'signed-out', windows: [], readAt: Date.now() }
+  const ask = async (url: string): Promise<{ status: number; body: unknown }> => {
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}`, 'X-XAI-Token-Auth': 'xai-grok-cli', Accept: 'application/json', ...(userId ? { 'x-userid': userId } : {}) },
+      signal: AbortSignal.timeout(10_000),
+    })
+    return { status: res.status, body: res.ok ? await res.json().catch(() => null) : null }
+  }
+  try {
+    let answer = await ask(`${GROK_BILLING}?format=credits`)
+    if (answer.status === 401 || answer.status === 403) return { vendor: 'grok', state: 'signed-out', windows: [], readAt: Date.now() }
+    let u = answer.body ? parseGrokBilling(answer.body, Date.now()) : null
+    if (!u || u.state !== 'ok') {
+      answer = await ask(GROK_BILLING)
+      if (answer.body) u = parseGrokBilling(answer.body, Date.now())
     }
-    const timer = setTimeout(() => {
-      child.kill()
-      finish(stale('grok', GROK_NO_ANSWER))
-    }, 20_000)
-    child.onData((chunk) => {
-      if (out.length < 1_000_000) out += chunk.toString('utf8')
-    })
-    child.onExit(() => {
-      const json = out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)
-      let answer: unknown = null
-      try {
-        answer = json ? JSON.parse(json) : null
-      } catch {
-        answer = null
-      }
-      const u = answer ? parseGrokBilling(answer, Date.now()) : null
-      finish(u && u.state !== 'unavailable' ? u : stale('grok', GROK_NO_ANSWER))
-    })
-  })
+    return u ?? stale('grok', 'Grok did not say its usage.')
+  } catch {
+    // Said without the request, which holds the token.
+    return stale('grok', 'Grok could not be reached.')
+  } finally {
+    token = ''
+  }
 }
-
-const GROK_NO_ANSWER = 'Grok Build does not give its usage to other apps yet. Type /usage in Grok to see it.'
 
 /** The Codex command the bar last asked with. */
 let codexCommand = ''
