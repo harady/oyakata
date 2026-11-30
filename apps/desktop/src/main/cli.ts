@@ -7,9 +7,23 @@
 
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { CLI_SCRIPT, CLI_SCRIPT_NAME, cliLauncherFiles, isNetworkPath, parseCliArgs, type AskRequest, type CliReply, type CliRequest } from '@oyakata/core'
+import {
+  CLI_SCRIPT,
+  CLI_SCRIPT_NAME,
+  SESSION_SEND_FILE_MAX_BYTES,
+  checkedMessage,
+  cliLauncherFiles,
+  isNetworkPath,
+  parseCliArgs,
+  type CliReply,
+  type SessionListRequest,
+  type SessionReadRequest,
+  type SessionWatchRequest,
+  type SessionSendRequest,
+  type WindowCliRequest,
+} from '@oyakata/core'
 import { runAsk } from './ask'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -43,11 +57,15 @@ export function handleCli(
   /** The session the request's token belongs to (see hookServer.ts); the body cannot name another. */
   sessionId: string,
   isSession: (sessionId: string) => boolean,
-  ask: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => boolean,
+  ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean,
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded: (sessionId: string) => boolean = () => false,
   /** The folder the session was started in (see `oyakata ask`). */
   folderOf: (sessionId: string) => string | undefined = () => undefined,
+  /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
+  sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** A session started with `oyakata session new --report`, to report to the one that started it (see sessionMail.ts). */
+  reportTo: (startedId: string, callerId: string) => void = () => {},
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -71,8 +89,24 @@ export function handleCli(
           : { ok: false, message: `oyakata: ask only in this session's folder (${home}) or a folder inside it` },
     )
   }
+  if (read.kind === 'session-list' || read.kind === 'session-read' || read.kind === 'session-watch') return sessions(sessionId, read)
+  if (read.kind === 'session-send') {
+    if (read.message !== undefined) return sessions(sessionId, { ...read, message: read.message })
+    // A file named as it is typed in a shell: from where the command runs.
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    if (!isAbsolute(read.file!) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --file as a full path' })
+    const file = isAbsolute(read.file!) ? resolve(read.file!) : resolve(from!, read.file!)
+    if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: --file cannot be on the network' })
+    return readMessageFile(file).then((message) => (typeof message === 'string' ? sessions(sessionId, { ...read, message }) : message))
+  }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
-  const parsed: Exclude<CliRequest, AskRequest> = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
+  const parsed: WindowCliRequest = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
+  // The window's answer; a session started with --report then reports to this one.
+  const fromWindow = (request: WindowCliRequest): Promise<CliReply> =>
+    askWindow(request, sessionId, ask).then((reply) => {
+      if (request.kind === 'session-new' && request.report && reply.ok && reply.started) reportTo(reply.started, sessionId)
+      return { ok: reply.ok, message: reply.message }
+    })
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
@@ -80,11 +114,9 @@ export function handleCli(
     const folder = isAbsolute(parsed.cwd) ? resolve(parsed.cwd) : resolve(from!, parsed.cwd)
     // Never looked for across the network (a share that does not answer would hold the command).
     if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: --cwd cannot be a folder on the network' })
-    return isFolder(folder).then((there) =>
-      there ? askWindow({ ...parsed, cwd: folder }, sessionId, ask) : { ok: false, message: `oyakata: the folder is not there: ${folder}` },
-    )
+    return isFolder(folder).then((there) => (there ? fromWindow({ ...parsed, cwd: folder }) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
   }
-  return askWindow(parsed, sessionId, ask)
+  return fromWindow(parsed)
 }
 
 /**
@@ -102,6 +134,18 @@ async function within(folder: string, home: string): Promise<boolean | null> {
   }
 }
 
+/** The message in a file (`oyakata session send --file`), read as UTF-8, or why it cannot be. */
+async function readMessageFile(file: string): Promise<string | CliReply> {
+  try {
+    const info = await stat(file)
+    if (!info.isFile()) return { ok: false, message: `oyakata: not a file: ${file}` }
+    if (info.size > SESSION_SEND_FILE_MAX_BYTES) return { ok: false, message: `oyakata: the file is bigger than ${SESSION_SEND_FILE_MAX_BYTES / 1024} KB` }
+    return checkedMessage(await readFile(file, 'utf8'))
+  } catch {
+    return { ok: false, message: `oyakata: the file cannot be read: ${file}` }
+  }
+}
+
 /** Whether a path is a folder that is there. */
 async function isFolder(path: string): Promise<boolean> {
   try {
@@ -112,7 +156,7 @@ async function isFolder(path: string): Promise<boolean> {
 }
 
 /** Hands a request to the window and waits for its answer, for a while. */
-function askWindow(request: Exclude<CliRequest, AskRequest>, sessionId: string, ask: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => boolean): Promise<CliReply> {
+function askWindow(request: WindowCliRequest, sessionId: string, ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean): Promise<CliReply> {
   const id = randomBytes(8).toString('hex')
   return new Promise((resolve) => {
     const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? SESSION_NEW_ANSWER_MS : ANSWER_MS)
@@ -130,5 +174,5 @@ function askWindow(request: Exclude<CliRequest, AskRequest>, sessionId: string, 
 export function cliAnswered(id: unknown, reply: unknown): void {
   const finish = typeof id === 'string' ? waiting.get(id) : undefined
   const r = reply as Partial<CliReply> | null
-  if (finish) finish({ ok: r?.ok === true, message: typeof r?.message === 'string' ? r.message : 'oyakata: no answer' })
+  if (finish) finish({ ok: r?.ok === true, message: typeof r?.message === 'string' ? r.message : 'oyakata: no answer', ...(typeof r?.started === 'string' ? { started: r.started } : {}) })
 }

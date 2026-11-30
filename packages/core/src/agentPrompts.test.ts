@@ -163,6 +163,35 @@ test('a selector the agent opened in its terminal is found on real screens', () 
   assert.equal(selectorOpen([]), false)
 })
 
+test('a screen that only waits to be passed, with no list, counts too', () => {
+  // As after signing in: what is sent meanwhile would be lost in it.
+  assert.equal(selectorOpen(['  Logged in as someone@example.com', '  Login successful. Press Enter to continue…']), true)
+  assert.equal(selectorOpen(['  Press Enter to retry.']), true)
+  assert.equal(selectorOpen(['  Browser didn’t open? Use the url below to sign in:', '  https://example.com/oauth', '  Paste code here if prompted >']), true)
+  // Words about the key, in an answer or above the input box, do not.
+  assert.equal(selectorOpen(['● The installer says: press Enter to continue, then wait.']), false)
+  assert.equal(selectorOpen(['  Login successful. Press Enter to continue…', '', ...inputBox()]), false)
+})
+
+test('Claude Code’s choice of how to sign in counts, under the rule it draws', () => {
+  // As Claude Code 2.1.332 shows it after /login, the rule on its own line or joined to the next.
+  const rule = '─'.repeat(120)
+  const dialog = [
+    '  Login',
+    '  Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.',
+    '  Select login method:',
+    '  ❯ 1. Claude account with subscription · Individual, Team, or Enterprise',
+    '    2. Anthropic Console account · API usage billing',
+    '    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI',
+    '  Esc to cancel',
+  ]
+  assert.equal(selectorOpen(['❯ /login', rule, ...dialog]), true)
+  assert.equal(selectorOpen(['❯ /login', `${rule}${dialog[0]}`, ...dialog.slice(1)]), true)
+  assert.equal(selectorOpen([rule, '  Login successful. Press Enter to continue…']), true)
+  // Once it is closed, the input box is back and nothing waits.
+  assert.equal(selectorOpen(['❯ /login', '  ⎿  Login interrupted', rule, '❯ ', rule, '  [Sonnet] ctx: 7%']), false)
+})
+
 test('the conversation above the input box never counts as a selector', () => {
   // Claude Code draws the user's own messages as "❯ text"; the answers can name keys.
   const conversation = (...lines: string[]) => [...lines, '', ...inputBox()]

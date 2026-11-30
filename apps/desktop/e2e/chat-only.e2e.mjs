@@ -34,6 +34,11 @@ writeFileSync(
   `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
+// Its own sign-in, as run in a shell.
+if (args[0] === 'auth' && args[1] === 'login') {
+  console.log('Login successful.')
+  process.exit(0)
+}
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 if (!args.includes('-p')) {
@@ -106,7 +111,7 @@ if (!args.includes('-p')) {
         const was = asked.get(m.response.request_id)
         asked.delete(m.response.request_id)
         const r = m.response.response
-        if (was === 'ask') await reply('You chose ' + Object.values(r.updatedInput?.answers ?? {}).join(', ') + '.')
+        if (was === 'ask') await reply(r.behavior === 'allow' ? 'You chose ' + Object.values(r.updatedInput?.answers ?? {}).join(', ') + '.' : 'No answer given.')
         // An empty reply (or an empty object) is no decision.
         const hookDecided = hookSaid.trim() && hookSaid.trim() !== '{}'
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
@@ -118,10 +123,18 @@ if (!args.includes('-p')) {
       const images = m.message.content.filter((c) => c.type === 'image').length
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
-      if (text === 'ask') {
+      if (text === 'old sign-in') {
+        // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
+        out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
+        out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
+        continue
+      }
+      if (text === 'ask' || text === 'ask two') {
         const rid = 'r' + ++n
         asked.set(rid, 'ask')
-        const input = { questions: [{ question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }] }
+        const color = { question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }
+        const sizes = { question: 'Which sizes?', header: 'Sizes', options: [{ label: 'Small' }, { label: 'Large' }, { label: 'Huge' }], multiSelect: true }
+        const input = { questions: text === 'ask' ? [color] : [color, sizes] }
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
       } else if (text === 'plan') {
         const rid = 'r' + ++n
@@ -135,6 +148,13 @@ if (!args.includes('-p')) {
         const rid = 'r' + ++n
         asked.set(rid, 'write')
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'note.txt', content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
+      } else if (text === '/compact') {
+        // Compacts a while, then writes where it did and the summary it goes on from, as Claude Code does.
+        await new Promise((r) => setTimeout(r, 3000))
+        record({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'c' + ++n, compactMetadata: { trigger: 'manual', preTokens: 107800 } })
+        record({ type: 'user', isCompactSummary: true, uuid: 'cs' + n, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context.' } })
+        out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+        await hook('Stop')
       } else if (text === 'slow') {
         out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_slow' } } })
         out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Thinking for a long while' } } })
@@ -246,10 +266,56 @@ try {
   const card = page.locator('.question-card')
   check('a question asked in the stream shows as a card', await until(async () => (await card.count()) === 1))
   check('with no terminal to show', (await card.getByText('Show terminal').count()) === 0)
+  check('its choices are numbered, with nothing to press after picking one', (await card.locator('.question-badge').allInnerTexts()).join(',') === '1,2' && (await card.getByRole('button', { name: 'Submit' }).count()) === 0)
+  // Picked again at once (before the card goes on), a pick is taken back.
+  await card.getByRole('button', { name: /Red/ }).evaluate((b) => {
+    b.click()
+    b.click()
+  })
+  await page.waitForTimeout(600)
+  check('a pick picked again at once is taken back, nothing sent', (await card.count()) === 1 && (await card.locator('.question-option.on').count()) === 0)
   await card.getByRole('button', { name: /Blue/ }).click()
-  await card.getByRole('button', { name: 'Submit' }).click()
-  check('its answer goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
+  const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  await turnEnded()
+
+  // Two questions: one at a time, the way between them at the top.
+  await box.fill('ask two')
+  await box.press('Enter')
+  check('of several questions, the first shows, saying where it is', await until(async () => (await card.count()) === 1 && (await card.locator('.question-steps').innerText()).includes('1 of 2')))
+  await card.getByRole('button', { name: /Red/ }).click()
+  check('picking an answer goes on to the next', await until(async () => (await card.locator('.question-text').innerText()) === 'Which sizes?'))
+  await card.getByRole('button', { name: /Small/ }).click()
+  await card.getByRole('button', { name: /Huge/ }).click()
+  check('several marked show a check each', (await card.locator('.question-option.on .question-badge').allInnerTexts()).join(',') === '✓,✓')
+  await card.screenshot({ path: join(shotsDir, 'chat-only-question.png') })
+  await card.getByRole('button', { name: 'Previous question' }).click()
+  check('the arrows go back, the answer kept', await until(async () => (await card.locator('.question-option.on').innerText()).includes('Red')))
+  await card.getByRole('button', { name: 'Next question' }).click()
+  await card.getByRole('button', { name: 'Submit' }).click()
+  check('Submit on the last sends every answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Red, Small, Huge.')), (await page.locator('.chat-list').innerText()).slice(-200))
+  await turnEnded()
+
+  // The × sets the question aside, as Esc does.
+  await box.fill('ask')
+  await box.press('Enter')
+  await until(async () => (await card.count()) === 1)
+  await card.getByRole('button', { name: 'Dismiss' }).click()
+  check('× sets the question aside', await until(async () => (await page.locator('.chat-list').innerText()).includes('No answer given.')))
+  await turnEnded()
+
+  // /compact: said while it compacts, and where it did once done, with how much it held before.
+  await box.fill('/compact')
+  await box.press('Enter')
+  const working = page.locator('.chat-working')
+  check('while it compacts, the working line says so', await until(async () => (await working.count()) === 1 && (await working.innerText()).includes('Compacting the session')), (await working.allInnerTexts()).join('|'))
+  check('with how long it usually takes', (await working.innerText()).includes('usually 1–2 min'))
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacting.png') })
+  const compacted = page.locator('.chat-compaction')
+  check('once done, one line says where it compacted, from how many tokens', await until(async () => (await compacted.count()) === 1 && (await compacted.innerText()) === 'Session compacted · compacted from 108K tokens'), (await compacted.allInnerTexts()).join('|'))
+  check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
   await box.fill('plan')
@@ -278,6 +344,23 @@ try {
   check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
+
+  // A sign-in that no longer works: signed in at a shell beside the chat, then gone on with.
+  const signInBar = page.locator('.pane .sign-in-bar')
+  await box.fill('old sign-in')
+  await box.press('Enter')
+  check('a chat with no terminal says its sign-in failed', await until(async () => (await signInBar.getByRole('button', { name: 'Sign in' }).count()) === 1))
+  await signInBar.getByRole('button', { name: 'Sign in' }).click()
+  check('pressed, a shell opens beside it', await until(async () => (await page.locator('.pane').count()) === 2))
+  check('runs the agent’s own sign-in there, then says signed in', await until(async () => (await signInBar.getByRole('button', { name: 'Continue' }).count()) === 1, 30_000))
+  await page.screenshot({ path: join(shotsDir, 'chat-only-sign-in.png') })
+  await signInBar.getByRole('button', { name: 'Continue' }).click()
+  check('Continue asks it to go on', await until(async () => (await page.locator('.chat-user', { hasText: 'Please continue from where you left off.' }).count()) === 1))
+  check('and the bar goes', await until(async () => (await signInBar.count()) === 0))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  // The shell closed again, its pane with it.
+  await page.locator('.pane:not(:has(.chat))').getByRole('button', { name: 'Close pane' }).click()
+  await until(async () => (await page.locator('.pane').count()) === 1)
 
   // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

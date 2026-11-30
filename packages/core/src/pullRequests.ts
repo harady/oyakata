@@ -9,10 +9,11 @@ export interface PullRequest {
   state: PullRequestState
   /** Its page on the web. */
   url: string
+  title?: string
 }
 
 /** The fields asked of `gh pr list`. */
-export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt'
+export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title'
 
 /**
  * Each branch's pull request, from `gh pr list` output: one that is still open (or a draft)
@@ -28,6 +29,7 @@ export function parsePullRequests(json: string): Record<string, PullRequest> {
   }
   if (!Array.isArray(list)) return {}
   const best: Record<string, PullRequest & { updatedAt: number }> = {}
+  const titleOf = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200) : '')
   for (const item of list) {
     if (!item || typeof item !== 'object') continue
     const o = item as Record<string, unknown>
@@ -41,9 +43,10 @@ export function parsePullRequests(json: string): Record<string, PullRequest> {
     const seen = best[branch]
     const live = (s: PullRequestState) => s === 'open' || s === 'draft'
     if (seen && (live(seen.state) !== live(state) ? live(seen.state) : seen.updatedAt >= updatedAt)) continue
-    best[branch] = { number, state, url, updatedAt }
+    const title = titleOf(o.title)
+    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}) }
   }
-  return Object.fromEntries(Object.entries(best).map(([branch, { number, state, url }]) => [branch, { number, state, url }]))
+  return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
 }
 
 /**

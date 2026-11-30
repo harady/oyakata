@@ -10,6 +10,7 @@ import {
   isImageFile,
   createInitialState,
   parseClaudeTranscriptLine,
+  isCompactCommand,
   parseState,
   reduceChat,
   foldFinishedTurns,
@@ -18,6 +19,7 @@ import {
   sessionEnv,
   setSessionView,
   toolSummary,
+  undelivered,
   unshownMessages,
   type ChatEntry,
   type ChatItem,
@@ -401,6 +403,30 @@ test('a sent message with files matches the conversation, which puts the paths f
   assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', files: 1, before: [] }], items), [])
 })
 
+test('a short message sent with files matches the conversation too', () => {
+  const items = read({ type: 'user', uuid: 'u11', message: { content: 'C:\\tmp\\notes.md\nSee' } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'See', files: 1, before: [] }], items), [])
+})
+
+test('a message still not shown once the agent stops counts as not delivered, when it can be told', () => {
+  const items = read(
+    { type: 'user', uuid: 'u1', message: { content: 'go ahead' } },
+    { type: 'user', uuid: 'u2', message: { content: 'any answer?' } },
+    { type: 'user', uuid: 'u3', message: { content: 'first thing\nsecond thing' } },
+  )
+  const sent = (text: string, before: string[] = [], files = 0) => ({ id: 1, text, files, before })
+  // Another message came in after it; this one never did.
+  assert.equal(undelivered(sent('please', ['u1']), items), true)
+  // Shown only before it was sent: that was an earlier one.
+  assert.equal(undelivered(sent('go ahead', ['u1', 'u2', 'u3']), items), true)
+  // Recorded together with another that waited with it.
+  assert.equal(undelivered(sent('second thing', ['u1', 'u2']), items), false)
+  // A command may record nothing, and files sent alone cannot be told.
+  assert.equal(undelivered(sent('/config'), items), false)
+  assert.equal(undelivered(sent('!ls'), items), false)
+  assert.equal(undelivered(sent('', [], 1), items), false)
+})
+
 test('files dropped on a terminal: paths quoted when they have spaces, images on their own for Claude Code', () => {
   const shot = { path: 'C:\\My Shots\\a.png', image: true }
   const plain = { path: 'C:\\tmp\\b.png', image: true }
@@ -503,4 +529,26 @@ test('a plan the agent asks to go ahead with is kept with its call', () => {
   assert.ok(other && other.kind === 'tool')
   assert.equal(other.plan, undefined)
   assert.equal(other.asks, undefined)
+})
+
+test('where Claude Code compacted the conversation, one notice says so, with the tokens it held before', () => {
+  const boundary = JSON.stringify({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'b1', timestamp: '2026-11-30T14:36:00Z', compactMetadata: { trigger: 'manual', preTokens: 107_800 } })
+  assert.deepEqual(parseClaudeTranscriptLine(boundary), [{ kind: 'notice', id: 'b1', text: 'Session compacted', compaction: { fromTokens: 107_800 } }])
+  // One that does not say how many: the notice alone.
+  const bare = JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'b2' })
+  assert.deepEqual(parseClaudeTranscriptLine(bare), [{ kind: 'notice', id: 'b2', text: 'Session compacted', compaction: { fromTokens: 0 } }])
+  // The summary written after it is the agent's, not the user's words.
+  const summary = JSON.stringify({ type: 'user', isCompactSummary: true, uuid: 's1', message: { role: 'user', content: 'This session is being continued from a previous conversation.' } })
+  assert.deepEqual(parseClaudeTranscriptLine(summary), [])
+  // /compact as the user sent it shows as theirs.
+  const sent = JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>' } })
+  const shown = parseClaudeTranscriptLine(sent)[0]
+  assert.ok(shown && shown.kind === 'user' && isCompactCommand(shown.text))
+})
+
+test('/compact is told from other messages, with or without words for the summary', () => {
+  assert.equal(isCompactCommand('/compact'), true)
+  assert.equal(isCompactCommand(' /compact keep the plan '), true)
+  assert.equal(isCompactCommand('/compactor'), false)
+  assert.equal(isCompactCommand('please /compact'), false)
 })

@@ -36,6 +36,9 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  signInCommand,
+  signInNews,
+  signedInShown,
   claudeInputEmpty,
   vendorCommand,
   vendorEnv,
@@ -48,6 +51,8 @@ import {
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
+import { noteSignIn, signInStateOf } from './signIn'
+import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
@@ -154,11 +159,13 @@ function wireIpc(): void {
     // screen before the first message may go.
     e.term.write(data, () => {
       if (first) first.lastOutputAt = Date.now()
+      outputAt.set(id, Date.now())
     })
     if (e.vendor === 'claude') readScreenSoon(id, e)
     if (first) first.lastOutputAt = Date.now()
   })
   window.oyakata.onExit((id, code, error) => {
+    setupEnded(id, code)
     const e = entries.get(id)
     if (!e) {
       if (drawnElsewhere.has(id)) setStatusElsewhere(id, 'exited')
@@ -175,6 +182,12 @@ function wireIpc(): void {
     if (!e) return setStatusElsewhere(id, status)
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
+  })
+  // A chat with no terminal says it as it prints.
+  window.oyakata.onStreamEvent((id, event) => {
+    const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
+    const session = news ? sessionsSource().find((s) => s.id === id) : undefined
+    if (news && session) noteSignIn(id, session.vendor, news)
   })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
@@ -195,6 +208,8 @@ function wireIpc(): void {
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
+    const news = signInNews(event)
+    if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
     // The conversation ID, once a prompt has created it (and again after /clear).
@@ -521,7 +536,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? shellLaunch(settingsSource()) : undefined,
+    shell: session.vendor === 'shell' ? (setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
@@ -531,6 +546,7 @@ async function start(session: Session, e: Entry): Promise<void> {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
     notStarted(session.id)
+    setupEnded(session.id, 1)
   }
 }
 
@@ -610,7 +626,7 @@ export function attach(session: Session, container: HTMLElement): void {
   container.appendChild(e.host)
   openTerminal(e)
   safeFit(e)
-  if (e.status === 'not-started' && !e.starting) void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
 }
 
 /**
@@ -620,7 +636,7 @@ export function attach(session: Session, container: HTMLElement): void {
 export function startHidden(session: Session): void {
   const e = ensure(session)
   openTerminal(e)
-  if (e.status === 'not-started' && !e.starting) void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */
@@ -645,13 +661,76 @@ export function startInTurn(sessions: readonly Session[]): void {
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
-      if (e.status !== 'not-started' || e.starting) continue
+      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
       openTerminal(e)
       await start(s, e)
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
     }
     inTurnRunning = false
   })()
+}
+
+/** Sessions that start once their new worktree's setup is done (see runSetup). */
+const held = new Set<string>()
+/** The shells that run a setup command in place of a shell. */
+const setupShells = new Map<string, { file: string; args: string[] }>()
+const setupDoneListeners = new Set<(shellId: string) => void>()
+
+/** Told when a setup command succeeded, so its shell can go. */
+export function onSetupDone(listener: (shellId: string) => void): () => void {
+  setupDoneListeners.add(listener)
+  return () => setupDoneListeners.delete(listener)
+}
+
+function release(sessionId: string): void {
+  if (!held.delete(sessionId)) return
+  const session = sessionsSource().find((s) => s.id === sessionId)
+  if (session) startHidden(session)
+}
+
+/**
+ * Runs a new worktree's setup command in a shell session (listed a moment after this is called),
+ * its session's agent starting once it succeeds when `waiting`, else at once.
+ */
+export function runSetup(sessionId: string, shellId: string, launch: { file: string; args: string[] }, waiting: boolean): void {
+  if (waiting) held.add(sessionId)
+  setupShells.set(shellId, launch)
+  noteSetup(sessionId, { state: 'running', shellId, waiting })
+  const until = Date.now() + 10_000
+  const timer = setInterval(() => {
+    const shell = sessionsSource().find((s) => s.id === shellId)
+    if (!shell && Date.now() < until) return
+    clearInterval(timer)
+    if (shell) startHidden(shell)
+    else setupEnded(shellId, 1)
+  }, 50)
+}
+
+function setupEnded(shellId: string, code: number): void {
+  const sessionId = setupShells.has(shellId) ? setupSessionOf(shellId) : undefined
+  if (!sessionId) return
+  if (code !== 0) return noteSetup(sessionId, { ...setupRunOf(sessionId)!, state: 'failed' })
+  noteSetup(sessionId, null)
+  setupShells.delete(shellId)
+  release(sessionId)
+  for (const l of setupDoneListeners) l(shellId)
+}
+
+/** Runs a session's setup command again, in the same shell. */
+export function retrySetup(sessionId: string): void {
+  const run = setupRunOf(sessionId)
+  const shell = run && sessionsSource().find((s) => s.id === run.shellId)
+  // Its shell was closed meanwhile: nothing to run it in, and the agent need not wait longer.
+  if (!run || !shell) return startWithoutSetup(sessionId)
+  noteSetup(sessionId, { ...run, state: 'running' })
+  restart(shell)
+}
+
+/** Starts a session's agent without waiting for its setup any longer, which goes on if running. */
+export function startWithoutSetup(sessionId: string): void {
+  const run = setupRunOf(sessionId)
+  noteSetup(sessionId, run?.state === 'running' ? { ...run, waiting: false } : null)
+  release(sessionId)
 }
 
 /** Parks a session's terminal in the hidden pool. The process keeps running. */
@@ -682,6 +761,24 @@ const SUBMIT_AFTER_MS = 120
 /** More time before Enter after a paste of several lines. */
 const MULTILINE_EXTRA_MS = 800
 
+/** A message that is one of the agent's commands (`/login`, `/code-review high`), not a path. */
+const COMMAND = /^\/[\w:-]+(\s|$)/
+
+/** When each session's input is free for the next message: the one before has had its Enter. */
+const inputFreeAt = new Map<string, number>()
+
+/**
+ * Puts text in a session's terminal as a paste, without pressing Enter: a person reads it over and
+ * sends it. False when its terminal is not running here.
+ */
+export function pasteWithoutSending(sessionId: string, text: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened || e.stream || e.status === 'not-started' || e.status === 'exited') return false
+  e.term.paste(text)
+  e.term.focus()
+  return true
+}
+
 /**
  * Sends a message from the chat view's message box to the agent, exactly as
  * if it were pasted into the terminal and Enter pressed. Returns false when
@@ -697,8 +794,10 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const pastes = chatPastes(vendor, text, attachments)
   if (!e || !e.opened || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
   // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
-  // taken in as an image before the next paste begins.
-  let at = 0
+  // taken in as an image before the next paste begins. A message sent while the one before
+  // still waits for its Enter starts after it, so the two do not run into one.
+  const now = Date.now()
+  let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   for (const paste of pastes) {
     setTimeout(() => e.term.paste(paste), at)
     at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
@@ -707,9 +806,13 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
   // treats an Enter that comes right after many lines as one more line of the paste.
   const wait = at + SUBMIT_AFTER_MS + (last.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(last.length / 40))
+  const freeAt = now + wait + SUBMIT_AFTER_MS
+  inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
     e.term.input('\r', true)
-    confirmSubmitted(sessionId, 2)
+    // A command is never entered again: it may start no turn, and Enter would then answer the
+    // screen it opened (as the choice of how to sign in).
+    if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
   }, wait)
   return true
 }
@@ -754,9 +857,10 @@ const SUBMIT_CHECK_MS = 3000
  * A freshly started agent can take the paste but miss the Enter after it
  * (Codex does, while it is still starting up), leaving the message in its
  * input box. With hooks, the prompt being taken changes the status; when
- * nothing at all has changed by then, Enter is pressed again.
+ * nothing at all has changed by then, Enter is pressed again, unless something else has been
+ * sent since (`freeAt` marks this message): that Enter would then go to what the later one opened.
  */
-function confirmSubmitted(sessionId: string, tries: number): void {
+function confirmSubmitted(sessionId: string, tries: number, freeAt: number): void {
   const e = entries.get(sessionId)
   // Only where hooks report the prompt: a missed Enter is then the one case where nothing
   // changes at all. Anything else (working, an approval prompt, a quick answer) ends the check,
@@ -766,8 +870,11 @@ function confirmSubmitted(sessionId: string, tries: number): void {
   setTimeout(() => {
     const now = entries.get(sessionId)
     if (!now || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    if (inputFreeAt.get(sessionId) !== freeAt) return
+    // A screen of the agent's own has opened since: Enter would answer it.
+    if (selectorOpen(screenLines(sessionId))) return
     now.term.input('\r', true)
-    confirmSubmitted(sessionId, tries - 1)
+    confirmSubmitted(sessionId, tries - 1, freeAt)
   }, SUBMIT_CHECK_MS)
 }
 
@@ -788,10 +895,12 @@ export function sendWhenReady(
   if (entries.get(sessionId)?.stream) {
     // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
     firstMessageWaiting(sessionId, { text, files: files.attachments.length })
-    const since = Date.now()
+    let since = Date.now()
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (held.has(sessionId)) since = Date.now()
       if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
       clearInterval(timer)
       firstMessageDone(sessionId)
@@ -815,6 +924,8 @@ export function sendWhenReady(
         firstMessageDone(sessionId)
         onDone?.(sent)
       }
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (held.has(sessionId)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
         e?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
@@ -868,6 +979,70 @@ export function sendWhenReady(
   firstMessageWaiting(sessionId, { text, files: files.attachments.length })
 }
 
+/** When each terminal last drew what its process printed. */
+const outputAt = new Map<string, number>()
+/** A message from another session waits this long after anything typed in the terminal. */
+const MAIL_AFTER_INPUT_MS = 5000
+
+/**
+ * Types a message from another session (`oyakata session send`) and sends it, if the agent is at
+ * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
+ * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
+ * message never takes in someone's half-written words. False when not now: the app tries again.
+ */
+export function typeMail(sessionId: string, text: string, vendor: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
+  if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
+  if (!e.stream) {
+    if (!e.opened) return false
+    const lines = screenLines(sessionId)
+    if (!lines.some((line) => line.trim()) || selectorOpen(lines)) return false
+    const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
+    if (vendor === 'claude' && empty !== true) return false
+    if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return false
+  }
+  return sendMessage(sessionId, text, vendor)
+}
+
+/** How long a sign-in is waited for, its screen looked at, before it is let be. */
+const SIGN_IN_WATCH_MS = 10 * 60_000
+
+/** Waits for a terminal to say the sign-in went through, for a session that needs it. */
+function watchSignIn(session: Session, terminalId: string): void {
+  noteSignIn(session.id, session.vendor, 'signing-in')
+  const shown = () => signedInShown(screenLines(terminalId))
+  const before = shown()
+  const until = Date.now() + SIGN_IN_WATCH_MS
+  const timer = setInterval(() => {
+    if (signInStateOf(session.id) !== 'signing-in' || Date.now() > until) return clearInterval(timer)
+    if (shown() <= before) return
+    clearInterval(timer)
+    noteSignIn(session.id, session.vendor, 'signed-in')
+  }, 1000)
+}
+
+/** Starts the agent's sign-in in its own terminal, with its own command. */
+export function signInHere(session: Session): void {
+  watchSignIn(session, session.id)
+  // A screen already open there (the sign-in's own, say) would take the command's Enter as its answer.
+  if (!selectorOpen(screenLines(session.id))) sendCommand(session.id, '/login')
+}
+
+/** Starts the agent's sign-in in a shell beside it (for a chat with no terminal). */
+export function signInBeside(session: Session, shellId: string, command: string): void {
+  const signIn = signInCommand(session.vendor, command)
+  if (!signIn) return
+  watchSignIn(session, shellId)
+  sendWhenReady(shellId, signIn)
+}
+
+/** Asks a session whose turn failed on the sign-in to go on. */
+export function continueAfterSignIn(session: Session): void {
+  noteSignIn(session.id, session.vendor, 'tried-again')
+  sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)
+}
+
 /**
  * Types one of the agent's own commands (such as `/rename …`): one paste and one Enter,
  * never pressed again. A command that runs in the agent starts no turn, so the status
@@ -878,6 +1053,7 @@ export function sendCommand(sessionId: string, command: string, stillOk?: () => 
   if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
   e.term.paste(command)
   const pastedAt = Date.now()
+  inputFreeAt.set(sessionId, pastedAt + 2 * SUBMIT_AFTER_MS)
   setTimeout(() => {
     // Looked at again before Enter (when asked): someone may have started typing meanwhile,
     // and Enter would send their words with the command. The command is then left in the box.
@@ -950,6 +1126,8 @@ export function screenLines(sessionId: string, count = 40, options: { withoutDim
  * forgets the stored vendor ID).
  */
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
+  // Started by hand: it waits for nothing.
+  held.delete(session.id)
   const e = ensure(session)
   window.oyakata.kill(session.id)
   e.term.reset()
@@ -1012,6 +1190,7 @@ export function dispose(sessionId: string): void {
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
   startedIn.delete(sessionId)
+  outputAt.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   if (e.screenTimer) clearTimeout(e.screenTimer)
@@ -1021,6 +1200,15 @@ export function dispose(sessionId: string): void {
   entries.delete(sessionId)
   // It no longer runs: a session brought back (from the archive) starts from not started.
   for (const l of statusListeners) l(sessionId, 'not-started')
+}
+
+/**
+ * Puts sessions to sleep (their workbench's): each one's process is stopped, wherever it runs (in a
+ * window, or in the session host unshown), and its terminal let go of, to free memory and CPU. Its
+ * conversation is kept: woken, it is continued.
+ */
+export function sleepSessions(sessionIds: readonly string[]): void {
+  for (const id of sessionIds) dispose(id)
 }
 
 /** As dispose, once its process has ended: its folder is no longer in use (to delete it). */

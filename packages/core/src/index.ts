@@ -138,6 +138,8 @@ export interface Session {
   archivedAt?: number
   /** The session that started it with `oyakata session new`, by its name then. */
   startedBy?: string
+  /** What it is doing now, in a line or few, as its agent set it with `oyakata session note` (see cleanNote). */
+  note?: string
   /**
    * The permission mode a person last chose for it: on the New session page, from its chip,
    * as the settings' default, or as `oyakata session new` gave it. Unlike `launch.permission`,
@@ -171,7 +173,10 @@ export * from './resume.ts'
 export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
+export * from './pullRequestChecks.ts'
 export * from './composerPicker.ts'
+export * from './signIn.ts'
+export * from './worktreeSetup.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
@@ -196,17 +201,20 @@ export * from './windowPlace.ts'
 export * from './history.ts'
 export * from './diffNotes.ts'
 export * from './browserPages.ts'
+export * from './pageNotes.ts'
 export * from './statePatch.ts'
 export * from './mobile.ts'
 export * from './devData.ts'
 export * from './cli.ts'
 export * from './ask.ts'
+export * from './sessionSend.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './scheduled.ts'
-import { cleanName } from './names.ts'
+import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
+import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -219,6 +227,7 @@ import {
   panesOf,
   parseLayout,
   placeBeside,
+  closePane,
   placeSession,
   sessionsInLayout,
   clearSession,
@@ -234,6 +243,11 @@ export interface Workbench {
   id: string
   name: string
   layout: LayoutNode
+  /**
+   * Put to sleep: its sessions' processes are stopped (their conversations kept, to go on), and they
+   * do not start when the app opens. Opening the workbench wakes it.
+   */
+  asleep?: boolean
 }
 
 export interface AppState {
@@ -252,6 +266,8 @@ export interface AppState {
   diffNotes?: DiffNote[]
   /** Web pages open in the app's browser, each a tab of a pane (see browserPages.ts). Unset when there are none. */
   browserPages?: BrowserPage[]
+  /** Notes on parts of those pages, for an agent (see pageNotes.ts). Unset when there are none. */
+  pageNotes?: PageNote[]
 }
 
 export function createInitialState(): AppState {
@@ -295,6 +311,29 @@ export function removeWorkbench(state: AppState, id: string): AppState {
 export function setActiveWorkbench(state: AppState, id: string): AppState {
   if (!state.workbenches.some((w) => w.id === id)) return state
   return { ...state, activeWorkbenchId: id }
+}
+
+/** Puts a workbench to sleep (see Workbench.asleep). Its sessions are stopped by the app. */
+export function sleepWorkbench(state: AppState, id: string): AppState {
+  if (!state.workbenches.some((w) => w.id === id && !w.asleep)) return state
+  return mapWorkbench(state, id, (w) => ({ ...w, asleep: true }))
+}
+
+/**
+ * The sessions to stop when a workbench is put to sleep: those it holds that no workbench awake
+ * holds too (one shown in another workbench runs on).
+ */
+export function sessionsToSleep(state: AppState, id: string): string[] {
+  const w = state.workbenches.find((x) => x.id === id)
+  if (!w) return []
+  const awake = new Set(state.workbenches.filter((x) => x.id !== id && !x.asleep).flatMap((x) => sessionsInLayout(x.layout)))
+  return sessionsInLayout(w.layout).filter((s) => !awake.has(s))
+}
+
+/** Wakes a workbench put to sleep. Its sessions are started again by the app. */
+export function wakeWorkbench(state: AppState, id: string): AppState {
+  if (!state.workbenches.some((w) => w.id === id && w.asleep)) return state
+  return mapWorkbench(state, id, ({ asleep: _, ...w }) => w)
 }
 
 export function addSession(
@@ -343,6 +382,31 @@ export function handOffSession(
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
+}
+
+/**
+ * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
+ * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
+ * session.
+ */
+export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from) return null
+  const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
+  const withSession = { ...state, sessions: [...state.sessions, session] }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+}
+
+/**
+ * Removes a shell that was only there for a task of its own (a worktree's setup), and the pane
+ * it had to itself with it.
+ */
+export function removeTaskShell(state: AppState, id: string): AppState {
+  const workbenches = state.workbenches.map((w) => {
+    const pane = paneHolding(w.layout, id)
+    return pane && tabsOf(pane).length === 1 && panesOf(w.layout).length > 1 ? { ...w, layout: closePane(w.layout, pane.id) } : w
+  })
+  return removeSession({ ...state, workbenches }, id)
 }
 
 /**
@@ -532,6 +596,19 @@ export function renameSession(state: AppState, id: string, title: string, at: nu
   return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title: name, titleSince: at } : s)) }
 }
 
+/** Sets what a session is doing now (`oyakata session note`), or takes it away (an empty note). */
+export function setSessionNote(state: AppState, id: string, note: string): AppState {
+  const clean = cleanNote(note)
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (s.id !== id) return s
+      const { note: _old, ...rest } = s
+      return clean ? { ...rest, note: clean } : rest
+    }),
+  }
+}
+
 /**
  * Moves a session to another folder, as when its folder was moved or renamed. Its
  * conversation is resumed there. A session in a worktree stays with its worktree, and a
@@ -648,7 +725,7 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -671,6 +748,7 @@ export function parseState(raw: unknown): AppState | null {
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
+    if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
     const cleanLaunch = cleanLaunchOptions(launch)
@@ -684,9 +762,9 @@ export function parseState(raw: unknown): AppState | null {
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown }[]).map((w) => {
+  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown }[]).map((w): Workbench => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
-    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids) }
+    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids), ...(w.asleep === true ? { asleep: true } : {}) }
   })
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)
@@ -694,7 +772,19 @@ export function parseState(raw: unknown): AppState | null {
   const settings = parseSettings((raw as { settings?: unknown }).settings)
   const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
   const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
-  const state: AppState = { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true, ...(diffNotes.length ? { diffNotes } : {}), ...(browserPages.length ? { browserPages } : {}) }
+  // Notes on pages still open.
+  const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
+  const state: AppState = {
+    version: 2,
+    sessions,
+    workbenches,
+    activeWorkbenchId,
+    settings,
+    chosenPermissions: true,
+    ...(diffNotes.length ? { diffNotes } : {}),
+    ...(browserPages.length ? { browserPages } : {}),
+    ...(pageNotes.length ? { pageNotes } : {}),
+  }
   // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
   return forgetClosedPages(state)
 }
