@@ -149,8 +149,9 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
-    // One that names no session reached no status yet: whose it is, is known here.
-    if (!event.sessionId) window.oyakata.statusHook(id, event)
+    // One that names no session reached no status yet: whose it is, is known here (and told by
+    // the one window that looks after the terminal).
+    if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
@@ -161,6 +162,23 @@ function wireIpc(): void {
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
+  window.oyakata.onOwnedTerminals((ids) => (owned = new Set(ids)))
+  // Several windows may draw a terminal, each at its own size: the window coming to the front
+  // sets the size of those it shows (one at its size already is left as it is).
+  window.addEventListener('focus', () => {
+    for (const [id, e] of entries) if (e.opened && e.host.isConnected && e.host.offsetParent) window.oyakata.resize(id, e.term.cols, e.term.rows)
+  })
+}
+
+/** The sessions whose terminal this window looks after (see onOwnedTerminals). */
+let owned = new Set<string>()
+
+/**
+ * Whether this window does what is done to a session's terminal unasked (typing a name into the
+ * agent, starting it again once its folder is back): when several windows draw it, only one does.
+ */
+export function looksAfter(sessionId: string): boolean {
+  return owned.has(sessionId)
 }
 
 // --- Subagents ----------------------------------------------------------------------

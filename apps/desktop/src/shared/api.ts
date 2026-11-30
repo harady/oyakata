@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -147,9 +147,21 @@ export interface OyakataApi {
   keepAwakeStatus(): Promise<KeepAwakeStatus>
   onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
-  saveState(state: unknown): Promise<void>
-  /** The state as changed elsewhere (another window), from the main process, which keeps it. */
-  onStateChanged(listener: (state: unknown) => void): () => void
+  /**
+   * A change this window made to the state, as a patch (see core's statePatch.ts), numbered: the
+   * main process keeps the state, and says when it has applied it (onStateApplied).
+   */
+  sendStatePatch(n: number, patch: StatePatch): void
+  onStateApplied(listener: (n: number) => void): () => void
+  /** Another window's change, applied after this window's patches up to `n`. */
+  onStatePatched(listener: (patch: StatePatch, n: number) => void): () => void
+  /** Shows a workbench in a window of its own (the window showing it already, if one does). */
+  openWindow(workbenchId: string): void
+  /**
+   * The sessions whose terminal this window looks after, of those it draws: what is done to a
+   * terminal unasked is done by one window only. Told when it changes.
+   */
+  onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
   /** Asks for files to attach; empty when none were chosen. */
   pickFiles(): Promise<string[]>

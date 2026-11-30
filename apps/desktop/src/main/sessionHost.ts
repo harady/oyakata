@@ -54,7 +54,8 @@ export interface Terminal {
   write(data: string): void
   resize(cols: number, rows: number): void
   kill(): void
-  onData(listener: (data: string) => void): void
+  /** What it prints; `again`: what it printed lately, given again for a page that draws it anew (see replay). */
+  onData(listener: (data: string, again: boolean) => void): void
   /** `error`: why a pipe failed, from its error output, when it said. */
   onExit(listener: (e: { exitCode: number; error?: string }) => void): void
   /** Its session's status as it changes (see statusTracker.ts), the current one first. */
@@ -67,11 +68,12 @@ export interface Terminal {
   /** A permission prompt was answered from the app. */
   approvalAnswered(): void
   /**
-   * What it printed lately comes again, then all it prints, for a window that draws it anew (one
-   * loaded again, or opened again after it was folded). A terminal run in this process keeps
-   * nothing to give again.
+   * What it printed lately comes again (as `again` output), for a page that draws it anew (one
+   * loaded again, a window opened again after it was folded, or another window). False when it
+   * will not come: a terminal run in this process keeps nothing to give again, and one that
+   * ended has nothing more to say.
    */
-  replay(): void
+  replay(): boolean
 }
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
@@ -112,12 +114,10 @@ class Listeners<T> {
  * through: its output, what is written to it, and the hooks' events the host passes on.
  */
 class HostedTerminal implements Terminal {
-  readonly data = new Listeners<string>()
+  readonly data = new Listeners<{ data: string; again: boolean }>()
   readonly exit = new Listeners<{ exitCode: number; error?: string }>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
-  /** Asked to give again what it printed lately: what it prints meanwhile is in that already. */
-  private replaying = false
   ended = false
   constructor(
     private readonly host: HostConnection,
@@ -131,15 +131,13 @@ class HostedTerminal implements Terminal {
   }
   /** What it printed (`again`: what it printed lately, when taken up or drawn anew). */
   received(data: string, again: boolean): void {
-    if (this.replaying && !again) return
-    if (again) this.replaying = false
-    else this.local?.output(data)
-    this.data.emit(data)
+    if (!again) this.local?.output(data)
+    this.data.emit({ data, again })
   }
-  replay(): void {
-    if (this.ended) return
-    this.replaying = true
+  replay(): boolean {
+    if (this.ended) return false
     this.host.send({ t: 'attach', id: this.id, pid: this.pid })
+    return true
   }
   onStatus(listener: (status: TrackedStatus) => void): void {
     this.statuses.add(listener)
@@ -169,8 +167,8 @@ class HostedTerminal implements Terminal {
   kill(): void {
     if (!this.ended) this.host.send({ t: 'kill', id: this.id })
   }
-  onData(listener: (data: string) => void): void {
-    this.data.add(listener)
+  onData(listener: (data: string, again: boolean) => void): void {
+    this.data.add(({ data, again }) => listener(data, again))
   }
   onExit(listener: (e: { exitCode: number; error?: string }) => void): void {
     this.exit.add(listener)
@@ -434,7 +432,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     },
     resize: (cols, rows) => p.resize(cols, rows),
     kill: () => p.kill(),
-    onData: (listener) => void p.onData(listener),
+    onData: (listener) => void p.onData((data) => listener(data, false)),
     onExit: (listener) => void p.onExit(({ exitCode }) => listener({ exitCode })),
     onStatus: (listener) => {
       statuses.add(listener)
@@ -442,7 +440,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     },
     statusHook: (event) => tracker.hook(event),
     approvalAnswered: () => tracker.approvalAnswered(),
-    replay: () => {},
+    replay: () => false,
   }
 }
 
