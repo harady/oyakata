@@ -15,6 +15,12 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  windowMaximized: () => ipcRenderer.invoke('window:maximized'),
+  onWindowMaximized: (listener) => {
+    const handler = (_e: IpcRendererEvent, maximized: boolean) => listener(maximized)
+    ipcRenderer.on('window:maximized', handler)
+    return () => ipcRenderer.removeListener('window:maximized', handler)
+  },
   updateKeepsSessions: () => ipcRenderer.invoke('update:keepsSessions'),
   onQuitAsked: (listener) => {
     const handler = () => listener()

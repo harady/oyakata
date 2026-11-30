@@ -379,6 +379,7 @@ export const ja: Readonly<Record<string, string>> = {
   Window: 'ウィンドウ',
   Minimize: '最小化',
   Maximize: '最大化',
+  Restore: '元に戻す（縮小）',
   'Close window': 'ウィンドウを閉じる',
   Help: 'ヘルプ',
   'Check for updates…': '更新を確認…',

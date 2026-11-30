@@ -131,6 +131,9 @@ export interface OyakataApi {
   appInfo(): Promise<AppInfo>
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** Whether the window is maximized, and when that changes (for the maximize button Linux's top bar draws). */
+  windowMaximized(): Promise<boolean>
+  onWindowMaximized(listener: (maximized: boolean) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
   /** Whether restarting to update leaves the sessions running (their host stays), so nothing is cut off. */

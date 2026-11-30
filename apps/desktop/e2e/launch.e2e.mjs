@@ -188,6 +188,7 @@ try {
   await draft.getByRole('button', { name: /Start in the terminal/ }).click()
   await page.waitForSelector('.pane-foot .model-chip')
   check('the page is gone once started', (await page.locator('.new-page').count()) === 0)
+  check('Windows draws the window buttons itself: the page draws none', process.platform !== 'win32' || (await page.locator('.window-buttons').count()) === 0)
   const modelChip = page.locator('.pane-foot .model-chip')
   const permChip = page.locator('.pane-foot .permission-chip')
   await page.waitForFunction(() => document.querySelector('.pane-foot .model-chip')?.textContent === 'Opus 5.5 · high', null, { timeout: 30_000 }).catch(() => {})
