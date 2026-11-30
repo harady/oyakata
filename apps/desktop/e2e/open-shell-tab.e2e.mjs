@@ -50,7 +50,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
     ],
   } }],
   activeWorkbenchId: 'wb_main',
-  settings: { shell: `node '${shell}' 'configured shell argument'`, commands: { claude: `node '${agent}'` } },
+  settings: { shell: `"${process.execPath}" "${shell}" "configured shell argument"`, commands: { claude: `node '${agent}'` } },
 }))
 
 const app = await electron.launch({
@@ -84,6 +84,7 @@ try {
   const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
   const session = () => saved().sessions.find((s) => s.title === 'Shell · frontend')
   for (const end = Date.now() + 15_000; (!existsSync(probe) || !session()) && Date.now() < end;) await delay(150)
+  assert.ok(existsSync(probe), (await pane.locator('.xterm-rows').allTextContents()).join('\n'))
   assert.deepEqual(JSON.parse(readFileSync(probe, 'utf8')), ['configured shell argument'])
   assert.equal(session().vendor, 'shell')
   assert.equal(session().cwd, folder)
