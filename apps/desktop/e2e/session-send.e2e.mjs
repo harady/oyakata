@@ -29,16 +29,18 @@ const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, 
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
   standIn,
-  `import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { exec } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const [who, ...args] = process.argv.slice(2)
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
+let conversation = 'stand-in-' + who
 const hook = (name) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
-  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in-' + who }) }).catch(() => {}) : Promise.resolve()
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation }) }).catch(() => {}) : Promise.resolve()
 }
 const box = () => {
   const width = process.stdout.columns || 80
@@ -71,13 +73,28 @@ process.stdin.on('data', (d) => {
   appendFileSync(out('enter'), 'enter\\n')
   process.stdout.write('\\r\\n(got ' + last.length + ' characters)\\r\\n')
   if (who === 'claude') {
+    // Started to report (by the Codex stand-in, with --report): its conversation is written where
+    // Claude Code keeps them, with its answer, under an ID its hooks give.
+    let ends = 300
+    if (last.includes('report test')) {
+      conversation = randomUUID()
+      const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'worker')
+      mkdirSync(folder, { recursive: true })
+      const line = (role, text) => JSON.stringify({ type: role, uuid: role + '-' + conversation, message: { role, content: [{ type: 'text', text }] } })
+      writeFileSync(join(folder, conversation + '.jsonl'), line('user', last) + '\\n' + line('assistant', 'Worker answer: all done.') + '\\n')
+      // Time for the app to learn the conversation's ID before the turn ends.
+      ends = 2000
+    }
     // A turn: it starts, and ends at once unless it was told to work on.
     void hook('UserPromptSubmit').then(() => {
-      if (!working) setTimeout(() => void hook('Stop').then(box), 300)
+      if (!working) setTimeout(() => void hook('Stop').then(box), ends)
     })
   } else {
     if (last.includes('answer please')) {
       exec('oyakata session send --to "Lead" --message "codex says hi"', (err, stdout, stderr) => appendFileSync(out('sent'), (stdout || '') + (stderr || '') + '\\n'))
+    }
+    if (last.includes('start please')) {
+      exec('oyakata session new --agent claude --name Worker --report --message "report test"', (err, stdout, stderr) => appendFileSync(out('started'), (stdout || '') + (stderr || '') + '\\n'))
     }
     process.stdout.write('> ')
   }
@@ -257,6 +274,22 @@ try {
     read('codex', 'paste').slice(-300),
   )
   check('and Lead never got it', (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 1)
+
+  // A session started with --report tells the one that started it when it finishes a turn, with its answer.
+  const start = await send('--to', 'Codex lane', 'start please')
+  check('Codex is asked to start a session that reports', start.ok, JSON.stringify(start))
+  check(
+    'Codex starts it with the command, which says it will report',
+    await until(() => /Started "Worker"[\s\S]*it tells this session each time it finishes a turn or waits for a person/.test(read('codex', 'started')), 60_000),
+    read('codex', 'started'),
+  )
+  check(
+    'once the new session finishes its turn, Codex is told so, with its answer',
+    await until(() => read('codex', 'paste').includes('[Oyakata: the session "Worker" (Claude) you started finished its turn. Its answer:]\n\nWorker answer: all done.'), 60_000),
+    read('codex', 'paste').slice(-400),
+  )
+  const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
+  check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
 } finally {
   await app.close()
   try {

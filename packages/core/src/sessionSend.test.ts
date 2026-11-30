@@ -4,7 +4,10 @@ import {
   atRest,
   CLI_HELP,
   findSession,
+  lastAnswerOf,
   latestTurnsOf,
+  sessionReportOf,
+  sessionReportText,
   parseCliArgs,
   sessionReadRefusal,
   sessionReadText,
@@ -178,6 +181,43 @@ test('a conversation’s latest turns can be read longer than the History tab sh
   assert.equal(latestTurnsOf('claude', tail, true)[1]!.text.length, 1201)
   assert.equal(latestTurnsOf('claude', tail, true, 6, 4000)[1]!.text.length, 3000)
   assert.equal(latestTurnsOf('claude', tail, true, 1, 4000).length, 1)
+})
+
+test('session new --report asks a new agent to report to the one that started it', () => {
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'codex', '--report', '--message', 'Fix it']), { kind: 'session-new', agent: 'codex', report: true, message: 'Fix it' })
+  const twice = parseCliArgs(['session', 'new', '--agent', 'codex', '--report', '--report'])
+  assert.ok('ok' in twice && /--report once/.test(twice.message))
+  const shell = parseCliArgs(['session', 'new', '--agent', 'shell', '--report'])
+  assert.ok('ok' in shell && /a shell has no turns/.test(shell.message))
+  assert.match(CLI_HELP, /--report {14}Tell this session each time it finishes a turn/)
+})
+
+test('a session reports when it finishes a turn or waits for a person, once each', () => {
+  assert.equal(sessionReportOf('working', 'waiting'), 'finished')
+  assert.equal(sessionReportOf('background', 'waiting'), 'finished')
+  assert.equal(sessionReportOf('needs-approval', 'waiting'), 'finished')
+  assert.equal(sessionReportOf('working', 'quiet'), 'finished')
+  assert.equal(sessionReportOf('working', 'needs-approval'), 'needs-you')
+  assert.equal(sessionReportOf('needs-approval', 'needs-approval'), null)
+  // Nothing done yet: started, or idle to idle.
+  assert.equal(sessionReportOf(undefined, 'running'), null)
+  assert.equal(sessionReportOf('running', 'waiting'), null)
+  assert.equal(sessionReportOf('waiting', 'waiting'), null)
+  assert.equal(sessionReportOf('working', 'working'), null)
+  assert.equal(sessionReportOf('working', 'exited'), null)
+})
+
+test('a report says who finished, with its answer, cut where long', () => {
+  const worker = { title: 'Worker', vendor: 'codex' as const }
+  assert.equal(sessionReportText(worker, 'finished', 'Done: 3 files.'), '[Oyakata: the session "Worker" (Codex) you started finished its turn. Its answer:]\n\nDone: 3 files.')
+  assert.equal(sessionReportText(worker, 'finished'), '[Oyakata: the session "Worker" (Codex) you started finished its turn. To read what it answered: oyakata session read "Worker"]')
+  const long = sessionReportText(worker, 'finished', 'x'.repeat(2000))
+  assert.match(long, /^\[Oyakata: the session "Worker" \(Codex\) you started finished its turn\. Its answer, cut \(all of it: oyakata session read "Worker"\):\]\n\nx{1500}…$/)
+  assert.equal(sessionReportText(worker, 'needs-you'), '[Oyakata: the session "Worker" (Codex) you started is waiting for a person: a permission prompt or a question, answered in that session.]')
+  // The answer is the agent's last words after what it was last asked; none when it has not answered.
+  assert.equal(lastAnswerOf([{ who: 'user', text: 'Q' }, { who: 'agent', text: 'A' }]), 'A')
+  assert.equal(lastAnswerOf([{ who: 'agent', text: 'A' }, { who: 'user', text: 'Q2' }]), undefined)
+  assert.equal(lastAnswerOf([]), undefined)
 })
 
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {

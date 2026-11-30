@@ -13,6 +13,8 @@ import {
   sessionMailLostText,
   sessionMailText,
   sessionReadRefusal,
+  sessionReportOf,
+  sessionReportText,
   sessionSendPermission,
   sessionSendRateRefusal,
   sessionSendRefusal,
@@ -24,7 +26,7 @@ import {
   type SessionSendRequest,
   type SessionStatus,
 } from '@oyakata/core'
-import { readSession } from './sessionRead'
+import { lastAnswer, readSession } from './sessionRead'
 
 export interface MailParts {
   /** The app's state, as the main process keeps it. */
@@ -61,6 +63,15 @@ const started = new Map<string, { at: number; left: boolean }>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** The messages sent lately, for the limit on how many. */
 const recent: { at: number; by: string }[] = []
+/** Sessions started with `oyakata session new --report`, and the session each reports to (while the app runs). */
+const reports = new Map<string, string>()
+/** Each session's status before its latest change, for what it reports. */
+const lastStatus = new Map<string, SessionStatus>()
+
+/** A session started with `oyakata session new --report`: it reports to the one that started it. */
+export function reportTo(startedId: string, callerId: string): void {
+  reports.set(startedId, callerId)
+}
 
 export function startSessionMail(p: MailParts): void {
   parts = p
@@ -170,17 +181,38 @@ function later(sessionId: string, ms: number): void {
   )
 }
 
-/** A session's status changed where it runs: a message held for it may go now. */
+/** A session's status changed where it runs: a message held for it may go now, and it may have something to report. */
 export function mailStatusChanged(sessionId: string, status: SessionStatus): void {
+  const before = lastStatus.get(sessionId)
+  lastStatus.set(sessionId, status)
   const last = started.get(sessionId)
   if (last && !atRest(status)) last.left = true
   if (status === 'exited') started.delete(sessionId)
   if (held.has(sessionId)) void deliver(sessionId)
+  const to = reports.get(sessionId)
+  const what = to ? sessionReportOf(before, status) : null
+  if (to && what) void report(sessionId, to, what)
+}
+
+/** Tells the session that started another (with --report) that it finished a turn, with its answer, or waits for a person. */
+async function report(sessionId: string, to: string, what: 'finished' | 'needs-you'): Promise<void> {
+  const state = parts?.state()
+  const session = state?.sessions.find((s) => s.id === sessionId)
+  if (!session) return
+  const answer = what === 'finished' ? await lastAnswer(session) : undefined
+  // Only to an agent still running: in a shell, it would run as a command (and one never asks for reports).
+  const receiver = state?.sessions.find((s) => s.id === to)
+  const status = parts?.status(to)
+  if (!receiver || receiver.vendor === 'shell') return
+  if (status === undefined || status === 'exited' || parts?.agentEnded(to)) return
+  held.set(to, [...(held.get(to) ?? []), { text: sessionReportText(session, what, answer) }])
+  void deliver(to)
 }
 
 /** A session stopped (its process ended, or it was removed): what was held for it is not delivered. */
 export function mailSessionStopped(sessionId: string): void {
   started.delete(sessionId)
+  lastStatus.delete(sessionId)
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
 }
 

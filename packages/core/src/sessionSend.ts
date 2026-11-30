@@ -228,6 +228,39 @@ export function sessionMailLostText(to: Pick<Session, 'title'>): string {
   return `[Oyakata: your message to the session ${JSON.stringify(to.title)} was not delivered: it stopped before it could take it.]`
 }
 
+/** The longest part of an answer a report carries; the rest is left to `oyakata session read`. */
+export const SESSION_REPORT_ANSWER_CHARS = 1500
+
+/**
+ * What a session started with `oyakata session new --report` has to report to the one that started
+ * it, as its status changes: it finished a turn (its work done, or done in the background), or it
+ * waits for a person (a permission prompt or a question). Null for anything else.
+ */
+export function sessionReportOf(before: SessionStatus | undefined, after: SessionStatus): 'finished' | 'needs-you' | null {
+  const busy = before === 'working' || before === 'background' || before === 'needs-approval'
+  if (after === 'needs-approval') return before === 'needs-approval' ? null : 'needs-you'
+  if ((after === 'waiting' || after === 'quiet') && busy) return 'finished'
+  return null
+}
+
+/** What is typed into the session that started another, when that one reports (see sessionReportOf). */
+export function sessionReportText(session: Pick<Session, 'title' | 'vendor'>, what: 'finished' | 'needs-you', answer?: string): string {
+  const name = JSON.stringify(session.title)
+  const who = `the session ${name} (${vendorById(session.vendor).label}) you started`
+  if (what === 'needs-you') return `[Oyakata: ${who} is waiting for a person: a permission prompt or a question, answered in that session.]`
+  const read = `oyakata session read ${name}`
+  const text = answer?.trim()
+  if (!text) return `[Oyakata: ${who} finished its turn. To read what it answered: ${read}]`
+  const cut = text.length > SESSION_REPORT_ANSWER_CHARS
+  return `[Oyakata: ${who} finished its turn. Its answer${cut ? `, cut (all of it: ${read})` : ''}:]\n\n${cut ? `${text.slice(0, SESSION_REPORT_ANSWER_CHARS)}…` : text}`
+}
+
+/** The last answer in a conversation's latest turns: the agent's, after the last thing it was asked. */
+export function lastAnswerOf(turns: readonly PastTurn[]): string | undefined {
+  const last = turns.at(-1)
+  return last?.who === 'agent' ? last.text : undefined
+}
+
 /** `oyakata session list`: each session to send to, by name, with its agent, status and folder. */
 export function sessionListText(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined): string {
   const sessions = listed(state)
