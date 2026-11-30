@@ -82,7 +82,10 @@ process.stdin.on('end', () => {
 })
 `,
 )
-for (const vendor of ['codex', 'grok', 'agy']) writeFileSync(join(askBin, `${vendor}.cmd`), `@node "%~dp0stand-in.mjs" ${vendor} %*\r\n`)
+for (const vendor of ['codex', 'grok', 'agy']) {
+  if (process.platform === 'win32') writeFileSync(join(askBin, `${vendor}.cmd`), `@node "%~dp0stand-in.mjs" ${vendor} %*\r\n`)
+  else writeFileSync(join(askBin, vendor), `#!/bin/sh\nexec node "$(dirname "$0")/stand-in.mjs" ${vendor} "$@"\n`, { mode: 0o755 })
+}
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 
 // The session is shown in both workbenches; "Review" is on screen, so it is the one renamed.
@@ -358,7 +361,7 @@ try {
   // An agent that has ended leaves its shell open, marked as no longer the agent's: a command run
   // there starts nothing looser than asking, though a person let the agent never ask.
   await page.locator('.sidebar .session', { hasText: 'Ended agent' }).click()
-  check('the agent ends, and its shell stays', await waitForText(/codex stand-in done[\s\S]*>\s*$/), (await terminalText()).slice(-300))
+  check('the agent ends, and its shell stays', await waitForText(/codex stand-in done[\s\S]*[>$#]\s*$/), (await terminalText()).slice(-300))
   check('the mark it prints is not shown', !/agent-ended|52741/.test(await terminalText()), (await terminalText()).slice(-300))
   // The app keeps it: what the shell sets or clears in itself changes nothing.
   await run(`${clearEndedMark} oyakata session new --agent codex --cwd "${helperDir}" --permission workspace-write`)
