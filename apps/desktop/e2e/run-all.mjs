@@ -5,7 +5,8 @@
 //   pnpm build && pnpm e2e                 every check
 //   pnpm e2e chat files                    only these (a name, with or without .e2e.mjs)
 //
-// Each check runs as its own process, as it would alone (`node e2e/<name>.e2e.mjs`).
+// Each check runs as its own process, as it would alone (`node e2e/<name>.e2e.mjs`). After each, what
+// it left running is ended, even when it was killed and could not do so itself (see testData.mjs).
 //
 // On Windows, a console window that shows while a check runs fails it (see consoleWindows.mjs;
 // OYAKATA_E2E_WINDOWS=0 does not watch). A window the person opens meanwhile is counted too: run
@@ -16,6 +17,7 @@ import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
+import { endLeftovers } from './testData.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const all = readdirSync(here)
@@ -37,6 +39,8 @@ for (const [i, name] of chosen.entries()) {
   const t0 = Date.now()
   const run = spawnSync(process.execPath, [join(here, name)], { stdio: 'inherit', cwd: join(here, '..') })
   const seconds = Math.round((Date.now() - t0) / 1000)
+  // A check ended by a signal (as by a timeout) could not end what it started.
+  endLeftovers()
   // What showed up to a moment after it ended (a window it caused as it closed).
   if (windows) await new Promise((r) => setTimeout(r, 300))
   const shown = windows?.take() ?? []
