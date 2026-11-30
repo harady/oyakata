@@ -69,9 +69,9 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent, findCommands } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, createWorktreeForPullRequest, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
-import { pullRequestPage, pullRequestsOf } from './pullRequests'
+import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -664,11 +664,18 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
-  ipcMain.handle('worktree:create', (_e, folder: unknown, options: unknown) =>
-    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder, worktreeOptionsFrom(options)) : { ok: false, error: 'No folder' },
-  )
+  ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
+    if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
+    const chosen = worktreeOptionsFrom(options)
+    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen)
+    // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
+    const found = await viewPullRequest(folder, chosen.pullRequest)
+    return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
+  })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
   ipcMain.handle('worktree:from', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder) : null))
+  // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
+  ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>

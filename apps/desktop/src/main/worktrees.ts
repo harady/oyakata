@@ -18,7 +18,7 @@ import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { cleanBranchPrefix, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 
 interface GitResult {
@@ -339,6 +339,8 @@ export interface WorktreeOptions {
    * one: new commits go on it, and it is never deleted with the worktree.
    */
   branch?: string
+  /** A GitHub pull request, as the user named it (its number, its page): the worktree is on its branch. */
+  pullRequest?: string
 }
 
 /**
@@ -423,6 +425,7 @@ export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   if (from) out.from = from
   const branch = cleanStartingPoint(o.branch)
   if (branch) out.branch = branch
+  if (typeof o.pullRequest === 'string' && o.pullRequest.length <= 300) out.pullRequest = o.pullRequest
   return out
 }
 
@@ -489,6 +492,51 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
 }
 
 /**
+ * A worktree for a pull request, on its branch, worked on as it is: one of this repository's
+ * remote, fetched first; one from a fork, fetched from the pull request's own ref into a local
+ * branch of its number (`pr-42`). Its branch is never deleted with the worktree.
+ */
+export async function createWorktreeForPullRequest(folder: string, pr: PullRequestToWorkOn, options: WorktreeOptions = {}): Promise<CreateWorktreeResult> {
+  const root = await repositoryRoot(folder)
+  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const remote = await remoteOf(root, pr.repo)
+  if (!remote) return { ok: false, error: 'This repository has no remote to fetch the pull request from.' }
+  const local = async (name: string) => (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${name}`], 10_000)).ok
+  if (!pr.fork) {
+    // Its branch is on the remote: fetched, and worked on as the local branch of its name.
+    const fetched = await git(root, ['fetch', '--quiet', '--end-of-options', remote, pr.branch], 60_000)
+    if (await local(pr.branch)) return makeOnBranch(root, folder, { branch: pr.branch }, options)
+    const there = (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/remotes/${remote}/${pr.branch}`], 10_000)).ok
+    if (!there) return { ok: false, error: `The branch ${pr.branch} could not be fetched: ${fetched.err.trim() || 'it is not on the remote.'}` }
+    return makeOnBranch(root, folder, { branch: pr.branch, from: `${remote}/${pr.branch}` }, options)
+  }
+  // From a fork: its commits, as the remote keeps them for the pull request, on a local branch of its number.
+  const branch = `pr-${pr.number}`
+  const fetched = await git(root, ['fetch', '--quiet', '--end-of-options', remote, `pull/${pr.number}/head:refs/heads/${branch}`], 60_000)
+  if (!fetched.ok && !(await local(branch))) return { ok: false, error: `The pull request could not be fetched: ${fetched.err.trim()}` }
+  return makeOnBranch(root, folder, { branch }, options)
+}
+
+/**
+ * The remote of a GitHub repository (`owner/name`): the one whose address names it, else `origin`
+ * (the one gh looks at first), else the only one there is.
+ */
+async function remoteOf(root: string, repo: string): Promise<string | null> {
+  const listed = await git(root, ['remote', '-v'], 10_000)
+  const remotes = new Map<string, string>()
+  for (const line of listed.out.split(/\r?\n/)) {
+    const m = /^(\S+)\s+(\S+)\s+\(fetch\)$/.exec(line.trim())
+    if (m) remotes.set(m[1]!, m[2]!)
+  }
+  for (const [name, url] of remotes) {
+    const named = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)
+    if (named && named[1]!.toLowerCase() === repo) return name
+  }
+  if (remotes.has('origin')) return 'origin'
+  return remotes.size === 1 ? [...remotes.keys()][0]! : null
+}
+
+/**
  * A worktree for a branch that is there, worked on as it is: in a folder named after the branch
  * (or as chosen), the branch checked out in it. A branch checked out in another worktree is
  * refused, as git refuses it. The branch is never deleted with the worktree.
@@ -496,6 +544,11 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
 async function createWorktreeOnBranch(root: string, folder: string, ref: string, options: WorktreeOptions): Promise<CreateWorktreeResult> {
   const chosen = await branchToWorkOn(root, ref)
   if (!chosen) return { ok: false, error: `There is no branch ${ref}.` }
+  return makeOnBranch(root, folder, chosen, options)
+}
+
+/** The worktree on a branch that is there (or on a local one made from a remote's, `from`). */
+async function makeOnBranch(root: string, folder: string, chosen: { branch: string; from?: string }, options: WorktreeOptions): Promise<CreateWorktreeResult> {
   const outside = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
   if (outside && !existsSync(outside)) return { ok: false, error: `The folder for worktrees is not there: ${outside}` }
   const dir = outside ? join(outside, basename(root)) : join(root, ...WORKTREES_DIR.split('/'))
