@@ -309,9 +309,14 @@ try {
   check('2 in the permission menu picks the second mode', await until(page, async () => launchOf('s_claude').permission === 'acceptEdits'), JSON.stringify(launchOf('s_claude')))
   // Typing a model ID: its digits are typing, not picks.
   await openByKey('Control+Shift+KeyI', 'Model and effort')
-  await page.locator('.options-menu .menu-item', { hasText: 'Other model' }).click()
+  // Pointed at first, a moment before the click, as a person does: pointing opens it, and the
+  // click must not close it again (it did, when the menu had been drawn again in between).
+  const otherModel = page.locator('.options-menu .menu-item', { hasText: 'Other model' })
+  await otherModel.hover()
+  await page.waitForTimeout(300)
+  await otherModel.click()
   const modelBox = page.locator('.options-menu input')
-  await modelBox.waitFor({ timeout: 5000 })
+  check('pointing at Other model and then clicking it leaves it open', await modelBox.waitFor({ timeout: 5000 }).then(() => true, () => false))
   await modelBox.type('opus[1m]')
   await settle(page, 600)
   check('digits typed into the model ID box are typing', (await modelBox.inputValue()) === 'opus[1m]' && launchOf('s_claude').model === 'claude-sonnet-5', `${await modelBox.inputValue()} ${JSON.stringify(launchOf('s_claude'))}`)
