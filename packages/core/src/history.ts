@@ -378,14 +378,17 @@ export function firstPromptOf(vendor: HistoryVendor, head: string, whole: boolea
   return ''
 }
 
-/** The latest turns of a conversation (at most `count`, the oldest first), from the tail of its file. */
-export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolean, count = 6): PastTurn[] {
+/**
+ * The latest turns of a conversation (at most `count`, the oldest first), from the tail of its
+ * file, each cut to `chars` characters.
+ */
+export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolean, count = 6, chars = TURN_CHARS): PastTurn[] {
   const turns: PastTurn[] = []
   const lines = wholeLines(tail, 'tail', whole)
   if (vendor === 'grok' || vendor === 'antigravity') {
     for (let i = lines.length - 1; i >= 0 && turns.length < count; i--) {
       const turn = turnOfLine(vendor, lines[i]!)
-      if (turn) turns.push({ ...turn, text: turn.text.length > TURN_CHARS ? `${turn.text.slice(0, TURN_CHARS)}…` : turn.text })
+      if (turn) turns.push({ ...turn, text: turn.text.length > chars ? `${turn.text.slice(0, chars)}…` : turn.text })
     }
     return turns.reverse()
   }
@@ -395,7 +398,7 @@ export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolea
       const e = entries[j]!
       const text = e.kind === 'user' || e.kind === 'text' ? e.text.trim() : ''
       if (!text) continue
-      turns.push({ who: e.kind === 'user' ? 'user' : 'agent', text: text.length > TURN_CHARS ? `${text.slice(0, TURN_CHARS)}…` : text })
+      turns.push({ who: e.kind === 'user' ? 'user' : 'agent', text: text.length > chars ? `${text.slice(0, chars)}…` : text })
     }
   }
   return turns.reverse()

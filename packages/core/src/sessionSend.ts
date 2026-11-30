@@ -6,6 +6,7 @@
 
 import { vendorById, type AppState, type Session } from './index.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
+import type { PastTurn } from './history.ts'
 
 export interface SessionListRequest {
   kind: 'session-list'
@@ -38,6 +39,22 @@ export const SESSION_SEND_FILE_MAX_BYTES = 128 * 1024
 /** How many messages may be sent in a minute: from one session, and from all. */
 export const SESSION_SEND_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as const
 
+/** `oyakata session read`: the latest turns of another session's conversation. */
+export interface SessionReadRequest {
+  kind: 'session-read'
+  /** The session: its name, or its ID. */
+  name: string
+  /** How many turns (what it was asked, what it answered), the latest. */
+  last: number
+}
+
+export const SESSION_READ_DEFAULT_TURNS = 6
+export const SESSION_READ_MAX_TURNS = 40
+/** The longest a turn is printed; the rest is cut. */
+export const SESSION_READ_TURN_CHARS = 4000
+/** The agents whose conversations can be read: those that keep them in files the app reads. */
+export const SESSION_READ_VENDORS = ['claude', 'codex'] as const
+
 export const SESSION_SEND_HELP = [
   '  session list              List the sessions, with their names and statuses',
   '  session send --to <name> <message>',
@@ -45,7 +62,59 @@ export const SESSION_SEND_HELP = [
   '                            once its turn is over, saying it came from this session',
   '      --message <text>      The message (or give it as the last words)',
   '      --file <path>         Read the message from a file (UTF-8)',
+  '  session read <name> [--last <n>]',
+  '                            Print the latest turns of a session\'s conversation (Claude',
+  `                            Code, Codex): what it was asked and answered (default ${SESSION_READ_DEFAULT_TURNS})`,
 ]
+
+/** Reads the words after `oyakata session read`: the name, and how many turns. */
+export function parseSessionRead(rest: readonly string[]): SessionReadRequest | { ok: false; message: string } {
+  const usage = 'as in: oyakata session read "Docs" --last 4'
+  const words: string[] = []
+  let last: string | undefined
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]!
+    if (word === '--last' || word.startsWith('--last=')) {
+      if (last !== undefined) return { ok: false, message: 'oyakata: give --last once' }
+      last = word === '--last' ? rest[++i] : word.slice('--last='.length)
+      if (last === undefined) return { ok: false, message: `oyakata: --last needs a number, ${usage}` }
+      continue
+    }
+    if (word.startsWith('--')) return { ok: false, message: `oyakata: unknown option "${word}" for session read; ${usage}` }
+    words.push(word)
+  }
+  const name = words.join(' ').trim()
+  if (!name) return { ok: false, message: `oyakata: give the session to read (its name; see oyakata session list), ${usage}` }
+  let turns = SESSION_READ_DEFAULT_TURNS
+  if (last !== undefined) {
+    const n = Number(last)
+    if (!/^\d+$/.test(last) || n < 1 || n > SESSION_READ_MAX_TURNS) return { ok: false, message: `oyakata: --last is a number of turns, 1 to ${SESSION_READ_MAX_TURNS}` }
+    turns = n
+  }
+  return { kind: 'session-read', name, last: turns }
+}
+
+/** Why a session's conversation cannot be read, or null when it can. */
+export function sessionReadRefusal(session: Session): string | null {
+  if (!(SESSION_READ_VENDORS as readonly string[]).includes(session.vendor)) {
+    return `oyakata: the conversation of "${session.title}" (${vendorById(session.vendor).label}) cannot be read; only those of Claude Code and Codex can`
+  }
+  if (!session.vendorSessionId) return `oyakata: "${session.title}" has no conversation yet`
+  return null
+}
+
+/** `oyakata session read`: the session, how it stands, and its latest turns, the oldest first. */
+export function sessionReadText(session: Pick<Session, 'title' | 'vendor'>, status: SessionStatus | undefined, turns: readonly PastTurn[]): string {
+  const state = status ?? 'not-started'
+  const head = `${JSON.stringify(session.title)} (${vendorById(session.vendor).label}), ${STATUS_LABEL[state]}`
+  if (!turns.length) return `${head}: nothing asked or answered yet`
+  const working = state === 'working' || state === 'needs-approval' || state === 'background'
+  const lines = [
+    `${head}: its latest ${turns.length} turn${turns.length === 1 ? '' : 's'}, the oldest first.${working ? ' It is at work, so the answer to the last may not be here yet.' : ''}`,
+  ]
+  for (const turn of turns) lines.push('', turn.who === 'user' ? '--- asked ---' : '--- answered ---', turn.text)
+  return lines.join('\n')
+}
 
 /** Reads the words after `oyakata session send`: options first or anywhere, the rest is the message. */
 export function parseSessionSend(rest: readonly string[]): SessionSendRequest | { ok: false; message: string } {

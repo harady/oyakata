@@ -4,7 +4,10 @@ import {
   atRest,
   CLI_HELP,
   findSession,
+  latestTurnsOf,
   parseCliArgs,
+  sessionReadRefusal,
+  sessionReadText,
   SESSION_SEND_MESSAGE_MAX,
   sessionListText,
   sessionMailLostText,
@@ -127,6 +130,54 @@ test('the list names each session to send to, with its agent, status and folder'
   assert.equal(lines[2], '  "Codex lane"  Codex  Working  sub3  s_c')
   assert.equal(lines[3], '  "Logs"  Shell  Not started  s_sh  s_sh  (a shell: cannot be sent to)')
   assert.ok(!text.includes('Old'))
+})
+
+test('session read names the session, and how many of its latest turns', () => {
+  assert.deepEqual(parseCliArgs(['session', 'read', 'Codex', 'lane']), { kind: 'session-read', name: 'Codex lane', last: 6 })
+  assert.deepEqual(parseCliArgs(['session', 'read', '--last', '2', 'Docs']), { kind: 'session-read', name: 'Docs', last: 2 })
+  assert.deepEqual(parseCliArgs(['session', 'read', 'Docs', '--last=40']), { kind: 'session-read', name: 'Docs', last: 40 })
+  for (const [args, says] of [
+    [['session', 'read'], /give the session to read/],
+    [['session', 'read', 'Docs', '--last', '0'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', '41'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', 'x'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', '2', '--last', '3'], /--last once/],
+    [['session', 'read', 'Docs', '--to', 'x'], /unknown option/],
+  ] as const) {
+    const read = parseCliArgs([...args])
+    assert.ok('ok' in read && !read.ok, JSON.stringify(read))
+    assert.match((read as { message: string }).message, says)
+  }
+  assert.match(CLI_HELP, /session read <name> \[--last <n>\]/)
+})
+
+test('only Claude Code and Codex conversations are read, once they have one', () => {
+  assert.equal(sessionReadRefusal(session('s_a', 'A', { vendorSessionId: 'abc' })), null)
+  assert.equal(sessionReadRefusal(session('s_b', 'B', { vendor: 'codex', vendorSessionId: 'abc' })), null)
+  assert.match(sessionReadRefusal(session('s_c', 'C'))!, /"C" has no conversation yet/)
+  assert.match(sessionReadRefusal(session('s_d', 'D', { vendor: 'grok', vendorSessionId: 'abc' }))!, /cannot be read; only those of Claude Code and Codex can/)
+  assert.match(sessionReadRefusal(session('s_e', 'E', { vendor: 'shell' }))!, /cannot be read/)
+})
+
+test('what session read prints: the session, how it stands, then each turn, the oldest first', () => {
+  const turns = [
+    { who: 'user' as const, text: 'Fix the loader' },
+    { who: 'agent' as const, text: 'Done: the loader reads both.' },
+  ]
+  assert.equal(
+    sessionReadText({ title: 'Docs', vendor: 'codex' }, 'waiting', turns),
+    '"Docs" (Codex), Done: its latest 2 turns, the oldest first.\n\n--- asked ---\nFix the loader\n\n--- answered ---\nDone: the loader reads both.',
+  )
+  assert.match(sessionReadText({ title: 'Docs', vendor: 'claude' }, 'working', turns.slice(0, 1)), /^"Docs" \(Claude\), Working: its latest 1 turn, the oldest first\. It is at work, so the answer to the last may not be here yet\./)
+  assert.equal(sessionReadText({ title: 'Docs', vendor: 'claude' }, undefined, []), '"Docs" (Claude), Not started: nothing asked or answered yet')
+})
+
+test('a conversation’s latest turns can be read longer than the History tab shows them', () => {
+  const line = (role: string, text: string) => JSON.stringify({ type: role, message: { role, content: [{ type: 'text', text }] } })
+  const tail = [line('user', 'Q'), line('assistant', 'A'.repeat(3000))].join('\n')
+  assert.equal(latestTurnsOf('claude', tail, true)[1]!.text.length, 1201)
+  assert.equal(latestTurnsOf('claude', tail, true, 6, 4000)[1]!.text.length, 3000)
+  assert.equal(latestTurnsOf('claude', tail, true, 1, 4000).length, 1)
 })
 
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {
