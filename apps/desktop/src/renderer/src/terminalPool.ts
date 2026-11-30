@@ -846,13 +846,13 @@ export async function agreeToRestartForUpdate(): Promise<boolean> {
 }
 
 /**
- * Before the app quits (or restarts to update, or puts in a new terminal service), which stops
+ * Before the app quits (or restarts to update, or updates the background service), which stops
  * every agent: asks once when some are working. True to go on.
  */
 export function agreeToStopWork(why: 'quit' | 'update' | 'renew' = 'quit'): boolean {
   const n = workingByHooks().length
   if (!n) return true
-  if (why === 'renew') return confirm(n === 1 ? t('1 session is working. Update the terminal service anyway? It stops now, and is asked to go on once it starts again.') : t('{n} sessions are working. Update the terminal service anyway? They stop now, and are asked to go on once they start again.', { n }))
+  if (why === 'renew') return confirm(n === 1 ? t('1 session is working. Update the background service anyway? Every session restarts once, and work in progress goes on where it left off.') : t('{n} sessions are working. Update the background service anyway? Every session restarts once, and work in progress goes on where it left off.', { n }))
   if (why === 'update') return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
   return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
 }

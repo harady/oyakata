@@ -1250,14 +1250,14 @@ function Brand() {
       {hostOfOtherCode && (
         <button
           className="host-other-code"
-          title={t('The service that runs your sessions in the background is from an earlier version. Updating it puts in the new one: every session starts again once, and work in progress goes on where it was.')}
+          title={t('The program running behind Oyakata (the part that runs your sessions) is from an earlier version. Click to update it: every session restarts once, and work in progress goes on where it left off.')}
           onClick={() => {
             if (!terminals.agreeToStopWork('renew')) return
             setHostOfOtherCode(false)
             void terminals.renewHost()
           }}
         >
-          {t('Update terminal service')}
+          {t('Update background service')}
         </button>
       )}
     </>
