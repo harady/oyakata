@@ -28,11 +28,12 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
+const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -43,7 +44,9 @@ if (!args.includes('app-server')) {
 }
 const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '11', '30')
 mkdirSync(dir, { recursive: true })
-const file = join(dir, 'rollout-2026-11-30T09-00-00-${THREAD}.jsonl')
+const rollout = (id) => join(dir, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
+let threadId = '${THREAD}'
+let file = rollout(threadId)
 const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
 const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
@@ -55,7 +58,7 @@ const asked = new Map()
 const reply = async (text) => {
   const item = 'msg_' + ++n
   for (const w of text.split(/(?<= )/)) {
-    out({ method: 'item/agentMessage/delta', params: { threadId: '${THREAD}', turnId: turn, itemId: item, delta: w } })
+    out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     await new Promise((r) => setTimeout(r, 250))
   }
   record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
@@ -63,7 +66,7 @@ const reply = async (text) => {
   out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: 1796313623 }, secondary: null } } })
   const done = turn
   turn = null
-  out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: done, status: 'completed', error: null } } })
+  out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'completed', error: null } } })
 }
 let rest = ''
 if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', async (d) => {
@@ -74,8 +77,18 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
-    else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
-    else if (m.method === 'thread/compact/start') {
+    else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+      if (m.method === 'thread/resume') {
+        threadId = m.params.threadId
+        file = rollout(threadId)
+      }
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+    } else if (m.method === 'thread/fork') {
+      threadId = '${FORK}'
+      file = rollout(threadId)
+      copyFileSync(rollout(m.params.threadId), file)
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd, forkedFromId: m.params.threadId } } })
+    } else if (m.method === 'thread/compact/start') {
       compactions++
       if (compactions === 2) {
         out({ id: m.id, error: { code: -32600, message: 'Compaction rejected by the server.' } })
@@ -83,38 +96,37 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       }
       out({ id: m.id, result: {} })
       turn = 'compact-' + ++n
-      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       const compactingTurn = turn
       const fails = compactions === 3
       setTimeout(() => {
         turn = null
         if (!fails) appendFileSync(file, JSON.stringify({ type: 'compacted', payload: { message: '', replacement_history: [] } }) + '\\n')
-        out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: compactingTurn, status: fails ? 'failed' : 'completed', error: fails ? { message: 'Compaction failed during the turn.' } : null } } })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: compactingTurn, status: fails ? 'failed' : 'completed', error: fails ? { message: 'Compaction failed during the turn.' } : null } } })
       }, 2200)
-    }
-    else if (m.method === 'turn/interrupt') {
+    } else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
       if (held) {
         clearTimeout(held)
         held = null
-        out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: turn, status: 'interrupted', error: null } } })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'interrupted', error: null } } })
         turn = null
       }
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
-      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       const images = m.params.input.filter((x) => x.type === 'localImage').length
       record({ type: 'message', role: 'user', id: 'u' + n, content: [{ type: 'input_text', text }] })
       if (text === 'run') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId: '${THREAD}', turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
-        out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId: '${THREAD}', turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
+        out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId, turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
       } else if (text === 'slow') {
-        out({ method: 'item/agentMessage/delta', params: { threadId: '${THREAD}', turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
+        out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
       } else await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.')
     } else if (m.id !== undefined && asked.has(m.id)) {
@@ -165,6 +177,14 @@ const app = await electron.launch({
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome },
 })
+const capture = async (name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
@@ -197,6 +217,7 @@ try {
   check('the composer requests compaction for the thread', await until(() => compactRequests().length === 1 && compactRequests()[0].params.threadId === THREAD))
   check('progress is shown for the compaction', await until(() => compacting.isVisible()))
   await openCompact()
+  await capture('codex-chat-compacting.png')
   check('a repeated request does not start a second compaction', compactRequests().length === 1)
   check('the command is not sent as text', !sent().some((m) => m.params?.input?.some((x) => x.text === '/compact')))
   check('it is not left waiting to appear in the conversation', (await page.locator('.chat-sent-text').filter({ hasText: '/compact' }).count()) === 0)
@@ -284,6 +305,30 @@ try {
   const moved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_codex')
   check('and it is chat-only now, shown as a chat', await until(() => moved()?.chatOnly === true && moved()?.view === 'chat'), JSON.stringify(moved()))
   check('with no terminal shown', await until(async () => (await page.locator('.pane .xterm:visible').count()) === 0))
+
+  const originalTab = page.locator('.pane .tab').first()
+  await originalTab.click({ button: 'right' })
+  await menu.waitFor({ timeout: 5000 })
+  check('the fork menu explains that files are shared', (await menu.innerText()).includes('Both chats use the same files.'))
+  await capture('codex-chat-fork-menu.png')
+  await menu.getByText('Fork conversation', { exact: true }).click()
+  const forkRequest = () => sent().find((m) => m.method === 'thread/fork')
+  check('a fork asks to copy the original conversation in the same folder', await until(() => forkRequest()?.params.threadId === THREAD && forkRequest()?.params.cwd === work))
+  check('the new tab has a distinct title', await until(async () => (await page.locator('.pane .tab.on').innerText()).includes('Codex chat only (fork)')))
+  const sessions = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
+  const forked = () => sessions().find((s) => s.vendorSessionId === FORK)
+  check('the saved fork is a separate chat in the same folder', await until(() => forked()?.chatOnly === true && forked()?.cwd === work && !forked()?.forkOf))
+  check('the new chat shows the copied history', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: hello')))
+  await box.fill('only in the fork')
+  await box.press('Enter')
+  check('further conversation goes to the fork', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === FORK && m.params.input.some((x) => x.text === 'only in the fork'))))
+  check('the fork gets its answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: only in the fork')))
+  await originalTab.click()
+  check('the original stays in its own tab and keeps its own history', await until(async () => {
+    const original = page.locator('.chat[data-session-id="s_codex"] .chat-list')
+    const history = await original.innerText()
+    return history.includes('Got it: hello') && !history.includes('only in the fork')
+  }))
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

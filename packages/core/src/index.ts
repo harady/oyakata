@@ -112,8 +112,7 @@ export interface Session {
   chatOnly?: true
   /**
    * Claude Code and Codex: the conversation this session starts from as a copy (Claude Code's
-   * `--fork-session`, `codex fork`), when it continues a chat-only session's conversation in a
-   * terminal. Its own ID comes once it starts.
+   * `--fork-session`, `codex fork` or `thread/fork`). Its own ID comes once it starts.
    */
   forkOf?: string
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
@@ -387,14 +386,26 @@ export function removeTaskShell(state: AppState, id: string): AppState {
  */
 export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s')): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  if (!from || !from.chatOnly || !isValidVendorSessionId(from.vendorSessionId)) return null
+  return from?.chatOnly ? copyConversationToTab(state, from, id) : null
+}
+
+/** Copies a Codex conversation into a chat tab using the same working folder. */
+export function forkCodexChat(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from || from.vendor !== 'codex' || !from.chatOnly || from.draft || from.archived) return null
+  return copyConversationToTab(state, from, id, title)
+}
+
+function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string): { state: AppState; session: Session } | null {
+  if (!isValidVendorSessionId(from.vendorSessionId)) return null
   const session: Session = {
     id,
     vendor: from.vendor,
     cwd: from.cwd,
-    title: from.title,
+    title: chatTitle ?? from.title,
     createdAt: Date.now(),
     forkOf: from.vendorSessionId,
+    ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
     ...(from.launch ? { launch: from.launch } : {}),
     ...(from.chosenPermission ? { chosenPermission: from.chosenPermission } : {}),
     ...(from.worktree ? { worktree: from.worktree } : {}),
@@ -402,7 +413,9 @@ export function continueInTerminal(state: AppState, fromSessionId: string, id: s
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const layoutOf = (l: LayoutNode) => {
     const holding = paneHolding(l, from.id)
-    return holding ? setPaneSession(l, holding.id, session.id) : l
+    if (!holding) return l
+    const index = chatTitle === undefined ? undefined : tabsOf(holding).indexOf(from.id) + 1
+    return setPaneSession(l, holding.id, session.id, index)
   }
   return { state: updateLayout(withSession, state.activeWorkbenchId, layoutOf), session }
 }

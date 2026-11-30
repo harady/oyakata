@@ -10,6 +10,7 @@ import {
   removeTaskShell,
   continueInChat,
   continueInTerminal,
+  forkCodexChat,
   claudeStreamLiveChange,
   codexTurnOverrides,
   usesCodexAppServer,
@@ -1140,9 +1141,13 @@ export function App() {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
     },
-    // A chat-only session's conversation, copied into a new terminal tab (the chat stays); or a
-    // terminal session's, moved into a chat with no terminal once its agent has stopped.
-    onContinueIn: (session: Session, form: 'chat' | 'terminal') => {
+    // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
+    onContinueIn: (session: Session, form: ContinueIn) => {
+      if (form === 'fork-chat') {
+        const title = t('{title} (fork)', { title: session.title })
+        update((s) => forkCodexChat(s, session.id, title)?.state ?? s)
+        return
+      }
       if (form === 'terminal') {
         update((s) => continueInTerminal(s, session.id)?.state ?? s)
         return
@@ -1500,7 +1505,7 @@ type PaneProps = {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
-  onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
+  onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
@@ -2548,12 +2553,14 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
  * A tab's right-click menu: whether the session is shown as a chat
  * or as its terminal (two views of the same running agent), and closing the tab.
  */
+type ContinueIn = 'chat' | 'terminal' | 'fork-chat'
+
 function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
   onView: (view: SessionView) => void
   /** Continues the conversation the other way: in a terminal (as a copy) or as a chat with no terminal. */
-  onContinueIn: (form: 'chat' | 'terminal') => void
+  onContinueIn: (form: ContinueIn) => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
   onCloseTab: () => void
@@ -2624,6 +2631,13 @@ function TabMenu(props: {
         )}
         {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>
+            {usesCodexAppServer(props.session) && (
+              <MenuItem
+                label={t('Fork conversation')}
+                detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
+                onPick={pick(() => props.onContinueIn('fork-chat'))}
+              />
+            )}
             <MenuItem
               label={t('Continue in terminal')}
               detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
@@ -2861,7 +2875,7 @@ function Pane(props: {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
-  onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
+  onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */

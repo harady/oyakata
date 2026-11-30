@@ -554,11 +554,13 @@ async function start(session: Session, e: Entry): Promise<void> {
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
   // Codex and agents over ACP name their conversation; it is continued once they have.
-  const named = usesCodexAppServer(session) || usesAcp(session)
+  const codex = usesCodexAppServer(session)
+  const named = codex || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  const fork = codex && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
   const options = startLaunchOptions(session)
   const plan = named
-    ? { start: { ...(conversation ? { resume: conversation } : {}), ...(options ? { options } : {}) }, resumed: !!conversation }
+    ? { start: { resume: conversation, fork, options }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   const res = await window.oyakata.spawn({
@@ -1101,7 +1103,7 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   const e = ensure(session)
   window.oyakata.kill(session.id)
   e.term.reset()
-  const { vendorSessionId: _forgotten, ...withoutId } = session
+  const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e)
 }
 

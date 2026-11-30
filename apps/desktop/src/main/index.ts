@@ -22,6 +22,7 @@ import {
   acpAgentArgs,
   vendorById,
   isValidOptionValue,
+  isValidVendorSessionId,
   cleanCodexTurnOverrides,
   claudeStreamArgs,
   VENDORS,
@@ -1270,6 +1271,10 @@ function registerIpc(): void {
    */
   async function startCodexServer(req: SpawnRequest): Promise<SpawnReply> {
     const base = req.command.trim() || 'codex'
+    const fork = req.stream?.fork
+    if (fork !== undefined && !isValidVendorSessionId(fork)) {
+      return { ok: false, error: 'Invalid conversation to fork' }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -1288,7 +1293,13 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
-      runTerminal(req, p, 'hooks', { cwd: req.cwd, ...(req.stream?.options ? { options: req.stream.options } : {}), ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      runTerminal(req, p, 'hooks', {
+        cwd: req.cwd,
+        options: req.stream?.options,
+        resume: req.stream?.resume,
+        fork,
+        version: app.getVersion(),
+      })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

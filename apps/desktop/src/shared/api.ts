@@ -118,10 +118,10 @@ export interface SpawnRequest {
    */
   adopt?: boolean
   /**
-   * Claude Code in its stream mode (`claude -p`, a chat with no terminal): how it starts. The
-   * command is then only the program, found and started with no shell.
+   * A chat-only agent's startup. The command is found and started with no shell.
+   * Codex may start from a copy of another conversation.
    */
-  stream?: Omit<ClaudeStreamStart, 'settingsFile'>
+  stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string }
 }
 
 /**
