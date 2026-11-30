@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { restoreWindowPlace } from './windowPlace.ts'
+import { restoreWindowPlace, restoreWindows } from './windowPlace.ts'
 
 const screen = { x: 0, y: 0, width: 1920, height: 1040 }
 const right = { x: 1920, y: 0, width: 2560, height: 1400 }
@@ -35,4 +35,32 @@ test('a place no screen shows any more opens centered instead', () => {
   assert.deepEqual(restoreWindowPlace({ x: 100, y: -20, width: 1200, height: 800 }, [screen]), { width: 1200, height: 800 })
   // Only a sliver is on screen.
   assert.deepEqual(restoreWindowPlace({ x: 1850, y: 100, width: 1200, height: 800 }, [screen]), { width: 1200, height: 800 })
+})
+
+test('the windows open when the app went come back, each with its workbench and place', () => {
+  const saved = {
+    windows: [
+      { workbenchId: 'wb_main', x: 100, y: 50, width: 1200, height: 800, maximized: true },
+      { workbenchId: 'wb_docs', x: 2000, y: 100, width: 1600, height: 1000 },
+    ],
+  }
+  assert.deepEqual(restoreWindows(saved, [screen, right]), [
+    { workbenchId: 'wb_main', x: 100, y: 50, width: 1200, height: 800, maximized: true },
+    { workbenchId: 'wb_docs', x: 2000, y: 100, width: 1600, height: 1000 },
+  ])
+  // Its screen unplugged, a window opens centered on one that is there.
+  assert.deepEqual(restoreWindows(saved, [screen])[1], { workbenchId: 'wb_docs', width: 1600, height: 1000 })
+})
+
+test('a file from when there was one window is that window; nothing readable is one of the default size', () => {
+  assert.deepEqual(restoreWindows({ x: 100, y: 50, width: 1200, height: 800 }, [screen]), [{ x: 100, y: 50, width: 1200, height: 800 }])
+  assert.deepEqual(restoreWindows(null, [screen]), [{ width: 1400, height: 900 }])
+  assert.deepEqual(restoreWindows({ windows: [] }, [screen]), [{ width: 1400, height: 900 }])
+})
+
+test('two windows of one workbench are one, and there are never very many', () => {
+  const twice = { windows: [{ workbenchId: 'wb_a', width: 1000, height: 700 }, { workbenchId: 'wb_a', width: 900, height: 600 }] }
+  assert.deepEqual(restoreWindows(twice, [screen]), [{ workbenchId: 'wb_a', width: 1000, height: 700 }])
+  const many = { windows: Array.from({ length: 40 }, (_, i) => ({ workbenchId: `wb_${i}`, width: 1000, height: 700 })) }
+  assert.equal(restoreWindows(many, [screen]).length, 16)
 })

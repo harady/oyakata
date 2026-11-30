@@ -1,0 +1,127 @@
+// Oyakata on a phone: a small page the app serves, opened in the phone's
+// browser and kept on its home screen. It shows the sessions, and (next) a
+// session's chat to read and answer. The app serves it on this computer only
+// (127.0.0.1); the phone reaches it through Tailscale (`tailscale serve`),
+// which gives it HTTPS and keeps it inside the user's own tailnet. A phone is
+// paired once, with a code shown as a QR code, and then holds a token of its own.
+//
+// This is what the page is sent, and the rules the app holds it to.
+
+import { folderName, hasChatView, vendorById, type AppState, type VendorId } from './index.ts'
+import type { SessionStatus } from './status.ts'
+import type { KeyStep } from './agentPrompts.ts'
+import type { ApprovalAnswer } from './approval.ts'
+
+/** The port the app serves the phone's page on, on this computer only (a build in development uses the next one). */
+export const MOBILE_PORT = 7832
+
+/** How long a pairing code works, once shown. */
+export const MOBILE_PAIR_MS = 10 * 60_000
+
+/** A session as the phone lists it. */
+export interface MobileSession {
+  id: string
+  title: string
+  vendor: VendorId
+  /** The agent's name, as the app shows it. */
+  agent: string
+  folder: string
+  status: SessionStatus
+  unread: boolean
+  /** Whether it has a chat the phone can show (the others are only listed). */
+  hasChat: boolean
+  /** The agent's own conversation, once it has one (its chat is read from it). */
+  vendorSessionId?: string
+}
+
+/**
+ * What a phone asks the app to do in a session's terminal, as the chat view does on the computer:
+ * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
+ */
+export type MobileAct =
+  | { kind: 'message'; text: string }
+  | { kind: 'keys'; steps: KeyStep[] }
+  | { kind: 'escape' }
+
+/** A phone's answer to an approval as it came, checked; null when it is not one. */
+export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
+  const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  if (!a) return null
+  if (a.behavior === 'deny') return { behavior: 'deny' }
+  if (a.behavior === 'allow') return Number.isInteger(a.suggestion) && (a.suggestion as number) >= 0 && (a.suggestion as number) < 20 ? { behavior: 'allow', suggestion: a.suggestion as number } : { behavior: 'allow' }
+  if (a.behavior === 'plan' && a.approve === true) return typeof a.mode === 'string' && /^[A-Za-z]{1,40}$/.test(a.mode) ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
+  if (a.behavior === 'plan' && a.approve === false && typeof a.feedback === 'string' && a.feedback.length <= 20_000) return { behavior: 'plan', approve: false, feedback: a.feedback }
+  if (a.behavior === 'answer' && Array.isArray(a.selections) && a.selections.length <= 20) {
+    const ok = a.selections.every(
+      (s) =>
+        s && typeof s === 'object' &&
+        Array.isArray((s as { indices?: unknown }).indices) &&
+        ((s as { indices: unknown[] }).indices).every((p) => Number.isInteger(p)) &&
+        ((s as { other?: unknown }).other === undefined || (typeof (s as { other?: unknown }).other === 'string' && ((s as { other: string }).other).length <= 10_000)),
+    )
+    return ok ? ({ behavior: 'answer', selections: a.selections } as ApprovalAnswer) : null
+  }
+  return null
+}
+
+/** A phone's act as it came, checked (a message of at most 100,000 characters, at most 200 keys); null when it is not one. */
+export function parseMobileAct(raw: unknown): MobileAct | null {
+  const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  if (!a) return null
+  if (a.kind === 'message' && typeof a.text === 'string' && a.text.trim() && a.text.length <= 100_000) return { kind: 'message', text: a.text }
+  if (a.kind === 'escape') return { kind: 'escape' }
+  if (a.kind === 'keys' && Array.isArray(a.steps) && a.steps.length > 0 && a.steps.length <= 200) {
+    const steps: KeyStep[] = []
+    for (const s of a.steps) {
+      const step = s && typeof s === 'object' ? (s as Record<string, unknown>) : null
+      if (step && typeof step.raw === 'string' && step.raw.length <= 16 && Object.keys(step).length === 1) steps.push({ raw: step.raw })
+      else if (step && typeof step.text === 'string' && step.text.length <= 10_000 && Object.keys(step).length === 1) steps.push({ text: step.text })
+      else return null
+    }
+    return { kind: 'keys', steps }
+  }
+  return null
+}
+
+/** What the phone is sent: the sessions to list, and the language to speak. */
+export interface MobileSnapshot {
+  sessions: MobileSession[]
+  language: 'en' | 'ja'
+}
+
+/** The sessions a phone lists: those not put away, last active first. */
+export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) => SessionStatus, language: 'en' | 'ja'): MobileSnapshot {
+  const sessions = state.sessions
+    .filter((s) => !s.draft && !s.archived)
+    .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
+    .map(
+      (s): MobileSession => ({
+        id: s.id,
+        title: s.title,
+        vendor: s.vendor,
+        agent: vendorById(s.vendor).label,
+        folder: folderName(s.cwd),
+        status: statusOf(s.id),
+        unread: Boolean(s.unread),
+        hasChat: hasChatView(s.vendor),
+        ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
+      }),
+    )
+  return { sessions, language }
+}
+
+/** A paired phone's name, from what it says it is: short, one line. */
+export function mobileDeviceName(raw: unknown): string {
+  const text = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim() : ''
+  return text.slice(0, 60) || 'Phone'
+}
+
+/**
+ * Whether a request that came through Tailscale may be taken: only from the person this
+ * computer belongs to, as Tailscale names them (`Tailscale-User-Login`), so others in the same
+ * tailnet are not let in. A request with no such name came from this computer itself.
+ */
+export function tailscaleCallerAllowed(callerLogin: string | undefined, ownerLogin: string | null): boolean {
+  if (callerLogin === undefined) return true
+  return ownerLogin !== null && callerLogin.toLowerCase() === ownerLogin.toLowerCase()
+}

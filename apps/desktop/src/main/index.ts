@@ -7,6 +7,15 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promis
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
+  applyStatePatch,
+  isStatePatch,
+  type StatePatch,
+  type WindowPlace,
+  parseState,
+  MOBILE_PORT,
+  mobileSnapshot,
+  type MobileSnapshot,
+  type MobileAct,
   claudeHookSettings,
   isValidOptionValue,
   claudeStreamArgs,
@@ -61,13 +70,13 @@ import {
   type AboutFacts,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
+import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, findCommands } from './agentCheck'
-import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
+import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
@@ -80,7 +89,8 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
-import { keepWindowPlace, savedWindowPlace } from './windowPlace'
+import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
+import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { registerFileIpc } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
@@ -119,7 +129,40 @@ const statusSources = new Map<string, StatusSource>()
 const statuses = new Map<string, TrackedStatus>()
 /** The folder each session was started in (for `oyakata ask`, which asks only there). */
 const sessionFolders = new Map<string, string>()
-let mainWindow: BrowserWindow | null = null
+/**
+ * A window of the app, by its page: the workbench it shows, and what its page shows of the
+ * sessions. The first one still open leads: the requests that change the state (the oyakata
+ * command) go to its page, and it is the one closed to the icon, folded and shown again.
+ */
+interface AppWindow {
+  win: BrowserWindow
+  /** Its page (kept, as the window's is gone once it is destroyed). */
+  pageId: number
+  /** The workbench it shows; null until its page has the state. */
+  workbenchId: string | null
+  /** The sessions in its panes (see attention:shown), and those shown as chats (approval:chats). */
+  shown: Set<string>
+  chats: string[]
+  /** Its page's state patches applied here, up to this one (see state:patch). */
+  applied: number
+  /** The sessions whose terminal its page looks after (see owners). */
+  owns: string[]
+}
+const appWindows = new Map<number, AppWindow>()
+
+/** The windows still open, the first made first. */
+function openWindows(): AppWindow[] {
+  return [...appWindows.values()].filter((w) => !w.win.isDestroyed())
+}
+
+/** The window that leads (see AppWindow); null when none is open (folded, or not made yet). */
+function leadWindow(): BrowserWindow | null {
+  return openWindows()[0]?.win ?? null
+}
+
+function windowOf(page: Electron.WebContents): AppWindow | undefined {
+  return appWindows.get(page.id)
+}
 /** The app's own endpoint for the agents' hooks, run only when there is no session host to run it. */
 let ownHookServer: HookServer | null = null
 /** The session host's, made from the keys it gave (kept while they are the same). */
@@ -172,6 +215,31 @@ const closesToTray = process.platform === 'win32' || process.platform === 'darwi
 /** Notifications shown lately, kept so they can be clicked (on screen or in the notification center). */
 const shownNotifications = new Set<Notification>()
 const KEPT_NOTIFICATIONS = 50
+
+/** The phone page's port: fixed, so Tailscale keeps serving it; a development build takes the next one, and a test any it is given. */
+function mobilePort(): number {
+  const forTest = process.env.OYAKATA_MOBILE_PORT
+  if (forTest !== undefined && /^\d+$/.test(forTest)) return Number(forTest)
+  return MOBILE_PORT + (isDevBuild ? 1 : 0)
+}
+
+/** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
+function testTailscaleState(): TailscaleState {
+  try {
+    const given = JSON.parse(process.env.OYAKATA_TEST_TAILSCALE ?? '') as TailscaleState
+    if (given && typeof given === 'object' && typeof given.installed === 'boolean') return given
+  } catch {
+    // None given.
+  }
+  return { installed: false }
+}
+
+/** What a phone is shown: the sessions as the state has them, with their status here. */
+function phoneSnapshot(): MobileSnapshot {
+  const state = parseState(appState())
+  if (!state) return { sessions: [], language: uiLanguage }
+  return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', uiLanguage)
+}
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
@@ -450,8 +518,132 @@ function removeHookSettings(sessionId: string): void {
   removeQuietly(sessionHooksDir(sessionId))
 }
 
+/** Who follows a session's chat: a window's page, by its id. */
+const chatKey = (pageId: number, sessionId: string): string => `${pageId}\n${sessionId}`
+
+/** To every window's page. */
 function send(channel: string, ...args: unknown[]): void {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
+  for (const w of openWindows()) w.win.webContents.send(channel, ...args)
+}
+
+/**
+ * The pages drawing each session's terminal, in the order they came, and whether each waits for
+ * what it printed lately (a page that has just drawn it anew; see pty:spawn). What it prints goes
+ * to them. The first one looks after it (see owners).
+ */
+const viewers = new Map<string, Map<number, boolean>>()
+
+/** Each running terminal's size, as last set (see pty:resize). */
+const terminalSizes = new Map<string, string>()
+
+/** A page draws a session's terminal: from now on (live), or anew from what it printed lately. */
+function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
+  let pages = viewers.get(sessionId)
+  if (!pages) viewers.set(sessionId, (pages = new Map()))
+  const had = pages.has(pageId)
+  pages.set(pageId, waiting)
+  if (!had) tellOwners()
+}
+
+/** A page went (reloaded, crashed, closed): it draws no terminal any more. */
+function dropViewer(pageId: number): void {
+  let changed = false
+  for (const pages of viewers.values()) changed = pages.delete(pageId) || changed
+  if (changed) tellOwners()
+}
+
+/** What a session's terminal printed: live, to the pages drawing it; again (lately), to those waiting for it. */
+function terminalOutput(sessionId: string, data: string, again: boolean): void {
+  const pages = viewers.get(sessionId)
+  if (!pages) return
+  for (const [pageId, waiting] of pages) {
+    if (waiting !== again) continue
+    const w = appWindows.get(pageId)
+    if (!w || w.win.isDestroyed()) continue
+    w.win.webContents.send('pty:data', sessionId, data)
+    if (again) pages.set(pageId, false)
+  }
+}
+
+/**
+ * Each page is told the sessions whose terminal it looks after: those it was the first to draw
+ * (of the pages open). Only that page does what is done to a terminal unasked (typing a name
+ * into the agent, starting it again once its folder is back), so two windows drawing it do not
+ * both do it.
+ */
+function tellOwners(): void {
+  const owned = new Map<number, string[]>()
+  for (const [sessionId, pages] of viewers) {
+    const first = [...pages.keys()].find((id) => !!appWindows.get(id) && !appWindows.get(id)!.win.isDestroyed())
+    if (first !== undefined) owned.set(first, [...(owned.get(first) ?? []), sessionId])
+  }
+  for (const w of openWindows()) {
+    const owns = (owned.get(w.pageId) ?? []).sort()
+    if (owns.join('\n') === w.owns.join('\n')) continue
+    w.owns = owns
+    w.win.webContents.send('pty:owns', owns)
+  }
+}
+
+/** Whether the person can see the window: shown, not minimized, and in front (a test run's hidden window counts). */
+function inFront(w: BrowserWindow): boolean {
+  return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
+}
+
+/** The sessions shown as chats in any window (Codex's prompts wait for a chat; see setChatsShown). */
+function chatsShownChanged(): void {
+  setChatsShown([...new Set([...openWindows().flatMap((w) => w.chats), ...[...phoneChats.values()].flat()])])
+}
+
+/** The sessions each phone shows as a chat now (see mobile.ts). */
+const phoneChats = new Map<string, string[]>()
+
+/**
+ * What a phone asked to be done in a session's terminal (see MobileAct), waiting for the page
+ * of the window that does it to take it (phone:acts), each with what to call once it is done.
+ */
+const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct }[]>()
+const phoneDone = new Map<number, (ok: boolean) => void>()
+let phoneActs = 0
+/** How long a phone's act may take before it counts as not done. */
+const PHONE_ACT_MS = 20_000
+
+/**
+ * The window whose page does a phone's act in a session's terminal: the one looking after it, else
+ * the first open. With none (folded), one is made again, unseen.
+ */
+function windowForPhone(sessionId: string): AppWindow | null {
+  const open = openWindows()
+  const owner = open.find((w) => w.owns.includes(sessionId))
+  if (owner ?? open[0]) return owner ?? open[0]!
+  if (!app.isReady()) return null
+  stopFolding()
+  const away = keptWindowsAway()
+  const made = away.length ? away.map((k) => createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k }, true)) : [createWindow(undefined, undefined, true)]
+  return windowOf(made[0]!.webContents) ?? null
+}
+
+/** Does what a phone asked in a session's terminal, through a window's page; whether it was done. */
+function phoneAct(sessionId: string, act: MobileAct): Promise<boolean> {
+  const w = windowForPhone(sessionId)
+  if (!w) return Promise.resolve(false)
+  // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
+  // folds a while after.
+  const unseen = !w.win.isVisible()
+  if (unseen) stopFolding()
+  return new Promise((resolve) => {
+    const n = ++phoneActs
+    const done = (ok: boolean) => {
+      clearTimeout(timer)
+      phoneDone.delete(n)
+      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && ![...phoneDone.keys()].length) foldLater()
+      resolve(ok)
+    }
+    const timer = setTimeout(() => done(false), PHONE_ACT_MS)
+    phoneDone.set(n, done)
+    phoneQueue.set(w.pageId, [...(phoneQueue.get(w.pageId) ?? []), { n, sessionId, act }])
+    if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
+  })
 }
 
 /**
@@ -522,33 +714,39 @@ function registerIpc(): void {
   // The app's state is the main process's: read from its file once, kept here, and given to each
   // page as it loads (a page loaded again, or after its window was folded, gets it as it is now,
   // though it may not be written yet).
-  ipcMain.handle('state:load', () => appState())
-  // A page changed it: kept, written a moment later, and given to any other page.
-  ipcMain.handle('state:save', (e, state: unknown) => {
-    keepState(state)
-    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents !== e.sender) w.webContents.send('state:changed', stateNow)
+  ipcMain.handle('state:load', (e) => {
+    const w = windowOf(e.sender)
+    if (w) w.applied = 0
+    return stateFor(w)
+  })
+  // A page changed it: its patch is applied, written a moment later, and passed on to the other pages.
+  ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
+    const w = windowOf(e.sender)
+    if (w && typeof n === 'number' && isStatePatch(patch)) takePatch(w, n, patch)
   })
 
-  ipcMain.handle('dialog:pickFolder', async () => {
-    if (!mainWindow) return null
-    const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
+  ipcMain.handle('dialog:pickFolder', async (e) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (!w) return null
+    const result = await dialog.showOpenDialog(w, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  // The chat view follows the vendor's own conversation file, read only.
-  ipcMain.handle('chat:watch', (_e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) =>
-    typeof sessionId === 'string' && (vendor === 'claude' || vendor === 'codex') && typeof vendorSessionId === 'string'
-      ? watchChat(
-          sessionId,
-          vendor,
-          vendorSessionId,
-          (entries, reset, at) => send('chat:entries', sessionId, entries, reset, at),
-          typeof from === 'number' ? from : 0,
-          () => sessionFolders.get(sessionId),
-        )
-      : false,
-  )
-  ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))
+  // The chat view follows the vendor's own conversation file, read only. Each window's page follows
+  // on its own, from where it got to: two windows showing one chat each get all of it.
+  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) => {
+    if (typeof sessionId !== 'string' || (vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
+    const page = e.sender
+    return watchChat(
+      chatKey(page.id, sessionId),
+      vendor,
+      vendorSessionId,
+      (entries, reset, at) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at),
+      typeof from === 'number' ? from : 0,
+      () => sessionFolders.get(sessionId),
+    )
+  })
+  ipcMain.on('chat:unwatch', (e, sessionId: string) => unwatchChat(chatKey(e.sender.id, sessionId)))
   // A whole conversation, once, for handing it to another vendor.
   ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
   ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
@@ -566,7 +764,40 @@ function registerIpc(): void {
   })
 
   // The app's own menu (the ☰ in the top bar) and its shortcuts.
-  ipcMain.on('menu:action', (_e, action: unknown) => runMenuAction(action))
+  ipcMain.on('menu:action', (e, action: unknown) => runMenuAction(action, BrowserWindow.fromWebContents(e.sender)))
+  // A workbench in a window of its own; one shown in a window already brings that window to the front.
+  ipcMain.on('window:open', (_e, workbenchId: unknown) => {
+    if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId)
+  })
+  ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
+  // A phone's acts this page is to do (see phoneAct), taken once; and each done.
+  ipcMain.handle('phone:acts', (e) => {
+    const acts = phoneQueue.get(e.sender.id) ?? []
+    phoneQueue.delete(e.sender.id)
+    return acts
+  })
+  ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown) => {
+    if (typeof n === 'number') phoneDone.get(n)?.(ok === true)
+  })
+  // The phone's page (see mobile.ts): opened only when asked, on this computer only.
+  ipcMain.handle('mobile:open', (_e, open: unknown) => (open === true ? startMobile(mobilePort()) : (stopMobile(), mobileStatus())))
+  ipcMain.handle('mobile:status', () => mobileStatus())
+  ipcMain.handle('mobile:tailscale', () => tailscaleState())
+  ipcMain.handle('mobile:serve', (_e, on: unknown) => tailscaleServe(on === true))
+  ipcMain.handle('mobile:pair', () => newPairing())
+  ipcMain.handle('mobile:devices', () => mobileDevices())
+  ipcMain.handle('mobile:remove-device', (_e, id: unknown) => {
+    if (typeof id === 'string') removeMobileDevice(id)
+  })
+  // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
+  ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  // A session to show where another window shows its workbench: that window comes to the front, and shows it.
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown) => {
+    const w = openWindows().find((o) => o.workbenchId === workbenchId)
+    if (!w || typeof sessionId !== 'string') return
+    showWindow(w.win)
+    w.win.webContents.send('notify:clicked', sessionId)
+  })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
     uiLanguage = language === 'ja' ? 'ja' : 'en'
@@ -585,10 +816,11 @@ function registerIpc(): void {
   })()
   ipcMain.handle('working:atStart', () => workingAtStart)
   // What the page shows (the sessions in its panes): those the person can see are read.
-  ipcMain.on('attention:shown', (_e, ids: unknown) => {
-    if (!Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
-    shownSessions = new Set(ids.slice(0, 256))
-    if (windowInFront()) seen([...shownSessions])
+  ipcMain.on('attention:shown', (e, ids: unknown) => {
+    const w = windowOf(e.sender)
+    if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
+    w.shown = new Set(ids.slice(0, 256))
+    if (inFront(w.win)) seen([...w.shown])
   })
   // What a folded page kept of its view, for the page that loads next (once).
   ipcMain.handle('app:folded-view', () => {
@@ -622,7 +854,8 @@ function registerIpc(): void {
     if (process.platform === 'darwin') app.dock?.setBadge(n ? String(n) : '')
     else if (process.platform === 'win32') {
       const image = n && typeof overlay === 'string' && overlay.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(overlay) : null
-      mainWindow?.setOverlayIcon(image, n && typeof description === 'string' ? description.slice(0, 100) : '')
+      badgeOverlay = { image, description: n && typeof description === 'string' ? description.slice(0, 100) : '' }
+      for (const w of openWindows()) w.win.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
     } else app.setBadgeCount(n)
   })
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
@@ -736,9 +969,10 @@ function registerIpc(): void {
     }
     return shell.openPath(full)
   })
-  ipcMain.handle('dialog:pickFiles', async () => {
-    if (!mainWindow) return []
-    const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile', 'multiSelections'] })
+  ipcMain.handle('dialog:pickFiles', async (e) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (!w) return []
+    const result = await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'] })
     return result.canceled ? [] : result.filePaths
   })
   // The chat box's pickers: an agent's commands and skills on disk, and a folder's files.
@@ -763,29 +997,37 @@ function registerIpc(): void {
 
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
-  ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown) => {
+  ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
-    return checkAgent(vendor, cleanCommand(command) ?? '', force, folder)
+    return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
   })
 
-  ipcMain.handle('pty:spawn', (_e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
-    if (ptys.has(req.sessionId)) {
-      // A page loaded again (or a window opened again after it was folded) draws the terminal
-      // anew: what it printed lately comes again, and its status, as the page no longer has them.
-      ptys.get(req.sessionId)?.replay()
+  ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
+    const running = ptys.get(req.sessionId)
+    if (running) {
+      // A page that draws it anew (loaded again, a window opened again after it was folded, or
+      // another window): what it printed lately comes again to that page alone, and its status.
+      addViewer(req.sessionId, e.sender.id, running.replay())
       const status = statuses.get(req.sessionId)
       if (status) send('agent:status', req.sessionId, status.status, status.source)
       return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
     }
-    // Asked again while it starts: the same start.
+    // Asked again while it starts (by this page, or another): the same start.
     const pending = starting.get(req.sessionId)
-    if (pending) return pending
+    if (pending) {
+      addViewer(req.sessionId, e.sender.id, false)
+      return pending
+    }
+    // Taken up from the session host, it is drawn from what it printed lately.
+    addViewer(req.sessionId, e.sender.id, !!req.adopt)
     const started = (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
     starting.set(req.sessionId, started)
     return started
   })
-  ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? adoptable(sessionId) : false))
+  // Running already (in the session host since the app last ran, or started by another window):
+  // taken up as it runs.
+  ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
   // For a session's status: a shared hook the page matched to the session (Grok Build's names
   // none), and a permission prompt answered from the page.
   ipcMain.on('agent:status-hook', (_e, sessionId: unknown, event: unknown) => {
@@ -956,30 +1198,35 @@ function registerIpc(): void {
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId))
       ptys.set(req.sessionId, p)
+      // Started at the page's size; one taken up from the session host is at the size it had.
+      if (req.adopt) terminalSizes.delete(req.sessionId)
+      else terminalSizes.set(req.sessionId, `${Math.max(req.cols, 2)}x${Math.max(req.rows, 2)}`)
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
-      p.onData((data) => {
+      p.onData((data, again) => {
+        // A stream-mode session's lines go to its reader (not what it printed lately, read already).
         if (streamed) {
-          streamed(data)
+          if (!again) streamed(data)
           return
         }
         // The agent's shell says it has ended: kept here until the agent is started again.
-        if (req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
+        if (!again && req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
           const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
           if (read.seen) {
             endedAgents.add(req.sessionId)
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
-        send('pty:data', req.sessionId, data)
+        terminalOutput(req.sessionId, data, again)
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         statuses.set(req.sessionId, status)
         send('agent:status', req.sessionId, status.status, status.source)
+        mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
       })
@@ -991,6 +1238,7 @@ function registerIpc(): void {
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
+        terminalSizes.delete(req.sessionId)
         statusSources.delete(req.sessionId)
         statuses.delete(req.sessionId)
         agentsWorkingChanged()
@@ -1013,8 +1261,11 @@ function registerIpc(): void {
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
-  ipcMain.on('approval:chats', (_e, ids: unknown) => {
-    if (Array.isArray(ids) && ids.every((s) => typeof s === 'string')) setChatsShown(ids)
+  ipcMain.on('approval:chats', (e, ids: unknown) => {
+    const w = windowOf(e.sender)
+    if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
+    w.chats = ids
+    chatsShownChanged()
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
@@ -1036,7 +1287,17 @@ function registerIpc(): void {
     const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
+  // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
+  // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
+    const size = `${Math.max(cols, 2)}x${Math.max(rows, 2)}`
+    if (terminalSizes.get(sessionId) === size || !ptys.has(sessionId)) return
+    terminalSizes.set(sessionId, size)
+    // A test run keeps each size set (globalThis.oyakataTestTerminalSizes).
+    if (hiddenWindow) {
+      const test = globalThis as { oyakataTestTerminalSizes?: Record<string, string[]> }
+      test.oyakataTestTerminalSizes = { ...test.oyakataTestTerminalSizes, [sessionId]: [...(test.oyakataTestTerminalSizes?.[sessionId] ?? []), size] }
+    }
     try {
       ptys.get(sessionId)?.resize(Math.max(cols, 2), Math.max(rows, 2))
     } catch {
@@ -1101,10 +1362,9 @@ function titleBarColors(): { color: string; symbolColor: string; height: number 
 /** The app's language (see the renderer's i18n.ts); only the About box uses it here. */
 let uiLanguage: 'en' | 'ja' = 'en'
 
-/** What the ☰ menu and its shortcuts ask of the window. Unknown actions are ignored. */
-function runMenuAction(action: unknown): void {
-  const w = mainWindow
-  if (!w) return
+/** What the ☰ menu and its shortcuts ask of the window they are in. Unknown actions are ignored. */
+function runMenuAction(action: unknown, w: BrowserWindow | null): void {
+  if (!w || w.isDestroyed()) return
   const wc = w.webContents
   switch (action) {
     case 'undo': return wc.undo()
@@ -1207,17 +1467,26 @@ function loadPage(win: BrowserWindow): void {
   }
 }
 
-function createWindow(): void {
+/** The number on the taskbar button (Windows), for each window as it opens (see badge:set). */
+let badgeOverlay: { image: Electron.NativeImage | null; description: string } | null = null
+
+/**
+ * Makes a window of the app, showing a workbench. One opened again (at the start, or after it was
+ * folded) is where it was; a new one opens a little below and to the right of the window in front.
+ */
+function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }, unseen = false): BrowserWindow {
   if (process.platform === 'win32') Menu.setApplicationMenu(null)
-  // The last size and place. Test runs keep their own.
-  const place = hiddenWindow ? null : savedWindowPlace()
+  const first = !leadWindow()
+  // Test runs keep their windows off screen.
+  const place = hiddenWindow ? null : (again?.place ?? null)
+  const beside = first || again ? null : (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
   // The saved theme, before the window is made: its background and the page's first paint
   // then follow it rather than the system's, so an app set to dark does not flash white.
   nativeTheme.themeSource = themeSetting(savedSettings())
-  mainWindow = new BrowserWindow({
-    width: place?.width ?? WINDOW_DEFAULT_SIZE.width,
-    height: place?.height ?? WINDOW_DEFAULT_SIZE.height,
-    ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : {}),
+  const w = new BrowserWindow({
+    width: place?.width ?? beside?.width ?? WINDOW_DEFAULT_SIZE.width,
+    height: place?.height ?? beside?.height ?? WINDOW_DEFAULT_SIZE.height,
+    ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : beside ? { x: beside.x + 32, y: beside.y + 32 } : {}),
     minWidth: WINDOW_MIN_SIZE.width,
     minHeight: WINDOW_MIN_SIZE.height,
     title: isDevBuild ? `${productName} (development build)` : productName,
@@ -1228,7 +1497,7 @@ function createWindow(): void {
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.
-    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
+    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -1237,85 +1506,101 @@ function createWindow(): void {
       backgroundThrottling: !hiddenWindow,
     },
   })
+  const page = w.webContents
+  const me: AppWindow = { win: w, pageId: page.id, workbenchId: workbenchId ?? null, shown: new Set(), chats: [], applied: 0, owns: [] }
+  appWindows.set(page.id, me)
+  if (workbenchId) tellWorkbenchesShown()
 
-  if (hiddenWindow) mainWindow.once('ready-to-show', () => mainWindow?.showInactive())
-  if (place?.maximized) mainWindow.maximize()
+  if (hiddenWindow) w.once('ready-to-show', () => w.showInactive())
+  if (place?.maximized) w.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
-  keepWindowPlace(mainWindow)
+  keepWindowPlace(w, () => me.workbenchId, again?.entry)
+  if (badgeOverlay) w.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
   // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
-    const recolor = () => mainWindow?.setTitleBarOverlay(titleBarColors())
+    const recolor = () => !w.isDestroyed() && w.setTitleBarOverlay(titleBarColors())
     nativeTheme.on('updated', recolor)
-    mainWindow.on('closed', () => nativeTheme.off('updated', recolor))
+    w.on('closed', () => nativeTheme.off('updated', recolor))
   }
 
   // Keep the window title, so a development build is told apart in the taskbar.
-  mainWindow.on('page-title-updated', (e) => e.preventDefault())
+  w.on('page-title-updated', (e) => e.preventDefault())
 
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
-  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
-  // A crashed page shows nothing: no chat, and no session the person could be reading.
-  mainWindow.webContents.on('render-process-gone', () => {
-    setChatsShown([])
-    shownSessions = new Set()
-  })
-  // A reload shows no chat, nor any session, until the page says so again.
-  mainWindow.webContents.on('did-start-loading', () => {
-    setChatsShown([])
-    shownSessions = new Set()
-  })
+  page.on('will-navigate', (e) => e.preventDefault())
+  // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
+  // until it says so again.
+  const pageGone = () => {
+    me.shown = new Set()
+    me.chats = []
+    me.owns = []
+    chatsShownChanged()
+    dropViewer(me.pageId)
+    unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
+  }
+  page.on('render-process-gone', pageGone)
+  page.on('did-start-loading', pageGone)
 
   // Open links from terminals in the user's browser, never inside the app.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  page.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
-  loadPage(mainWindow)
+  loadPage(w)
   const shotPath = process.env.OYAKATA_SCREENSHOT
-  if (shotPath) {
-    mainWindow.webContents.once('did-finish-load', () => {
+  if (shotPath && first) {
+    page.once('did-finish-load', () => {
       setTimeout(async () => {
         const label = process.env.OYAKATA_SCREENSHOT_CLICK
         if (label) {
-          await mainWindow?.webContents.executeJavaScript(
+          await page.executeJavaScript(
             `[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))?.click()`,
           )
           await new Promise((r) => setTimeout(r, 1500))
         }
-        const image = await mainWindow?.webContents.capturePage()
+        const image = w.isDestroyed() ? null : await page.capturePage()
         if (image) writeFileSync(shotPath, image.toPNG())
         quitNow()
       }, 5000)
     })
   }
 
-  // Closing the window leaves the app running by its icon (see closesToTray); where it has none,
-  // closing quits, and the page is asked first whether agents are working.
-  mainWindow.on('close', (e) => {
-    if (quitAgreed) return
+  // Closing a window when others are open closes it: its workbench's sessions run on. The last
+  // one leaves the app running by its icon (see closesToTray); where it has none, closing quits,
+  // and the page is asked first whether agents are working.
+  w.on('close', (e) => {
+    if (quitAgreed || openWindows().some((o) => o !== me)) return
     e.preventDefault()
-    if (closesToTray && mainWindow) closeToTray(mainWindow)
+    if (closesToTray) closeToTray(w)
     else askToQuit()
   })
   // Windows is shutting down or signing out: it is not held up with a question.
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)
-  mainWindow.on('session-end', () => {
+  w.on('session-end', () => {
     quitAgreed = true
   })
-  mainWindow.webContents.on('render-process-gone', forgetQuitQuestion)
-  mainWindow.webContents.on('did-start-loading', forgetQuitQuestion)
+  page.on('render-process-gone', forgetQuitQuestion)
+  page.on('did-start-loading', forgetQuitQuestion)
 
   // In front again, what it shows is read.
-  for (const event of ['focus', 'show', 'restore'] as const) mainWindow.on(event as 'focus', () => windowInFront() && seen([...shownSessions]))
+  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => inFront(w) && seen([...me.shown]))
 
-  mainWindow.on('closed', () => {
-    mainWindow = null
-    // No window shows a chat any more: Codex's prompts go back to its terminal. Nor any session.
-    setChatsShown([])
-    shownSessions = new Set()
+  w.on('closed', () => {
+    appWindows.delete(me.pageId)
+    // Opened again next time: the last one (folded, or closed where the app has no icon), and
+    // every one when the app quits. One closed while others stay is not.
+    windowGone(w, quitAgreed || !openWindows().length)
+    tellWorkbenchesShown()
+    // What it showed is shown no more: Codex's prompts for its chats go back to their terminals.
+    chatsShownChanged()
+    dropViewer(me.pageId)
+    unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
+    // What a phone asked it to do and it did not take counts as not done (see phoneAct).
+    phoneQueue.delete(me.pageId)
   })
+  return w
 }
 
 /**
@@ -1339,14 +1624,6 @@ function ptyFolder(): string {
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
 protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
-/** The sessions the page shows in its panes (see attention:shown). */
-let shownSessions = new Set<string>()
-
-/** Whether the person can see the window: shown, not minimized, and in front (a test run's hidden window counts). */
-function windowInFront(): boolean {
-  const w = mainWindow
-  return !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
-}
 
 /** The sessions' folders, the only ones whose changes are read (see changes.ts). */
 function noteSessionFolders(state: unknown): void {
@@ -1380,6 +1657,107 @@ function appState(): unknown {
   return stateNow
 }
 
+/**
+ * The state as a window's page gets it: showing the window's workbench. A window that shows none
+ * yet (the first, as the app starts) takes the one the state was left on.
+ */
+function stateFor(w: AppWindow | undefined): unknown {
+  const state = appState() as { activeWorkbenchId?: unknown; workbenches?: unknown } | null
+  if (!w || !state || typeof state !== 'object') return state
+  const has = (id: string | null) => !!id && Array.isArray(state.workbenches) && state.workbenches.some((b) => b && b.id === id)
+  // Opened for a workbench that is gone, or that another window shows (two windows opened again
+  // at the start): the one the state was left on, or another no window shows. None: it closes.
+  const others = shownElsewhere(w)
+  if (!has(w.workbenchId) || others.includes(w.workbenchId!)) {
+    const ids = Array.isArray(state.workbenches) ? state.workbenches.flatMap((b) => (b && typeof b.id === 'string' ? [b.id as string] : [])) : []
+    const free = [typeof state.activeWorkbenchId === 'string' ? state.activeWorkbenchId : '', ...ids].find((id) => has(id) && !others.includes(id))
+    w.workbenchId = free ?? null
+    tellWorkbenchesShown()
+    if (!free && openWindows().length > 1) setImmediate(() => !w.win.isDestroyed() && w.win.close())
+  }
+  return { ...state, activeWorkbenchId: w.workbenchId }
+}
+
+/** The workbenches shown in windows other than this one. */
+function shownElsewhere(w: AppWindow | undefined): string[] {
+  return openWindows().flatMap((o) => (o !== w && o.workbenchId ? [o.workbenchId] : []))
+}
+
+/** Each page is told the workbenches other windows show (the sidebar marks them), when that changes. */
+let workbenchesTold = new Map<number, string>()
+let workbenchesShown = ''
+function tellWorkbenchesShown(): void {
+  // Which window shows which workbench is kept for the next launch too.
+  const now = openWindows()
+    .map((w) => w.workbenchId ?? '')
+    .join('\n')
+  if (now !== workbenchesShown) windowPlacesChanged()
+  workbenchesShown = now
+  const told = new Map<number, string>()
+  for (const w of openWindows()) {
+    const ids = shownElsewhere(w).sort()
+    told.set(w.pageId, ids.join('\n'))
+    if (workbenchesTold.get(w.pageId) !== ids.join('\n')) w.win.webContents.send('window:elsewhere', ids)
+  }
+  workbenchesTold = told
+}
+
+/** Changes the workbench a window shows, from here: its page is told as of another window's change. */
+function showWorkbenchIn(w: AppWindow, workbenchId: string): void {
+  w.workbenchId = workbenchId
+  w.win.webContents.send('state:patched', { set: { activeWorkbenchId: workbenchId } }, w.applied)
+}
+
+/**
+ * After a change, each window shows a workbench that is there and that no other window shows: one
+ * whose workbench was taken away shows one no window shows, or closes when there is none (its
+ * sessions run on).
+ */
+function settleWindows(): void {
+  const state = appState() as { workbenches?: unknown } | null
+  const ids = Array.isArray(state?.workbenches) ? state.workbenches.flatMap((b) => (b && typeof b.id === 'string' ? [b.id as string] : [])) : []
+  if (!ids.length) return
+  const taken = new Set<string>()
+  for (const w of openWindows()) {
+    if (w.workbenchId && ids.includes(w.workbenchId) && !taken.has(w.workbenchId)) {
+      taken.add(w.workbenchId)
+      continue
+    }
+    const free = ids.find((id) => !taken.has(id) && !openWindows().some((o) => o !== w && o.workbenchId === id))
+    if (free) {
+      taken.add(free)
+      showWorkbenchIn(w, free)
+    } else if (openWindows().length > 1) w.win.close()
+  }
+  tellWorkbenchesShown()
+}
+
+/**
+ * A window's change to the state: applied, written a moment later, and passed on to the other
+ * windows, each told how many of its own patches came before it. The workbench a window shows is
+ * its own: kept as the state's (the one the app opens with next), but not passed on.
+ */
+function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
+  const now = appState()
+  const { activeWorkbenchId: own, ...set } = patch.set ?? {}
+  // Switching to a workbench another window shows: that window comes to the front, and this one
+  // stays as it was (whatever the change did to the workbench itself stands).
+  const showing = typeof own === 'string' ? openWindows().find((w) => w !== from && w.workbenchId === own) : undefined
+  const applied: StatePatch = showing ? { ...patch, set } : patch
+  keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, applied))
+  from.applied = n
+  if (typeof own === 'string' && !showing) from.workbenchId = own
+  from.win.webContents.send('state:applied', n)
+  if (showing && from.workbenchId) showWorkbenchIn(from, from.workbenchId)
+  if (showing) showWindow(showing.win)
+  const passed: StatePatch = { ...patch }
+  if (Object.keys(set).length) passed.set = set
+  else delete passed.set
+  // Only what the other windows have to take (a switch of workbench is this window's own).
+  if (Object.keys(passed).length) for (const w of openWindows()) if (w !== from) w.win.webContents.send('state:patched', passed, w.applied)
+  settleWindows()
+}
+
 /** A change to the state: kept with the marks, written a moment later. */
 function keepState(state: unknown): void {
   noteSessionFolders(state)
@@ -1387,12 +1765,21 @@ function keepState(state: unknown): void {
   noteWorkingState(state)
   stateNow = withAttention(state)
   writeStateSoon()
+  mobileChanged()
 }
 
 function writeStateSoon(): void {
   if (stateTimer) return
-  stateTimer = setTimeout(() => void writeStateInTime(), STATE_WRITE_MS)
+  stateTimer = setTimeout(() => {
+    const writing = writeStateInTime().finally(() => {
+      if (stateWriting === writing) stateWriting = null
+    })
+    stateWriting = writing
+  }, STATE_WRITE_MS)
 }
+
+/** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
+let stateWriting: Promise<void> | null = null
 
 /** Each write's number: a write that a later one has overtaken does not put its file in place. */
 let stateWrites = 0
@@ -1459,11 +1846,13 @@ function showNotification(note: AttentionNote): void {
   if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value!)
   notification.on('click', () => {
     shownNotifications.delete(notification)
-    // A folded window is made again, and its page shows the session once it has loaded.
-    const folded = !mainWindow || mainWindow.isDestroyed()
-    showWindow()
+    // A folded window is made again, and its page shows the session once it has loaded. Of
+    // several windows, the one showing the session comes to the front, or the leading one.
+    const folded = !leadWindow()
+    const showing = openWindows().find((w) => w.shown.has(sessionId))?.win
+    showWindow(showing)
     if (folded) clickedWhileFolded = sessionId
-    else send('notify:clicked', sessionId)
+    else (showing ?? leadWindow())?.webContents.send('notify:clicked', sessionId)
   })
   notification.show()
 }
@@ -1533,8 +1922,10 @@ function stopFolding(): void {
 /** The closed window's page is let go, once it has said what it keeps of its view. */
 async function fold(): Promise<void> {
   foldTimer = null
-  const w = mainWindow
-  if (!w || w.isDestroyed() || w.isVisible() || quitAsked) return
+  // Only the last window is closed to the icon (others close); it is folded when it is the only one.
+  const open = openWindows()
+  const w = open.length === 1 ? open[0]!.win : null
+  if (!w || w.isVisible() || quitAsked) return
   const view = await new Promise<unknown>((resolve) => {
     const done = (v: unknown) => {
       clearTimeout(timer)
@@ -1547,8 +1938,8 @@ async function fold(): Promise<void> {
     if (w.webContents.isCrashed()) done(null)
     else w.webContents.send('app:fold')
   })
-  // Opened again meanwhile, or quitting: not folded.
-  if (mainWindow !== w || w.isDestroyed() || w.isVisible() || quitAsked) return
+  // Opened again meanwhile (or another window), or quitting: not folded.
+  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {
@@ -1557,20 +1948,33 @@ async function fold(): Promise<void> {
   w.destroy()
 }
 
-/** Brings the window back: from the notification area, a notification, or the app started again. */
-function showWindow(): void {
+/**
+ * Brings a window back (the leading one unless named): from the notification area, a
+ * notification, or the app started again.
+ */
+function showWindow(which?: BrowserWindow): void {
   stopFolding()
-  // Folded: made again, and its page loads as it was.
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  // Folded: made again where it was, and its page loads as it was.
+  if (!leadWindow()) {
     if (!app.isReady()) return
-    createWindow()
+    const away = keptWindowsAway()
+    for (const k of away) createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k })
+    if (!away.length) createWindow()
   }
-  if (!mainWindow) return
-  if (mainWindow.isMinimized()) mainWindow.restore()
+  const w = which && !which.isDestroyed() ? which : leadWindow()
+  if (!w) return
+  if (w.isMinimized()) w.restore()
   // A test run never takes the focus (see hiddenWindow).
-  if (hiddenWindow) return mainWindow.showInactive()
-  mainWindow.show()
-  mainWindow.focus()
+  if (hiddenWindow) return w.showInactive()
+  w.show()
+  w.focus()
+}
+
+/** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens. */
+function openWorkbenchWindow(workbenchId: string): void {
+  const showing = openWindows().find((w) => w.workbenchId === workbenchId)
+  if (showing) return showWindow(showing.win)
+  createWindow(workbenchId)
 }
 
 /** The words of the icon and its first note, in the app's language. */
@@ -1653,8 +2057,9 @@ app.whenReady().then(async () => {
         caller,
         (id) => ptys.has(id),
         (id, sessionId, request) => {
-          if (!mainWindow || mainWindow.isDestroyed()) return false
-          send('cli:request', id, sessionId, request)
+          const lead = leadWindow()
+          if (!lead) return false
+          lead.webContents.send('cli:request', id, sessionId, request)
           return true
         },
         (id) => endedAgents.has(id),
@@ -1668,8 +2073,14 @@ app.whenReady().then(async () => {
     console.error('Could not install the oyakata command:', err)
   }
   onApprovals({
-    request: (request) => send('approval:request', request),
-    cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
+    request: (request) => {
+      send('approval:request', request)
+      mobileApproval({ kind: 'approval', request })
+    },
+    cleared: (id, sessionId) => {
+      send('approval:cleared', id, sessionId)
+      mobileApproval({ kind: 'approval-cleared', id, sessionId })
+    },
   })
   initSessionHost({
     dataDir: app.getPath('userData'),
@@ -1697,14 +2108,46 @@ app.whenReady().then(async () => {
       console.error('Could not start the status hook server:', err)
     }
   })
-  startAttention({ looking: (id) => windowInFront() && shownSessions.has(id), notify: showNotification, changed: attentionChanged, language: () => uiLanguage })
+  startAttention({ looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)), notify: showNotification, changed: attentionChanged, language: () => uiLanguage })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
+  initMobile({
+    userData: app.getPath('userData'),
+    pageDir: join(__dirname, '../renderer'),
+    onDevices: () => send('mobile:devices-changed'),
+    snapshot: phoneSnapshot,
+    hooks: {
+      watchChat: (key, sessionId, from, sendEntries) => {
+        const s = parseState(appState())?.sessions.find((x) => x.id === sessionId)
+        if (!s || (s.vendor !== 'claude' && s.vendor !== 'codex') || !s.vendorSessionId) return false
+        return watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId))
+      },
+      unwatchChat: (key) => unwatchChat(key),
+      act: phoneAct,
+      pendingApprovals: () => pendingApprovals(),
+      answerApproval: (id, answer) => {
+        const asked = pendingApprovals().find((r) => r.id === id)
+        const ok = answerApproval(id, answer)
+        // Answered from the phone: the session's status takes it, as from the app's chat.
+        if (ok && asked) ptys.get(asked.sessionId)?.approvalAnswered()
+        return ok
+      },
+      chatsShown: (deviceId, ids) => {
+        if (ids.length) phoneChats.set(deviceId, ids)
+        else phoneChats.delete(deviceId)
+        chatsShownChanged()
+      },
+    },
+    // A test run never asks the real Tailscale, nor changes it: it has the one it is given (or none).
+    ...(hiddenWindow ? { testTailscale: testTailscaleState() } : {}),
+  })
+  if (savedSettings().mobile) void startMobile(mobilePort())
   registerIpc()
-  createWindow()
+  // The windows open when the app last went, each where it was, showing its workbench.
+  for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
-    void startTray({ title: mainWindow?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
+    void startTray({ title: leadWindow()?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
@@ -1728,15 +2171,17 @@ function quitNow(): void {
 }
 
 function askToQuit(): void {
-  // No page to ask (the window folded, or its page gone): asked here, from the statuses.
-  const page = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
-  if (!page || page.isCrashed()) return askHere()
+  // No page to ask (the window folded, or its page gone), or several windows (each page knows
+  // the sessions it draws, the main process all of them): asked here, from the statuses.
+  const open = openWindows()
+  const w = open.length === 1 ? open[0]!.win : null
+  if (!w || w.webContents.isCrashed()) return askHere()
   if (quitAsked) return
   quitAsked = true
   quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
   // A minimized window would hide the question.
-  if (mainWindow?.isMinimized()) mainWindow.restore()
-  page.send('app:quit-asked')
+  if (w.isMinimized()) w.restore()
+  w.webContents.send('app:quit-asked')
 }
 
 /**
@@ -1809,6 +2254,16 @@ app.on('before-quit', (e) => {
     askToQuit()
     return
   }
+  // A write of the state still on its way finishes first, so the one made as the app quits is
+  // the last (an earlier one put in place after it would undo what came since). What is not
+  // written yet is written then.
+  if (stateWriting) {
+    e.preventDefault()
+    if (stateTimer) clearTimeout(stateTimer)
+    stateTimer = null
+    void stateWriting.then(() => app.quit())
+    return
+  }
   // Left running for the next start (only in tests for now): its terminals, and their settings
   // files, stay. Quitting goes on once the host has been told.
   if (keepSessionsOnQuit && !hostLeft) {
@@ -1852,6 +2307,7 @@ app.on('before-quit', (e) => {
   stopUpdater()
   stopKeepAwake()
   stopAsks()
+  stopMobile()
   removeQuietly(hooksDir())
 })
 
