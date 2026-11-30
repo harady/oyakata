@@ -6,6 +6,8 @@ import {
   continueInChat,
   continueInTerminal,
   claudeStreamLiveChange,
+  codexTurnOverrides,
+  usesCodexAppServer,
   runsChatOnly,
   usesClaudeStream,
   newId,
@@ -1038,6 +1040,12 @@ export function App() {
       const live = restart && usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, launch) : null
       if (live) {
         void window.oyakata.streamSetOptions(session.id, live).then((ok) => !ok && terminals.restart(next))
+        return
+      }
+      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
+      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
+      if (nextTurn) {
+        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((ok) => !ok && terminals.restart(next))
         return
       }
       // The stored conversation is kept, so the restart resumes it with the new options.
