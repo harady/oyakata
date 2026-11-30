@@ -8,6 +8,7 @@ import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, ty
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
+import type { CodexReviewResult } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -102,12 +103,15 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; trigger: unknown; notes?: ChangesNotes }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
   const changes = useChanges(props.folder)
-  useLookAgain(props.folder, props.trigger)
+  useLookAgain(props.folder, props.busy)
   const empty = !changes.uncommitted.length && !changes.committed.length
   return (
     <div className="changes-view">
+      {props.reviewSessionId && (
+        <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} />
+      )}
       {props.notes && <NotesBar notes={props.notes} />}
       {empty && <p className="changes-none">{t('No changes')}</p>}
       <ChangeGroupList folder={props.folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} notes={props.notes} />
@@ -120,6 +124,76 @@ export function ChangesView(props: { folder: string; trigger: unknown; notes?: C
       />
       {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
       {!changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+    </div>
+  )
+}
+
+const REVIEW_ERROR: Record<Exclude<CodexReviewResult, 'started'>, string> = {
+  busy: 'Wait for the current turn to finish.',
+  'not-ready': 'The Codex chat is not ready yet.',
+  'permissions-pending': 'Use the selected permissions in a chat turn before starting a review.',
+  failed: 'Codex could not start the review.',
+}
+
+function ChangesReview(props: { sessionId: string; folder: string; busy: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [branches, setBranches] = useState<string[] | null | undefined>(undefined)
+  const [scope, setScope] = useState('')
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    setBranches(undefined)
+    void window.oyakata.worktreeStartingPoints(props.folder).then(
+      (points) => { if (current) setBranches(points?.branches ?? null) },
+      () => { if (current) setBranches(null) },
+    )
+    return () => { current = false }
+  }, [open, props.folder])
+
+  const start = async () => {
+    setStarting(true)
+    setError('')
+    try {
+      const result = await window.oyakata.codexReview(props.sessionId, scope || null)
+      if (result === 'started') setOpen(false)
+      else setError(REVIEW_ERROR[result])
+    } catch {
+      setError(REVIEW_ERROR.failed)
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  return (
+    <div className="changes-review">
+      {!open ? (
+        <button className="mini" disabled={props.busy} onClick={() => { setScope(''); setError(''); setOpen(true) }}>
+          {t('Review with Codex')}
+        </button>
+      ) : (
+        <>
+          {branches === undefined && <span>{t('Checking…')}</span>}
+          {branches === null && <span>{t('No Git repository found.')}</span>}
+          {branches && (
+            <label>
+              {t('Review scope')}
+              <select value={scope} onChange={(e) => setScope(e.currentTarget.value)} disabled={starting}>
+                <option value="">{t('Uncommitted changes')}</option>
+                <optgroup label={t('Compare with a branch')}>
+                  {branches.map((branch) => <option key={branch} value={branch}>{branch}</option>)}
+                </optgroup>
+              </select>
+            </label>
+          )}
+          {error && <span role="alert">{t(error)}</span>}
+          <div className="changes-review-actions">
+            {branches && <button className="mini" disabled={starting || props.busy} onClick={() => void start()}>{t('Start review')}</button>}
+            <button className="mini" disabled={starting} onClick={() => setOpen(false)}>{t('Cancel')}</button>
+          </div>
+        </>
+      )}
     </div>
   )
 }

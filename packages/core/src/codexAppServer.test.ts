@@ -20,6 +20,7 @@ import {
 const RESPONSE = '{"id":2,"result":{"thread":{"id":"t-1","cwd":"/work/app"},"model":"gpt-5.5"}}'
 const ERROR_RESPONSE = '{"id":3,"error":{"code":-32600,"message":"Unknown thread"}}'
 const TURN_STARTED = '{"method":"turn/started","params":{"threadId":"t-1","turn":{"id":"u-1","items":[],"status":"inProgress"}},"emittedAtMs":1}'
+const REVIEW_STARTED = '{"method":"item/started","params":{"threadId":"t-1","turnId":"rev-1","item":{"type":"enteredReviewMode","id":"ent-1","review":"uncommitted changes"}}}'
 const DELTA = '{"method":"item/agentMessage/delta","params":{"threadId":"t-1","turnId":"u-1","itemId":"msg_1","delta":"do"}}'
 const APPROVE_COMMAND =
   '{"method":"item/commandExecution/requestApproval","id":0,"params":{"kind":"command","threadId":"t-1","turnId":"u-1","itemId":"exec-1","startedAtMs":1,"command":"pwsh.exe -Command \'echo hi > c.txt\'","cwd":"/work/app","reason":null}}'
@@ -62,6 +63,8 @@ test('skips what it cannot read, and what the app has no use for', () => {
 test('the turn tells the status, as the hooks would', () => {
   const status = (line: string) => codexServerStatusEvent(one(line))
   assert.deepEqual(status(TURN_STARTED), { name: 'UserPromptSubmit' })
+  assert.deepEqual(one(REVIEW_STARTED), { kind: 'turn-start', threadId: 't-1', turnId: 'rev-1' })
+  assert.deepEqual(status(REVIEW_STARTED), { name: 'UserPromptSubmit' })
   assert.deepEqual(status(TURN_DONE), { name: 'Stop' })
   assert.deepEqual(status(TURN_FAILED), { name: 'StopFailure' })
   assert.deepEqual(status(TURN_STOPPED), { name: 'Interrupt' })

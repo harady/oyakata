@@ -23,6 +23,7 @@ import {
   vendorById,
   isValidOptionValue,
   cleanCodexTurnOverrides,
+  cleanStartingPoint,
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
@@ -127,6 +128,7 @@ import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOpt
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import { codexServerReview } from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
@@ -1458,6 +1460,10 @@ function registerIpc(): void {
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
+  ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
+    const base = branch === null ? null : cleanStartingPoint(branch)
+    return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
+  })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {

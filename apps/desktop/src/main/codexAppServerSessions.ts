@@ -31,6 +31,7 @@ import {
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
+import type { CodexReviewResult } from '../shared/api'
 
 interface CodexSession {
   p: Terminal
@@ -41,6 +42,8 @@ interface CodexSession {
   threadId: string | null
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
+  /** The ID of a review request waiting for its reply. */
+  reviewRequest?: number
   /** Lines waiting for the thread to be open. */
   queued: string[]
   /** The reply being written, so a new one starts the page's afresh. */
@@ -162,8 +165,10 @@ export function codexServerStarted(
 
 /** Its process ended. What it asked is let go of. */
 export function codexServerEnded(sessionId: string, p: Terminal): void {
-  if (sessions.get(sessionId)?.p !== p) return
+  const s = sessions.get(sessionId)
+  if (s?.p !== p) return
   sessions.delete(sessionId)
+  if (s.reviewRequest !== undefined) s.answers.get(s.reviewRequest)?.(undefined)
   releaseSession(sessionId)
 }
 
@@ -200,6 +205,34 @@ export function codexServerSetTurnOptions(sessionId: string, overrides: Record<s
   if (!s) return false
   s.nextTurn = { ...s.nextTurn, ...overrides }
   return true
+}
+
+/** Requests an inline review. The server writes the findings to the conversation as a reply. */
+export async function codexServerReview(sessionId: string, branch: string | null): Promise<CodexReviewResult> {
+  const s = sessions.get(sessionId)
+  if (!s?.threadId) return 'not-ready'
+  if (s.turnId || s.reviewRequest !== undefined) return 'busy'
+  // review/start cannot apply policy overrides. A regular turn must apply the user's new policy first.
+  if (s.nextTurn.approvalPolicy !== undefined || s.nextTurn.sandboxPolicy !== undefined) return 'permissions-pending'
+  const target = branch === null ? { type: 'uncommittedChanges' } : { type: 'baseBranch', branch }
+  const id = s.nextId++
+  const line = codexRequestLine(id, 'review/start', { threadId: s.threadId, target, delivery: 'inline' })
+  return new Promise((resolve) => {
+    const finish = (result: CodexReviewResult) => {
+      clearTimeout(timeout)
+      s.answers.delete(id)
+      s.reviewRequest = undefined
+      resolve(result)
+    }
+    const timeout = setTimeout(() => finish('failed'), 15_000)
+    s.reviewRequest = id
+    s.answers.set(id, (result) => {
+      const turnId = (result as { turn?: { id?: unknown } } | undefined)?.turn?.id
+      if (typeof turnId !== 'string' || !turnId) return finish('failed')
+      finish('started')
+    })
+    s.p.write(line + '\n')
+  })
 }
 
 /** Stops the turn under way. */

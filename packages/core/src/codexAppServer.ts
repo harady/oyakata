@@ -89,6 +89,12 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const threadId = str(p.threadId)
       return turnId && threadId ? [{ kind: 'turn-start', threadId, turnId }] : []
     }
+    case 'item/started': {
+      // An inline review may start with this marker instead of a turn/started notification.
+      const threadId = str(p.threadId)
+      const turnId = str(p.turnId)
+      return threadId && turnId && isRecord(p.item) && p.item.type === 'enteredReviewMode' ? [{ kind: 'turn-start', threadId, turnId }] : []
+    }
     case 'turn/completed': {
       const turn = isRecord(p.turn) ? p.turn : null
       const turnId = turn ? str(turn.id) : undefined
