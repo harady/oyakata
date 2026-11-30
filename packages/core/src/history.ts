@@ -1,6 +1,9 @@
 // Past conversations, read from the files the agents' own CLIs keep, so one begun anywhere (in the
-// app or out of it) can be found and resumed: Claude Code's `<config>/projects/<folder>/<id>.jsonl`
-// and Codex's `<home>/sessions/YYYY/MM/DD/rollout-*.jsonl`.
+// app or out of it) can be found and resumed: Claude Code's `<config>/projects/<folder>/<id>.jsonl`,
+// Codex's `<home>/sessions/YYYY/MM/DD/rollout-*.jsonl`, Grok Build's
+// `<GROK_HOME>/sessions/<folder>/<id>/` (summary.json, and chat_history.jsonl for what was said),
+// and Antigravity's `antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`, listed with
+// its folder and title in `antigravity-cli/cache/conversation_metadata.json`.
 //
 // These files run to gigabytes, so only a piece of each is read: its head (the conversation's ID,
 // the folder it was begun in, the first thing asked) and its tail (the latest title, branch and
@@ -17,7 +20,7 @@ import { isValidVendorSessionId } from './resume.ts'
 import { unarchiveSession } from './sessionFlags.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
-export type HistoryVendor = 'claude' | 'codex'
+export type HistoryVendor = 'claude' | 'codex' | 'grok' | 'antigravity'
 
 /** A past conversation, as its file says. */
 export interface PastConversation {
@@ -238,6 +241,97 @@ export function codexThreadNames(text: string): Map<string, string> {
   return new Map([...names].map(([id, v]) => [id, v.name]))
 }
 
+/**
+ * A conversation of Grok Build, from its summary.json (its ID, folder, title, branch and times) and
+ * the head of its chat_history.jsonl (`file`, read again for its details): the first thing asked.
+ */
+export function pastGrokConversation(file: string, summary: string, head: string, whole: boolean, updatedAt: number): PastConversation | null {
+  const o = parse(summary.trim())
+  const info = o?.info && typeof o.info === 'object' ? (o.info as Obj) : {}
+  const id = str(info.id)
+  const cwd = str(info.cwd)
+  const first = firstPromptOf('grok', head, whole, HISTORY_PREVIEW_CHARS * 4)
+  const title = str(o?.generated_title).trim() || str(o?.session_summary).trim()
+  // A run no one talked with (`grok -p`, run by tools and scripts) is no conversation to go back to.
+  if (o?.session_kind === 'headless') return null
+  if (!isValidVendorSessionId(id) || !cwd || !(first || title)) return null
+  const branch = str(o?.head_branch)
+  return {
+    vendor: 'grok',
+    id,
+    file,
+    cwd,
+    ...(branch ? { branch } : {}),
+    title: oneLine(title, TITLE_CHARS) || oneLine(first, TITLE_CHARS),
+    firstPrompt: oneLine(first, HISTORY_PREVIEW_CHARS),
+    createdAt: timeOf(o?.created_at) || updatedAt,
+    updatedAt,
+  }
+}
+
+/** An Antigravity conversation as its CLI lists it (cache/conversation_metadata.json). */
+export interface AntigravityListed {
+  id: string
+  /** Its folder, as the file URI says it (`file:///C:/work` is `C:/work`; the caller makes it a path). */
+  cwd: string
+  title: string
+  updatedAt: number
+}
+
+/**
+ * The conversations Antigravity's CLI lists, with their folders and titles: those of its CLI (the
+ * same list holds its editor's), none it keeps for itself, none with no folder.
+ */
+export function antigravityListed(metadata: string): AntigravityListed[] {
+  const o = parse(metadata.trim())
+  const all = o?.conversations && typeof o.conversations === 'object' ? (o.conversations as Obj) : {}
+  const out: AntigravityListed[] = []
+  for (const [key, value] of Object.entries(all)) {
+    const entry = value && typeof value === 'object' ? (value as Obj) : {}
+    const summary = entry.summary && typeof entry.summary === 'object' ? (entry.summary as Obj) : {}
+    const id = str(summary.ID) || key
+    if (!isValidVendorSessionId(id) || summary.Internal === true || entry.is_internal === true) continue
+    if (summary.AppDataDir !== undefined && summary.AppDataDir !== 'antigravity-cli') continue
+    const uri = Array.isArray(summary.WorkspaceURIs) ? str(summary.WorkspaceURIs[0]) : ''
+    if (!uri.startsWith('file://')) continue
+    let cwd = ''
+    try {
+      cwd = decodeURIComponent(uri.slice('file://'.length))
+    } catch {
+      continue
+    }
+    // `/C:/work` on Windows: the drive comes first.
+    if (/^\/[A-Za-z]:/.test(cwd)) cwd = cwd.slice(1)
+    if (!cwd) continue
+    out.push({ id, cwd, title: str(summary.Title).trim(), updatedAt: timeOf(summary.UpdatedAt) || timeOf(entry.last_modified_time) })
+  }
+  return out
+}
+
+/**
+ * A conversation of Antigravity, as its CLI lists it, with the head of its transcript.jsonl (`file`,
+ * read again for its details): the first thing asked, and when.
+ */
+export function pastAntigravityConversation(listed: AntigravityListed, file: string, head: string, whole: boolean, updatedAt: number): PastConversation | null {
+  const first = firstPromptOf('antigravity', head, whole, HISTORY_PREVIEW_CHARS * 4)
+  if (!(first || listed.title)) return null
+  let createdAt = 0
+  for (const line of wholeLines(head, 'head', whole)) {
+    createdAt = timeOf(parse(line)?.created_at)
+    if (createdAt) break
+  }
+  return {
+    vendor: 'antigravity',
+    id: listed.id,
+    file,
+    cwd: listed.cwd,
+    title: oneLine(listed.title, TITLE_CHARS) || oneLine(first, TITLE_CHARS),
+    firstPrompt: oneLine(first, HISTORY_PREVIEW_CHARS),
+    createdAt: createdAt || updatedAt,
+    updatedAt: Math.max(updatedAt, listed.updatedAt),
+  }
+}
+
 /** A turn of a past conversation, for its details. */
 export interface PastTurn {
   who: 'user' | 'agent'
@@ -245,8 +339,37 @@ export interface PastTurn {
 }
 const TURN_CHARS = 1200
 
+/**
+ * A turn in a line of Grok Build's chat_history.jsonl or Antigravity's transcript.jsonl: what the
+ * person asked (Grok marks a prompt of theirs with its index; Antigravity calls it the user's input),
+ * or what the agent answered. Null for anything else (the system's words, reminders, tools).
+ */
+function turnOfLine(vendor: 'grok' | 'antigravity', line: string): PastTurn | null {
+  if (vendor === 'grok' ? !looksLike(line, '"type":"user"', '"type":"assistant"') : !looksLike(line, '"type":"USER_INPUT"', '"type":"PLANNER_RESPONSE"')) return null
+  const o = parse(line)
+  if (!o) return null
+  if (vendor === 'grok') {
+    if (o.type === 'assistant') return str(o.content).trim() ? { who: 'agent', text: str(o.content).trim() } : null
+    if (o.type !== 'user' || typeof o.prompt_index !== 'number') return null
+    const text = (Array.isArray(o.content) ? o.content : []).map((p) => (p && typeof p === 'object' ? str((p as Obj).text) : '')).join('\n')
+    const asked = (/<user_query>([\s\S]*?)<\/user_query>/.exec(text)?.[1] ?? text).trim()
+    return asked ? { who: 'user', text: asked } : null
+  }
+  if (o.type === 'PLANNER_RESPONSE') return str(o.content).trim() ? { who: 'agent', text: str(o.content).trim() } : null
+  const text = str(o.content)
+  const asked = (/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(text)?.[1] ?? text).trim()
+  return asked ? { who: 'user', text: asked } : null
+}
+
 /** The first thing asked, in full (up to `limit` characters), from the head of a conversation's file. */
 export function firstPromptOf(vendor: HistoryVendor, head: string, whole: boolean, limit = 20_000): string {
+  if (vendor === 'grok' || vendor === 'antigravity') {
+    for (const line of wholeLines(head, 'head', whole)) {
+      const turn = turnOfLine(vendor, line)
+      if (turn?.who === 'user') return turn.text.length > limit ? `${turn.text.slice(0, limit)}…` : turn.text
+    }
+    return ''
+  }
   for (const line of wholeLines(head, 'head', whole)) {
     if (!looksLike(line, ...(vendor === 'claude' ? CLAUDE_PROMPT : CODEX_PROMPT))) continue
     const text = promptIn(vendor === 'claude' ? parseClaudeTranscriptLine(line) : parseCodexRolloutLine(line))
@@ -259,6 +382,13 @@ export function firstPromptOf(vendor: HistoryVendor, head: string, whole: boolea
 export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolean, count = 6): PastTurn[] {
   const turns: PastTurn[] = []
   const lines = wholeLines(tail, 'tail', whole)
+  if (vendor === 'grok' || vendor === 'antigravity') {
+    for (let i = lines.length - 1; i >= 0 && turns.length < count; i--) {
+      const turn = turnOfLine(vendor, lines[i]!)
+      if (turn) turns.push({ ...turn, text: turn.text.length > TURN_CHARS ? `${turn.text.slice(0, TURN_CHARS)}…` : turn.text })
+    }
+    return turns.reverse()
+  }
   for (let i = lines.length - 1; i >= 0 && turns.length < count; i--) {
     const entries = vendor === 'claude' ? parseClaudeTranscriptLine(lines[i]!) : parseCodexRolloutLine(lines[i]!)
     for (let j = entries.length - 1; j >= 0 && turns.length < count; j--) {

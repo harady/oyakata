@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  antigravityListed,
   archiveSession,
   codexThreadNames,
   createInitialState,
@@ -8,6 +9,8 @@ import {
   latestTurnsOf,
   pastClaudeConversation,
   pastCodexConversation,
+  pastAntigravityConversation,
+  pastGrokConversation,
   pastConversationIn,
   pastConversationMatches,
   pastHead,
@@ -140,4 +143,79 @@ test('resuming: a new session on the conversation, or the one that holds it alre
   assert.deepEqual([back.existing, back.session.archived], [true, undefined])
   // Only a conversation ID of the plain form is taken (it ends up on a command line).
   assert.equal(resumePastConversation(state, { ...c, id: 'x; rm -rf /' }), null)
+})
+
+// Grok Build 1.0.92: summary.json, and chat_history.jsonl (their other fields left out).
+const grokSummary = (extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ info: { id: ID, cwd: 'C:\\work\\api' }, created_at: '2026-11-30T08:02:12Z', updated_at: '2026-11-30T08:02:29Z', generated_title: 'Fix the login test', head_branch: 'fix/login', ...extra })
+const grokChat = [
+  { type: 'system', content: 'You are Grok.' },
+  { type: 'user', content: [{ type: 'text', text: '<user_info>\nOS Version: windows\n</user_info>' }] },
+  { type: 'user', content: [{ type: 'text', text: '<system-reminder>\nSkills\n</system-reminder>' }], synthetic_reason: 'skills' },
+  { type: 'user', content: [{ type: 'text', text: '<user_query>\nWhy does the login test fail?\n</user_query>' }], prompt_index: 0 },
+  { type: 'reasoning', summary: [{ type: 'summary_text', text: 'thinking' }] },
+  { type: 'assistant', content: 'The token expired.' },
+  { type: 'user', content: [{ type: 'text', text: '<user_query>\nFix it\n</user_query>' }], prompt_index: 1 },
+  { type: 'assistant', content: 'Done.' },
+]
+  .map((o) => JSON.stringify(o))
+  .join('\n')
+
+test('a Grok Build conversation: its summary names it and its folder, what was said is read past what Grok was told', () => {
+  const c = pastGrokConversation('C:\\g\\chat_history.jsonl', grokSummary(), grokChat, true, 1000)
+  assert.equal(c?.vendor, 'grok')
+  assert.equal(c?.id, ID)
+  assert.equal(c?.cwd, 'C:\\work\\api')
+  assert.equal(c?.title, 'Fix the login test')
+  assert.equal(c?.branch, 'fix/login')
+  assert.equal(c?.firstPrompt, 'Why does the login test fail?')
+  assert.equal(c?.createdAt, Date.parse('2026-11-30T08:02:12Z'))
+  assert.equal(firstPromptOf('grok', grokChat, true), 'Why does the login test fail?')
+  assert.deepEqual(latestTurnsOf('grok', grokChat, true), [
+    { who: 'user', text: 'Why does the login test fail?' },
+    { who: 'agent', text: 'The token expired.' },
+    { who: 'user', text: 'Fix it' },
+    { who: 'agent', text: 'Done.' },
+  ])
+  // Untitled, it is called by what was asked first; a run no one talked with (`grok -p`) is none.
+  assert.equal(pastGrokConversation('f', grokSummary({ generated_title: '', session_summary: '' }), grokChat, true, 1)?.title, 'Why does the login test fail?')
+  assert.equal(pastGrokConversation('f', grokSummary({ session_kind: 'headless' }), grokChat, true, 1), null)
+  assert.equal(pastGrokConversation('f', 'not json', grokChat, true, 1), null)
+})
+
+// Antigravity CLI 1.5.20: cache/conversation_metadata.json, and brain/<id>/…/transcript.jsonl.
+const agyList = JSON.stringify({
+  conversations: {
+    [ID]: { summary: { ID, Title: '', WorkspaceURIs: ['file:///C:/work/web%20site'], AppDataDir: 'antigravity-cli', UpdatedAt: '2026-11-30T03:29:07Z', Internal: false } },
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': { summary: { ID: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', WorkspaceURIs: ['file:///home/me/x'], AppDataDir: 'antigravity', Internal: false } },
+    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb': { summary: { ID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', WorkspaceURIs: ['file:///home/me/x'], AppDataDir: 'antigravity-cli', Internal: true } },
+    'cccccccc-cccc-4ccc-8ccc-cccccccccccc': { summary: { ID: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', WorkspaceURIs: [], AppDataDir: 'antigravity-cli' } },
+  },
+})
+const agyTranscript = [
+  { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2026-11-30T03:28:51Z', content: '<USER_REQUEST>\nAdd a dark theme\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>' },
+  { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-11-30T03:28:52Z', content: '' },
+  { step_index: 2, source: 'MODEL', type: 'GENERIC', created_at: '2026-11-30T03:28:53Z', content: 'Created At: …' },
+  { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-11-30T03:28:59Z', content: 'Added it.' },
+]
+  .map((o) => JSON.stringify(o))
+  .join('\n')
+
+test('an Antigravity conversation: its CLI lists it with its folder, what was said is in its transcript', () => {
+  // Only its CLI's own, none it keeps for itself, none with no folder.
+  const listed = antigravityListed(agyList)
+  assert.deepEqual(listed, [{ id: ID, cwd: 'C:/work/web site', title: '', updatedAt: Date.parse('2026-11-30T03:29:07Z') }])
+  const c = pastAntigravityConversation(listed[0]!, 'C:\\b\\transcript.jsonl', agyTranscript, true, 5)
+  assert.equal(c?.vendor, 'antigravity')
+  assert.equal(c?.title, 'Add a dark theme')
+  assert.equal(c?.firstPrompt, 'Add a dark theme')
+  assert.equal(c?.createdAt, Date.parse('2026-11-30T03:28:51Z'))
+  assert.equal(c?.updatedAt, Date.parse('2026-11-30T03:29:07Z'))
+  assert.deepEqual(latestTurnsOf('antigravity', agyTranscript, true), [
+    { who: 'user', text: 'Add a dark theme' },
+    { who: 'agent', text: 'Added it.' },
+  ])
+  // A list it can no longer be read as lists none.
+  assert.deepEqual(antigravityListed('{"conversations":"changed"}'), [])
+  assert.deepEqual(antigravityListed('garbage'), [])
 })
