@@ -112,6 +112,24 @@ try {
   writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
   check('a file changed on disk, with nothing typed, is read again', await until(page, async () => (await editorText()).includes('Written by the agent.'), 8000), await editorText().catch(() => ''))
 
+  // An agent writing the file the moment the editor has saved it: its text is not taken for the
+  // editor's own, nor written over by the next save.
+  let raced = 0
+  const missed = []
+  for (let round = 1; round <= 3; round++) {
+    await page.locator('.pane .file-editor .view-lines').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(` Mine ${round}.`)
+    await page.keyboard.press('Control+S')
+    // Written by the agent as soon as the save is on disk, with no wait in between.
+    for (const end = Date.now() + 3000; Date.now() < end; ) if (disk(notes).includes(`Mine ${round}.`)) break
+    writeFileSync(notes, `# Notes\n\nThe agent, round ${round}.\n`)
+    if (await until(page, async () => (await editorText()).includes(`The agent, round ${round}.`), 8000)) raced++
+    else missed.push(`round ${round}: editor ${JSON.stringify(await editorText().catch(() => '?'))}, bar ${await page.locator('.pane .file-editor-bar').count()}, disk ${JSON.stringify(disk(notes))}`)
+  }
+  check('an agent writing just as the editor saved: its text shows, every time', raced === 3, `${raced} of 3${missed.length ? `; ${missed.join('; ')}` : ''}`)
+  check('and stays on disk', disk(notes) === '# Notes\n\nThe agent, round 3.\n', JSON.stringify(disk(notes)))
+
   // Changed on disk while something was typed: nothing is overwritten; a bar asks.
   await page.locator('.pane .file-editor .view-lines').click()
   await page.keyboard.press('Control+End')
@@ -133,6 +151,29 @@ try {
   check('taking the file on disk shows it, and drops the edits', await until(page, async () => (await editorText()).includes('The agent once more.') && !(await editorText()).includes('Again.') && (await bar.count()) === 0))
   check('and leaves the file as the agent wrote it', disk(notes) === '# Notes\n\nThe agent once more.\n', JSON.stringify(disk(notes)))
 
+  // Ctrl+P finds a file by a few letters, from a terminal and from the editor alike.
+  const palette = page.locator('.quick-open')
+  await page.locator('.pane .tab', { hasText: 'Work' }).click()
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Control+P')
+  check('Ctrl+P in a terminal opens the file palette', await palette.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  check('listing the folder’s files', await until(page, async () => (await palette.locator('.palette-title').count()) >= 3))
+  await page.keyboard.type('sm')
+  check('a few letters in order find the file (s…m: src/main.ts)', await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === 'main.ts'), await palette.locator('[aria-selected="true"]').textContent().catch(() => ''))
+  check('its folder beside it', (await palette.locator('[aria-selected="true"] .palette-meta').textContent()) === 'src')
+  await page.keyboard.press('Enter')
+  check('Enter opens it as a tab kept open', await until(page, async () => (await page.locator('.pane .tab.file-tab.on .tab-title').textContent()) === 'main.ts' && !(await page.locator('.pane .tab.file-tab.on').getAttribute('class')).includes('preview')))
+  check('and closes the palette', (await palette.count()) === 0)
+  await until(page, async () => (await editorText()).includes('export const a = 1'))
+  await page.locator('.pane .file-editor .view-lines').click()
+  await page.keyboard.press('Control+P')
+  check('Ctrl+P in the editor opens it too', await palette.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  check('with the file opened from it lately first', await until(page, async () => (await palette.locator('.palette-title').first().textContent()) === 'main.ts'))
+  await page.keyboard.type('no')
+  await shot('editor-3-quick-open.png')
+  await page.keyboard.press('Escape')
+  check('Esc closes it', await palette.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
+
   // Not text: said so, not shown.
   await row('blob.bin').click()
   check('a file that is not text says so', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not text.')))
@@ -153,6 +194,12 @@ try {
   check('a file outside the session’s folders is not read', 'error' in read && read.error === 'unreadable', JSON.stringify(read))
   const wrote = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'x', null, false), outside)
   check('nor written', 'error' in wrote && disk(outside) === 'secret\n', JSON.stringify(wrote))
+  // A save is written only over the text the editor knew; the file checked right before writing.
+  writeFileSync(other, 'the agent wrote this\n')
+  const stale = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'mine\n', 'other\n', false), other)
+  check('a save over a file changed since the editor knew it is refused, the file left as it is', 'error' in stale && stale.error === 'changed' && disk(other) === 'the agent wrote this\n', JSON.stringify(stale))
+  const current = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'mine\n', 'the agent wrote this\n', false), other)
+  check('and written when the file is as the editor knew it', !('error' in current) && disk(other) === 'mine\n', JSON.stringify(current))
   check('the editor’s helper started as a worker (not on the page)', !consoleLines.some((l) => /Could not create web worker/i.test(l)), consoleLines.filter((l) => /worker/i.test(l)).join(' | '))
 } finally {
   await app.close()

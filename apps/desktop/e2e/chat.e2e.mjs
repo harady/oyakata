@@ -409,7 +409,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name and its changes on right-click, and to continue in a chat', menuItems.join(',') === 'Chat,Terminal,Continue in chat,Rename…,Copy message name,Show changes,Close tab', menuItems.join(','))
+  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name, its changes and Open in on right-click, and to continue in a chat', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -548,13 +548,30 @@ try {
   const shownShape = () => workingRow.locator('.chat-working-mark').innerText()
   check('a working turn shows its time and what it does at the end of the conversation', await soon(async () => /^\S \d+s · Thinking$/.test(await workingText())), await workingText())
   check('and counts the seconds', await soon(async () => /^\S [2-9]s/.test(await workingText()), 6_000), await workingText())
-  // Its mark twinkles: a star that grows and shrinks, a shape at a time.
+  // Its mark twinkles: a star that grows and shrinks, a shape at a time. Read with where the
+  // row, its mark and the conversation are, each time: nothing of them moves as the shapes (each
+  // drawn from whichever font has it) and the seconds change.
+  const sample = () =>
+    page.evaluate(() => {
+      const list = document.querySelector('.pane .chat-list')
+      const row = list?.querySelector('.chat-working')
+      const mark = row?.querySelector('.chat-working-mark')
+      if (!list || !row || !mark) return null
+      const r = row.getBoundingClientRect()
+      const m = mark.getBoundingClientRect()
+      return { shape: mark.textContent, layout: JSON.stringify([list.scrollHeight, list.scrollTop, r.height, r.top, m.width, m.height, m.top]) }
+    })
   const shapes = new Set()
+  const layouts = new Set()
   for (let i = 0; i < 12; i++) {
-    shapes.add(await shownShape())
+    const s = await sample()
+    if (!s) break
+    shapes.add(s.shape)
+    layouts.add(s.layout)
     await page.waitForTimeout(120)
   }
   check('its mark twinkles through the star’s shapes', shapes.size >= 3 && [...shapes].every((c) => c && '·✢✳✶✻✽'.includes(c)), [...shapes].join(''))
+  check('nothing moves as it twinkles and counts (the row, its mark, the conversation)', layouts.size === 1, `${shapes.size} shapes, ${layouts.size} layouts: ${[...layouts].join(' ')}`)
   // Less motion asked for: it stays a whole star.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.waitForTimeout(200)
