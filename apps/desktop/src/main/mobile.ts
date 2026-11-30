@@ -221,7 +221,8 @@ const TYPES: Record<string, string> = {
 /** The page's own files only: never anything outside its folder, nor the app's own page. */
 function pageFile(url: string): string | null {
   const path = url === '/' ? 'mobile.html' : url.replace(/^\/+/, '')
-  if (path !== 'mobile.html' && !path.startsWith('assets/')) return null
+  // The page, its own files, and what makes it an app on the phone's home screen; nothing else.
+  if (path !== 'mobile.html' && path !== 'mobile.webmanifest' && !path.startsWith('assets/')) return null
   const full = normalize(join(pageDir, path))
   const inside = relative(pageDir, full)
   return !inside.startsWith('..') && existsSync(full) ? full : null

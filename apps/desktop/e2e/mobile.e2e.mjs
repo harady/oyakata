@@ -149,6 +149,10 @@ try {
   check('opened, the phone’s page is served on this computer', await until(async () => (await ask('/')).status === 200))
   check('and kept on for the next start', saved().settings?.mobile === true || (await until(async () => saved().settings?.mobile === true)))
   check('nothing but its page is served from its folder', (await ask('/index.html')).status === 404 && (await ask('/assets/../../main/index.js')).status === 404)
+  {
+    const manifest = await ask('/mobile.webmanifest')
+    check('it says how to open as an app from the home screen', manifest.status === 200 && JSON.parse(manifest.body || '{}').display === 'standalone', manifest.body.slice(0, 80))
+  }
   check('the sessions are refused without a phone’s token', (await ask('/api/sessions')).status === 401)
   await modal.getByRole('button', { name: 'Serve over Tailscale' }).click()
   check('served over Tailscale, it says where', await until(async () => (await modal.locator('.mobile-url').innerText()) === 'https://desk.example.ts.net/'))
