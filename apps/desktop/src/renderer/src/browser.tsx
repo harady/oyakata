@@ -7,9 +7,10 @@
 // page not shown is hidden, kept as it was. A page is let go when its tab is closed. What a page
 // may do is kept apart from the app by the main process (main/browser.ts).
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { browserAddress, type BrowserPage } from '@oyakata/core'
 import { t } from './i18n'
+import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 
 /** The session every page shares, kept on disk (see main/browser.ts). */
 const BROWSER_PARTITION = 'persist:oyakata-browser'
@@ -28,6 +29,26 @@ interface WebviewElement extends HTMLElement {
   stop(): void
   openDevTools(): void
   isLoading(): boolean
+  executeJavaScript(code: string): Promise<unknown>
+  getWebContentsId(): number
+}
+
+/**
+ * Lets the user pick a part of a page (see pagePick.ts): what it is, and the contents ID its
+ * picture is taken from; null when nothing was picked (Esc, the page went, or it is not loaded).
+ */
+export async function pickOnPage(pageId: string): Promise<{ picked: PickResult; webContentsId: number } | null> {
+  const view = views.get(pageId)
+  if (!view || !ready.has(pageId)) return null
+  view.focus()
+  const picked = (await view.executeJavaScript(PICK_SCRIPT).catch(() => null)) as PickResult | null
+  if (!picked || views.get(pageId) !== view) return null
+  return { picked, webContentsId: view.getWebContentsId() }
+}
+
+/** Stops a pick under way on a page. */
+export function cancelPickOnPage(pageId: string): void {
+  void views.get(pageId)?.executeJavaScript(CANCEL_PICK_SCRIPT).catch(() => {})
 }
 
 /** Where a page is and what it can do now, for its bar. */
@@ -195,8 +216,11 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
   return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}`} data-page={page.id} style={r ? { left: r.left, top: r.top, width: r.width, height: r.height } : undefined} />
 }
 
-/** A page's bar, in its pane: back, forward, reload (or stop), its address, and opening it outside. */
-export function BrowserBar(props: { pageId: string; initialUrl: string }) {
+/**
+ * A page's bar, in its pane: back, forward, reload (or stop), its address, and opening it outside.
+ * `tools` go after the address (picking a part of the page for an agent, see pageNotes.tsx).
+ */
+export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: ReactNode }) {
   const nav = useNav(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
@@ -261,6 +285,7 @@ export function BrowserBar(props: { pageId: string; initialUrl: string }) {
         onFocus={(e) => e.target.select()}
         onKeyDown={keys}
       />
+      {props.tools}
       <button
         className="mini"
         disabled={!/^https?:\/\//i.test(url)}

@@ -65,7 +65,7 @@ export function pageNotesMessage(notes: readonly PageNote[]): string {
         html,
         f,
         ...(n.screenshot ? ['A screenshot of the element is attached.'] : []),
-        `User comment: ${quoted(n.body.trim())}`,
+        ...(n.body.trim() ? [`User comment: ${quoted(n.body.trim())}`] : []),
       ].join('\n')
     })
     .join('\n\n')

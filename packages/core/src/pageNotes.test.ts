@@ -46,6 +46,7 @@ test('several notes are numbered; no source, styles or picture leave their lines
   assert.ok(!text.includes('Source:'))
   assert.ok(!text.includes('screenshot'))
   assert.equal(text.split('Computed styles:').length, 2)
+  assert.ok(!pageNotesMessage([note({ body: '  ' })]).includes('User comment'))
 })
 
 test('HTML that holds a fence is fenced otherwise; long HTML is cut, saying so', () => {
