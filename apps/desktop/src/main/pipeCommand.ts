@@ -37,7 +37,12 @@ function findProgram(name: string, env: NodeJS.ProcessEnv): string | null {
  * Throws with a reason when the command cannot be started this way.
  */
 export function pipeCommand(command: string, env: NodeJS.ProcessEnv): { file: string; args: string[] } {
-  const [name, ...args] = commandWords(command)
+  return wordsCommand(commandWords(command), env)
+}
+
+/** As pipeCommand, for a command already split into its program and arguments. */
+export function wordsCommand(words: readonly string[], env: NodeJS.ProcessEnv): { file: string; args: string[] } {
+  const [name, ...args] = words
   if (!name) throw new Error('No command to start')
   const program = findProgram(name, env)
   if (!program) throw new Error(`${name} was not found`)

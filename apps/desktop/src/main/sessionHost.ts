@@ -25,7 +25,7 @@ import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import * as pty from 'node-pty'
-import type { CliReply } from '@oyakata/core'
+import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
@@ -270,6 +270,8 @@ class HostConnection {
     readonly hooks: HostHooks | null,
     /** Whether it keeps its terminals' statuses (one of an earlier version does not). */
     readonly keepsStatus: boolean,
+    /** Whether it starts a shell after a terminal's first process (see HostSpawn.then); one of an earlier version does not. */
+    readonly shellAfter: boolean,
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
@@ -443,26 +445,56 @@ class HostConnection {
 
 /** A terminal run in this process, when the host cannot be. */
 function inProcess(spawn: HostSpawn): Terminal {
-  const p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  let p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  const pid = p.pid
+  let size = { cols: spawn.cols, rows: spawn.rows }
+  let killed = false
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
+  const data = new Listeners<string>()
+  const exit = new Listeners<{ exitCode: number }>()
   const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
-  p.onData((data) => tracker.output(data))
-  p.onExit(() => {
-    tracker.exited()
-    tracker.dispose()
-  })
+  const printed = (d: string) => {
+    tracker.output(d)
+    data.emit(d)
+  }
+  // As in the host: a shell started after an agent that ended by itself (see HostSpawn.then).
+  const watch = (q: pty.IPty, first: boolean) => {
+    q.onData(printed)
+    q.onExit(({ exitCode }) => {
+      if (first && spawn.then && !killed) {
+        printed(AGENT_ENDED_MARK)
+        try {
+          p = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env })
+          watch(p, false)
+          return
+        } catch {
+          // It cannot be started: the terminal ends.
+        }
+      }
+      tracker.exited()
+      tracker.dispose()
+      exit.emit({ exitCode })
+    })
+  }
+  watch(p, true)
   tracker.started()
   return {
-    pid: p.pid,
-    write: (data) => {
-      p.write(data)
-      tracker.input(data)
+    pid,
+    write: (d) => {
+      p.write(d)
+      tracker.input(d)
     },
-    resize: (cols, rows) => p.resize(cols, rows),
-    kill: () => p.kill(),
-    onData: (listener) => void p.onData((data) => listener(data, false)),
-    onExit: (listener) => void p.onExit(({ exitCode }) => listener({ exitCode })),
+    resize: (cols, rows) => {
+      size = { cols, rows }
+      p.resize(cols, rows)
+    },
+    kill: () => {
+      killed = true
+      p.kill()
+    },
+    onData: (listener) => void data.add((d) => listener(d, false)),
+    onExit: (listener) => void exit.add(listener),
     onStatus: (listener) => {
       statuses.add(listener)
       listener(tracker.current())
@@ -591,7 +623,7 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   // The hooks' addresses are made from these: never in the log.
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, () => {
     if (connection === c) connection = null
   })
   return c
@@ -743,6 +775,15 @@ export async function prepareSessionHost(): Promise<string[]> {
 export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Terminal> {
   const c = await host()
   return c ? c.spawn(id, spawn) : inProcess(spawn)
+}
+
+/**
+ * Whether a terminal started now can be given a shell to start after its first process (see
+ * HostSpawn.then): by the host the app talks to, or by the app itself when there is none.
+ */
+export async function startsShellAfter(): Promise<boolean> {
+  const c = await host()
+  return c ? c.shellAfter : true
 }
 
 /**
