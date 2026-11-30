@@ -288,6 +288,15 @@ try {
     await until(page, async () => (await shown()) === 'false')
     await page.waitForTimeout(1500)
     check('closing the window while a session works asks nothing, and the agent works on', (await questions.asked()).length === 0 && workingSessions().includes('s_other'), `${(await questions.asked()).join(' | ')} ${workingSessions()}`)
+    // Closed, the session it showed is no longer seen: one that needs the person notifies, and is unread.
+    const inView = saved().workbenches[0].layout.sessionId
+    const before = (await notifications()).length
+    cue(inView, 'ask')
+    check('with the window closed, the session it showed notifies when it needs the person', await until(page, async () => (await notifications()).slice(before).some((n) => n.sessionId === inView)), `${inView} ${JSON.stringify((await notifications()).slice(before))}`)
+    check('and is unread', await until(page, async () => sessionOf(inView).unread === true), inView)
+    // Back to work (the working one) or done (the other), as before.
+    cue(inView, inView === 's_other' ? 'busy' : 'turn')
+    await page.waitForTimeout(1500)
     // Quitting completely asks first, with the window shown again for the question.
     await app.evaluate(() => globalThis.oyakataTestTray.quit())
   } else await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
@@ -306,8 +315,30 @@ try {
   await menu.locator('.menu-item', { hasText: 'Archive' }).click()
   check('archiving it asks first', await until(page, async () => (await questions.asked()).some((m) => m.includes('is working'))), (await questions.asked()).join(' | '))
   check('archived, it is no longer noted as working', await until(page, async () => sessionOf('s_other').archived === true && !workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
+  // The page gone (crashed): what calls for the person is still decided and kept, and the page
+  // loaded again shows it.
+  const settle = async (fn, ms = 8000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
+    return false
+  }
+  const beforeCrash = (await notifications()).length
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer())
+  await new Promise((r) => setTimeout(r, 500))
+  cue('s_main', 'ask')
+  check('with the page gone, a session that needs the person still notifies', await settle(async () => (await notifications()).slice(beforeCrash).some((n) => n.sessionId === 's_main')), JSON.stringify((await notifications()).slice(beforeCrash)))
+  check('and is kept unread', await settle(async () => sessionOf('s_main').unread === true))
+  // Looked at from the main process: the driver does not follow a page that crashed.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload())
+  const unreadRow = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("[...document.querySelectorAll('.sidebar .session')].some((e) => e.textContent.includes('Main work') && e.classList.contains('unread'))"),
+    )
+  check('the page loaded again shows it unread', await settle(unreadRow, 20_000))
+  cue('s_main', 'turn')
+  await new Promise((r) => setTimeout(r, 1500))
+
   // A real restart: closed and started again on the same data.
-  await page.waitForTimeout(800)
+  await new Promise((r) => setTimeout(r, 800))
   await app.close()
   app = await launch()
   page = await app.firstWindow()

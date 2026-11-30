@@ -29,6 +29,7 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  claudeInputEmpty,
   vendorCommand,
   vendorEnv,
   type AppSettings,
@@ -41,6 +42,7 @@ import {
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
 import { droppedFiles, openFile } from './files'
+import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
 interface Entry {
   vendor: VendorId
@@ -144,9 +146,7 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (!e) return
     e.statusSource = source
-    if (status === e.status) return
-    setStatus(id, status)
-    noteWorking(id, status)
+    if (status !== e.status) setStatus(id, status)
   })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
@@ -281,35 +281,12 @@ function notStarted(id: string): void {
   const e = entries.get(id)
   if (!e || e.status === 'exited') return
   setStatus(id, 'exited')
-  noteWorking(id, 'exited')
 }
 
 // Sessions whose agent was in the middle of a turn when the app went away (quit, update,
-// crash). The app's agents end with it, so each is asked once to continue when it is
-// resumed. The main process writes the list to a file on every change, so it outlives a
-// crash; an agent that exits as the app closes stays on it.
+// crash): each is asked once to continue when it is resumed. The main process keeps the list
+// from the statuses, and keeps the computer awake while agents work.
 let interruptedAtStart: Promise<Set<string>> | null = null
-const workingNow = new Set<string>()
-function noteWorking(id: string, status: SessionStatus): void {
-  noteAgentWorking(id, status)
-  if (status === 'working' || status === 'needs-approval') workingNow.add(id)
-  else if (status !== 'exited') workingNow.delete(id)
-  else return
-  window.oyakata.setWorkingSessions([...workingNow])
-}
-
-// Sessions whose agent is working right now, for keeping the computer awake. A session
-// waiting for an answer does not count: it cannot go on until someone is there, and a
-// prompt left open would otherwise keep the computer awake all night. Starts empty on
-// every load, so a reload does not leave an old list behind.
-const agentsWorking = new Set<string>()
-window.oyakata.setAgentsWorking([])
-function noteAgentWorking(id: string, status: SessionStatus): void {
-  const had = agentsWorking.has(id)
-  if (status === 'working') agentsWorking.add(id)
-  else agentsWorking.delete(id)
-  if (had !== agentsWorking.has(id)) window.oyakata.setAgentsWorking([...agentsWorking])
-}
 /** Whether a session's turn was cut short when the app last went away; true once per session. */
 async function wasInterrupted(sessionId: string): Promise<boolean> {
   interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
@@ -626,6 +603,8 @@ function pasteFiles(sessionId: string, vendor: string, files: readonly ChatAttac
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
 const READY_AFTER_QUIET_MS = 1500
+/** Once Claude Code's empty input box is on screen, the screen need be still only this long. */
+const PROMPT_SETTLE_MS = 300
 /** Give up on a first message if the agent is not ready by then. */
 const FIRST_MESSAGE_TIMEOUT_MS = 90_000
 
@@ -683,12 +662,15 @@ export function sendWhenReady(
   if (old) clearInterval(old.timer)
   // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
   if (entries.get(sessionId)?.stream) {
+    // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
+    firstMessageWaiting(sessionId, { text, files: files.attachments.length })
     const since = Date.now()
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
       if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
       clearInterval(timer)
+      firstMessageDone(sessionId)
       onDone?.(running && sendMessage(sessionId, text, files.vendor, files.attachments))
     }, 100)
     return
@@ -705,6 +687,8 @@ export function sendWhenReady(
       const finish = (sent: boolean) => {
         clearInterval(m.timer)
         firstMessages.delete(sessionId)
+        // The chat shows it as waiting until the conversation has it (see chat.tsx).
+        firstMessageDone(sessionId)
         onDone?.(sent)
       }
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
@@ -716,11 +700,16 @@ export function sendWhenReady(
       // The terminal's own start-up output (before the shell has started the agent, which can
       // take seconds) leaves the screen blank: nothing is ready until something is drawn.
       if (!screenLines(sessionId).some((line) => line.trim())) return
+      // Claude Code's empty input box on screen: it takes the message after a short settle. Its
+      // footer and status line go on changing for seconds after it has drawn the box, so waiting
+      // for the screen to be still kept the message back that long. Anything else on screen (a
+      // question, a dialog, something typed in) waits for the screen to be still, as before.
+      const quiet = e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === true ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
       // A selector of the agent's own (trusting the folder, a menu) would take the message as
       // its answer: it waits until the person has answered it, however long that takes (the
       // clock stops meanwhile), and the terminal says so once. Looked at on every round, so
       // the moment it closes is known.
-      if (m.toldWaiting || now - m.lastOutputAt >= READY_AFTER_QUIET_MS) {
+      if (m.toldWaiting || now - m.lastOutputAt >= quiet) {
         if (selectorOpen(screenLines(sessionId))) {
           m.since = now
           m.selectorClosedAt = undefined
@@ -739,12 +728,14 @@ export function sendWhenReady(
         finish(false)
         return
       }
-      if (now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
+      if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }
   firstMessages.set(sessionId, m)
+  // Shown in the chat at once, waiting for the agent.
+  firstMessageWaiting(sessionId, { text, files: files.attachments.length })
 }
 
 /**
@@ -928,19 +919,19 @@ export async function disposeWhenStopped(sessionId: string): Promise<void> {
  * not heard (its terminal is gone), so it is forgotten here.
  */
 function forgetWorking(id: string): void {
-  if (workingNow.delete(id)) window.oyakata.setWorkingSessions([...workingNow])
-  if (agentsWorking.delete(id)) window.oyakata.setAgentsWorking([...agentsWorking])
-  // Nor continued from the last time the app went away, if it was working then.
+  // Not continued from the last time the app went away, if it was working then. (The main
+  // process forgets it from its own list once the state no longer lists it.)
   interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
   void interruptedAtStart.then((ids) => ids.delete(id))
 }
 
 /**
- * The sessions whose agent says (by its hooks) that it is working or waiting on the user's
- * answer: quitting would cut them off. An estimate from the terminal's output does not count.
+ * The sessions whose agent says (by its hooks) that it is working, waiting on the user's answer,
+ * or working in the background: quitting would cut them off. An estimate from the terminal's
+ * output does not count.
  */
 export function workingByHooks(): string[] {
-  return [...entries].flatMap(([id, e]) => (e.statusSource === 'hooks' && (e.status === 'working' || e.status === 'needs-approval') ? [id] : []))
+  return [...entries].flatMap(([id, e]) => (e.statusSource === 'hooks' && (e.status === 'working' || e.status === 'needs-approval' || e.status === 'background') ? [id] : []))
 }
 
 /**

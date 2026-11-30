@@ -127,14 +127,33 @@ function fileOf(url: string): string | null {
 }
 
 /** What the app answers for an address: the image, from the folder only. */
-export async function serveChatImage(url: string): Promise<Response> {
+/**
+ * Whether a request comes from the app's own page: loaded from its files (whose origin is
+ * "null"), or, in a development build, from the address it is served at.
+ */
+function fromOwnPage(origin: string | null): boolean {
+  if (origin === 'null' || origin === 'file://') return true
+  const dev = process.env.ELECTRON_RENDERER_URL
+  if (!origin || !dev) return false
+  try {
+    return new URL(dev).origin === origin
+  } catch {
+    return false
+  }
+}
+
+/** `origin`: who asks (the request's Origin header). */
+export async function serveChatImage(url: string, origin: string | null = null): Promise<Response> {
   const file = fileOf(url)
   if (!file) return new Response(null, { status: 404 })
   await writing.get(basename(file))
   try {
     const data = await readFile(file)
     const type = TYPES[file.split('.').pop()!.toLowerCase()]!
-    return new Response(data, { headers: { 'content-type': type, 'cache-control': 'max-age=31536000, immutable' } })
+    const headers: Record<string, string> = { 'content-type': type, 'cache-control': 'max-age=31536000, immutable' }
+    // The app's page draws it small on a canvas, which the image must allow it: that page only.
+    if (fromOwnPage(origin)) headers['access-control-allow-origin'] = origin!
+    return new Response(data, { headers })
   } catch {
     return new Response(null, { status: 404 })
   }

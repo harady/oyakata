@@ -1,0 +1,153 @@
+// What calls for the person, decided here in the main process from each session's status (kept
+// where the session runs, see statusTracker.ts), so it goes on with no window open:
+//   - a session that finished its turn or needs the person, while they looked elsewhere, is
+//     unread, and the computer says so (as the settings say, each session at most once in a few
+//     seconds);
+//   - a session the person can see (shown in the window, with the window in front) is read;
+//   - each session's last activity (a prompt, a reply, a request), for the lists' order.
+// The window shows the marks and says what it shows. They stay in the app's state (state.json),
+// as before: whatever writes it (the window, or this when no window does), they are written as
+// they are kept here (`withAttention`).
+
+import { attentionFrom, notifies, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
+import { basename } from 'node:path'
+
+/** What is known of a session, from the app's state. */
+interface SessionFacts {
+  title: string
+  vendor: VendorId
+  cwd: string
+  archived: boolean
+  draft: boolean
+}
+
+export interface AttentionNote {
+  sessionId: string
+  title: string
+  body: string
+}
+
+/** Statuses that count as activity, for "Last updated". */
+const ACTIVE: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting', 'background']
+/** Each session is notified at most once in this long. */
+const NOTIFY_AGAIN_AFTER_MS = 5000
+
+const sessions = new Map<string, SessionFacts>()
+let settings: AppSettings | undefined
+const unread = new Set<string>()
+const lastActive = new Map<string, number>()
+const lastNotified = new Map<string, number>()
+/** Whether the state has been read once: until then, the marks it holds are taken as they are. */
+let known = false
+
+let hooks: {
+  /** Whether the person can see the session now (shown, with the window in front). */
+  looking: (sessionId: string) => boolean
+  notify: (note: AttentionNote) => void
+  /** The marks changed: the window is told, and the state written. */
+  changed: () => void
+  language: () => 'en' | 'ja'
+} | null = null
+
+export function startAttention(h: NonNullable<typeof hooks>): void {
+  hooks = h
+}
+
+/**
+ * The app's state as read or saved: the sessions and settings it holds. The first time, the marks
+ * it holds are taken as they are; from then on, only what changed in it (a session put away, or
+ * gone) changes them.
+ */
+export function noteState(state: unknown): void {
+  const s = state as { sessions?: unknown; settings?: unknown } | null
+  if (!s || !Array.isArray(s.sessions)) return
+  settings = s.settings && typeof s.settings === 'object' ? (s.settings as AppSettings) : undefined
+  const seen = new Set<string>()
+  let changed = false
+  for (const x of s.sessions as Record<string, unknown>[]) {
+    if (!x || typeof x.id !== 'string') continue
+    const id = x.id
+    seen.add(id)
+    sessions.set(id, {
+      title: typeof x.title === 'string' ? x.title : '',
+      vendor: (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId,
+      cwd: typeof x.cwd === 'string' ? x.cwd : '',
+      archived: x.archived === true,
+      draft: x.draft === true,
+    })
+    if (!known) {
+      if (x.unread === true) unread.add(id)
+      if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
+    }
+    // Put away, it is no longer unread.
+    if (x.archived === true && unread.delete(id)) changed = true
+  }
+  for (const id of [...sessions.keys()]) {
+    if (seen.has(id)) continue
+    sessions.delete(id)
+    lastNotified.delete(id)
+    lastActive.delete(id)
+    if (unread.delete(id)) changed = true
+  }
+  known = true
+  if (changed) hooks?.changed()
+}
+
+/** The state with the marks as they are kept here (core's withAttentionMarks). */
+export function withAttention<T>(state: T): T {
+  const s = state as AppState | null
+  if (!known || !s || !Array.isArray(s.sessions)) return state
+  return withAttentionMarks(s, attentionMarks()) as T
+}
+
+export function attentionMarks(): AttentionMarks {
+  return { unread: [...unread], lastActive: Object.fromEntries(lastActive) }
+}
+
+/** A session's status changed where it runs. */
+export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus): void {
+  if (!hooks) return
+  let changed = false
+  if (ACTIVE.includes(after) && after !== before) {
+    lastActive.set(sessionId, Date.now())
+    changed = true
+  }
+  const reason = attentionFrom(before, after)
+  const session = sessions.get(sessionId)
+  if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
+    if (!unread.has(sessionId)) {
+      unread.add(sessionId)
+      changed = true
+    }
+    notifyOf(sessionId, session, reason)
+  }
+  if (changed) hooks.changed()
+}
+
+function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): void {
+  if (!hooks || !notifies(settings, reason)) return
+  const now = Date.now()
+  if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
+  lastNotified.set(sessionId, now)
+  const ja = hooks.language() === 'ja'
+  const agent = vendorById(session.vendor).label
+  const what = reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`
+  const folder = basename(session.cwd) || session.cwd
+  hooks.notify({ sessionId, title: `${session.title} - ${what}`, body: ja ? `${folder} で` : `In ${folder}` })
+}
+
+/** The person marked a session read or unread. A session put away is never unread. */
+export function setUnread(sessionId: string, on: boolean): void {
+  if (on && (sessions.get(sessionId)?.archived ?? false)) return
+  if (on ? unread.has(sessionId) : !unread.has(sessionId)) return
+  if (on) unread.add(sessionId)
+  else unread.delete(sessionId)
+  hooks?.changed()
+}
+
+/** The person can see these sessions now: they are read. */
+export function seen(sessionIds: readonly string[]): void {
+  let changed = false
+  for (const id of sessionIds) if (unread.delete(id)) changed = true
+  if (changed) hooks?.changed()
+}
