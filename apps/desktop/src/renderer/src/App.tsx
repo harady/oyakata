@@ -24,6 +24,8 @@ import {
   listedSessions,
   setSessionPinned,
   unarchiveSession,
+  stampArchived,
+  archivedWorktreesToRemove,
   notifies,
   unreadCount,
   withAttentionMarks,
@@ -108,10 +110,10 @@ import {
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
-import { NewSessionPage } from './newSession'
+import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
-import { JumpPalette, ShortcutSheet } from './palettes'
+import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
@@ -214,6 +216,9 @@ const STATE_SEND_MS = 50
 
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
 const PULL_REQUEST_LOOK_MS = 2 * 60_000
+/** Archived sessions' worktrees are looked at this long after the start, then this often (see the sweep below). */
+const SWEEP_FIRST_MS = 15_000
+const SWEEP_EVERY_MS = 6 * 60 * 60_000
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
@@ -225,7 +230,7 @@ export function App() {
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
-  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
+  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
@@ -407,6 +412,34 @@ export function App() {
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
+
+  // Archived sessions' own worktrees, a month on (see archivedWorktreesToRemove): taken away only
+  // when nothing would be lost (no changes, no ignored file differing, no commit only it has; not
+  // knowing counts as something). Looked at a little after the start, then every few hours.
+  useEffect(() => {
+    let stopped = false
+    const sweep = async () => {
+      if (stopped || !stateRef.current) return
+      const now = Date.now()
+      update((s) => stampArchived(s, now))
+      const due = archivedWorktreesToRemove(stateRef.current, now)
+      if (!due.length) return
+      const gone = new Set(await window.oyakata.missingFolders(due.map((w) => w.path)))
+      for (const w of due) {
+        if (stopped || gone.has(w.path)) continue
+        const kept = await window.oyakata.worktreeState(w.root, w.path, w.branch)
+        if (kept.changes.length || kept.ignored.length || kept.unmerged !== false) continue
+        await window.oyakata.removeWorktree(w.root, w.path, w.branch, {})
+      }
+    }
+    const first = setTimeout(() => void sweep(), SWEEP_FIRST_MS)
+    const every = setInterval(() => void sweep(), SWEEP_EVERY_MS)
+    return () => {
+      stopped = true
+      clearTimeout(first)
+      clearInterval(every)
+    }
+  }, [update])
   useEffect(() => {
     terminals.setVendorSessionIdSource(() =>
       (stateRef.current?.sessions ?? []).flatMap((s) =>
@@ -685,12 +718,12 @@ export function App() {
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean): Promise<string | null> => {
+    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
       if (!session.cwd) return null
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
       if (useWorktree) {
-        const made = await window.oyakata.createWorktree(session.cwd, worktreeOptions(stateRef.current?.settings))
+        const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), name: choice?.name, from: choice?.from })
         if (!made.ok) return made.error
         // Closed while it was being made: nothing of it is left behind.
         if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
@@ -870,6 +903,10 @@ export function App() {
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
     jump: () => setOverlay('jump'),
+    // The files of the folder of the pane in use (none while it shows no session).
+    quickOpen: () => {
+      if (sideFolder) setOverlay('files')
+    },
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     closeTab: () => {
@@ -923,6 +960,7 @@ export function App() {
         setShowSettings={setShowSettings}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
+        onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
         onShortcuts={() => setOverlay('shortcuts')}
       />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
@@ -970,6 +1008,7 @@ export function App() {
       {overlay === 'jump' && (
         <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
       )}
+      {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
     </div>
   )
 }
@@ -982,7 +1021,7 @@ type PaneProps = {
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -1273,6 +1312,8 @@ function TopBar(props: {
   setShowSettings: (show: boolean) => void
   onNewSession: () => void
   onJump: () => void
+  /** Unset while the pane in use shows no session's folder. */
+  onQuickOpen?: () => void
   onShortcuts: () => void
 }) {
   const { state, update, showSettings, setShowSettings } = props
@@ -1282,6 +1323,7 @@ function TopBar(props: {
       <AppMenu
         onNewSession={props.onNewSession}
         onJump={props.onJump}
+        onQuickOpen={props.onQuickOpen}
         onShortcuts={props.onShortcuts}
         onSettings={() => setShowSettings(true)}
         onCheckForUpdates={() => {
@@ -2588,7 +2630,7 @@ function Pane(props: {
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
-              onStart={(message, view, attachments, useWorktree) => props.draft.onDraftStart(session, message, view, attachments, useWorktree)}
+              onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}

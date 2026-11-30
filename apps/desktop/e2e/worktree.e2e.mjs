@@ -130,6 +130,8 @@ const pickWorktree = async (label) => {
   await worktreeChip.click()
   await worktreeMenu.waitFor({ timeout: 5000 })
   await worktreeMenu.locator('.menu-item', { hasText: label }).first().click()
+  // A new worktree's menu stays open, for its name and starting point.
+  if (await worktreeMenu.isVisible()) await page.keyboard.press('Escape')
 }
 const chipOn = async () => (await worktreeChip.getAttribute('class')).split(/\s+/).includes('on')
 /** The × on a session's row in the sidebar, which shows when the pointer is on the row. */
@@ -182,6 +184,8 @@ try {
   await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
   check('a new worktree is chosen', await until(page, async () => (await chipOn()) && (await worktreeChip.innerText()).includes('New worktree')))
   await shot('worktree-1-new.png')
+  // The menu stays open for its name and starting point; closed, the page is there to start from.
+  await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
   check('the session starts in a worktree', await until(page, async () => saved().sessions.some(mine)))
   const started = saved().sessions.find(mine)
@@ -472,6 +476,41 @@ try {
   check('removing it asks about its changes', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('note.txt'))), (await questions.asked()).join(' | '))
   const laneBranches = () => git(repo, 'branch', '--list', 'lane/*', '--format=%(refname:short)').split('\n').filter(Boolean)
   check('and takes it away, with its branch', await until(page, async () => !existsSync(outside.worktree.path) && !laneBranches().includes(outside.worktree.branch), 30000), `${existsSync(outside.worktree.path)} ${laneBranches().join(',')} | ${(await questions.asked()).join(' | ')}`)
+
+  // A new worktree's name and the branch it starts from, chosen in the worktree menu.
+  await newSessionIn('In the repository')
+  await until(page, async () => worktreeChip.isEnabled())
+  await worktreeChip.click()
+  await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+  const choice = worktreeMenu.locator('.worktree-choice')
+  check('choosing a new worktree offers its name and where it starts from', await choice.waitFor({ timeout: 4000 }).then(() => true, () => false))
+  await until(page, async () => (await choice.getByRole('option').count()) > 0, 10000)
+  const options = await choice.getByRole('option').allInnerTexts()
+  check('the remote’s default branch first, marked as the default', /^origin\/main \(default\)$/.test(options[0] ?? ''), options.join(','))
+  await choice.getByRole('textbox', { name: 'Worktree name' }).fill('Fix login bug')
+  check('the name is shown as its folder and branch will have it', (await choice.locator('.wc-hint').first().innerText()).includes('fix-login-bug'))
+  await choice.getByRole('textbox', { name: 'Search branches' }).fill('feature/la')
+  const found = await choice.getByRole('option').allInnerTexts()
+  check('branches are found by searching', found.join(',') === 'feature/lane', found.join(','))
+  await choice.getByRole('option', { name: 'feature/lane' }).click()
+  check('one is picked', (await choice.getByRole('option', { name: 'feature/lane' }).getAttribute('aria-selected')) === 'true')
+  await shot('worktree-7-name-and-start.png')
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const named = () => saved().sessions.find((s) => s.worktree?.path?.endsWith('fix-login-bug'))
+  check('the worktree is made with that name', await until(page, async () => !!named(), 30000), JSON.stringify(saved().sessions.map((s) => s.worktree?.path)))
+  check('its branch too', named()?.worktree?.branch === 'worktree-fix-login-bug', named()?.worktree?.branch)
+  check('from the branch picked', git(named()?.worktree?.path ?? repo, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'feature/lane'))
+
+  // The same name again is refused, saying so; nothing is made.
+  await newSessionIn('In the repository')
+  await until(page, async () => worktreeChip.isEnabled())
+  await worktreeChip.click()
+  await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+  await worktreeMenu.locator('.worktree-choice').getByRole('textbox', { name: 'Worktree name' }).fill('fix login bug')
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  check('a name taken already is refused, saying so', await until(page, async () => /fix-login-bug is taken/.test(await page.locator('.new-page').innerText()), 30000), (await page.locator('.new-page').innerText()).slice(-300))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session
