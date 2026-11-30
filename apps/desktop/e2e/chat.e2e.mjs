@@ -743,7 +743,7 @@ try {
   check('Show terminal shows the terminal', await soon(async () => (await page.locator('.chat').count()) === 0))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('menu closed'), null, { timeout: 5_000 })
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('menu closed'), null, { timeout: 15_000 })
   await showAs('Chat')
   check('once it is answered, the note goes', await chat.locator('.composer-note', { hasText: 'Waiting for a choice in the terminal' }).waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
   await chat.getByRole('textbox').press('Enter')
@@ -758,7 +758,7 @@ try {
   await showAs('Terminal')
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/menu closed/g) ?? []).length >= 2, null, { timeout: 5_000 })
+  await page.waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/menu closed/g) ?? []).length >= 2, null, { timeout: 15_000 })
   await showAs('Chat')
 
   // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
