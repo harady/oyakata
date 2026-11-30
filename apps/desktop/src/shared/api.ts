@@ -99,6 +99,11 @@ export interface SpawnRequest {
   rows: number
   /** Codex: look for the conversation ID this fresh launch creates. */
   findVendorSession?: boolean
+  /**
+   * Grok Build in a terminal: the conversation it runs (the ID it was given with --session-id, or
+   * the one it resumes), whose record tells its status (see grokWatch.ts).
+   */
+  conversationId?: string
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
