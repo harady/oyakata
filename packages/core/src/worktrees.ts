@@ -71,6 +71,33 @@ export function cleanBranchPrefix(value: unknown): string | undefined {
   return p
 }
 
+/**
+ * A name the user typed for a new worktree, made plain (lower case, a hyphen for anything else):
+ * "Fix login bug" is fix-login-bug. Undefined when nothing usable is left (then one is chosen).
+ */
+export function worktreeNameFrom(text: unknown): string | undefined {
+  if (typeof text !== 'string') return undefined
+  const name = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63)
+    .replace(/-+$/, '')
+  return isWorktreeName(name) ? name : undefined
+}
+
+/**
+ * A starting point the user picked for a new worktree: a branch as git names it (main,
+ * origin/main, feature/x). Undefined for anything that is not plainly one.
+ */
+export function cleanStartingPoint(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const ref = value.trim()
+  if (!/^[\w./-]{1,200}$/.test(ref) || /^[-./]|\.\.|\/\/|@\{|\.lock(\/|$)|\/$/.test(ref)) return undefined
+  return ref
+}
+
 /** A worktree name is plain: letters, digits and hyphens, so it is safe as a folder and a branch name. */
 export function isWorktreeName(name: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,62}$/.test(name)

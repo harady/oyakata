@@ -56,8 +56,11 @@ import {
   subagentDescription,
   subagentMetaPath,
   aboutLines,
+  problemReportUrl,
   REPOSITORY_URL,
+  type AboutFacts,
 } from '@oyakata/core'
+import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
@@ -66,7 +69,7 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent, findCommands } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, madeWorktree, startMadeWorktrees, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -187,6 +190,7 @@ if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_U
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
+else startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 /**
@@ -786,6 +790,7 @@ function registerIpc(): void {
     typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder, worktreeOptionsFrom(options)) : { ok: false, error: 'No folder' },
   )
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
+  ipcMain.handle('worktree:from', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder) : null))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
@@ -1151,6 +1156,18 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
     case 'about':
       void showAbout(w)
       return
+    // In a test run, what would open is noted instead (no window of the system's may show).
+    case 'logs':
+      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = logsFolder()
+      else void shell.openPath(logsFolder())
+      return
+    case 'reportProblem': {
+      const url = problemReportUrl(aboutFacts())
+      if (!url) return
+      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = url
+      else void shell.openExternal(url)
+      return
+    }
   }
 }
 
@@ -1158,8 +1175,8 @@ declare const __BUILD_COMMIT__: string
 declare const __BUILD_DATE__: string
 
 /** The facts of this build, for the About box. */
-function aboutText(): string {
-  const lines = aboutLines({
+function aboutFacts(): AboutFacts {
+  return {
     version: app.getVersion(),
     commit: __BUILD_COMMIT__,
     built: __BUILD_DATE__,
@@ -1168,8 +1185,11 @@ function aboutText(): string {
     node: process.versions.node,
     v8: process.versions.v8,
     os: `${type()} ${process.arch} ${release()}`,
-  })
-  return `${productName}\n${lines.join('\n')}`
+  }
+}
+
+function aboutText(): string {
+  return `${productName}\n${aboutLines(aboutFacts()).join('\n')}`
 }
 
 /**

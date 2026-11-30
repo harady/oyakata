@@ -1,0 +1,124 @@
+// The app's log: what went wrong, kept in a file to look at or attach to a report (Help › Open
+// logs folder). The main process's errors and warnings go there as they go to the console, and so
+// do a page or a helper process that stopped unexpectedly. Written as it comes, without the main
+// process waiting on the disk.
+//
+// - Bounded: a log past LOG_MAX is put aside (main.old.log, the one before it dropped) and a new
+//   one begun, as the app starts and while it runs (it may run for days), so the two together
+//   never pass twice that.
+// - Nothing secret: the secrets the app knows (the session host's token, the status hooks' keys,
+//   environment variables named as keys or tokens) are hidden by their value, and anything that
+//   looks like one by its shape (see logLine in core); a long line is cut short.
+
+import { createWriteStream, mkdirSync, renameSync, statSync, type WriteStream } from 'node:fs'
+import { rename } from 'node:fs/promises'
+import { join } from 'node:path'
+import { format } from 'node:util'
+import { app } from 'electron'
+import { logLine } from '@oyakata/core'
+
+/** A log past this size is put aside and a new one begun. */
+const LOG_MAX = 1024 * 1024
+/** Environment variables whose values are hidden in the log, by their names. */
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE/i
+/** Shorter values are not hidden by value (they would mask ordinary words). */
+const SECRET_MIN = 8
+
+let out: WriteStream | null = null
+let written = 0
+let file = ''
+let turning = false
+/** Lines written while the log is being turned over, for the new one. */
+let held: string[] = []
+const secrets = new Set<string>()
+
+/** The folder of the app's logs: in its data folder, so a test's or a development build's stays its own. */
+export function logsFolder(): string {
+  return join(app.getPath('userData'), 'logs')
+}
+
+/** A secret the app holds, never to be written to the log as it is. */
+export function hideInLog(secret: string | undefined): void {
+  if (secret && secret.length >= SECRET_MIN) secrets.add(secret)
+}
+
+function open(): void {
+  out = createWriteStream(file, { flags: 'a' })
+  // A log that cannot be written is not worth stopping the app for.
+  out.on('error', () => (out = null))
+}
+
+/** Puts the log aside and begins a new one, without waiting on the disk meanwhile. */
+function turnOver(): void {
+  if (!out || turning) return
+  turning = true
+  const old = out
+  out = null
+  old.end(() => {
+    rename(file, join(logsFolder(), 'main.old.log'))
+      .catch(() => {})
+      .finally(() => {
+        written = 0
+        turning = false
+        try {
+          open()
+        } catch {
+          // As above.
+        }
+        const lines = held
+        held = []
+        for (const line of lines) put(line)
+      })
+  })
+}
+
+function put(line: string): void {
+  if (turning) {
+    // Kept for the new log, a few at most (the turn takes a moment).
+    if (held.length < 1000) held.push(line)
+    return
+  }
+  if (!out) return
+  out.write(line)
+  written += Buffer.byteLength(line)
+  if (written > LOG_MAX) turnOver()
+}
+
+function write(level: string, args: unknown[]): void {
+  if (!out && !turning) return
+  let text = format(...args)
+  for (const secret of secrets) text = text.split(secret).join('[hidden]')
+  put(`${new Date().toISOString()} ${level} ${logLine(text)}\n`)
+}
+
+/** Starts the log; once, early. */
+export function startLog(version: string): void {
+  if (out) return
+  const folder = logsFolder()
+  file = join(folder, 'main.log')
+  for (const [name, value] of Object.entries(process.env)) if (SECRET_NAME.test(name)) hideInLog(value)
+  try {
+    // Once, as the app starts: a folder made and at most one file put aside.
+    mkdirSync(folder, { recursive: true })
+    written = statSync(file, { throwIfNoEntry: false })?.size ?? 0
+    if (written > LOG_MAX) {
+      renameSync(file, join(folder, 'main.old.log'))
+      written = 0
+    }
+    open()
+  } catch {
+    return
+  }
+  write('info', [`Oyakata ${version} started (${process.platform} ${process.arch}, Electron ${process.versions.electron})`])
+  for (const level of ['error', 'warn'] as const) {
+    const toConsole = console[level].bind(console)
+    console[level] = (...args: unknown[]) => {
+      toConsole(...args)
+      write(level, args)
+    }
+  }
+  app.on('render-process-gone', (_e, _contents, details) => write('error', [`A page stopped: ${details.reason} (exit code ${details.exitCode})`]))
+  app.on('child-process-gone', (_e, details) => {
+    if (details.reason !== 'clean-exit') write('error', [`A ${details.type} process stopped: ${details.reason} (exit code ${details.exitCode})${details.name ? `, ${details.name}` : ''}`])
+  })
+}

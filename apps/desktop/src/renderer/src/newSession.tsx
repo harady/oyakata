@@ -14,6 +14,7 @@ import {
   isFolderIn,
   VENDORS,
   vendorById,
+  worktreeNameFrom,
   type ChatAttachment,
   type LaunchOptions,
   type Session,
@@ -35,7 +36,7 @@ export function NewSessionPage(props: {
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
 }) {
   const { session } = props
@@ -71,6 +72,16 @@ export function NewSessionPage(props: {
     if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => asked === listed.current && setTrees(list))
   }, [])
   useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
+  // A new worktree's name and the branch it starts from, as chosen in its menu (unset: chosen for it).
+  const [choice, setChoice] = useState<WorktreeChoiceValue>({ name: '', from: '' })
+  const [points, setPoints] = useState<StartingPoints | null>(null)
+  useEffect(() => {
+    setChoice({ name: '', from: '' })
+    setPoints(null)
+  }, [session.cwd])
+  const listPoints = () => {
+    if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
+  }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
   const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
@@ -100,7 +111,7 @@ export function NewSessionPage(props: {
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void props.onStart(text, view, files, worktree).then((error) => {
+    void props.onStart(text, view, files, worktree, worktree ? choice : undefined).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -251,7 +262,10 @@ export function NewSessionPage(props: {
                   <BranchIcon /> {worktree ? t('New worktree') : inTree ? folderName(inTree.path) : t('Worktree')}
                 </>
               }
-              onOpen={() => listTrees(session.cwd, false)}
+              onOpen={() => {
+                listTrees(session.cwd, false)
+                listPoints()
+              }}
             >
               {(close) =>
                 trees && (
@@ -275,9 +289,10 @@ export function NewSessionPage(props: {
                       onPick={() => {
                         if (inTree) props.onPickFolder(trees.root)
                         props.onToggleWorktree(true)
-                        close()
+                        // It stays open: the new worktree's name and starting point are chosen below.
                       }}
                     />
+                    {worktree && <WorktreeChoice value={choice} points={points} onChange={setChoice} />}
                     {trees.worktrees.length > 0 && <p className="menu-heading">{t('Worktrees there already')}</p>}
                     {trees.worktrees.map((w, i) => (
                       <MenuItem
@@ -307,6 +322,68 @@ export function NewSessionPage(props: {
             )}
           </span>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** A new worktree's name and the branch it starts from; empty is "chosen for it". */
+export interface WorktreeChoiceValue {
+  name: string
+  from: string
+}
+type StartingPoints = { default: string | null; branches: string[] }
+/** The branches listed to start from, at most: more are found by searching. */
+const LISTED_BRANCHES = 30
+
+/**
+ * A new worktree's name (optional: one is chosen) and the branch it starts from (the remote's
+ * default branch unless another is picked), in the worktree menu below New worktree. Keys typed
+ * here stay here: the menu's own keys (digits, arrows) do not take them.
+ */
+function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoints | null; onChange: (v: WorktreeChoiceValue) => void }) {
+  const [query, setQuery] = useState('')
+  const keep = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Escape') e.stopPropagation()
+  }
+  const plain = worktreeNameFrom(props.value.name)
+  const def = props.points?.default ?? null
+  const chosen = props.value.from || def
+  const all = props.points?.branches ?? []
+  const ordered = def ? [def, ...all.filter((b) => b !== def)] : all
+  const found = ordered.filter((b) => b.toLowerCase().includes(query.trim().toLowerCase())).slice(0, LISTED_BRANCHES)
+  return (
+    <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
+      <label className="wc-field">
+        <span className="wc-label">{t('Name')}</span>
+        <input
+          value={props.value.name}
+          placeholder={t('Automatic name')}
+          spellCheck={false}
+          aria-label={t('Worktree name')}
+          onChange={(e) => props.onChange({ ...props.value, name: e.target.value })}
+          onKeyDown={keep}
+        />
+      </label>
+      {props.value.name.trim() !== '' && <p className="wc-hint">{plain ? t('Its folder and branch: {name}', { name: plain }) : t('No letters or digits: a name will be chosen')}</p>}
+      <div className="wc-field">
+        <span className="wc-label">{t('Create from')}</span>
+        <input value={query} placeholder={t('Search branches…')} spellCheck={false} aria-label={t('Search branches')} onChange={(e) => setQuery(e.target.value)} onKeyDown={keep} />
+      </div>
+      <div className="wc-branches" role="listbox" aria-label={t('Create from')}>
+        {found.map((b) => (
+          <button
+            key={b}
+            type="button"
+            role="option"
+            aria-selected={b === chosen}
+            className={b === chosen ? 'on' : ''}
+            onClick={() => props.onChange({ ...props.value, from: b === def ? '' : b })}
+          >
+            {b === def ? t('{ref} (default)', { ref: b }) : b}
+          </button>
+        ))}
+        {found.length === 0 && <p className="wc-hint">{props.points ? t('No branches found.') : t('Checking…')}</p>}
       </div>
     </div>
   )
