@@ -26,13 +26,12 @@ mkdirSync(join(outside, 'pics'), { recursive: true })
 writeFileSync(join(work, 'a.txt'), 'mine\n')
 writeFileSync(join(outside, 'a.txt'), 'dropped\n')
 writeFileSync(join(outside, 'pics', 'x.png'), 'png')
-// A link, where this computer lets one be made (Windows asks for developer mode).
-let link = join(outside, 'link.txt')
-try {
-  symlinkSync(join(outside, 'a.txt'), link)
-} catch {
-  link = null
-}
+// A link to a folder (on Windows a junction, which needs no developer mode), and a folder with
+// one in it.
+const link = join(outside, 'link')
+symlinkSync(join(outside, 'pics'), link, 'junction')
+mkdirSync(join(outside, 'holds-link'))
+symlinkSync(join(outside, 'pics'), join(outside, 'holds-link', 'inner'), 'junction')
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -98,10 +97,8 @@ try {
   check('a folder into itself is not copied', done?.skipped[0]?.why === 'inside' && done.copied.length === 0, JSON.stringify(done))
   check('nor into a folder outside the session’s', (await copyIn('..', [join(outside, 'a.txt')])) === null)
   check('nor into a folder that is not a session’s', (await copyIn('', [join(outside, 'a.txt')], outside)) === null)
-  if (link) {
-    done = await copyIn('', [link])
-    check('a link is not copied', done?.skipped[0]?.why === 'link' && !existsSync(join(work, 'link.txt')), JSON.stringify(done))
-  } else console.log('     (no link could be made here: that check is left out)')
+  done = await copyIn('', [link, join(outside, 'holds-link')])
+  check('a link is not copied, nor a folder with one in it', JSON.stringify(done?.skipped.map((s) => s.why)) === '["link","link"]' && !existsSync(join(work, 'link')) && !existsSync(join(work, 'holds-link')), JSON.stringify(done))
 } finally {
   await app.close()
   await sleep(1000)
