@@ -791,7 +791,7 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy path`, pathItems.join(','))
+  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path`, pathItems.join(','))
   await shot('chat-25b-path-menu.png')
   await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
