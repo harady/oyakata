@@ -1895,13 +1895,35 @@ async function writeStateInTime(): Promise<void> {
   try {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    if (n === stateWrites) await rename(tmp, file)
+    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
     else await unlink(tmp)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
     await unlink(tmp).catch(() => {})
   }
 }
+
+/**
+ * Puts a written file in place. On Windows that fails while another program has the file open
+ * for a moment (a virus scanner, a backup, anything reading it): tried again a few times, a
+ * little later each time, while `stillWanted` (a newer write puts its own file in place).
+ * Without this, a change made just then stayed unwritten until the next one.
+ */
+async function renameInTime(from: string, to: string, stillWanted: () => boolean): Promise<void> {
+  for (let tries = 0; ; tries++) {
+    try {
+      await rename(from, to)
+      return
+    } catch (err) {
+      const busy = ['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')
+      if (!busy || tries >= RENAME_TRIES) throw err
+      await new Promise((r) => setTimeout(r, 20 * 2 ** tries))
+      if (!stillWanted()) return unlink(from)
+    }
+  }
+}
+/** How many times a busy file is tried again: the waits add up to about 2.5 seconds. */
+const RENAME_TRIES = 7
 
 /** Writes the state at once, as the app quits with a change not written yet. */
 function writeStateNow(): void {
