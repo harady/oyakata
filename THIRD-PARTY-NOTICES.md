@@ -43,6 +43,20 @@ A file opened in a pane's tab is shown in [Monaco](https://github.com/microsoft/
 
 Monaco includes code under other licenses, all permissive: MIT, BSD-style and the W3C license (the Marked library and the colors of some languages, listed in its `ThirdPartyNotices.txt` in `node_modules/monaco-editor`), and DOMPurify, which is offered under MPL-2.0 or Apache-2.0 and is used here under Apache-2.0.
 
+## The pairing code for a phone
+
+The QR code that pairs a phone (Settings → Phone) is made with [QR Code Generator for JavaScript](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, bundled into the app. It is MIT licensed:
+
+> Copyright (c) 2009 Kazuhiko Arase
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+"QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
 ## The session host's runtime
 
 On Windows the installer ships [Node.js](https://nodejs.org/) 24.22.3 (the official `node.exe`, unchanged and still signed by its makers, only renamed `oyakata-host.exe`), which runs the app's session host (see `apps/desktop/scripts/host-runtime.cjs`). Node.js is MIT licensed and includes software under other licenses; its license file ships beside it as `resources/host-runtime/LICENSE.node.txt`, and is copied with it wherever the app copies the runtime to run it.

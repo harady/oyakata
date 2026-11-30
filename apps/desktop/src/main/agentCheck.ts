@@ -44,12 +44,30 @@ interface Probe {
 /** Results by vendor and command, until the user asks to check again. */
 const cache = new Map<string, Promise<Probe>>()
 
-/** `cwd` is the session's folder, whose own settings can set a default (Claude Code's project settings). */
-export async function checkAgent(vendor: VendorId, command: string, force = false, cwd?: string): Promise<AgentCheck> {
+/**
+ * Agents whose own CLI is run for a check only when the user picks or opens one of them, not to
+ * fill a list (`light`): Antigravity's offers outside apps only its ACP server, so it is not run in
+ * the background, and until then only whether its program is here is told.
+ */
+const RUN_WHEN_CHOSEN: ReadonlySet<VendorId> = new Set<VendorId>(['antigravity'])
+
+/** Whether the program can be started, telling no more (and in a test run, only for a stand-in). */
+function presence(vendor: VendorId, command: string): Probe {
+  if (!command || (isTestRun() && command === vendorById(vendor).command)) return { installed: null, signIn: 'unknown', output: '' }
+  return { installed: canStart(command), signIn: 'unknown', output: '' }
+}
+
+/**
+ * `cwd` is the session's folder, whose own settings can set a default (Claude Code's project
+ * settings). `light`: for a list of the agents, which runs the CLIs of RUN_WHEN_CHOSEN only when
+ * they were run for a check already.
+ */
+export async function checkAgent(vendor: VendorId, command: string, force = false, cwd?: string, light = false): Promise<AgentCheck> {
   const key = `${vendor}\n${command}`
   if (force) cache.delete(key)
   let result = cache.get(key)
-  if (!result) {
+  if (!result && light && !force && RUN_WHEN_CHOSEN.has(vendor)) result = Promise.resolve(presence(vendor, command))
+  else if (!result) {
     result = runProbe(vendor, command)
     cache.set(key, result)
   }
