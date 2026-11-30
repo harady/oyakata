@@ -2,8 +2,8 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
@@ -67,6 +67,7 @@ import {
   problemReportUrl,
   REPOSITORY_URL,
   type AboutFacts,
+  type ScheduledTask,
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
@@ -79,11 +80,12 @@ import { checkAgent, findCommands } from './agentCheck'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, createWorktreeForPullRequest, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { guardWebviews } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
+import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -92,6 +94,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
+import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { registerFileIpc } from './files'
@@ -120,6 +123,7 @@ import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOpt
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
@@ -637,6 +641,35 @@ function phoneAct(sessionId: string, act: MobileAct): Promise<boolean> {
   })
 }
 
+// Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
+// (scheduled:starts), as a phone's acts are, with what to call once it has started the session.
+const scheduledQueue = new Map<number, { n: number; task: ScheduledTask }[]>()
+const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
+let scheduledStarts = 0
+/** How long a page may take to start a run's session (a new worktree included). */
+const SCHEDULED_START_MS = 90_000
+
+/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. */
+function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
+  const w = windowForPhone('')
+  if (!w) return Promise.resolve({ ok: false, error: 'The app has no window to start it from yet' })
+  const unseen = !w.win.isVisible()
+  if (unseen) stopFolding()
+  return new Promise((resolve) => {
+    const n = ++scheduledStarts
+    const done = (result: ScheduledStart) => {
+      clearTimeout(timer)
+      scheduledDone.delete(n)
+      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneDone.size) foldLater()
+      resolve(result)
+    }
+    const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), SCHEDULED_START_MS)
+    scheduledDone.set(n, done)
+    scheduledQueue.set(w.pageId, [...(scheduledQueue.get(w.pageId) ?? []), { n, task }])
+    if (!w.win.webContents.isLoading()) w.win.webContents.send('scheduled:waiting')
+  })
+}
+
 /**
  * What a subagent that just started was asked to do, from its record beside the conversation.
  * The record may be written a moment after the start, so it is looked for a few times.
@@ -781,6 +814,24 @@ function registerIpc(): void {
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown) => {
     if (typeof n === 'number') phoneDone.get(n)?.(ok === true)
   })
+  // Scheduled tasks: their runs this page is to start, taken once; each started; and the tasks.
+  ipcMain.handle('scheduled:starts', (e) => {
+    const starts = scheduledQueue.get(e.sender.id) ?? []
+    scheduledQueue.delete(e.sender.id)
+    return starts
+  })
+  ipcMain.on('scheduled:started', (_e, n: unknown, result: unknown) => {
+    const r = result as Partial<{ ok: boolean; sessionId: string; error: string }> | null
+    if (typeof n !== 'number') return
+    scheduledDone.get(n)?.(r?.ok === true && typeof r.sessionId === 'string' ? { ok: true, sessionId: r.sessionId } : { ok: false, error: typeof r?.error === 'string' ? r.error : 'It could not be started' })
+  })
+  ipcMain.handle('scheduled:list', () => scheduledTasks())
+  ipcMain.handle('scheduled:save', (_e, task: unknown) => saveScheduledTask(task))
+  ipcMain.handle('scheduled:remove', (_e, id: unknown) => removeScheduledTask(id))
+  ipcMain.handle('scheduled:run-now', (_e, id: unknown) => runScheduledTaskNow(id))
+  // A test run looks at the tasks when it says, as if that much time had gone by (from the main
+  // process, so it can while the window is folded).
+  if (hiddenWindow) (globalThis as { oyakataLookAtScheduled?: (at: number) => Promise<void> }).oyakataLookAtScheduled = lookAtScheduledTasks
   // The phone's page (see mobile.ts): opened only when asked, on this computer only.
   ipcMain.handle('mobile:open', (_e, open: unknown) => (open === true ? startMobile(mobilePort()) : (stopMobile(), mobileStatus())))
   ipcMain.handle('mobile:status', () => mobileStatus())
@@ -866,6 +917,12 @@ function registerIpc(): void {
     if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
     else clipboard.writeText(text)
   })
+  // A file itself, to paste in the file manager (a test run leaves the clipboard as it is).
+  ipcMain.handle('clipboard:file', async (_e, path: unknown) => {
+    const r = await copyFileToClipboard(path, hiddenWindow)
+    if (r.ok) return ''
+    return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
+  })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
@@ -924,6 +981,11 @@ function registerIpc(): void {
   ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
+  })
+  // A session's worktree taken away outside the app, made again where it was: only one a session has.
+  ipcMain.handle('worktree:again', (_e, root: unknown, path: unknown, branch: unknown) => {
+    const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
+    return tree ? makeWorktreeAgain(tree.root, tree.path, tree.branch) : { ok: false, error: 'Not a worktree of a session.' }
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
     const tree = sessionWorktree(root, path, branch)
@@ -1890,7 +1952,7 @@ async function writeStateInTime(): Promise<void> {
   try {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    if (n === stateWrites) await rename(tmp, file)
+    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
     else await unlink(tmp)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
@@ -1909,7 +1971,8 @@ function writeStateNow(): void {
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
     writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    renameSync(tmp, file)
+    // No later write comes after this one: a busy file is waited for.
+    renameSyncInTime(tmp, file)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
   }
@@ -2244,6 +2307,10 @@ app.whenReady().then(async () => {
   })
   if (savedSettings().mobile) void startMobile(mobilePort())
   registerIpc()
+  // Each page is told when the tasks or their runs change.
+  startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
+    for (const w of openWindows()) w.win.webContents.send('scheduled:changed')
+  })
   // The windows open when the app last went, each where it was, showing its workbench.
   for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
@@ -2407,6 +2474,7 @@ app.on('before-quit', (e) => {
   stopKeepAwake()
   stopAsks()
   stopMobile()
+  stopScheduledTasks()
   removeQuietly(hooksDir())
 })
 

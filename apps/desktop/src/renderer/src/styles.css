@@ -709,6 +709,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane-gone p { margin: 0; max-width: 520px; overflow-wrap: anywhere; }
 .pane-gone .mini { margin-top: 8px; }
 .pane-gone-actions { display: flex; gap: 8px; }
+.pane-gone p.pane-gone-why { color: var(--warn); }
 .pane-empty { flex-direction: column; }
 
 /* Tabs even for one session: the agent's mark, the title, then ＋ for a new session in this pane */

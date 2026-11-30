@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn } from '@oyakata/core'
+import type { MobileAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -214,6 +214,19 @@ export interface OyakataApi {
   /** What a phone asked this window to do in sessions' terminals (taken once), and each done. */
   phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct }[]>
   phoneActDone(n: number, ok: boolean): void
+  /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
+  scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
+  /** One of them started (or why not). */
+  scheduledStarted(n: number, result: { ok: true; sessionId: string } | { ok: false; error: string }): void
+  onScheduledWaiting(listener: () => void): () => void
+  /** The scheduled tasks and their latest runs. */
+  scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
+  /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
+  saveScheduledTask(task: ScheduledTask): Promise<ScheduledTask | null>
+  removeScheduledTask(id: string): Promise<void>
+  /** Runs a task now, apart from its schedule. */
+  runScheduledTaskNow(id: string): Promise<ScheduledRun | null>
+  onScheduledChanged(listener: () => void): () => void
   /** Called when a phone has asked this window for something (see phoneActs). */
   onPhoneActsWaiting(listener: () => void): () => void
   mobileStatus(): Promise<MobileStatus>
@@ -302,6 +315,8 @@ export interface OyakataApi {
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
+  makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
@@ -332,6 +347,11 @@ export interface OyakataApi {
   setLanguage(language: 'en' | 'ja'): void
   /** Puts text on the clipboard through the main process, which works even when the window is not focused. */
   copyText(text: string): void
+  /**
+   * Puts a file itself (not its path) on the clipboard, to paste in the file manager: '' when it
+   * is there, else why not, in words to show.
+   */
+  copyFile(path: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
