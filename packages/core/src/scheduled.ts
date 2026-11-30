@@ -1,0 +1,269 @@
+// Scheduled tasks: an agent started at set times, with a prompt, in a folder. This is what decides
+// when: the schedules, the next time each is due, what to do with times missed while the app was
+// not running or the computer slept, and the record of each run. Starting the session is the app's.
+//
+// Times are the computer's local time. A schedule is one of the usual few (every hour, every day,
+// weekdays, chosen days of the week) or a cron line of five fields for anything else.
+//
+// Missed times are not made up one by one: when the app finds it missed some (it was not running,
+// or the computer slept), it runs once, for the latest one, if that was within a week, and records
+// the older ones as skipped. A run still going when the next is due makes that one skipped too.
+
+import type { LaunchOptions } from './launch.ts'
+import type { VendorId } from './index.ts'
+
+export type Schedule =
+  | { kind: 'hourly'; minute: number }
+  | { kind: 'daily'; hour: number; minute: number }
+  | { kind: 'weekdays'; hour: number; minute: number }
+  /** `days`: 0 Sunday to 6 Saturday. */
+  | { kind: 'weekly'; days: number[]; hour: number; minute: number }
+  /** Five fields: minute, hour, day of the month, month, day of the week (0 or 7 Sunday). */
+  | { kind: 'cron'; expression: string }
+
+export interface ScheduledTask {
+  id: string
+  name: string
+  /** Paused tasks keep their schedule and history, and do not run. */
+  enabled: boolean
+  schedule: Schedule
+  vendor: VendorId
+  cwd: string
+  prompt: string
+  /** The model, effort and permission mode each run starts with, as a new session's are chosen. */
+  launch?: LaunchOptions
+  /** Each run in a new git worktree of the folder's repository. */
+  worktree?: boolean
+  createdAt: number
+}
+
+export type ScheduledRunStatus =
+  /** A session was started for it. */
+  | 'started'
+  /** Not started: the task's previous run was still going. */
+  | 'skipped-running'
+  /** Not started: missed while the app was not running or the computer slept, and not the latest missed. */
+  | 'skipped-missed'
+  /** Starting its session failed (`detail` says why). */
+  | 'failed'
+
+export interface ScheduledRun {
+  taskId: string
+  /** The time it was due. */
+  dueAt: number
+  /** When the app acted on it. */
+  at: number
+  status: ScheduledRunStatus
+  /** The session started for it. */
+  sessionId?: string
+  detail?: string
+}
+
+/** Missed times older than this are not run, only recorded as skipped. */
+export const SCHEDULED_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
+/** Runs kept per task: the oldest go first. */
+export const SCHEDULED_RUNS_KEPT = 50
+/** How many missed times are recorded one by one; more are counted in one record. */
+const MISSED_LISTED = 20
+
+// --- Cron ---------------------------------------------------------------------------------------
+
+interface CronFields {
+  minutes: Set<number>
+  hours: Set<number>
+  days: Set<number>
+  months: Set<number>
+  weekdays: Set<number>
+  /** Whether day of the month and day of the week were both restricted (then either matches, as cron does). */
+  eitherDay: boolean
+}
+
+const RANGES: [number, number][] = [
+  [0, 59],
+  [0, 23],
+  [1, 31],
+  [1, 12],
+  [0, 7],
+]
+
+function cronField(text: string, [lo, hi]: [number, number]): Set<number> | null {
+  const out = new Set<number>()
+  for (const part of text.split(',')) {
+    const m = /^(\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part)
+    if (!m) return null
+    const step = m[4] === undefined ? 1 : Number(m[4])
+    let from = lo
+    let to = hi
+    if (m[1] !== '*') {
+      from = Number(m[2])
+      to = m[3] === undefined ? (m[4] === undefined ? from : hi) : Number(m[3])
+    }
+    if (!(step >= 1) || from < lo || to > hi || from > to) return null
+    for (let v = from; v <= to; v += step) out.add(v)
+  }
+  return out.size ? out : null
+}
+
+/** A cron line's fields, or null when it is not five valid fields. */
+export function parseCron(expression: string): CronFields | null {
+  const parts = expression.trim().split(/\s+/)
+  if (parts.length !== 5) return null
+  const fields = parts.map((p, i) => cronField(p, RANGES[i]!))
+  if (fields.some((f) => !f)) return null
+  const [minutes, hours, days, months, weekdays] = fields as Set<number>[]
+  // 7 is Sunday too.
+  if (weekdays!.has(7)) weekdays!.add(0)
+  return { minutes: minutes!, hours: hours!, days: days!, months: months!, weekdays: weekdays!, eitherDay: parts[2] !== '*' && parts[4] !== '*' }
+}
+
+function cronMatches(f: CronFields, d: Date): boolean {
+  if (!f.minutes.has(d.getMinutes()) || !f.hours.has(d.getHours()) || !f.months.has(d.getMonth() + 1)) return false
+  const day = f.days.has(d.getDate())
+  const weekday = f.weekdays.has(d.getDay())
+  return f.eitherDay ? day || weekday : day && weekday
+}
+
+// --- Schedules ------------------------------------------------------------------------------------
+
+const inRange = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi
+
+/** A schedule as saved, checked; null when it is not one. */
+export function parseSchedule(value: unknown): Schedule | null {
+  const s = value as Record<string, unknown> | null
+  if (!s || typeof s !== 'object') return null
+  switch (s.kind) {
+    case 'hourly':
+      return inRange(s.minute, 0, 59) ? { kind: 'hourly', minute: s.minute } : null
+    case 'daily':
+    case 'weekdays':
+      return inRange(s.hour, 0, 23) && inRange(s.minute, 0, 59) ? { kind: s.kind, hour: s.hour, minute: s.minute } : null
+    case 'weekly': {
+      if (!inRange(s.hour, 0, 23) || !inRange(s.minute, 0, 59) || !Array.isArray(s.days)) return null
+      const days = [...new Set(s.days)].filter((d): d is number => inRange(d, 0, 6)).sort()
+      return days.length && days.length === s.days.length ? { kind: 'weekly', days, hour: s.hour, minute: s.minute } : null
+    }
+    case 'cron':
+      return typeof s.expression === 'string' && parseCron(s.expression) ? { kind: 'cron', expression: s.expression.trim() } : null
+    default:
+      return null
+  }
+}
+
+/** Whether a schedule is due in the minute that starts at `d` (its seconds are not looked at). */
+function dueAt(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
+  switch (schedule.kind) {
+    case 'hourly':
+      return d.getMinutes() === schedule.minute
+    case 'daily':
+      return d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
+    case 'weekdays':
+      return d.getDay() >= 1 && d.getDay() <= 5 && d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
+    case 'weekly':
+      return schedule.days.includes(d.getDay()) && d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
+    case 'cron':
+      return !!cron && cronMatches(cron, d)
+  }
+}
+
+/** Looked ahead at most this far for the next time (a cron line for 29 February finds it within it). */
+const LOOK_AHEAD_MINUTES = 5 * 366 * 24 * 60
+
+/** The next time the schedule is due after `after` (a minute's start, local time), or null if never. */
+export function nextDue(schedule: Schedule, after: number): number | null {
+  const cron = schedule.kind === 'cron' ? parseCron(schedule.expression) : null
+  if (schedule.kind === 'cron' && !cron) return null
+  const d = new Date(after)
+  d.setSeconds(0, 0)
+  d.setMinutes(d.getMinutes() + 1)
+  const end = after + LOOK_AHEAD_MINUTES * 60_000
+  // A day or an hour it cannot be due in is passed over whole, not minute by minute.
+  while (d.getTime() <= end) {
+    if (!dayCanBeDue(schedule, d, cron)) {
+      d.setDate(d.getDate() + 1)
+      d.setHours(0, 0, 0, 0)
+    } else if (!hourCanBeDue(schedule, d, cron)) {
+      d.setHours(d.getHours() + 1, 0, 0, 0)
+    } else if (dueAt(schedule, d, cron)) {
+      return d.getTime()
+    } else {
+      d.setMinutes(d.getMinutes() + 1)
+    }
+  }
+  return null
+}
+
+function dayCanBeDue(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
+  switch (schedule.kind) {
+    case 'weekdays':
+      return d.getDay() >= 1 && d.getDay() <= 5
+    case 'weekly':
+      return schedule.days.includes(d.getDay())
+    case 'cron': {
+      if (!cron || !cron.months.has(d.getMonth() + 1)) return false
+      const day = cron.days.has(d.getDate())
+      const weekday = cron.weekdays.has(d.getDay())
+      return cron.eitherDay ? day || weekday : day && weekday
+    }
+    default:
+      return true
+  }
+}
+
+function hourCanBeDue(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
+  switch (schedule.kind) {
+    case 'hourly':
+      return true
+    case 'cron':
+      return !!cron && cron.hours.has(d.getHours())
+    default:
+      return d.getHours() === schedule.hour
+  }
+}
+
+/** The times the schedule was due after `after`, up to and including `until`, oldest first. */
+export function dueBetween(schedule: Schedule, after: number, until: number, limit = 10_000): number[] {
+  const out: number[] = []
+  let t = nextDue(schedule, after)
+  while (t !== null && t <= until && out.length < limit) {
+    out.push(t)
+    t = nextDue(schedule, t)
+  }
+  return out
+}
+
+// --- What to do now -----------------------------------------------------------------------------
+
+export interface DueDecision {
+  /** The time to start a run for now (the latest due), or null. */
+  run: number | null
+  /** Records of the times not run: missed ones, and one skipped for a run still going. */
+  skipped: ScheduledRun[]
+}
+
+/**
+ * What a task should do now: the times it was due since it was last looked at (`since`), up to
+ * `now`. The latest is run, unless older than a week or the previous run is still going; the ones
+ * before it were missed (the app was not running, or the computer slept) and are only recorded.
+ */
+export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule'>, since: number, now: number, previousRunning: boolean): DueDecision {
+  if (!task.enabled || now <= since) return { run: null, skipped: [] }
+  // Past a week back, nothing is run; only that week is looked at, so a long sleep stays cheap.
+  const from = Math.max(since, now - SCHEDULED_CATCH_UP_MS)
+  const due = dueBetween(task.schedule, from, now)
+  if (!due.length) return { run: null, skipped: [] }
+  const latest = due[due.length - 1]!
+  const missed = due.slice(0, -1)
+  const skipped: ScheduledRun[] = missed.slice(-MISSED_LISTED).map((dueAt) => ({ taskId: task.id, dueAt, at: now, status: 'skipped-missed' }))
+  if (missed.length > MISSED_LISTED) skipped[0]!.detail = `${missed.length - MISSED_LISTED + 1} times missed up to this one`
+  if (previousRunning) {
+    skipped.push({ taskId: task.id, dueAt: latest, at: now, status: 'skipped-running' })
+    return { run: null, skipped }
+  }
+  return { run: latest, skipped }
+}
+
+/** A task's runs with these added, newest last, keeping only the latest SCHEDULED_RUNS_KEPT. */
+export function addRuns(runs: readonly ScheduledRun[], added: readonly ScheduledRun[]): ScheduledRun[] {
+  const all = [...runs, ...added]
+  return all.length > SCHEDULED_RUNS_KEPT ? all.slice(-SCHEDULED_RUNS_KEPT) : all
+}
