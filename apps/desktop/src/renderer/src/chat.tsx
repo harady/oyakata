@@ -1421,6 +1421,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
   const reading = useRef<{ el: HTMLElement; top: number }[]>([])
+  // Where the view was last put or seen: only a move up from there stops it following the end.
+  const lastTop = useRef(0)
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
   const quote = (text: string) => {
@@ -1520,6 +1522,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     if (!el) return
     if (stick.current) {
       el.scrollTop = el.scrollHeight
+      lastTop.current = el.scrollTop
       return
     }
     // The first block read that is still on the page: one folded away gives way to the next.
@@ -1609,7 +1612,17 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={(e) => {
           const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          const movedUp = el.scrollTop < lastTop.current - 1
+          lastTop.current = el.scrollTop
+          // Following the end and not moved up, yet not at it: what is there grew before this
+          // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
+          if (stick.current && !near && !movedUp) {
+            el.scrollTop = el.scrollHeight
+            lastTop.current = el.scrollTop
+            return
+          }
+          stick.current = near
           setAtEnd(stick.current)
           if (stick.current) {
             // Back at the end: the older blocks leave the page again.
