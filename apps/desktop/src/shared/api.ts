@@ -196,7 +196,9 @@ export interface OyakataApi {
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
-  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string }): Promise<CreateWorktreeResult>
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string }): Promise<CreateWorktreeResult>
+  /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
+  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[] } | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>

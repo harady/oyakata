@@ -16,6 +16,8 @@ import {
   worktreeName,
   worktreeToDelete,
   cleanBranchPrefix,
+  cleanStartingPoint,
+  worktreeNameFrom,
   setBranchPrefix,
   setWorktreeFolder,
   worktreeOptions,
@@ -36,6 +38,17 @@ test('a worktree gets a three-word name, none taken, and a branch named after it
   // A branch kept when its worktree went takes its name too.
   assert.deepEqual(takenWorktreeNames(['calm-fox'], ['worktree-quiet-owl', ' main', 'feature/x', '']), ['calm-fox', 'quiet-owl'])
   assert.equal(isWorktreeName('../etc'), false)
+})
+
+test('a name typed for a new worktree is made plain; a starting point must plainly be a branch', () => {
+  assert.equal(worktreeNameFrom('Fix login bug'), 'fix-login-bug')
+  assert.equal(worktreeNameFrom('  feature/Ｘ_2  '), 'feature-x-2')
+  assert.equal(worktreeNameFrom('ログイン'), undefined)
+  assert.equal(worktreeNameFrom(''), undefined)
+  assert.equal(worktreeNameFrom('a'.repeat(80))?.length, 63)
+  assert.equal(cleanStartingPoint('origin/main'), 'origin/main')
+  assert.equal(cleanStartingPoint('feature/x'), 'feature/x')
+  for (const bad of ['-x', '../x', 'a..b', 'a b', 'main@{1}', 'x.lock', 'x/', '', 42]) assert.equal(cleanStartingPoint(bad), undefined, String(bad))
 })
 
 test('a branch prefix of the user’s own: one git takes, kept in settings, used for names', () => {

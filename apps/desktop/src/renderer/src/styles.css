@@ -510,6 +510,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .wb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
+/* A new worktree's name and the branch it starts from, in the worktree menu. */
+.worktree-choice { display: flex; flex-direction: column; gap: 4px; margin: 2px 8px 6px 28px; font-size: 12px; }
+.wc-field { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px; }
+.wc-label { color: var(--muted); }
+.wc-field input { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; background: var(--panel); color: inherit; }
+.wc-hint { margin: 0 0 0 70px; color: var(--muted); font-size: 11px; }
+.wc-branches { display: flex; flex-direction: column; max-height: 168px; overflow-y: auto; margin-left: 70px; border: 1px solid var(--line); border-radius: 6px; }
+.wc-branches button { text-align: left; border: 0; background: none; padding: 3px 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wc-branches button:hover { background: var(--off-soft); }
+.wc-branches button.on { background: var(--field); font-weight: 600; }
+.wc-branches .wc-hint { margin: 4px 6px; }
 .menu-item:disabled { opacity: .45; cursor: default; background: transparent; }
 .session .status { flex: 0 0 auto; }
 
