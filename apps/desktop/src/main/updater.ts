@@ -30,6 +30,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { basename, join } from 'node:path'
 import type { UpdateStatus } from '../shared/api'
+import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
 const isTestRun = process.env.OYAKATA_HIDDEN === '1'
@@ -42,6 +43,8 @@ let folder: string | undefined
 let folderServer: { server: Server; folder: string; url: string } | null = null
 /** The source changed while a check was running: check again when it ends. */
 let recheck = false
+/** A check under way (the status may not say so: one ready stays offered while it runs). */
+let checking = false
 let watcher: { watcher: FSWatcher; folder: string } | null = null
 let watchTimer: ReturnType<typeof setTimeout> | undefined
 let builtIn: string | null | undefined
@@ -156,22 +159,29 @@ async function useSource(): Promise<void> {
   }
 }
 
-/** Checks now. The result arrives as a status. */
+/**
+ * Checks now, also while an update is ready: a newer one may have come since (see updateState.ts).
+ * The result arrives as a status.
+ */
 export async function checkForUpdates(): Promise<void> {
-  if (!started || current().kind === 'ready' || current().kind === 'checking' || current().kind === 'downloading') return
-  set({ kind: 'checking' })
+  if (!started || !mayCheck(current()) || checking) return
+  checking = true
+  set(whileChecking(current()))
   try {
     await useSource()
     const result = await autoUpdater.checkForUpdates()
-    // A newer version starts downloading; its progress and end arrive as events.
-    if (!result?.isUpdateAvailable && current().kind === 'checking') set({ kind: 'up-to-date', checkedAt: Date.now() })
+    // A newer version starts downloading; its progress and end arrive as events. (One ready is
+    // found again as newer than the app: it is downloaded already, and comes back ready at once.)
+    if (!result?.isUpdateAvailable) set(onNothingNewer(current(), Date.now()))
   } catch (err) {
     console.error('Update check failed:', messageOf(err))
-    if (current().kind !== 'ready') set({ kind: 'failed', message: shortReason(err) })
+    set(onFailed(current(), shortReason(err)))
+  } finally {
+    checking = false
   }
   if (recheck) {
     recheck = false
-    if (current().kind !== 'ready' && current().kind !== 'downloading') void checkForUpdates()
+    if (mayCheck(current())) void checkForUpdates()
   }
 }
 
@@ -179,8 +189,8 @@ export async function checkForUpdates(): Promise<void> {
 export function setUpdateFolder(next: string | undefined): void {
   if (next === folder) return
   folder = next
-  if (!started || status.kind === 'ready' || status.kind === 'downloading') return
-  if (status.kind === 'checking') recheck = true
+  if (!started || status.kind === 'downloading') return
+  if (checking) recheck = true
   else void checkForUpdates()
 }
 
@@ -202,14 +212,14 @@ export function startUpdater(
   started = true
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
-  autoUpdater.on('update-available', (info) => set({ kind: 'downloading', version: info.version, percent: 0 }))
+  autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version)))
   autoUpdater.on('download-progress', (p) => {
-    if (status.kind === 'downloading') set({ ...status, percent: Math.round(p.percent) })
+    if (status.kind === 'downloading') set(onProgress(status, p.percent))
   })
-  autoUpdater.on('update-downloaded', (info) => set({ kind: 'ready', version: info.version }))
+  autoUpdater.on('update-downloaded', (info) => set(onDownloaded(status, info.version)))
   autoUpdater.on('error', (err) => {
     console.error('Update failed:', err.message)
-    if (status.kind === 'downloading') set({ kind: 'failed', message: shortReason(err) })
+    if (status.kind === 'downloading') set(onFailed(status, shortReason(err)))
   })
   void checkForUpdates()
   setInterval(() => void checkForUpdates(), CHECK_EVERY_MS).unref()
