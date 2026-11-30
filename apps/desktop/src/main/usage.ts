@@ -16,10 +16,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { signInAnswer } from './agentCheck'
-import { isTestRun, runHidden } from './hiddenRun'
+import { isTestRun, runHidden, type HiddenRun } from './hiddenRun'
 import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
 
 const CODEX_TIMEOUT_MS = 20_000
+/** How long Codex is given to end once its input is closed, before it is stopped. */
+const CODEX_END_WAIT_MS = 3_000
 /** Codex is asked again only after this long, unless the user presses refresh. */
 const CODEX_MAX_AGE_MS = 5 * 60_000
 /** A refresh press is not repeated more often than this. */
@@ -231,6 +233,17 @@ function fixtureReadings(path: string): VendorUsage[] {
 }
 
 let codexRun: Promise<VendorUsage> | null = null
+/** The `codex app-server` runs asked now, or given their time to end. */
+const codexChildren = new Set<HiddenRun>()
+
+/**
+ * Stops the Codex runs still going, as the app quits. On Windows a run ends with the app anyway (its
+ * pseudoconsole goes with it); elsewhere one that does not end when its input closes would stay.
+ */
+export function stopUsage(): void {
+  for (const child of codexChildren) child.kill()
+  codexChildren.clear()
+}
 
 /** Asks `codex app-server` once; concurrent asks share one run. */
 function readCodex(command: string): Promise<VendorUsage> {
@@ -249,6 +262,8 @@ function askCodex(command: string): Promise<VendorUsage> {
   return new Promise((resolve) => {
     // The user's shell resolves the command as for sessions (npm shims on Windows need one).
     const child = runHidden(`${command} app-server`, { input: true, env: sessionEnv(process.env) })
+    codexChildren.add(child)
+    child.onExit(() => codexChildren.delete(child))
     let done = false
     let buf = ''
     let account: unknown = undefined
@@ -257,8 +272,13 @@ function askCodex(command: string): Promise<VendorUsage> {
       if (done) return
       done = true
       clearTimeout(timer)
-      // Codex exits when its input closes; this also ends the shell around it.
+      // Codex exits when its input closes; this also ends the shell around it. One that does not
+      // (stuck, or a stand-in) is stopped after a while.
       child.end()
+      setTimeout(() => {
+        if (!codexChildren.delete(child)) return
+        child.kill()
+      }, CODEX_END_WAIT_MS).unref()
       resolve(u)
     }
     const timer = setTimeout(() => finish(unavailable('Codex did not answer in time.')), CODEX_TIMEOUT_MS)

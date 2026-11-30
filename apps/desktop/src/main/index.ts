@@ -97,7 +97,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { mailSessionStopped, mailStatusChanged, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
-import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
+import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage, stopUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
@@ -2491,6 +2491,7 @@ app.on('before-quit', (e) => {
     stopUpdater()
     stopKeepAwake()
     stopAsks()
+    stopUsage()
     return
   }
   // The session host ends first: an update installed on quitting must not find the app's
@@ -2512,6 +2513,7 @@ app.on('before-quit', (e) => {
   stopUpdater()
   stopKeepAwake()
   stopAsks()
+  stopUsage()
   stopMobile()
   stopScheduledTasks()
   removeQuietly(hooksDir())
