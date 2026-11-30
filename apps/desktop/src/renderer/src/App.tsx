@@ -1324,12 +1324,9 @@ function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number)
 function Brand() {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [update, setUpdate] = useState<UpdateStatus>({ kind: 'none' })
-  // The session host found running is an earlier version's: the sessions run on there, until renewed.
-  const [hostOfOtherCode, setHostOfOtherCode] = useState(false)
   useEffect(() => {
     void window.oyakata.appInfo().then(setInfo)
     void window.oyakata.updateStatus().then(setUpdate)
-    void window.oyakata.hostOfOtherCode().then(setHostOfOtherCode)
     return window.oyakata.onUpdateStatus(setUpdate)
   }, [])
   return (
@@ -1352,19 +1349,6 @@ function Brand() {
           onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
-        </button>
-      )}
-      {hostOfOtherCode && (
-        <button
-          className="host-other-code"
-          title={t('The program running behind Oyakata (the part that runs your sessions) is from an earlier version. Click to update it: every session restarts once, and work in progress goes on where it left off.')}
-          onClick={() => {
-            if (!terminals.agreeToStopWork('renew')) return
-            setHostOfOtherCode(false)
-            void terminals.renewHost()
-          }}
-        >
-          {t('Update background service')}
         </button>
       )}
     </>
