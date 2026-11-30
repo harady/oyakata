@@ -36,6 +36,11 @@ export interface HostSpawn {
   rows: number
   /** An agent run in a shell: the host notes when the shell says it has ended (AGENT_ENDED_MARK). */
   agent?: boolean
+  /**
+   * A pipe's protocol, which its status is read from: Claude Code's stream mode (the default) or
+   * Codex's app-server.
+   */
+  protocol?: 'claude-stream' | 'codex-app-server'
   /** What its status is read from (see statusTracker.ts): its agent's hooks, its activity, or nothing. */
   statusSource?: StatusSource
 }

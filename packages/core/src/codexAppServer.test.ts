@@ -1,0 +1,123 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  codexInitializeLines,
+  codexServerAnswerLine,
+  codexServerApproval,
+  codexServerDeclineLine,
+  codexServerStatusEvent,
+  codexThreadOptions,
+  codexUserInput,
+  nextStatus,
+  parseCodexServerLine,
+  type CodexServerEvent,
+} from './index.ts'
+
+// Lines as codex-cli 0.172.0's app-server wrote them, cut down to the fields that matter, with IDs
+// and paths shortened.
+const RESPONSE = '{"id":2,"result":{"thread":{"id":"t-1","cwd":"/work/app"},"model":"gpt-5.5"}}'
+const ERROR_RESPONSE = '{"id":3,"error":{"code":-32600,"message":"Unknown thread"}}'
+const TURN_STARTED = '{"method":"turn/started","params":{"threadId":"t-1","turn":{"id":"u-1","items":[],"status":"inProgress"}},"emittedAtMs":1}'
+const DELTA = '{"method":"item/agentMessage/delta","params":{"threadId":"t-1","turnId":"u-1","itemId":"msg_1","delta":"do"}}'
+const APPROVE_COMMAND =
+  '{"method":"item/commandExecution/requestApproval","id":0,"params":{"kind":"command","threadId":"t-1","turnId":"u-1","itemId":"exec-1","startedAtMs":1,"command":"pwsh.exe -Command \'echo hi > c.txt\'","cwd":"/work/app","reason":null}}'
+const APPROVE_EDIT = '{"method":"item/fileChange/requestApproval","id":1,"params":{"threadId":"t-1","turnId":"u-1","itemId":"patch-1","startedAtMs":1,"reason":"Write the notes","grantRoot":null}}'
+const QUESTION =
+  '{"method":"item/tool/requestUserInput","id":"q-7","params":{"threadId":"t-1","turnId":"u-1","itemId":"ask-1","questions":[{"id":"color","header":"Color","question":"Which color?","isOther":true,"isSecret":false,"options":[{"label":"Red","description":"r"},{"label":"Blue","description":"b"}]},{"id":"pin","header":"","question":"Your PIN?","isOther":true,"isSecret":true,"options":null}],"isBlocking":true}}'
+const TOOL_CALL = '{"method":"item/tool/call","id":9,"params":{"threadId":"t-1"}}'
+const TOKENS =
+  '{"method":"thread/tokenUsage/updated","params":{"threadId":"t-1","turnId":"u-1","tokenUsage":{"total":{"totalTokens":42125,"inputTokens":42051},"last":{"totalTokens":21116,"inputTokens":21087},"modelContextWindow":258400}}}'
+const LIMITS = '{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":35,"windowDurationMins":10080,"resetsAt":1796313623},"secondary":null}}}'
+const TURN_DONE = '{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"u-1","status":"completed","error":null}}}'
+const TURN_FAILED = '{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"u-2","status":"failed","error":{"message":"The model is not supported"}}}}'
+const TURN_STOPPED = '{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"u-3","status":"interrupted","error":null}}}'
+const NOISE = '{"method":"mcpServer/startupStatus/updated","params":{"threadId":"t-1","name":"x","status":"ready"}}'
+
+const one = (line: string): CodexServerEvent => {
+  const events = parseCodexServerLine(line)
+  assert.equal(events.length, 1, line)
+  return events[0]!
+}
+
+test('reads answers to the app’s requests', () => {
+  assert.deepEqual(one(RESPONSE), { kind: 'response', id: 2, result: { thread: { id: 't-1', cwd: '/work/app' }, model: 'gpt-5.5' } })
+  assert.deepEqual(one(ERROR_RESPONSE), { kind: 'response', id: 3, error: 'Unknown thread' })
+})
+
+test('reads a turn, the reply as it is written, the context and the limits', () => {
+  assert.deepEqual(one(TURN_STARTED), { kind: 'turn-start', threadId: 't-1', turnId: 'u-1' })
+  assert.deepEqual(one(DELTA), { kind: 'text-delta', itemId: 'msg_1', text: 'do' })
+  assert.deepEqual(one(TOKENS), { kind: 'context', usedTokens: 21087, contextWindow: 258400 })
+  assert.equal(one(LIMITS).kind, 'rate-limits')
+  assert.deepEqual(one(TURN_DONE), { kind: 'turn-end', threadId: 't-1', turnId: 'u-1', status: 'completed' })
+  assert.deepEqual(one(TURN_FAILED), { kind: 'turn-end', threadId: 't-1', turnId: 'u-2', status: 'failed', error: 'The model is not supported' })
+})
+
+test('skips what it cannot read, and what the app has no use for', () => {
+  for (const line of ['', 'nope', '[]', '{"method":7}', '{"id":{}}', NOISE]) assert.deepEqual(parseCodexServerLine(line), [])
+})
+
+test('the turn tells the status, as the hooks would', () => {
+  const status = (line: string) => codexServerStatusEvent(one(line))
+  assert.deepEqual(status(TURN_STARTED), { name: 'UserPromptSubmit' })
+  assert.deepEqual(status(TURN_DONE), { name: 'Stop' })
+  assert.deepEqual(status(TURN_FAILED), { name: 'StopFailure' })
+  assert.deepEqual(status(TURN_STOPPED), { name: 'Interrupt' })
+  assert.equal(nextStatus('working', { kind: 'hook', hook: status(APPROVE_COMMAND)! }), 'needs-approval')
+  assert.equal(nextStatus('working', { kind: 'hook', hook: status(TURN_STOPPED)! }), 'waiting')
+  assert.equal(status(DELTA), null)
+})
+
+test('a command or a file change to allow becomes the chat’s approval, and its answer goes back by its ID', () => {
+  const command = one(APPROVE_COMMAND)
+  if (command.kind !== 'approval') throw new Error('not an approval')
+  const request = codexServerApproval('a1', 's_1', command)
+  assert.equal(request.toolName, 'Shell')
+  assert.equal(request.viaStream, true)
+  assert.ok(request.detail.includes("echo hi > c.txt"), request.detail)
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(command, { behavior: 'allow' })), { id: 0, result: { decision: 'accept' } })
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(command, { behavior: 'allow', suggestion: 0 })), { id: 0, result: { decision: 'acceptForSession' } })
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(command, { behavior: 'deny' })), { id: 0, result: { decision: 'decline' } })
+  // No answer (the turn ended, the app went) declines, so Codex never waits.
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(command, null)), { id: 0, result: { decision: 'decline' } })
+  const edit = one(APPROVE_EDIT)
+  assert.equal(edit.kind === 'approval' && edit.toolName, 'Edit')
+  assert.equal(edit.kind === 'approval' && edit.detail, 'Write the notes')
+})
+
+test('questions become the chat’s question card, and the answers go back by question', () => {
+  const ask = one(QUESTION)
+  if (ask.kind !== 'question') throw new Error('not a question')
+  // A secret one (a PIN) is never asked in the chat.
+  assert.deepEqual(ask.questions.map((q) => q.id), ['color'])
+  const request = codexServerApproval('a2', 's_1', ask)
+  assert.deepEqual(request.questions?.[0]?.options.map((o) => o.label), ['Red', 'Blue'])
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, { behavior: 'answer', selections: [{ indices: [1], other: ' teal ' }] })), {
+    id: 'q-7',
+    result: { answers: { color: { answers: ['Blue', 'teal'] } } },
+  })
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, null)), { id: 'q-7', result: { answers: {} } })
+})
+
+test('anything else Codex asks is declined at once', () => {
+  assert.deepEqual(one(TOOL_CALL), { kind: 'unsupported-request', rpcId: 9, method: 'item/tool/call' })
+  assert.equal(JSON.parse(codexServerDeclineLine(9, 'item/tool/call')).id, 9)
+})
+
+test('what the app sends', () => {
+  const [hello, ready] = codexInitializeLines(1, '0.0.1').map((l) => JSON.parse(l))
+  assert.deepEqual(hello, { id: 1, method: 'initialize', params: { clientInfo: { name: 'oyakata', title: 'Oyakata', version: '0.0.1' } } })
+  assert.deepEqual(ready, { method: 'initialized' })
+  assert.deepEqual(codexThreadOptions('/work/app', { model: 'gpt-5.5', effort: 'high', permission: 'workspace-write' }), {
+    cwd: '/work/app',
+    model: 'gpt-5.5',
+    config: { model_reasoning_effort: 'high' },
+    sandbox: 'workspace-write',
+    approvalPolicy: 'on-request',
+  })
+  assert.deepEqual(codexThreadOptions('/w', undefined), { cwd: '/w' })
+  assert.deepEqual(codexUserInput('Look', ['/tmp/a.png']), [
+    { type: 'localImage', path: '/tmp/a.png' },
+    { type: 'text', text: 'Look', text_elements: [] },
+  ])
+})

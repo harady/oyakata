@@ -6,6 +6,7 @@ import {
   continueInChat,
   continueInTerminal,
   claudeStreamLiveChange,
+  runsChatOnly,
   usesClaudeStream,
   newId,
   canResume,
@@ -919,13 +920,13 @@ export function App() {
       if (shownSession && !shownSession.draft) toggleChangesOf(shownSession.id)
     },
     toggleView: () => {
-      if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor) && !usesClaudeStream(shownSession)) {
+      if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor) && !runsChatOnly(shownSession)) {
         paneProps.onSetView(shownSession, shownSession.view === 'chat' ? 'terminal' : 'chat')
         focusView(shownSession.id)
       }
     },
     findInTerminal:
-      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !usesClaudeStream(shownSession)
+      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
     modelMenu: openChip('model'),
@@ -1951,7 +1952,7 @@ function TabMenu(props: {
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
-        {!props.session.draft && hasChatView(props.session.vendor) && !usesClaudeStream(props.session) && (
+        {!props.session.draft && hasChatView(props.session.vendor) && !runsChatOnly(props.session) && (
           <>
             <p className="menu-note">{t('Show as')}</p>
             <MenuItem label={t('Chat')} checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
@@ -2246,7 +2247,7 @@ function Pane(props: {
   // A pane with other tabs can take its own dragged tab on an edge (to split).
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
-  const chat = (session?.view === 'chat' && hasChatView(session.vendor)) || (!!session && usesClaudeStream(session))
+  const chat = (session?.view === 'chat' && hasChatView(session.vendor)) || (!!session && runsChatOnly(session))
   // Back from the chat: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
     if (session && !session.draft && !chat) terminals.showSession(session.id)

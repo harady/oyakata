@@ -536,3 +536,11 @@ export function claudeStreamLiveChangeLines(change: { model?: string | null; per
   if (change.permission && /^[A-Za-z]{1,40}$/.test(change.permission)) lines.push(claudeSetPermissionModeLine(nextId(), change.permission))
   return lines
 }
+
+/**
+ * Whether a session runs as a chat with no terminal: Claude Code in its stream mode, or Codex
+ * through its app-server (codexAppServer.ts).
+ */
+export function runsChatOnly(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
+  return (session.vendor === 'claude' || session.vendor === 'codex') && session.chatOnly === true
+}

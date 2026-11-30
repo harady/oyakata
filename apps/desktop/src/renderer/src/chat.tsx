@@ -46,7 +46,7 @@ import {
   type Session,
   type SessionStatus,
   streamingReplyText,
-  usesClaudeStream,
+  runsChatOnly,
   type ApprovalAnswer,
 } from '@oyakata/core'
 import { useStreamingReply } from './streamingReplies'
@@ -1168,7 +1168,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const { session, status } = props
   const { items, loaded } = useConversation(session)
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
-  const chatOnly = usesClaudeStream(session)
+  const chatOnly = runsChatOnly(session)
   const showTerminal = chatOnly ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
   const streamingText = useMemo(() => streamingReplyText(streaming, items), [streaming, items])

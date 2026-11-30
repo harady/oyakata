@@ -408,7 +408,8 @@ test('a Claude session started as a chat with no terminal runs in the stream mod
   const saved = (s: object) => parseState({ version: 2, sessions: [s], workbenches: [{ id: 'w', name: 'W', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'w' })!.sessions[0]!
   assert.equal(saved({ ...base, chatOnly: true }).chatOnly, true)
   assert.equal(saved({ ...base, chatOnly: 'yes' }).chatOnly, undefined)
-  assert.equal(saved({ ...base, vendor: 'codex', chatOnly: true }).chatOnly, undefined)
+  assert.equal(saved({ ...base, vendor: 'codex', chatOnly: true }).chatOnly, true)
+  assert.equal(saved({ ...base, vendor: 'shell', chatOnly: true }).chatOnly, undefined)
   const id = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
   assert.deepEqual(claudeStreamPlan({ ...base, view: 'chat', vendorSessionId: id }, 'x'), { start: { resume: id }, resumed: true })
   const fresh = claudeStreamPlan({ ...base, view: 'chat', launch: { model: 'opus' } }, id)
