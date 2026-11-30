@@ -91,6 +91,11 @@ function findConversation(vendor: ChatVendor, vendorSessionId: string): string |
   return vendor === 'codex' ? findCodexRollout(vendorSessionId) : findClaudeTranscript(vendorSessionId)
 }
 
+/** Where a conversation's file is (`oyakata session read`); null when the ID is not one or no file has it. */
+export function conversationFile(vendor: ChatVendor, vendorSessionId: string): string | null {
+  return isValidVendorSessionId(vendorSessionId) ? findConversation(vendor, vendorSessionId) : null
+}
+
 function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
   if (!line.trim()) return []
   // A Codex item without an ID of its own is named by where its line starts in the file.

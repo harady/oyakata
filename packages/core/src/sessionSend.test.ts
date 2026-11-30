@@ -1,0 +1,186 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  atRest,
+  CLI_HELP,
+  findSession,
+  latestTurnsOf,
+  parseCliArgs,
+  sessionReadRefusal,
+  sessionReadText,
+  SESSION_SEND_MESSAGE_MAX,
+  sessionListText,
+  sessionMailLostText,
+  sessionMailText,
+  sessionSendPermission,
+  sessionSendRateRefusal,
+  sessionSendRefusal,
+  type AppState,
+  type Session,
+} from './index.ts'
+
+const session = (id: string, title: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', cwd: `/work/${id}`, title, createdAt: 1, ...more })
+const state = (sessions: Session[]): AppState => ({ version: 2, sessions, workbenches: [], activeWorkbenchId: '' })
+
+test('session send is read with its message as words, after --message, or from a file', () => {
+  assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', 'The', 'tests', 'pass']), { kind: 'session-send', to: 'Docs', message: 'The tests pass' })
+  assert.deepEqual(parseCliArgs(['session', 'send', 'line one\nline two', '--to=Docs']), { kind: 'session-send', to: 'Docs', message: 'line one\nline two' })
+  assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', '--message', '  ok  ']), { kind: 'session-send', to: 'Docs', message: 'ok' })
+  assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', '--', '--not-a-flag']), { kind: 'session-send', to: 'Docs', message: '--not-a-flag' })
+  assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', '--file', 'note.md']), { kind: 'session-send', to: 'Docs', file: 'note.md' })
+  assert.deepEqual(parseCliArgs(['session', 'list']), { kind: 'session-list' })
+  const refused = (args: string[], says: RegExp) => {
+    const read = parseCliArgs(args)
+    assert.ok('ok' in read && !read.ok, JSON.stringify(read))
+    assert.match((read as { message: string }).message, says)
+  }
+  refused(['session', 'send', 'hello'], /--to/)
+  refused(['session', 'send', '--to', 'Docs'], /give the message/)
+  refused(['session', 'send', '--to', 'Docs', '   '], /give the message/)
+  refused(['session', 'send', '--to', 'Docs', '--message', 'a', 'b'], /once/)
+  refused(['session', 'send', '--to', 'Docs', '--file', 'a.md', 'b'], /once/)
+  refused(['session', 'send', '--to', 'Docs', '--to', 'Api', 'b'], /--to once/)
+  refused(['session', 'send', '--to', 'Docs', '--agent', 'codex', 'b'], /unknown option/)
+  refused(['session', 'send', '--to', 'Docs', 'x'.repeat(SESSION_SEND_MESSAGE_MAX + 1)], /longer than/)
+  refused(['session', 'list', '--all'], /no options/)
+  assert.match(CLI_HELP, /session send --to <name> <message>/)
+  assert.match(CLI_HELP, /session list/)
+})
+
+test('the session sent to is found by its name, its ID, or its name in any case; two of a name by ID', () => {
+  const s = state([session('s_a', 'Docs'), session('s_b', 'Api'), session('s_c', 'Twin'), session('s_d', 'Twin'), session('s_e', 'Old', { archived: true }), session('s_f', 'Draft', { draft: true })])
+  const found = (to: string) => {
+    const r = findSession(s, to)
+    return 'session' in r ? r.session.id : r.error
+  }
+  assert.equal(found('Docs'), 's_a')
+  assert.equal(found('  Docs '), 's_a')
+  assert.equal(found('s_b'), 's_b')
+  assert.equal(found('api'), 's_b')
+  assert.match(found('Twin'), /2 sessions are named "Twin"; give one by its ID: --to s_c or --to s_d/)
+  assert.equal(found('s_c'), 's_c')
+  assert.match(found('Old'), /archived/)
+  assert.match(found('Draft'), /no session is named/)
+  assert.match(found('Nobody'), /no session is named "Nobody"/)
+})
+
+test('a message goes only to another agent that is running', () => {
+  const me = session('s_me', 'Me')
+  const other = session('s_o', 'Other', { vendor: 'codex' })
+  assert.equal(sessionSendRefusal(me, other, 'working', false), null)
+  assert.match(sessionSendRefusal(me, me, 'waiting', false)!, /itself/)
+  assert.match(sessionSendRefusal(me, session('s_sh', 'Shell', { vendor: 'shell' }), 'running', false)!, /a shell/)
+  for (const status of [undefined, 'not-started', 'exited'] as const) assert.match(sessionSendRefusal(me, other, status, false)!, /not running/)
+  // Its agent ended, its shell left: what is typed there would run as a command.
+  assert.match(sessionSendRefusal(me, other, 'waiting', true)!, /not running/)
+})
+
+test('a session that runs commands unasked sends only to one that may do no more than it may', () => {
+  const as = (vendor: Session['vendor'], permission?: string, chosen = permission): Session =>
+    session('s_x', 'X', { vendor, ...(permission ? { launch: { permission } } : {}), ...(chosen ? { chosenPermission: chosen } : {}) })
+  const bypass = as('claude', 'bypassPermissions')
+  const fullAccess = as('codex', 'full-access')
+  const auto = as('claude', 'auto')
+  const asking = as('claude', 'default')
+  // The lanes' case: both may do anything.
+  assert.equal(sessionSendPermission(bypass, fullAccess), null)
+  assert.equal(sessionSendPermission(fullAccess, bypass), null)
+  // Runs commands unasked, to one that may do more: refused, saying why.
+  assert.match(sessionSendPermission(auto, bypass)!, /may do more than this session \(it runs in .+\), and this session runs commands without asking/)
+  // To one that may do as much or less: fine.
+  assert.equal(sessionSendPermission(auto, as('codex', 'workspace-write')), null)
+  assert.equal(sessionSendPermission(bypass, asking), null)
+  // Asks first: a person sees each command, and the message in it.
+  assert.equal(sessionSendPermission(asking, bypass), null)
+  // A shell, and a shell an agent left, count as a person typing.
+  assert.equal(sessionSendPermission(as('shell'), bypass), null)
+  assert.equal(sessionSendPermission(auto, bypass, true), null)
+  // Codex left to its own default runs commands in its folder unasked, and a person chose nothing for it.
+  assert.match(sessionSendPermission(as('codex'), bypass)!, /may do more/)
+  // A mode not known counts as doing anything, for the one sent to.
+  assert.match(sessionSendPermission(as('codex', 'workspace-write'), as('cursor'))!, /a mode not known/)
+})
+
+test('a session sends at most 3 messages a minute, and all of them together 5', () => {
+  const now = 100_000
+  const at = (by: string, ago: number) => ({ by, at: now - ago })
+  assert.equal(sessionSendRateRefusal([at('a', 1), at('a', 2)], 'a', now), null)
+  assert.match(sessionSendRateRefusal([at('a', 1), at('a', 2), at('a', 3)], 'a', now)!, /this session has sent 3/)
+  assert.equal(sessionSendRateRefusal([at('a', 1), at('a', 2), at('a', 61_000)], 'a', now), null)
+  assert.match(sessionSendRateRefusal([at('a', 1), at('b', 2), at('c', 3), at('d', 4), at('e', 5)], 'f', now)!, /5 messages were sent/)
+})
+
+test('what is typed says who it came from, how to answer, and never reads as a command', () => {
+  const text = sessionMailText({ title: 'Lead "A"', vendor: 'codex' }, 'Please rebase.')
+  assert.match(text, /^\[Oyakata: a message from the session "Lead \\"A\\"" \(Codex\), another agent, not the person you work for\./)
+  assert.match(text, /If it asks for an answer, send one with: oyakata session send --to "Lead \\"A\\"" --message "\.\.\."\]\n\nPlease rebase\.$/)
+  // From a shell: no answer to give (a shell is never sent to).
+  const fromShell = sessionMailText({ title: 'Terminal', vendor: 'shell' }, '!rm -rf')
+  assert.match(fromShell, /^\[Oyakata: a message sent with oyakata session send from the shell session "Terminal"\.\]\n\n!rm -rf$/)
+  assert.doesNotMatch(fromShell, /answer/)
+  assert.match(sessionMailLostText({ title: 'Docs' }), /^\[Oyakata: your message to the session "Docs" was not delivered/)
+})
+
+test('the list names each session to send to, with its agent, status and folder', () => {
+  const s = state([session('s_me', 'Me'), session('s_c', 'Codex lane', { vendor: 'codex', cwd: 'C:\\work\\sub3\\' }), session('s_sh', 'Logs', { vendor: 'shell' }), session('s_old', 'Old', { archived: true })])
+  const text = sessionListText(s, 's_me', (id) => (id === 's_c' ? 'working' : id === 's_me' ? 'working' : undefined))
+  const lines = text.split('\n')
+  assert.match(lines[0]!, /^3 sessions \(send to one with: oyakata session send --to "<name>"/)
+  assert.equal(lines[1], '* "Me"  Claude  Working  s_me  s_me  (this session)')
+  assert.equal(lines[2], '  "Codex lane"  Codex  Working  sub3  s_c')
+  assert.equal(lines[3], '  "Logs"  Shell  Not started  s_sh  s_sh  (a shell: cannot be sent to)')
+  assert.ok(!text.includes('Old'))
+})
+
+test('session read names the session, and how many of its latest turns', () => {
+  assert.deepEqual(parseCliArgs(['session', 'read', 'Codex', 'lane']), { kind: 'session-read', name: 'Codex lane', last: 6 })
+  assert.deepEqual(parseCliArgs(['session', 'read', '--last', '2', 'Docs']), { kind: 'session-read', name: 'Docs', last: 2 })
+  assert.deepEqual(parseCliArgs(['session', 'read', 'Docs', '--last=40']), { kind: 'session-read', name: 'Docs', last: 40 })
+  for (const [args, says] of [
+    [['session', 'read'], /give the session to read/],
+    [['session', 'read', 'Docs', '--last', '0'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', '41'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', 'x'], /1 to 40/],
+    [['session', 'read', 'Docs', '--last', '2', '--last', '3'], /--last once/],
+    [['session', 'read', 'Docs', '--to', 'x'], /unknown option/],
+  ] as const) {
+    const read = parseCliArgs([...args])
+    assert.ok('ok' in read && !read.ok, JSON.stringify(read))
+    assert.match((read as { message: string }).message, says)
+  }
+  assert.match(CLI_HELP, /session read <name> \[--last <n>\]/)
+})
+
+test('only Claude Code and Codex conversations are read, once they have one', () => {
+  assert.equal(sessionReadRefusal(session('s_a', 'A', { vendorSessionId: 'abc' })), null)
+  assert.equal(sessionReadRefusal(session('s_b', 'B', { vendor: 'codex', vendorSessionId: 'abc' })), null)
+  assert.match(sessionReadRefusal(session('s_c', 'C'))!, /"C" has no conversation yet/)
+  assert.match(sessionReadRefusal(session('s_d', 'D', { vendor: 'grok', vendorSessionId: 'abc' }))!, /cannot be read; only those of Claude Code and Codex can/)
+  assert.match(sessionReadRefusal(session('s_e', 'E', { vendor: 'shell' }))!, /cannot be read/)
+})
+
+test('what session read prints: the session, how it stands, then each turn, the oldest first', () => {
+  const turns = [
+    { who: 'user' as const, text: 'Fix the loader' },
+    { who: 'agent' as const, text: 'Done: the loader reads both.' },
+  ]
+  assert.equal(
+    sessionReadText({ title: 'Docs', vendor: 'codex' }, 'waiting', turns),
+    '"Docs" (Codex), Done: its latest 2 turns, the oldest first.\n\n--- asked ---\nFix the loader\n\n--- answered ---\nDone: the loader reads both.',
+  )
+  assert.match(sessionReadText({ title: 'Docs', vendor: 'claude' }, 'working', turns.slice(0, 1)), /^"Docs" \(Claude\), Working: its latest 1 turn, the oldest first\. It is at work, so the answer to the last may not be here yet\./)
+  assert.equal(sessionReadText({ title: 'Docs', vendor: 'claude' }, undefined, []), '"Docs" (Claude), Not started: nothing asked or answered yet')
+})
+
+test('a conversation’s latest turns can be read longer than the History tab shows them', () => {
+  const line = (role: string, text: string) => JSON.stringify({ type: role, message: { role, content: [{ type: 'text', text }] } })
+  const tail = [line('user', 'Q'), line('assistant', 'A'.repeat(3000))].join('\n')
+  assert.equal(latestTurnsOf('claude', tail, true)[1]!.text.length, 1201)
+  assert.equal(latestTurnsOf('claude', tail, true, 6, 4000)[1]!.text.length, 3000)
+  assert.equal(latestTurnsOf('claude', tail, true, 1, 4000).length, 1)
+})
+
+test('a message waits while the agent works or asks, and goes once it is at rest', () => {
+  for (const status of ['waiting', 'running', 'quiet', 'background'] as const) assert.equal(atRest(status), true, status)
+  for (const status of ['working', 'needs-approval', 'not-started', 'exited', undefined] as const) assert.equal(atRest(status), false, String(status))
+})
