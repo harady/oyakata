@@ -116,6 +116,46 @@ button { cursor: pointer; }
 /* The sidebar's New session: a quiet row, not a coloured button. */
 .side-new { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; font-weight: 600; text-align: left; }
 .side-new:hover { background: var(--off-soft); }
+/* A page of the app's own under New session (Scheduled): a plain row with its mark. */
+.side-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; border: 0; background: transparent; border-radius: 6px; padding: 5px 10px; text-align: left; color: var(--muted); }
+.side-nav:hover { background: var(--off-soft); color: var(--ink); }
+
+/* The scheduled tasks' page (scheduled.tsx): the list on the left, the one chosen on the right. */
+.scheduled-page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 260px) 1fr; background: var(--panel); }
+.scheduled-list { border-right: 1px solid var(--line); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.scheduled-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.scheduled-empty { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 4px 2px; }
+.scheduled-item { display: flex; flex-direction: column; gap: 1px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; }
+.scheduled-item:hover { background: var(--off-soft); }
+.scheduled-item.on { background: var(--accent-soft); }
+.scheduled-item.paused { opacity: .6; }
+.si-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-when, .si-next { color: var(--muted); font-size: 12px; }
+.scheduled-edit { padding: 16px 20px; overflow: auto; display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.scheduled-edit.empty { justify-content: center; align-items: center; max-width: none; }
+.scheduled-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.scheduled-edit label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; }
+.scheduled-edit label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.scheduled-edit input:not([type='checkbox']), .scheduled-edit select, .scheduled-edit textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; }
+.scheduled-edit textarea { resize: vertical; line-height: 1.5; }
+.scheduled-edit input[type='number'] { width: 64px; }
+.scheduled-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.scheduled-row .grow { flex: 1; min-width: 160px; }
+.scheduled-row > button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; }
+.scheduled-when { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.scheduled-when legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.scheduled-days { display: flex; gap: 10px; flex-wrap: wrap; }
+.scheduled-problem { color: var(--ask); margin: 0; }
+.scheduled-actions { display: flex; gap: 8px; }
+.scheduled-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; }
+.scheduled-actions .danger { color: var(--ask); }
+.scheduled-runs h3 { font-size: 13px; margin: 8px 0 4px; }
+.scheduled-runs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.scheduled-runs li { display: flex; align-items: center; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.scheduled-runs .sr-when { color: var(--muted); white-space: nowrap; }
+.scheduled-runs .sr-what { flex: 1; }
+.scheduled-runs li.failed .sr-what { color: var(--ask); }
+.scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what { color: var(--muted); }
 
 /* Sessions grouped by project */
 .project { margin-top: 8px; }
