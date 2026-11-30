@@ -10,7 +10,7 @@
 // frame: it cost as much as this clock at 0.12 s a shape, and more at every slower pace.)
 
 const TURN_EVERY_MS = 500
-const TURNING = '.st-working .st-icon, .tab-status.ts-working'
+const TURNING = '.st-working .st-icon, .st-background .st-icon, .tab-status.ts-working, .tab-status.ts-background'
 const TWINKLE_EVERY_MS = 240
 const TWINKLING = '.chat-working-mark'
 const STAR = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢']

@@ -1,15 +1,16 @@
-// The list of a session's files: one folder's files and folders at a time (read when it is
-// opened in the list), what git says of each file, and a watch of the session's folder that
-// tells the list to look again when something in it changes. Only read: nothing here writes.
+// A session's files: one folder's files and folders at a time (read when it is opened in the
+// list), what git says of each file, a watch of the session's folder that tells the list to look
+// again when something in it changes, and a file read and saved for the editor (written only
+// when it is as it was read).
 // Like the changes (changes.ts), only the folders of the app's own sessions are looked at, a
 // folder is never read through a link, and git runs from outside the folder.
 
 import { watch, type FSWatcher } from 'node:fs'
-import { readdir, realpath } from 'node:fs/promises'
+import { readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { IpcMain, WebContents } from 'electron'
-import { insidePath, sortEntries, type FolderEntry, type FolderListing } from '@oyakata/core'
-import { folderOk, gitIn, repoOf } from './changes'
+import { insidePath, sortEntries, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
 
 /** Most rows one folder shows; a bigger one says there are more. */
 const ENTRIES_MAX = 5000
@@ -138,7 +139,70 @@ export function unwatchFolder(folder: unknown, page: WebContents): void {
   if (typeof folder === 'string') drop(folder, page)
 }
 
+/** The largest file opened for editing; a larger one opens elsewhere. */
+const TEXT_MAX = 5 * 1024 * 1024
+const BOM = '﻿'
+
+/**
+ * The real path of a file in a session's folder, the file itself a plain file there (through a
+ * link too, as long as what it points to is inside the folder), or null.
+ */
+async function fileInSession(path: unknown): Promise<string | null> {
+  if (typeof path !== 'string') return null
+  const folder = sessionFolderHolding(path)
+  if (!folder) return null
+  try {
+    const [root, real] = await Promise.all([realpath(folder), realpath(path)])
+    const inside = relative(root, real)
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+    return (await stat(real)).isFile() ? real : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A session's file as text to edit, with its time on disk (to tell, when it is saved, whether it
+ * was changed meanwhile) and whether it starts with a byte order mark (kept on saving). Not a
+ * file that is not text, nor a very large one.
+ */
+export async function readTextFile(path: unknown): Promise<TextFile> {
+  const real = await fileInSession(path)
+  if (!real) return { error: 'unreadable' }
+  try {
+    const found = await stat(real)
+    if (found.size > TEXT_MAX) return { error: 'large' }
+    const data = await readFile(real)
+    if (data.includes(0)) return { error: 'binary' }
+    const text = data.toString('utf8')
+    return text.startsWith(BOM) ? { text: text.slice(1), mtimeMs: found.mtimeMs, bom: true } : { text, mtimeMs: found.mtimeMs }
+  } catch {
+    return { error: 'unreadable' }
+  }
+}
+
+/**
+ * Saves a session's file, only when it is as it was read (`mtimeMs`): changed on disk meanwhile
+ * (an agent wrote it), it is not written and says so. `mtimeMs` null writes it all the same (the
+ * person chose to overwrite).
+ */
+export async function writeTextFile(path: unknown, text: unknown, mtimeMs: unknown, bom: unknown): Promise<SavedFile> {
+  if (typeof text !== 'string' || (mtimeMs !== null && typeof mtimeMs !== 'number')) return { error: 'failed' }
+  const real = await fileInSession(path)
+  if (!real) return { error: 'failed' }
+  try {
+    const before = await stat(real)
+    if (mtimeMs !== null && Math.abs(before.mtimeMs - mtimeMs) > 1) return { error: 'changed', mtimeMs: before.mtimeMs }
+    await writeFile(real, bom === true ? BOM + text : text, 'utf8')
+    return { mtimeMs: (await stat(real)).mtimeMs }
+  } catch {
+    return { error: 'failed' }
+  }
+}
+
 export function registerFileIpc(ipcMain: IpcMain): void {
+  ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
+  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, mtimeMs: unknown, bom: unknown) => writeTextFile(path, text, mtimeMs, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
   ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))
   ipcMain.handle('files:watch', (e, folder: unknown) => watchFolder(folder, e.sender))

@@ -444,9 +444,9 @@ try {
   const runText = (await run.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a run of calls is one row saying what they did', runText === '✕ Read 1 file · Searched once · Ran 1 command · 1 failed', runText)
   check('it starts folded', !(await run.evaluate((el) => el.open)))
-  // An image a call gave (a screenshot, an image file read) is a thumbnail under the row, seen without opening it.
-  const thumb = chat.locator('.chat-tool-run + .chat-tool-images img')
-  check('an image a call gave shows under its folded row', (await thumb.count()) === 1 && /^oyakata-image:\/\/chat\//.test(await thumb.getAttribute('src')), await thumb.getAttribute('src'))
+  // An image a call gave (a screenshot, an image file read) is small at the end of the row, seen without opening it.
+  const thumb = chat.locator('.chat-tool-run > summary .row-images canvas')
+  check('an image a call gave shows at the end of its folded row', (await thumb.count()) === 1 && (await page.waitForFunction(() => (document.querySelector('.chat-tool-run > summary .row-images canvas')?.width ?? 0) > 1, null, { timeout: 10_000 }).then(() => true, () => false)))
   await run.locator('summary').first().click()
   check('and opens to list each call', await soon(async () => (await run.locator('.tool-run-calls .chat-tool').count()) === 3))
   await shot('chat-13-tool-run.png')
@@ -1390,9 +1390,24 @@ try {
   await draftThumbs.nth(1).getByRole('button').click()
   check('× takes one out', await soon(async () => (await draftThumbs.count()) === 1))
   await draft.getByRole('textbox').fill('Look at this')
-  // Started in the terminal: Claude started as a chat runs with no terminal (chat-only.e2e.mjs).
-  // The stand-in agent prints what it got, so its terminal is read.
+  const startedAt = Date.now()
+  await draft.getByRole('button', { name: /Start chat/ }).click()
+  // The message shows the moment it is sent, waiting for the agent to start: not an empty chat.
+  const firstCard = page.locator('.pane .chat-sent-card', { hasText: 'Look at this' })
+  check('the first message shows the moment the chat starts, waiting to be sent', await firstCard.waitFor({ timeout: 1_000 }).then(() => true, () => false), `${Date.now() - startedAt}ms`)
+  check('with its file counted', (await firstCard.textContent().catch(() => '')).includes('1 attached'), await firstCard.textContent().catch(() => ''))
+  const emptyLine = (await page.locator('.pane .chat-empty').textContent().catch(() => '')) ?? ''
+  check('and the chat says the agent is starting, not that there are no messages', !emptyLine.includes('No messages yet'), emptyLine)
+  await shot('chat-24-first-message-waiting.png')
+  // Claude started as a chat runs with no terminal (chat-only.e2e.mjs), where an image goes as
+  // data. That it goes to an agent in a terminal by its path is checked with one started there.
+  await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
+  await openDraft()
+  await pasteOnDraft()
+  await draft.locator('.composer-attachments .attachment img').first().waitFor({ timeout: 5_000 })
+  await draft.getByRole('textbox').fill('Look at this')
   await draft.getByRole('button', { name: /Start in the terminal/ }).click()
+  // The stand-in agent prints what it got, so its terminal is read.
   await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
   const firstWithImage = await page
     .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })

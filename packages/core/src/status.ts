@@ -19,6 +19,11 @@ export type SessionStatus =
   /** The agent finished its turn and is waiting for the next prompt. */
   | 'waiting'
   /**
+   * The agent's turn ended, but work it started in the background (a command, a subagent) goes
+   * on, and it carries on by itself once that ends. It takes a prompt meanwhile.
+   */
+  | 'background'
+  /**
    * Estimated from terminal activity: the output stopped after a prompt. The
    * agent is probably done or asking something, but it did not say which.
    */
@@ -38,12 +43,13 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   working: 'Working',
   'needs-approval': 'Needs you',
   waiting: 'Done',
+  background: 'Working in background',
   quiet: 'Done',
   exited: 'Exited',
 }
 
 /** Short labels for tight places such as pane headers. */
-export const STATUS_SHORT_LABEL: Record<SessionStatus, string> = { ...STATUS_LABEL }
+export const STATUS_SHORT_LABEL: Record<SessionStatus, string> = { ...STATUS_LABEL, background: 'In background' }
 
 /** Events that move a session between statuses. */
 export type StatusEvent =
@@ -63,6 +69,12 @@ export type StatusEvent =
    * presses Enter, `quiet` when the output has stopped for a while.
    */
   | { kind: 'activity'; activity: 'prompt' | 'quiet' }
+  /**
+   * Whether work the agent started in the background goes on (read from its conversation's
+   * record): a turn that ends with some going on is working in the background. Once it has
+   * ended, the agent is told and carries on by itself: working again, until its turn ends.
+   */
+  | { kind: 'background'; pending: boolean }
 
 /**
  * A hook event reported by an agent. `name` is the vendor's event name.
@@ -97,6 +109,10 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     if (event.activity === 'prompt') return prev === 'needs-approval' ? prev : 'working'
     return prev === 'working' ? 'quiet' : prev
   }
+  if (event.kind === 'background') {
+    if (event.pending) return prev === 'waiting' ? 'background' : prev
+    return prev === 'background' ? 'working' : prev
+  }
   const { name, notificationType, reason, agentId } = event.hook
   // A subagent's own tool calls (Claude Code names the subagent on them) say nothing about the
   // session's turn: one running in the background goes on after the turn ended, and is listed
@@ -117,7 +133,8 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
         return 'needs-approval'
       }
       // `idle_prompt` fires after the agent has been waiting for a while.
-      if (notificationType === 'idle_prompt') return prev === 'needs-approval' ? prev : 'waiting'
+      // Working in the background, it waits at its input box all the while: it still is.
+      if (notificationType === 'idle_prompt') return prev === 'needs-approval' || prev === 'background' ? prev : 'waiting'
       return prev
     case 'Stop':
     case 'StopFailure':

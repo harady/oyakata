@@ -14,11 +14,15 @@ import {
   tabsOf,
   dropSession,
   evenLayout,
+  fileTabId,
+  fileTabPath,
   hasSeveralPanes,
+  isFileTab,
   gridLayout,
   MIN_FRACTION,
   panesOf,
   placeSession,
+  replaceTab,
   resizeSplit,
   setPaneSession,
   splitPane,
@@ -152,6 +156,34 @@ test('a session removed everywhere leaves the tabs around it', () => {
   assert.equal(tabsPicture(keepKnownSessions(l, new Set(['b']))), '[b]')
   // One tab left: the pane goes back to holding a single session, with no tab list.
   assert.equal('tabs' in panesOf(clearSession(l, 'b'))[0]!, false)
+})
+
+test('a file is a tab among the sessions, kept on load, and not taken for a session', () => {
+  let l: LayoutNode = gridLayout(1, 1, ['a'])
+  const file = fileTabId('C:\\work\\app\\src\\main.ts')
+  l = setPaneSession(l, ids(l)[0]!, file)
+  assert.equal(isFileTab(file), true)
+  assert.equal(isFileTab('a'), false)
+  assert.equal(fileTabPath(file), 'C:\\work\\app\\src\\main.ts')
+  assert.deepEqual(tabsOf(panesOf(l)[0]!), ['a', file])
+  // Kept when the sessions are checked against those known, and left out of the sessions.
+  assert.deepEqual(tabsOf(panesOf(keepKnownSessions(l, new Set(['a'])))[0]!), ['a', file])
+  assert.deepEqual(sessionsInLayout(l), ['a'])
+  assert.deepEqual(tabsOf(panesOf(parseLayout(JSON.parse(JSON.stringify(l)))!)[0]!), ['a', file])
+})
+
+test('a tab can be put in the place of another, the only one too', () => {
+  let l: LayoutNode = gridLayout(1, 1, ['a'])
+  const [p] = ids(l)
+  l = setPaneSession(l, p!, 'f1')
+  l = setPaneSession(l, p!, 'b')
+  assert.deepEqual(tabsOf(panesOf(replaceTab(l, p!, 'f1', 'f2'))[0]!), ['a', 'f2', 'b'])
+  assert.equal(panesOf(replaceTab(l, p!, 'f1', 'f2'))[0]!.sessionId, 'f2')
+  // The only tab: the pane stays.
+  const single = gridLayout(1, 1, ['f1'])
+  assert.equal(tabsPicture(replaceTab(single, ids(single)[0]!, 'f1', 'f2')), '[f2]')
+  // Not there: nothing changes.
+  assert.equal(replaceTab(l, p!, 'x', 'f2'), l)
 })
 
 test('tabs survive a save and load; bad tab lists are cleaned', () => {

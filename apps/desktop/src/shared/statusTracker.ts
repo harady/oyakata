@@ -6,9 +6,14 @@
 // What an agent reports comes in as an `AgentEvent`, the shape of its status hooks (core's
 // AgentHookEvent): an agent spoken to in JSON rather than run in a terminal gives its news in that
 // shape too, and the status follows from it the same way.
+//
+// A turn that ends with work the agent started in the background still going on is working in
+// the background (see backgroundWork.ts): looked at again every few seconds, until that work
+// ends and the agent carries on by itself.
 
 import { nextStatusState, type SessionStatus, type StatusEvent } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from './api'
+import { TranscriptWork, type BackgroundWork } from './backgroundWork'
 
 /** A session's status, and what it is read from. */
 export interface TrackedStatus {
@@ -18,16 +23,22 @@ export interface TrackedStatus {
 
 /** Estimated from activity: how long the output stays still after a prompt before the agent counts as done. */
 export const QUIET_AFTER_MS = 4000
+/** Working in the background: how often it is looked at again whether that work goes on. */
+export const BACKGROUND_LOOK_MS = 3000
+
+type State = { status: SessionStatus; beforeSubagentAsked?: SessionStatus }
 
 export class StatusTracker {
-  private state: { status: SessionStatus; beforeSubagentAsked?: SessionStatus } = { status: 'not-started' }
+  private state: State = { status: 'not-started' }
   private source: StatusSource
   private quietTimer: ReturnType<typeof setTimeout> | null = null
+  private backgroundTimer: ReturnType<typeof setInterval> | null = null
 
   /** `changed` hears each change, never the same status twice; the first once it is `started`. */
   constructor(
     source: StatusSource,
     private readonly changed: (status: TrackedStatus) => void,
+    private readonly work: BackgroundWork = new TranscriptWork(),
   ) {
     this.source = source
   }
@@ -43,14 +54,19 @@ export class StatusTracker {
 
   /** What the agent reported. Once its hooks report, they replace the activity estimate. */
   hook(event: AgentEvent): void {
+    this.work.noted(event)
+    const events: StatusEvent[] = [{ kind: 'hook', hook: event }]
+    // A turn that ended: done, or working in the background (never said as done in between).
+    const ended = nextStatusState(this.state, events[0]!).status
+    if (ended === 'waiting' && this.state.status !== 'waiting' && this.work.pending()) events.push({ kind: 'background', pending: true })
     if (this.source === 'hooks') {
-      this.apply({ kind: 'hook', hook: event })
+      this.apply(...events)
       return
     }
     this.source = 'hooks'
     this.clearQuiet()
     // Said even when the status stays: what it is read from has changed.
-    if (!this.apply({ kind: 'hook', hook: event })) this.changed(this.current())
+    if (!this.apply(...events)) this.changed(this.current())
   }
 
   /**
@@ -80,18 +96,32 @@ export class StatusTracker {
     this.apply({ kind: 'exited' })
   }
 
-  /** Stops its timer, for a session whose process is gone or taken away. */
+  /** Stops its timers, for a session whose process is gone or taken away. */
   dispose(): void {
     this.clearQuiet()
+    this.lookAtBackground(false)
   }
 
-  /** True when the status changed (and was said). */
-  private apply(event: StatusEvent): boolean {
-    const next = nextStatusState(this.state, event)
+  /** True when the status changed (and was said, once, as it is after all the events). */
+  private apply(...events: StatusEvent[]): boolean {
+    const next = events.reduce<State>((state, event) => nextStatusState(state, event), this.state)
     const changed = next.status !== this.state.status
     this.state = next
+    this.lookAtBackground(next.status === 'background')
     if (changed) this.changed(this.current())
     return changed
+  }
+
+  /** While working in the background, it is looked at again every few seconds whether that work goes on. */
+  private lookAtBackground(on: boolean): void {
+    if (on && !this.backgroundTimer) {
+      this.backgroundTimer = setInterval(() => {
+        if (!this.work.pending()) this.apply({ kind: 'background', pending: false })
+      }, BACKGROUND_LOOK_MS)
+    } else if (!on && this.backgroundTimer) {
+      clearInterval(this.backgroundTimer)
+      this.backgroundTimer = null
+    }
   }
 
   private armQuiet(): void {
