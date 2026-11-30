@@ -94,6 +94,8 @@ writeFileSync(
   fake,
   `import { appendFileSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+// Started for a usage reading, not as the session: it has nothing to say (what it is sent is not typed).
+if (process.argv.includes('app-server')) process.exit(0)
 const file = process.env.OYAKATA_E2E_ROLLOUT
 // The app's hook relay, from the -c options it starts Codex with; its address is in the script.
 const relay = process.argv.slice(2).map((a) => /command='([^']+)'/.exec(a)?.[1]).find(Boolean)

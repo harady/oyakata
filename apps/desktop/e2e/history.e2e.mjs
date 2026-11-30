@@ -222,7 +222,7 @@ try {
     const opened = row.locator('.history-details')
     check(`${title}: opens to what was said`, await until(page, async () => (await opened.innerText()).includes(title === 'Cache the avatars' ? 'they load once now' : 'Translated it.')), await opened.innerText())
     await opened.getByRole('button', { name: 'Resume' }).click()
-    check(`${title}: resumes it by its ID (${args.split(' ')[0]})`, await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: ${args}`), 20000) && saved().sessions.some((s) => s.vendorSessionId === id), (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
+    check(`${title}: resumes it by its ID (${args.split(' ')[0]})`, await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: ${args}`) && saved().sessions.some((s) => s.vendorSessionId === id), 20000),(await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
   }
 
   // One held already is shown, not started twice.
