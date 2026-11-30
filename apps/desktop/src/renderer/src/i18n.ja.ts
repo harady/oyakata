@@ -61,6 +61,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Not started': '未起動',
   Idle: '待機中',
   Working: '作業中',
+  'Working in background': '裏で作業中',
+  'In background': '裏で作業中',
   'Needs you': '要対応',
   Exited: '終了',
   // A tool call in the chat that has not finished yet.
@@ -511,7 +513,7 @@ export const ja: Readonly<Record<string, string>> = {
   'One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.': '1 行に 1 つ、名前=値 で。新しいセッションから効きます。そのまま保存されるので、API キーなどの秘密は入れないでください。',
   Found: 'あり',
   'Started in a terminal; their status is told from it. They show in the New session page once found.': 'ターミナルで動かし、状態は画面の動きから見ます。入っていると分かれば、新しいセッションの画面に出ます。',
-  'Not signed in': '未サインイン',
+  'Not signed in': 'サインインしていません',
   'Runs {command}': '{command} を実行します',
 
   // Settings
@@ -582,9 +584,11 @@ export const ja: Readonly<Record<string, string>> = {
     'Oyakata は最初のメッセージを送りませんでした：答えたあとに、このセッションに入力があったためです',
 
   // Usage bar
-  'No limits reported': '上限の知らせなし',
+  'No limits reported': '上限の情報がありません',
   'Shows after a reply': '返事のあとに出ます',
-  'Usage unavailable': '使用量を読めません',
+  'Usage unavailable': '使用量を取得できません',
+  '{state}. {why}': '{state}。{why}',
+  'Grok Build does not give its usage to other apps yet. Type /usage in Grok to see it.': 'Grok の CLI が使用量を返さないため、今は取得できません。Grok の画面で /usage を打つと見られます。',
   'Sign in from a session, then refresh.': 'セッションからサインインしてから、読み直してください。',
   'This sign-in reports no subscription limits (an API key, for example).': 'このサインインでは、サブスクリプションの上限が知らされません（API キーなど）。',
   'Claude Code reports usage to Oyakata sessions after each reply. Start or continue a Claude session.':

@@ -1124,7 +1124,7 @@ function QuoteOffer(props: { listRef: RefObject<HTMLDivElement | null>; chatRef:
   )
 }
 
-const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'quiet']
+const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
 /** How long a sent message may stay unshown once the agent is no longer busy. */
 const SENT_SETTLE_MS = 5000
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */

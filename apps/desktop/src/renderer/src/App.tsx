@@ -20,15 +20,13 @@ import {
   closeOtherTabs,
   closeTab,
   archiveSession,
-  attentionFrom,
   closeTabsBeside,
   listedSessions,
   setSessionPinned,
   unarchiveSession,
   notifies,
-  setSessionUnread,
   unreadCount,
-  type Attention,
+  withAttentionMarks,
   followAgentChange,
   cycleTab,
   moveTab,
@@ -41,7 +39,6 @@ import {
   DEFAULT_LIST_VIEW,
   isDefaultListView,
   parseListView,
-  touchSession,
   type GroupBy,
   type ListView,
   type SortBy,
@@ -171,9 +168,6 @@ interface DragSource {
 
 const DRAG_TYPE = 'application/x-oyakata-session'
 
-/** A session's changes notify at most once in this long (Claude Code may finish and ask again at once). */
-const NOTIFY_AGAIN_AFTER_MS = 5000
-
 /** The unread count as a picture for the taskbar button: a red disc with the number (9+ above nine). */
 function countBadge(count: number): string | null {
   const size = 32
@@ -214,9 +208,6 @@ const WORKTREE_LOOK_MS = 5000
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
 const PULL_REQUEST_LOOK_MS = 2 * 60_000
 
-/** Statuses that mean the session just did something. */
-const ACTIVE_STATUSES: readonly SessionStatus[] = ['working', 'needs-approval', 'waiting']
-
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
@@ -228,8 +219,6 @@ export function App() {
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
-  // When each session was last notified, so a burst of changes notifies once.
-  const lastNotified = useRef(new Map<string, number>()).current
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
@@ -352,43 +341,16 @@ export function App() {
     }
   }, [pullRoots])
   const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
-  // Each session's last status, to tell what a change calls for (finished, needs you).
-  const lastStatuses = useRef(new Map<string, SessionStatus>()).current
-  const attentionRef = useRef<(id: string, reason: Attention) => void>(() => {})
-  useEffect(
-    () =>
-      terminals.onStatus((id, status) => {
-        const before = lastStatuses.get(id) ?? 'not-started'
-        lastStatuses.set(id, status)
-        const reason = attentionFrom(before, status)
-        if (reason) attentionRef.current(id, reason)
-        setStatuses((prev) => ({ ...prev, [id]: status }))
-        // A prompt, a reply or a request for approval counts as activity, for "Last updated".
-        if (ACTIVE_STATUSES.includes(status)) update((s) => touchSession(s, id, Date.now()))
-      }),
-    [update],
-  )
+  // Each session's status, as where it runs keeps it. What a change calls for (unread, the
+  // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
+  useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: status }))), [])
+  // The unread marks and each session's last activity, as the main process keeps them.
+  useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
-  // Whether the window is the one in front (a test run's hidden window counts as it).
-  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus() || window.oyakata.testRun)
-  useEffect(() => {
-    if (window.oyakata.testRun) return
-    const on = () => setWindowFocused(true)
-    const off = () => setWindowFocused(false)
-    window.addEventListener('focus', on)
-    window.addEventListener('blur', off)
-    return () => {
-      window.removeEventListener('focus', on)
-      window.removeEventListener('blur', off)
-    }
-  }, [])
-  // A session the user can see is read: shown in a pane of this workbench, with the window in front.
-  useEffect(() => {
-    if (!state || !windowFocused) return
-    const shown = new Set(panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))
-    const read = state.sessions.filter((s) => s.unread && shown.has(s.id))
-    if (read.length) update((s) => read.reduce((acc, x) => setSessionUnread(acc, x.id, false), s))
-  }, [state, windowFocused, update])
+  // What the window shows (the sessions in the panes of its workbench): the main process reads
+  // those the person can see, with the window in front, and notifies only of the others.
+  const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
+  useEffect(() => window.oyakata.setShownSessions(shownKey ? shownKey.split('\n') : []), [shownKey])
   // The number of unread sessions on the taskbar button.
   const unread = state ? unreadCount(state) : 0
   useEffect(() => {
@@ -512,6 +474,8 @@ export function App() {
     const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now() }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
+    // Unread until it is looked at: the main process keeps the mark.
+    window.oyakata.setUnread(session.id, true)
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
@@ -777,25 +741,6 @@ export function App() {
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
-  // What a session's change calls for, here and now: unread unless the user is looking at it, and
-  // the computer's notification as the settings say (each session at most once in a few seconds).
-  attentionRef.current = (id, reason) => {
-    const session = state.sessions.find((s) => s.id === id)
-    if (!session || session.draft || session.archived) return
-    const looking = windowFocused && panesOf(wb.layout).some((p) => p.sessionId === id)
-    if (looking) return
-    update((s) => setSessionUnread(s, id, true))
-    if (!notifies(state.settings, reason)) return
-    const now = Date.now()
-    if (now - (lastNotified.get(id) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
-    lastNotified.set(id, now)
-    const agent = vendorById(session.vendor).label
-    window.oyakata.notify({
-      sessionId: id,
-      title: `${session.title} - ${reason === 'finished' ? t('{agent} finished', { agent }) : t('{agent} needs you', { agent })}`,
-      body: t('In {folder}', { folder: folderName(session.cwd) }),
-    })
-  }
   showSessionRef.current = (id) => {
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
     if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
@@ -1687,7 +1632,7 @@ function Sidebar(props: {
           session={menuSession}
           pullRequest={props.pullRequestOf(menuSession)}
           onRename={() => setRenaming(menuSession.id)}
-          onToggleRead={() => props.update((s) => setSessionUnread(s, menuSession.id, !menuSession.unread))}
+          onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
           onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive(menuSession.id))}
           onRemove={() => {
@@ -2156,7 +2101,7 @@ function Pane(props: {
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
   const side = useSide()
   // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
-  const branchBusy = props.status === 'working' || props.status === 'needs-approval'
+  const branchBusy = props.status === 'working' || props.status === 'needs-approval' || props.status === 'background'
   // The branch its folder is on now (an agent may switch it), for the header.
   const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 

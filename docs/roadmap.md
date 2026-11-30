@@ -347,6 +347,20 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - An agent spoken to in JSON rather than run in a terminal is to give its news in the shape of the hooks' events, to the same keeper, so its status follows the same way.
 - `e2e/attention.e2e.mjs` checks a page loaded again showing a working session as working, and `e2e/host.e2e.mjs` a host that keeps no statuses: the app keeps them, also for a session it takes up there after starting again. The notification, unread, quitting and archiving checks there and in the other end-to-end checks run on the statuses as the host keeps them.
 
+## Done (what calls for the person decided in the main process)
+
+- What a session's status change calls for is decided in the main process, from the statuses where the sessions run (`src/main/attention.ts`), not by the window: a session that finished its turn or needs the person while they looked elsewhere is unread, and the computer's notification says so (as the settings say, each session at most once in a few seconds); a session the person can see is read; and each session's last activity is noted, for the lists' order. The window says which sessions its panes show; the main process counts them as seen while the window is in front (shown, not minimized, focused), and none while the page is gone or loading.
+- The marks stay in the app's state file, in the same form as before: whatever writes it, they are written as the main process keeps them (core's `withAttentionMarks`), and the window takes them when they change. Marking a session read or unread from its menu goes to the main process too.
+- Keeping the computer awake follows the agents working now, and the list of sessions in the middle of a turn (asked to continue after a restart) follows their statuses, both kept in the main process: a page loaded again, or gone, leaves them as they are.
+- So with the window closed (to the notification area), or its page gone, sessions still notify, turn unread and keep the computer awake.
+- `e2e/attention.e2e.mjs` checks the session the closed window showed notifying when it needs the person, and a crashed page: a session still notifying and kept unread, shown unread by the page loaded again. `e2e/keep-awake.e2e.mjs` now drives a stand-in agent's hooks, and checks a reload keeping the hold.
+
+## Done (working in the background)
+
+- A Claude Code turn that ends while work its agent started in the background goes on (a command or a subagent run with `run_in_background`) is **Working in background** (**In background** where there is little room), not done: the agent will carry on by itself once that work ends. Read from its record of the conversation, which its hooks name (`src/shared/backgroundWork.ts`): a tool call made to run in the background starts some, and the `<task-notification>` naming that call ends it. Only what is written to the record after the app first hears of it is read, a little at a time; while a session works in the background, it is looked at again every three seconds.
+- Meanwhile nothing says it finished, and it is not unread; it keeps the computer awake, counts as working when quitting asks first, and is asked to go on after a restart (its work ends with the app). It takes a prompt as ever. Once the work ends, the agent is told and carries on: working, then done as its turn ends, which is said as usual.
+- `e2e/background.e2e.mjs` checks it with a stand-in that writes its record: working in the background, nothing said, kept awake, on the list to go on; then working, done and said.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
