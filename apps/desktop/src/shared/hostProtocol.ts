@@ -38,9 +38,9 @@ export interface HostSpawn {
   agent?: boolean
   /**
    * A pipe's protocol, which its status is read from: Claude Code's stream mode (the default) or
-   * Codex's app-server.
+   * Codex's app-server. Over ACP the app tells the status itself (see acpSessions.ts).
    */
-  protocol?: 'claude-stream' | 'codex-app-server'
+  protocol?: 'claude-stream' | 'codex-app-server' | 'acp'
   /** What its status is read from (see statusTracker.ts): its agent's hooks, its activity, or nothing. */
   statusSource?: StatusSource
 }

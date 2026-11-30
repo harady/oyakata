@@ -8,13 +8,13 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const DAY = 24 * 60 * 60 * 1000
 const now = Date.now()

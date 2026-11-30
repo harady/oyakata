@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -60,7 +60,7 @@ export interface WorktreeList {
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[] }
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true }
   | { ok: false; error: string }
 
 /**
@@ -86,7 +86,7 @@ export interface WorktreeState {
  * or gone already. Not done when the worktree has changes not committed, unless asked.
  */
 export type RemoveWorktreeResult =
-  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' }
+  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error'; error?: string }
 
 export interface SpawnRequest {
@@ -166,6 +166,9 @@ export interface OyakataApi {
   appInfo(): Promise<AppInfo>
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** Whether the window is maximized, and when that changes (for the maximize button Linux's top bar draws). */
+  windowMaximized(): Promise<boolean>
+  onWindowMaximized(listener: (maximized: boolean) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
   /** Whether restarting to update leaves the sessions running (their host stays), so nothing is cut off. */
@@ -274,9 +277,12 @@ export interface OyakataApi {
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
-  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string }): Promise<CreateWorktreeResult>
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
-  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[] } | null>
+  /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
+  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
+  /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
+  worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>

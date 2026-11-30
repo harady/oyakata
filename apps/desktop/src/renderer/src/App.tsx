@@ -102,6 +102,7 @@ import {
   updateDraft,
   STATUS_LABEL,
   STATUS_SHORT_LABEL,
+  pullRequestAsked,
   vendorById,
   workbenchAttention,
   sessionsInLayout,
@@ -211,6 +212,7 @@ function countBadge(count: number): string | null {
 /** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
 function removeQuestion(state: AppState, session: Session): string {
   const tree = worktreeToDelete(state.sessions, session)
+  if (tree?.keepsBranch) return t('Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.', { title: session.title, branch: tree.branch })
   if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
   // One there already is left as it is.
   if (session.worktree && !session.worktree.existing) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
@@ -805,14 +807,19 @@ export function App() {
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
       if (useWorktree) {
-        const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), name: choice?.name, from: choice?.from })
-        if (!made.ok) return made.error
+        // On a branch that is there (worked on as it is), or on a new one.
+        if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
+        if (choice?.mode === 'pullRequest' && !pullRequestAsked(choice.pullRequest)) return t('Type a pull request’s number (#42) or its address.')
+        const chosen =
+          choice?.mode === 'branch' ? { branch: choice.branch } : choice?.mode === 'pullRequest' ? { pullRequest: choice.pullRequest } : { name: choice?.name, from: choice?.from }
+        const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
+        if (!made.ok) return t(made.error)
         // Closed while it was being made: nothing of it is left behind.
         if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
           void window.oyakata.removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true })
           return null
         }
-        worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch }
+        worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
       } else {
         // A folder in a worktree there already: the session keeps which repository and branch it is
         // (it never deletes that worktree).
@@ -948,7 +955,8 @@ export function App() {
     }
     const askChanges = (files: string[]) =>
       confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
-    const askBranch = () => confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
+    // A branch that was there before its worktree stays: nothing is asked about it.
+    const askBranch = () => !first.keepsBranch && confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
     const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
     const changed = [...before.changes, ...before.ignored]
     if (changed.length && !askChanges(changed)) return
@@ -967,7 +975,7 @@ export function App() {
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
     if (changedNow.some((f) => !changed.includes(f)) && !askChanges(changedNow)) return
     // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
-    const dropBranch = lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch()))
+    const dropBranch = !tree.keepsBranch && (lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch())))
     let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
     if (!removed.ok && removed.reason === 'changes') {
@@ -1052,7 +1060,7 @@ export function App() {
   } satisfies Partial<Record<ShortcutId, () => void>>)
 
   return (
-    <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : window.oyakata.platform === 'darwin' ? 'own-title-bar mac' : ''}`}>
+    <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
       <TopBar
         state={state}
         update={update}
@@ -1425,7 +1433,46 @@ function TopBar(props: {
         ⚙ {t('Settings')}
       </button>
       {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
+      {window.oyakata.platform === 'linux' && <WindowButtons />}
     </header>
+  )
+}
+
+/**
+ * Linux, where the window has no frame: its buttons at the top bar's right end, where and as
+ * Windows draws them over it.
+ */
+function WindowButtons() {
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    void window.oyakata.windowMaximized().then(setMaximized)
+    return window.oyakata.onWindowMaximized(setMaximized)
+  }, [])
+  return (
+    <div className="window-buttons">
+      <button aria-label={t('Minimize')} title={t('Minimize')} onClick={() => window.oyakata.menuAction('minimize')}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <rect x="0" y="4.5" width="10" height="1" fill="currentColor" />
+        </svg>
+      </button>
+      <button aria-label={maximized ? t('Restore') : t('Maximize')} title={maximized ? t('Restore') : t('Maximize')} onClick={() => window.oyakata.menuAction('maximize')}>
+        {maximized ? (
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor">
+            <rect x="0.5" y="2.5" width="7" height="7" />
+            <path d="M2.5 2.5V0.5h7v7h-2" />
+          </svg>
+        ) : (
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor">
+            <rect x="0.5" y="0.5" width="9" height="9" />
+          </svg>
+        )}
+      </button>
+      <button className="close" aria-label={t('Close')} title={t('Close')} onClick={() => window.oyakata.menuAction('close')}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor">
+          <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
+        </svg>
+      </button>
+    </div>
   )
 }
 

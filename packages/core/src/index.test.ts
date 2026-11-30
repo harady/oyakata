@@ -176,6 +176,13 @@ test('a draft switches agents with their own options, and starts with a title fr
   assert.equal(startDraft(state, 's_new').sessions[0]!.title, 'Claude · api')
   const shell = startDraft(updateDraft(state, 's_new', { vendor: 'shell' }), 's_new', { view: 'chat' }).sessions[0]!
   assert.equal(shell.view, undefined)
+  assert.equal(shell.chatOnly, undefined)
+  // Started as a chat, Claude, Codex and an agent run over ACP run with no terminal; started in
+  // the terminal, in one.
+  for (const vendor of ['claude', 'codex', 'antigravity', 'grok'] as const) {
+    assert.equal(startDraft(updateDraft(state, 's_new', { vendor }), 's_new', { view: 'chat' }).sessions[0]!.chatOnly, true, vendor)
+    assert.equal(startDraft(updateDraft(state, 's_new', { vendor }), 's_new', { view: 'terminal' }).sessions[0]!.chatOnly, undefined, vendor)
+  }
 })
 
 test('drafts no workbench shows are removed, and drafts are not kept on disk', () => {

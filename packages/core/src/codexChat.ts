@@ -12,7 +12,7 @@
 // that cannot be understood is skipped. Text Codex adds to a turn (the
 // project's AGENTS.md, the environment, image wrappers) is left out.
 
-import { parseTodos, todoSummary, TOOL_RESULT_LIMIT, MAX_RESULT_IMAGES, type ChatEntry } from './chat.ts'
+import { askQuestions, parseTodos, todoSummary, TOOL_RESULT_LIMIT, MAX_RESULT_IMAGES, type ChatEntry } from './chat.ts'
 import { patchEdits } from './fileChanges.ts'
 
 /** A call's JSON arguments, or null when they are not JSON. */
@@ -226,7 +226,9 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
       // A patch comes as plain text, or as the `input` of JSON arguments.
       const patch = payload.name === 'apply_patch' ? (raw.trimStart().startsWith('{') ? str(obj(parseArgs(raw)).input) : raw) : ''
       const edits = patch ? patchEdits(patch) : []
-      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}), ...(edits.length ? { edits } : {}) }]
+      // Questions put to the user, answered by the call's output.
+      const asks = payload.name === 'request_user_input' ? askQuestions(parseArgs(raw)) : undefined
+      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}), ...(edits.length ? { edits } : {}), ...(asks ? { asks } : {}) }]
     }
     case 'local_shell_call': {
       const action = obj(payload.action)

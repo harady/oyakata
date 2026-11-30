@@ -10,6 +10,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
+import { quietSelectionRedraws } from './xtermQuietSelection'
 import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import {
   chatPastes,
@@ -27,6 +28,7 @@ import {
   planLaunch,
   isValidVendorSessionId,
   runsChatOnly,
+  usesAcp,
   usesCodexAppServer,
   sameLaunchOptions,
   startLaunchOptions,
@@ -167,6 +169,10 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
+    // A session run over ACP says how it is through ACP itself: a hook the agent also runs for it
+    // (Grok Build's, which every Grok session runs) would say it twice.
+    const session = sessionsSource().find((s) => s.id === id)
+    if (!event.sessionId && session && usesAcp(session)) return
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
@@ -502,10 +508,11 @@ async function start(session: Session, e: Entry): Promise<void> {
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
-  const codex = usesCodexAppServer(session)
+  // Codex and agents over ACP name their conversation; it is continued once they have.
+  const named = usesCodexAppServer(session) || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   const options = startLaunchOptions(session)
-  const plan = codex
+  const plan = named
     ? { start: { ...(conversation ? { resume: conversation } : {}), ...(options ? { options } : {}) }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
@@ -557,14 +564,20 @@ export function refusedForMissingFolder(sessionId: string): boolean {
   return refusedForFolder.has(sessionId)
 }
 
+/** Opens a session's terminal in its element, once. */
+function openTerminal(e: Entry): void {
+  if (e.opened) return
+  e.term.open(e.host)
+  e.opened = true
+  // Marked on its element, for a check that the change still fits the xterm the app ships.
+  e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
+}
+
 /** Shows a session's terminal inside a pane container, starting it on first show. */
 export function attach(session: Session, container: HTMLElement): void {
   const e = ensure(session)
   container.appendChild(e.host)
-  if (!e.opened) {
-    e.term.open(e.host)
-    e.opened = true
-  }
+  openTerminal(e)
   safeFit(e)
   if (e.status === 'not-started' && !e.starting) void start(session, e)
 }
@@ -575,10 +588,7 @@ export function attach(session: Session, container: HTMLElement): void {
  */
 export function startHidden(session: Session): void {
   const e = ensure(session)
-  if (!e.opened) {
-    e.term.open(e.host)
-    e.opened = true
-  }
+  openTerminal(e)
   if (e.status === 'not-started' && !e.starting) void start(session, e)
 }
 
@@ -605,10 +615,7 @@ export function startInTurn(sessions: readonly Session[]): void {
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
       if (e.status !== 'not-started' || e.starting) continue
-      if (!e.opened) {
-        e.term.open(e.host)
-        e.opened = true
-      }
+      openTerminal(e)
       await start(s, e)
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
     }
