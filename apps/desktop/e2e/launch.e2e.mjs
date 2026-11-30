@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -97,6 +97,8 @@ const app = await electron.launch({
     CLAUDE_CONFIG_DIR: claudeHome,
     CODEX_HOME: join(userData, 'codex-home'),
     GROK_HOME: join(userData, 'grok-home'),
+    // A key in the environment: never to be written to the log.
+    OYAKATA_TEST_API_KEY: 'k3y-in-the-env',
   },
 })
 const page = await app.firstWindow()
@@ -331,6 +333,41 @@ try {
     about.startsWith('Oyakata Dev\n') && /^Version,(Commit,)?Date,Electron,Chromium,Node\.js,V8,OS,License$/.test(names.join(',')),
     about,
   )
+
+  // Help: the logs to look at, then help with the app, then this version. No problem report
+  // while reports are not taken.
+  await page.locator('.app-menu-button').click()
+  await page.getByRole('menuitem', { name: 'Help' }).click()
+  const helpItems = (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',')
+  check('the Help menu: logs, keyboard shortcuts, about and updates, in that order', helpItems === 'Open logs folder,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
+  await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Open logs folder' }).click()
+  const opened = await page.waitForTimeout(300).then(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
+  check('Open logs folder opens the logs in the app’s data folder', opened === join(userData, 'logs'), opened)
+  const log = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log'), 'utf8') : ''
+  check('where the log says when the app started and on what', /Oyakata [\d.]+ started \(\w+ \w+, Electron [\d.]+\)/.test(log), log.split('\n')[0])
+  await app.evaluate(() => console.error('A test error, %d', 42))
+  let logged = false
+  for (const end = Date.now() + 3000; !logged && Date.now() < end; await page.waitForTimeout(100)) logged = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').includes('error A test error, 42')
+  check('and an error of the app is written there', logged)
+  // Nothing secret: a key from the environment, a token, a secret address, a named password.
+  await app.evaluate(() =>
+    console.error('Failed: env k3y-in-the-env, token %s, at http://127.0.0.1:5000/hook/%s?event=Stop, password=hunter2!', 'f'.repeat(64), 'a1b2c3d4e5f6a7b8c9d0'),
+  )
+  await page.waitForTimeout(500)
+  const tail = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').filter((l) => l.includes('Failed: env')).pop() ?? ''
+  check(
+    'nothing secret is written to it (a key from the environment, a token, a secret address, a password)',
+    tail.includes('Failed: env') && !/k3y-in-the-env|f{64}|a1b2c3d4e5f6a7b8c9d0|hunter2/.test(tail) && tail.includes('http://127.0.0.1:5000/hook/'),
+    tail,
+  )
+  // Bounded while the app runs: past 1 MB it is put aside and a new one begun.
+  await app.evaluate(() => {
+    for (let i = 0; i < 700; i++) console.warn(`filler ${i} `.padEnd(1800, '.'))
+  })
+  let turned = false
+  for (const end = Date.now() + 5000; !turned && Date.now() < end; await page.waitForTimeout(100)) turned = existsSync(join(userData, 'logs', 'main.old.log'))
+  const size = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log')).length : -1
+  check('a log past 1 MB is put aside while the app runs, and a new one begun', turned && size >= 0 && size < 1024 * 1024, `old: ${turned}, new: ${size} bytes`)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
