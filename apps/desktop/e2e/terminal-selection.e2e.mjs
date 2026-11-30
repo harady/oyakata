@@ -65,6 +65,8 @@ try {
   // A screenful and more, so it has scrolled.
   await type(process.platform === 'win32' ? '1..60 | ForEach-Object { "row $_ of the output" }' : 'for i in $(seq 1 60); do echo "row $i of the output"; done')
   check('the output is shown', await until(async () => /row 60 of the output/.test(await text())), (await text()).slice(-120))
+  // The change is tied to the version of xterm the app pins: a new version it no longer fits shows here.
+  check('the selection redraws are quieted (it fits this version of xterm)', (await page.evaluate(() => document.querySelector('.pane .pane-body:not(.hidden) .xterm')?.closest('[data-quiet-selection]')?.getAttribute('data-quiet-selection'))) === 'on')
   check('nothing is selected at first', (await drawn()) === 0, String(await drawn()))
 
   // A command that waits, then prints more: text is selected meanwhile, and the terminal then scrolls.

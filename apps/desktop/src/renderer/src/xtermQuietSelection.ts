@@ -20,12 +20,15 @@ interface RenderServiceInside {
   _needsFullRefresh?: boolean
 }
 
-/** Applies the change above to a terminal once it is open (its renderer is made by `open`). */
-export function quietSelectionRedraws(term: Terminal): void {
+/**
+ * Applies the change above to a terminal once it is open (its renderer is made by `open`). Says
+ * whether it could: a check tells a version of xterm it no longer fits (see terminal-selection.e2e).
+ */
+export function quietSelectionRedraws(term: Terminal): boolean {
   const rs = (term as unknown as { _core?: { _renderService?: RenderServiceInside } })._core?._renderService
   const original = rs?.handleSelectionChanged
   const state = rs?._selectionState
-  if (!rs || typeof original !== 'function' || !state || typeof rs._isPaused !== 'boolean') return
+  if (!rs || typeof original !== 'function' || !state || typeof rs._isPaused !== 'boolean') return false
   rs.handleSelectionChanged = (start, end, columnSelectMode) => {
     const none = !state.start && !state.end && !start && !end
     state.start = start
@@ -40,4 +43,5 @@ export function quietSelectionRedraws(term: Terminal): void {
     }
     original.call(rs, start, end, columnSelectMode)
   }
+  return true
 }

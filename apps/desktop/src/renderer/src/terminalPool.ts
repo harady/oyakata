@@ -559,7 +559,8 @@ function openTerminal(e: Entry): void {
   if (e.opened) return
   e.term.open(e.host)
   e.opened = true
-  quietSelectionRedraws(e.term)
+  // Marked on its element, for a check that the change still fits the xterm the app ships.
+  e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
 }
 
 /** Shows a session's terminal inside a pane container, starting it on first show. */
