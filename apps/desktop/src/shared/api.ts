@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -211,8 +211,11 @@ export interface OyakataApi {
   agentStatuses(): Promise<[string, SessionStatus][]>
   /** Opens or closes the phone's page (see MobileStatus). */
   mobileOpen(open: boolean): Promise<MobileStatus>
-  /** What a phone asked this window to do in sessions' terminals (taken once), and each done. */
-  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct }[]>
+  /**
+   * What this window is to do in sessions' terminals (taken once), and each done: what a phone
+   * asked, and messages from other sessions to type in (`oyakata session send`).
+   */
+  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct }[]>
   phoneActDone(n: number, ok: boolean): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
@@ -445,7 +448,7 @@ export interface OyakataApi {
   /** The same, read from the end of a Codex conversation file. */
   readCodexInfo(vendorSessionId: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
-  onCliRequest(listener: (id: string, sessionId: string, request: Exclude<CliRequest, AskRequest>) => void): () => void
+  onCliRequest(listener: (id: string, sessionId: string, request: WindowCliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void
   /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
   claudeNames(): Promise<ClaudeNames>
