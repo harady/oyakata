@@ -19,6 +19,8 @@ test('oyakata guide prints the guide, and help points to it', () => {
   for (const command of ['session list', 'session send --to', 'session read', 'session watch', 'session new --agent', 'oyakata ask --agent', 'session note']) {
     assert.ok(guide.message.includes(command), command)
   }
+  // Running one task on several agents: each in a worktree of its own, reporting back.
+  assert.match(guide.message, /## Run one task on several agents\n[\s\S]*--agent codex --worktree new [^\n]*--report\n/)
   assert.match(CLI_HELP, /\n {2}guide {21}How to work with the other sessions/)
 })
 
