@@ -54,6 +54,7 @@ import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
+import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
@@ -158,12 +159,14 @@ function wireIpc(): void {
     // screen before the first message may go.
     e.term.write(data, () => {
       if (first) first.lastOutputAt = Date.now()
+      outputAt.set(id, Date.now())
     })
     if (e.vendor === 'claude') readScreenSoon(id, e)
     if (first) first.lastOutputAt = Date.now()
   })
   window.oyakata.onExit((id, code, error) => {
     noteCompacting(id, false)
+    setupEnded(id, code)
     const e = entries.get(id)
     if (!e) {
       if (drawnElsewhere.has(id)) setStatusElsewhere(id, 'exited')
@@ -535,7 +538,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? shellLaunch(settingsSource()) : undefined,
+    shell: session.vendor === 'shell' ? (setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
@@ -545,6 +548,7 @@ async function start(session: Session, e: Entry): Promise<void> {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
     notStarted(session.id)
+    setupEnded(session.id, 1)
   }
 }
 
@@ -624,7 +628,7 @@ export function attach(session: Session, container: HTMLElement): void {
   container.appendChild(e.host)
   openTerminal(e)
   safeFit(e)
-  if (e.status === 'not-started') void start(session, e)
+  if (e.status === 'not-started' && !held.has(session.id)) void start(session, e)
 }
 
 /**
@@ -634,7 +638,70 @@ export function attach(session: Session, container: HTMLElement): void {
 export function startHidden(session: Session): void {
   const e = ensure(session)
   openTerminal(e)
-  if (e.status === 'not-started') void start(session, e)
+  if (e.status === 'not-started' && !held.has(session.id)) void start(session, e)
+}
+
+/** Sessions that start once their new worktree's setup is done (see runSetup). */
+const held = new Set<string>()
+/** The shells that run a setup command in place of a shell. */
+const setupShells = new Map<string, { file: string; args: string[] }>()
+const setupDoneListeners = new Set<(shellId: string) => void>()
+
+/** Told when a setup command succeeded, so its shell can go. */
+export function onSetupDone(listener: (shellId: string) => void): () => void {
+  setupDoneListeners.add(listener)
+  return () => setupDoneListeners.delete(listener)
+}
+
+function release(sessionId: string): void {
+  if (!held.delete(sessionId)) return
+  const session = sessionsSource().find((s) => s.id === sessionId)
+  if (session) startHidden(session)
+}
+
+/**
+ * Runs a new worktree's setup command in a shell session (listed a moment after this is called),
+ * its session's agent starting once it succeeds when `waiting`, else at once.
+ */
+export function runSetup(sessionId: string, shellId: string, launch: { file: string; args: string[] }, waiting: boolean): void {
+  if (waiting) held.add(sessionId)
+  setupShells.set(shellId, launch)
+  noteSetup(sessionId, { state: 'running', shellId, waiting })
+  const until = Date.now() + 10_000
+  const timer = setInterval(() => {
+    const shell = sessionsSource().find((s) => s.id === shellId)
+    if (!shell && Date.now() < until) return
+    clearInterval(timer)
+    if (shell) startHidden(shell)
+    else setupEnded(shellId, 1)
+  }, 50)
+}
+
+function setupEnded(shellId: string, code: number): void {
+  const sessionId = setupShells.has(shellId) ? setupSessionOf(shellId) : undefined
+  if (!sessionId) return
+  if (code !== 0) return noteSetup(sessionId, { ...setupRunOf(sessionId)!, state: 'failed' })
+  noteSetup(sessionId, null)
+  setupShells.delete(shellId)
+  release(sessionId)
+  for (const l of setupDoneListeners) l(shellId)
+}
+
+/** Runs a session's setup command again, in the same shell. */
+export function retrySetup(sessionId: string): void {
+  const run = setupRunOf(sessionId)
+  const shell = run && sessionsSource().find((s) => s.id === run.shellId)
+  // Its shell was closed meanwhile: nothing to run it in, and the agent need not wait longer.
+  if (!run || !shell) return startWithoutSetup(sessionId)
+  noteSetup(sessionId, { ...run, state: 'running' })
+  restart(shell)
+}
+
+/** Starts a session's agent without waiting for its setup any longer, which goes on if running. */
+export function startWithoutSetup(sessionId: string): void {
+  const run = setupRunOf(sessionId)
+  noteSetup(sessionId, run?.state === 'running' ? { ...run, waiting: false } : null)
+  release(sessionId)
 }
 
 /** Parks a session's terminal in the hidden pool. The process keeps running. */
@@ -799,10 +866,12 @@ export function sendWhenReady(
   if (entries.get(sessionId)?.stream) {
     // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
     firstMessageWaiting(sessionId, { text, files: files.attachments.length })
-    const since = Date.now()
+    let since = Date.now()
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (held.has(sessionId)) since = Date.now()
       if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
       clearInterval(timer)
       firstMessageDone(sessionId)
@@ -826,6 +895,8 @@ export function sendWhenReady(
         firstMessageDone(sessionId)
         onDone?.(sent)
       }
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (held.has(sessionId)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
         e?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
@@ -877,6 +948,32 @@ export function sendWhenReady(
   firstMessages.set(sessionId, m)
   // Shown in the chat at once, waiting for the agent.
   firstMessageWaiting(sessionId, { text, files: files.attachments.length })
+}
+
+/** When each terminal last drew what its process printed. */
+const outputAt = new Map<string, number>()
+/** A message from another session waits this long after anything typed in the terminal. */
+const MAIL_AFTER_INPUT_MS = 5000
+
+/**
+ * Types a message from another session (`oyakata session send`) and sends it, if the agent is at
+ * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
+ * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
+ * message never takes in someone's half-written words. False when not now: the app tries again.
+ */
+export function typeMail(sessionId: string, text: string, vendor: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
+  if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
+  if (!e.stream) {
+    if (!e.opened) return false
+    const lines = screenLines(sessionId)
+    if (!lines.some((line) => line.trim()) || selectorOpen(lines)) return false
+    const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
+    if (vendor === 'claude' && empty !== true) return false
+    if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return false
+  }
+  return sendMessage(sessionId, text, vendor)
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */
@@ -1000,6 +1097,8 @@ export function screenLines(sessionId: string, count = 40, options: { withoutDim
  * forgets the stored vendor ID).
  */
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
+  // Started by hand: it waits for nothing.
+  held.delete(session.id)
   const e = ensure(session)
   window.oyakata.kill(session.id)
   e.term.reset()
@@ -1062,6 +1161,7 @@ export function dispose(sessionId: string): void {
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
   startedIn.delete(sessionId)
+  outputAt.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   if (e.screenTimer) clearTimeout(e.screenTimer)

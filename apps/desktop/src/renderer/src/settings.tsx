@@ -38,6 +38,11 @@ import {
   updateSettings,
   vendorById,
   vendorProgram,
+  folderName,
+  projectFolder,
+  projectKey,
+  setWorktreeSetup,
+  worktreeSetup,
   vendorCommand,
   VENDORS,
   type AppSettings,
@@ -104,7 +109,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
           </nav>
           <div className="settings-page">
             {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
-            {group === 'new-sessions' && <NewSessionsGroup settings={settings} update={props.update} />}
+            {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
             {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
             {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
           </div>
@@ -360,7 +365,7 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
   )
 }
 
-function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Update }) {
+function NewSessionsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
   return (
     <>
       <h2>{t('New sessions')}</h2>
@@ -385,6 +390,7 @@ function NewSessionsGroup(props: { settings: AppSettings | undefined; update: Up
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
       <WorktreeSettings settings={props.settings} update={props.update} />
+      <WorktreeSetupSettings state={props.state} update={props.update} />
     </>
   )
 }
@@ -438,6 +444,60 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
         {t('A new worktree’s branch is named {example}. Worktrees already made stay where they are.', { example: `${branchPrefix}<${t('name')}>` })}
       </p>
     </>
+  )
+}
+
+/** Each project's command for its new worktrees, and whether the agent waits for it. */
+function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
+  const platform = window.oyakata.platform
+  const saved = Object.values(props.state.settings?.worktreeSetups ?? {})
+  // The projects there are sessions in, and those with a command already.
+  const folders = new Map<string, string>()
+  for (const folder of [...props.state.sessions.map(projectFolder), ...saved.map((s) => s.folder)]) if (folder) folders.set(projectKey(folder, platform), folder)
+  const sorted = [...folders.values()].sort((a, b) => folderName(a).localeCompare(folderName(b)))
+  return (
+    <>
+      <h3 className="setting-group">{t('Setup command for new worktrees')}</h3>
+      <p className="hint">{t('Runs in a terminal in each new worktree of the project, such as installing what it needs.')}</p>
+      {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
+      {sorted.map((folder) => (
+        <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
+      ))}
+      {sorted.length > 0 && (
+        <p className="hint setting-note">{t('Unless the box is on, the agent starts at once, and may run tests before the setup has finished.')}</p>
+      )}
+    </>
+  )
+}
+
+function SetupRow(props: { folder: string; settings: AppSettings | undefined; update: Update }) {
+  const platform = window.oyakata.platform
+  const setup = worktreeSetup(props.settings, [props.folder], platform)
+  const [draft, setDraft] = useState(setup?.command ?? '')
+  const save = (command: string, wait: boolean) => props.update((s) => setWorktreeSetup(s, props.folder, command, wait, platform))
+  const name = folderName(props.folder)
+  return (
+    <div className="setting setup-row">
+      <span className="setting-name" title={props.folder}>
+        {name}
+      </span>
+      <div className="update-row">
+        <input
+          className="setup-command"
+          aria-label={t('Setup command for {folder}', { folder: name })}
+          value={draft}
+          placeholder="pnpm install"
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => save(draft, setup?.wait === true)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <label className="check">
+          <input type="checkbox" checked={setup?.wait === true} disabled={!draft.trim()} onChange={(e) => save(draft, e.target.checked)} />
+          {t('Start the agent once it has finished')}
+        </label>
+      </div>
+    </div>
   )
 }
 
