@@ -68,6 +68,12 @@ test('a finished turn folds to its answer; the turn still going stays open', () 
   const steps = shown[1]
   assert.ok(steps && steps.kind === 'turn-steps')
   assert.deepEqual(toolsIn(steps.blocks).map((t) => t.id), ['t1', 't2'])
+  // The last turn kept open once it has ended (it may be being read): open, its changes listed.
+  const kept = foldFinishedTurns(blocks, false, true)
+  assert.deepEqual(
+    kept.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.map((x) => x.id).join(',')})` : b.id)),
+    ['u1', 'steps(note1,t1)', 'answer1', 'u2', 'just-an-answer', 'u3', 't3', 'answer3'],
+  )
   // A turn that ends on a tool call (no answer yet) is not folded.
   assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
 })
