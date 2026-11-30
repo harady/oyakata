@@ -696,6 +696,12 @@ export function sendWhenReady(
         finish(false)
         return
       }
+      // A session started a moment ago is known to run in the stream mode only once its pane has
+      // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
+      if (e?.stream) {
+        if (e.status !== 'not-started') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
+        return
+      }
       if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt) return
       // The terminal's own start-up output (before the shell has started the agent, which can
       // take seconds) leaves the screen blank: nothing is ready until something is drawn.
