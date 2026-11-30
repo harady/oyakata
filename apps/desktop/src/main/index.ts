@@ -104,6 +104,7 @@ import {
   type Terminal,
 } from './sessionHost'
 import { shippedRuntime } from './hostFiles'
+import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
@@ -160,6 +161,10 @@ app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
+// The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
+// Electron starts.
+const loginShellEnv = isFirstInstance ? takeLoginShellEnv() : Promise.resolve()
+const LOGIN_SHELL_WAIT_MS = 3000
 if (!isFirstInstance) app.quit()
 else startLog(app.getVersion())
 
@@ -1211,7 +1216,11 @@ function loadPage(win: BrowserWindow): void {
 }
 
 function createWindow(): void {
-  if (process.platform === 'win32') Menu.setApplicationMenu(null)
+  // No menu bar (the top bar's ☰ menu has what the app does). On macOS, where the menu is at the top
+  // of the screen, the usual minimum: the app's (About, Hide, Quit), Edit's (so copy, paste and
+  // undo work in text boxes) and Window's. Electron's own would also reload the page and open its
+  // developer tools.
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null)
   // The last size and place. Test runs keep their own.
   const place = hiddenWindow ? null : savedWindowPlace()
   // The saved theme, before the window is made: its background and the page's first paint
@@ -1620,6 +1629,8 @@ app.whenReady().then(async () => {
   if (!isFirstInstance) return
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
+  // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
+  await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
