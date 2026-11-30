@@ -1521,12 +1521,11 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(w, () => me.workbenchId, again?.entry)
   if (badgeOverlay) w.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
-  // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
-  // The page's maximize button shows whether the window is maximized.
-  const w = mainWindow
+  // The page's maximize button (Linux) shows whether the window is maximized.
   const tellMaximized = () => !w.isDestroyed() && w.webContents.send('window:maximized', w.isMaximized())
   w.on('maximize', tellMaximized)
   w.on('unmaximize', tellMaximized)
+  // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
     const recolor = () => !w.isDestroyed() && w.setTitleBarOverlay(titleBarColors())
     nativeTheme.on('updated', recolor)
