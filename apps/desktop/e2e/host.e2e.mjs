@@ -542,8 +542,11 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     JSON.stringify({
       version: 2,
       chosenPermissions: true,
-      sessions: [{ id: 's_one', vendor: 'shell', cwd: join(renewData, 'work'), title: 'One', createdAt: 1 }],
-      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_one' } }],
+      sessions: ['One', 'Behind', 'Other'].map((title, i) => ({ id: `s_${title.toLowerCase()}`, vendor: 'shell', cwd: join(renewData, 'work'), title, createdAt: i })),
+      workbenches: [
+        { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_one', tabs: ['s_one', 's_behind'] } },
+        { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_1', sessionId: 's_other' } },
+      ],
       activeWorkbenchId: 'wb_main',
     }),
   )
@@ -573,6 +576,12 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     await shell.run(selfLine('NEW'))
     await until(async () => (newShell = Number(/NEW=(\d+)=END/.exec(await shell.text())?.[1] ?? 0)) > 0)
     check('the session starts again on a new host', newHost > 0 && newHost !== oldHost && newShell > 0 && newShell !== oldShell, `host ${newHost} shell ${newShell}`)
+    // Not only the one in front: the tab behind and the workbench not shown start again too, unshown.
+    const shellsOfNew = () =>
+      process.platform === 'win32'
+        ? ps(`Get-CimInstance Win32_Process -Filter "ParentProcessId=${newHost}" | Where-Object { $_.Name -ne 'conhost.exe' -and $_.Name -ne 'OpenConsole.exe' } | ForEach-Object { $_.ProcessId }`).split(/\r?\n/).filter(Boolean).length
+        : spawnSync('pgrep', ['-P', String(newHost)], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length
+    check('the tab behind and the workbench not shown start again on it too, unshown', await until(() => shellsOfNew() === 3, 20_000), String(shellsOfNew()))
   } finally {
     await app.close()
     for (const pid of [oldHost, oldShell, newHost, newShell]) {
