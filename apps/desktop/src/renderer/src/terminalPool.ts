@@ -167,6 +167,10 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
+    // A session run over ACP says how it is through ACP itself: a hook the agent also runs for it
+    // (Grok Build's, which every Grok session runs) would say it twice.
+    const session = sessionsSource().find((s) => s.id === id)
+    if (!event.sessionId && session && usesAcp(session)) return
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
