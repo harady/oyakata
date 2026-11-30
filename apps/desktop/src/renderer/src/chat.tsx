@@ -8,7 +8,6 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
-  askAnswered,
   pathPieces,
   fileLinkTarget,
   isDrivePath,
@@ -59,7 +58,7 @@ import { t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
-import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 
@@ -1468,6 +1467,17 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // or pasting them into the box.
   const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
+  // A file attached from a file's menu (the file tree, a path a terminal printed).
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const { sessionId, paths } = (e as CustomEvent<{ sessionId: string; paths: string[] }>).detail
+      if (sessionId !== session.id) return
+      addPaths(paths)
+      document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
+    }
+    window.addEventListener(ATTACH_EVENT, onAttach)
+    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+  })
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
     else draftAttachments.delete(session.id)
@@ -1997,6 +2007,9 @@ function TaskPanel(props: { todos: readonly ChatTodo[] }) {
  * the terminal's selector. The selector stays in the terminal; whichever is answered first
  * counts, and the card goes once the agent moves on.
  */
+/** How long a picked answer shows as chosen before the card goes on: long enough to see, short enough to read as one motion. */
+const PICK_SHOWN_MS = 200
+
 function QuestionCard(props: {
   sessionId: string
   questions: readonly AskQuestion[]
@@ -2019,11 +2032,11 @@ function QuestionCard(props: {
     )
   const setOther = (qi: number, other: string) => setSelections((now) => now.map((sel, i) => (i === qi ? { ...sel, other } : sel)))
   const followLatest = useContext(FollowLatest)
-  const submit = () => {
+  const submit = (chosen: AskSelection[] = selections) => {
     followLatest()
     if (props.streamApproval) {
       setSent(true)
-      void approvals.answer(props.streamApproval, { behavior: 'answer', selections }).then((ok) => {
+      void approvals.answer(props.streamApproval, { behavior: 'answer', selections: chosen }).then((ok) => {
         if (!ok) {
           setSent(false)
           setFailed(true)
@@ -2031,43 +2044,106 @@ function QuestionCard(props: {
       })
       return
     }
-    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
+    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, chosen))) setSent(true)
     else setFailed(true)
   }
+  // One question at a time, with the way to the others at its top.
+  const [index, setIndex] = useState(0)
+  const answeredAt = (sel: readonly AskSelection[], i: number) => (sel[i]?.indices.length ?? 0) > 0 || Boolean(sel[i]?.other?.trim())
+  /** On from this question: the next one, or the first left unanswered, or the answers sent. */
+  const goOn = (sel: AskSelection[]) => {
+    if (index < questions.length - 1) return setIndex(index + 1)
+    const open = questions.findIndex((_, i) => !answeredAt(sel, i))
+    if (open === -1) submit(sel)
+    else setIndex(open)
+  }
+  // An answer to pick, not marks to make: picking it shows it chosen, then goes on, with no button
+  // to press after. Picked again meanwhile, it is taken back.
+  const goingOn = useRef<{ timer: ReturnType<typeof setTimeout>; qi: number; oi: number } | null>(null)
+  const stopGoingOn = () => {
+    if (goingOn.current) clearTimeout(goingOn.current.timer)
+    goingOn.current = null
+  }
+  useEffect(() => stopGoingOn, [])
+  const pick = (qi: number, oi: number) => {
+    if (questions[qi]?.multiSelect) return choose(qi, oi)
+    const takenBack = goingOn.current?.qi === qi && goingOn.current.oi === oi
+    stopGoingOn()
+    const next = selections.map((s, i) => (i === qi ? { ...s, indices: takenBack ? [] : [oi] } : s))
+    setSelections(next)
+    if (takenBack) return
+    const timer = setTimeout(() => {
+      goingOn.current = null
+      goOn(next)
+    }, PICK_SHOWN_MS)
+    goingOn.current = { timer, qi, oi }
+  }
+  // The question set aside, as Esc does in the terminal.
+  const dismiss = () => {
+    stopGoingOn()
+    followLatest()
+    setSent(true)
+    if (props.streamApproval) void approvals.answer(props.streamApproval, { behavior: 'deny' }).then((ok) => !ok && setSent(false))
+    else chatTerminal().sendEscape(props.sessionId)
+  }
+  const q = questions[index]!
+  const qi = index
+  const last = index === questions.length - 1
+  // Marks to make, or words typed: a button goes on (on the last question, sends).
+  const needsButton = q.multiSelect || Boolean(selections[qi]?.other?.trim())
   return (
-    <div className="approval question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
-      {questions.map((q, qi) => (
-        <fieldset key={qi} className="question">
-          <legend>
-            {q.header && <span className="question-header">{q.header}</span>}
-            <span className="question-text">{q.question}</span>
-            {q.multiSelect && <span className="question-hint">{t('Choose any')}</span>}
-          </legend>
-          <div className="question-options">
-            {q.options.map((o, oi) => {
-              const on = selections[qi]?.indices.includes(oi) ?? false
-              return (
-                <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => choose(qi, oi)}>
-                  <span className="question-option-label">{o.label}</span>
-                  {o.description && <span className="question-option-detail">{o.description}</span>}
-                </button>
-              )
-            })}
-          </div>
-          <input
-            className="question-other"
-            placeholder={t('Something else…')}
-            value={selections[qi]?.other ?? ''}
-            disabled={sent}
-            onChange={(e) => setOther(qi, e.target.value)}
-          />
-        </fieldset>
-      ))}
+    <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
+      <div className="question-head">
+        <span className="question-text">{q.question}</span>
+        {questions.length > 1 && (
+          <span className="question-steps">
+            <button className="question-step" aria-label={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
+              ‹
+            </button>
+            {t('{n} of {all}', { n: index + 1, all: questions.length })}
+            <button className="question-step" aria-label={t('Next question')} disabled={last} onClick={() => setIndex(index + 1)}>
+              ›
+            </button>
+          </span>
+        )}
+        <button className="question-dismiss" aria-label={t('Dismiss')} title={t('Dismiss')} disabled={sent} onClick={dismiss}>
+          ×
+        </button>
+      </div>
+      {q.multiSelect && <div className="question-hint">{t('Choose any')}</div>}
+      <div className="question-options">
+        {q.options.map((o, oi) => {
+          const on = selections[qi]?.indices.includes(oi) ?? false
+          return (
+            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => pick(qi, oi)}>
+              <span className="question-badge" aria-hidden>
+                {on ? '✓' : oi + 1}
+              </span>
+              <span className="question-option-words">
+                <span className="question-option-label">{o.label}</span>
+                {o.description && <span className="question-option-detail">{o.description}</span>}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <input
+        className="question-other"
+        placeholder={t('Something else…')}
+        value={selections[qi]?.other ?? ''}
+        disabled={sent}
+        onChange={(e) => setOther(qi, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && answeredAt(selections, qi)) goOn(selections)
+        }}
+      />
       {failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
       <div className="approval-actions">
-        <button className="primary" disabled={sent || !askAnswered(questions, selections)} onClick={submit}>
-          {sent ? t('Sent') : t('Submit')}
-        </button>
+        {(needsButton || sent) && (
+          <button className="primary" disabled={sent || !answeredAt(selections, qi)} onClick={() => goOn(selections)}>
+            {sent ? t('Sent') : last ? t('Submit') : t('Next')}
+          </button>
+        )}
         {props.onShowTerminal && (
           <button className="link approval-terminal" onClick={props.onShowTerminal}>
             {t('Show terminal')}

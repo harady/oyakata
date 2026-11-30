@@ -8,6 +8,7 @@ import { t } from './i18n'
 import { openInBrowser } from './browser'
 import { fileAddress } from '@oyakata/core'
 import * as terminals from './terminalPool'
+import { ATTACH_EVENT, chatTakesFiles } from './attachments'
 
 /**
  * A search box over a session's terminal, at its top right. Typing finds as you go, marking
@@ -111,7 +112,8 @@ export function revealLabel(): string {
 }
 
 /** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
-export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; onClose: () => void }) {
+/** `chatSession`: the session whose chat a file can be attached to (the one it was printed in, or for the file tree, the one in use). */
+export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; chatSession: string | null; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
   // Kept inside the window by its size as drawn (its items depend on the link), before it shows.
@@ -147,6 +149,7 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
   const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
   const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
   const paths = isUrl ? null : pathsOf(absolute, link.cwd)
+  const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
   // The first editor installed here (VS Code, then Cursor, …).
   const editor = useEditors()[0]
   return (
@@ -166,6 +169,8 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
           <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
         )}
         {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {/* To the agent: the file in the chat's message box, as if dropped on it. */}
+        {chat && paths && <MenuItem label={t('Attach to chat')} onPick={pick(() => window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chat, paths: [paths.full] } })))} />}
         {/* The file itself, to paste in the file manager; beside it, its path as text. */}
         {!isUrl && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
         {paths ? (
