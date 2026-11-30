@@ -1,0 +1,71 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { NEW_ACP_CHAT, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, type AcpChat } from './index.ts'
+
+// Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
+const TURN = [
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Planning"}}}}',
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"call_1","status":"in_progress","kind":"execute","title":"Set-Content note.txt hi"}}}',
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"pending","kind":"execute"}}}',
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"completed","kind":"execute","content":[{"type":"content","content":{"type":"text","text":"Command exited with code 0."}}]}}}',
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"do"}}}}',
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ne"}}}}',
+]
+
+const follow = (chat: AcpChat, lines: readonly string[]) =>
+  lines.flatMap(parseAcpLine).reduce((c, e) => (e.kind === 'update' ? reduceAcpChat(c, e.update) : c), chat)
+
+test('a turn becomes the chat’s items: the user’s message, the tool call with its result, the reply', () => {
+  let chat = acpChatUserMessage(NEW_ACP_CHAT, 'Create note.txt', [], 5)
+  chat = follow(chat, TURN)
+  chat = acpChatTurnEnded(chat, 'Stop')
+  assert.deepEqual(
+    chat.items.map((i) => ({ ...i, id: i.kind === 'tool' ? i.id : '' })),
+    [
+      { kind: 'user', id: '', text: 'Create note.txt', images: [], at: 5 },
+      { kind: 'tool', id: 'call_1', name: 'Shell', summary: 'Set-Content note.txt hi', result: 'Command exited with code 0.' },
+      { kind: 'text', id: '', text: 'done' },
+    ],
+  )
+  assert.equal(chat.open, null)
+})
+
+test('a replayed history shows the user’s words and the replies, each in its chunks', () => {
+  const replay = [
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Hel"}}}}',
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"lo"}}}}',
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi."}}}}',
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Again"}}}}',
+  ]
+  const chat = follow(NEW_ACP_CHAT, replay)
+  assert.deepEqual(
+    chat.items.map((i) => [i.kind, 'text' in i ? i.text : '']),
+    [
+      ['user', 'Hello'],
+      ['text', 'Hi.'],
+      ['user', 'Again'],
+    ],
+  )
+})
+
+test('a failed tool call is marked, and a stopped or failed turn says so', () => {
+  const failed = follow(NEW_ACP_CHAT, [
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"c","status":"in_progress","kind":"edit","title":"a.txt"}}}',
+    '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"failed","content":[{"type":"content","content":{"type":"text","text":"Denied"}}]}}}',
+  ])
+  assert.deepEqual(failed.items[0], { kind: 'tool', id: 'c', name: 'Edit', summary: 'a.txt', result: 'Denied', isError: true })
+  assert.equal(acpChatTurnEnded(failed, 'Interrupt').items.at(-1)?.kind, 'notice')
+  const error = acpChatTurnEnded(failed, 'StopFailure', 'Quota exhausted').items.at(-1)
+  assert.deepEqual(error && { kind: error.kind, text: 'text' in error ? error.text : '' }, { kind: 'command-output', text: 'Quota exhausted' })
+})
+
+test('the plan is one task list, kept up to date', () => {
+  const plan = (status: string) =>
+    `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"plan","entries":[{"content":"Write it","status":"${status}","priority":"high"},{"content":"Check it","status":"pending","priority":"low"}]}}}`
+  const chat = follow(NEW_ACP_CHAT, [plan('in_progress'), plan('completed')])
+  assert.equal(chat.items.filter((i) => i.kind === 'tool').length, 1)
+  assert.deepEqual(latestTodos(chat.items), [
+    { text: 'Write it', status: 'completed' },
+    { text: 'Check it', status: 'pending' },
+  ])
+})

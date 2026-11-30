@@ -163,6 +163,7 @@ export * from './pipeCommand.ts'
 export * from './codexAppServer.ts'
 export * from './acp.ts'
 export * from './acpAgents.ts'
+export * from './acpChat.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './resume.ts'
@@ -199,6 +200,7 @@ import { cleanName } from './names.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import { parseSettings, type AppSettings } from './settings.ts'
 import {
@@ -649,7 +651,7 @@ export function parseState(raw: unknown): AppState | null {
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
-    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex')) out.chatOnly = true
+    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex' || acpAgentArgs(out.vendor))) out.chatOnly = true
     if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
     return out
   })
