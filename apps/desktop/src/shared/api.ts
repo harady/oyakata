@@ -99,6 +99,11 @@ export interface SpawnRequest {
   rows: number
   /** Codex: look for the conversation ID this fresh launch creates. */
   findVendorSession?: boolean
+  /**
+   * Grok Build in a terminal: the conversation it runs (the ID it was given with --session-id, or
+   * the one it resumes), whose record tells its status (see grokWatch.ts).
+   */
+  conversationId?: string
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
@@ -295,6 +300,8 @@ export interface OyakataApi {
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
+  makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>

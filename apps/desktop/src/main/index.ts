@@ -2,8 +2,8 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
@@ -23,6 +23,7 @@ import {
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
+  type AgentHookEvent,
   terminalEnv,
   parseEnvLines,
   claudeStatusLineRelay,
@@ -30,12 +31,7 @@ import {
   codexHookArgs,
   codexHookRelay,
   codexPermissionRelay,
-  GROK_HOOK_FILE,
-  grokEndpoint,
-  grokEndpointFileName,
-  grokHookFile,
-  grokRelayFileName,
-  grokRelayScript,
+  isOwnGrokHookFile,
   conversationIdFromHook,
   quoteShellArg,
   cleanCommand,
@@ -80,9 +76,10 @@ type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error:
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, findCommands } from './agentCheck'
+import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, createWorktreeForPullRequest, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { guardWebviews } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
@@ -124,6 +121,7 @@ import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOpt
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
@@ -425,8 +423,7 @@ const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) =>
  * from. Nothing is written to Claude Code's or Codex's config files:
  * - Claude Code: a settings file for this session, passed with `--settings`.
  * - Codex: `-c` overrides that point at a relay script for this session.
- * - Grok Build: a hook file installed once in `$GROK_HOME/hooks` (with the
- *   user's consent), which reaches this app only while it runs.
+ * - Grok Build: none; its status is read from its record of the conversation (see grokWatch.ts).
  * Other vendors, and these two when their hooks cannot be set up, fall back
  * to activity-based status.
  */
@@ -475,56 +472,39 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
     return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
   }
-  if (req.vendor === 'grok') installGrokHooks()
-  // Grok Build: the activity estimate until its first hook arrives (the renderer switches then).
+  // Grok Build: the activity estimate until its record says more (see grokWatch.ts).
   return fallback
 }
 
-function grokHooksDir(): string {
-  return join(process.env.GROK_HOME || join(homedir(), '.grok'), 'hooks')
-}
-
-/** This app's endpoint file for the Grok relay, removed again on quit. */
-let grokEndpointWritten: string | null = null
-
-/** Names this app's Grok endpoint file; differs per data folder. */
-function grokEndpointPath(): string {
-  return join(grokHooksDir(), grokEndpointFileName(sha256Hex(app.getPath('userData')).slice(0, 8)))
-}
-
-function writeIfChanged(file: string, content: string): void {
-  if (existsSync(file) && readFileSync(file, 'utf8') === content) return
-  writeFileSync(file, content, 'utf8')
-}
+/**
+ * Takes away the Grok Build status hook files earlier versions placed in Grok's own settings
+ * (`<GROK_HOME>/hooks`), and only those (see isOwnGrokHookFile): nothing of the app's goes there
+ * any more. Only by an installed app, so a development build or a test leaves an installed one's
+ * as they are until it is updated.
+ */
+/** Where what Grok Build's record says goes: where its hooks' events went (set once the app is ready). */
+let grokHook: ((event: AgentEvent) => void) | null = null
 
 /**
- * Installs Oyakata's Grok Build hook file and relay once (the user agreed to
- * this; see `grokHooks.ts` in core), and points the relay at this app.
+ * What Grok Build's record of a session's conversation said: told as its hooks' events were (the
+ * windows hear it), and to the terminal's status, as a hook naming no session is (one naming its
+ * session is taken to have reached the session host first).
  */
-function installGrokHooks(): void {
-  const hookServer = hooks()
-  if (!hookServer) return
-  try {
-    const dir = grokHooksDir()
-    mkdirSync(dir, { recursive: true })
-    const relay = join(dir, grokRelayFileName(process.platform))
-    writeIfChanged(relay, grokRelayScript(process.platform))
-    if (process.platform !== 'win32') chmodSync(relay, 0o755)
-    writeIfChanged(join(dir, GROK_HOOK_FILE), `${JSON.stringify(grokHookFile(relay), null, 2)}\n`)
-    // No trailing newline: the Windows relay reads the first line with `set /p`.
-    const file = grokEndpointPath()
-    writeFileSync(file, grokEndpoint(hookServer.baseEndpoint()), 'utf8')
-    grokEndpointWritten = file
-  } catch (err) {
-    console.error('Could not install the Grok Build status hooks:', err)
-  }
+function grokRecordSaid(sessionId: string, hook: AgentHookEvent): void {
+  grokHook?.({ ...hook, sessionId })
+  ptys.get(sessionId)?.statusHook({ ...hook, sessionId: '' })
 }
 
-/** Stops the Grok relay from posting to this app. Other running Oyakatas keep their own files. */
-function removeGrokEndpoint(): void {
-  if (!grokEndpointWritten) return
-  removeQuietly(grokEndpointWritten)
-  grokEndpointWritten = null
+function removeOldGrokHooks(): void {
+  if (!app.isPackaged || hiddenWindow) return
+  const dir = join(process.env.GROK_HOME || join(homedir(), '.grok'), 'hooks')
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const name of names) if (isOwnGrokHookFile(name)) removeQuietly(join(dir, name))
 }
 
 function removeHookSettings(sessionId: string): void {
@@ -953,6 +933,11 @@ function registerIpc(): void {
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
   })
+  // A session's worktree taken away outside the app, made again where it was: only one a session has.
+  ipcMain.handle('worktree:again', (_e, root: unknown, path: unknown, branch: unknown) => {
+    const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
+    return tree ? makeWorktreeAgain(tree.root, tree.path, tree.branch) : { ok: false, error: 'Not a worktree of a session.' }
+  })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
     const tree = sessionWorktree(root, path, branch)
     if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
@@ -1062,6 +1047,13 @@ function registerIpc(): void {
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
     const started = (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
+    // Grok Build in a terminal: its status from its record of the conversation, as it grows.
+    if (req.vendor === 'grok' && !req.stream && req.conversationId) {
+      const conversation = req.conversationId
+      void started.then((r) => {
+        if (r.ok && ptys.has(req.sessionId)) watchGrokConversation(req.sessionId, conversation, (hook) => grokRecordSaid(req.sessionId, hook))
+      })
+    }
     starting.set(req.sessionId, started)
     return started
   })
@@ -1347,6 +1339,7 @@ function registerIpc(): void {
         releaseSession(req.sessionId)
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
+        stopWatchingGrok(req.sessionId)
         send('pty:exit', req.sessionId, exitCode, error)
         sessionEndedForKeepAwake()
       })
@@ -1439,6 +1432,7 @@ function killSession(sessionId: string): void {
   releaseSession(sessionId)
   removeHookSettings(sessionId)
   stopWatchingCodexSession(sessionId)
+  stopWatchingGrok(sessionId)
   sessionEndedForKeepAwake()
 }
 
@@ -1909,7 +1903,7 @@ async function writeStateInTime(): Promise<void> {
   try {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    if (n === stateWrites) await rename(tmp, file)
+    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
     else await unlink(tmp)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
@@ -1928,7 +1922,8 @@ function writeStateNow(): void {
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
     writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    renameSync(tmp, file)
+    // No later write comes after this one: a busy file is waited for.
+    renameSyncInTime(tmp, file)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
   }
@@ -2184,6 +2179,8 @@ app.whenReady().then(async () => {
       ),
   }
   setHostHookHandlers(hookHandlers)
+  grokHook = hookHandlers.event
+  removeOldGrokHooks()
   try {
     cliBinDir = installCli(app.getPath('userData'), process.platform)
   } catch (err) {
@@ -2420,7 +2417,6 @@ app.on('before-quit', (e) => {
   stopAllCodexWatches()
   stopWatchingClaudeNames()
   unwatchAllChats()
-  removeGrokEndpoint()
   stopUpdater()
   stopKeepAwake()
   stopAsks()
