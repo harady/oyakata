@@ -300,6 +300,12 @@ process.stdin.on('data', (d) => {
       continue
     }
     if (text === 'This one is lost') continue
+    // A command whose screen is a bare list, which Enter would choose from.
+    if (text === '/accounts') {
+      selector = 'press'
+      process.stdout.write('\\r\\n Choose an account\\r\\n ❯ 1. First\\r\\n')
+      continue
+    }
     if (text === '/pick-color') {
       selector = 'menu'
       process.stdout.write('\\r\\n Pick a color\\r\\n\\r\\n ❯ 1. Red\\r\\n   2. Blue\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
@@ -795,6 +801,20 @@ try {
   await waitingNote.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
   await box.press('Enter')
   check('and goes once the screen has passed', await chat.getByText('Echo: Please').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+
+  // A command is entered once: a second Enter would choose from the screen it opened.
+  const passes = () => page.evaluate(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/signed in/g) ?? []).length)
+  await box.fill('/accounts')
+  await box.press('Enter')
+  await showAs('Terminal')
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Choose an account'), null, { timeout: 15_000 })
+  const passedBefore = await passes()
+  // Past the times an unanswered message is entered again.
+  await page.waitForTimeout(7_000)
+  check('a command is not entered again', (await passes()) === passedBefore, `${passedBefore} → ${await passes()}`)
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await showAs('Chat')
 
   // A message that never shows in the conversation is not dropped without a word.
   await box.fill('This one is lost')

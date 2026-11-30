@@ -647,6 +647,9 @@ const SUBMIT_AFTER_MS = 120
 /** More time before Enter after a paste of several lines. */
 const MULTILINE_EXTRA_MS = 800
 
+/** A message that is one of the agent's commands (`/login`, `/code-review high`), not a path. */
+const COMMAND = /^\/[\w:-]+(\s|$)/
+
 /** When each session's input is free for the next message: the one before has had its Enter. */
 const inputFreeAt = new Map<string, number>()
 
@@ -677,10 +680,13 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
   // treats an Enter that comes right after many lines as one more line of the paste.
   const wait = at + SUBMIT_AFTER_MS + (last.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(last.length / 40))
-  inputFreeAt.set(sessionId, now + wait + SUBMIT_AFTER_MS)
+  const freeAt = now + wait + SUBMIT_AFTER_MS
+  inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
     e.term.input('\r', true)
-    confirmSubmitted(sessionId, 2)
+    // A command is never entered again: it may start no turn, and Enter would then answer the
+    // screen it opened (as the choice of how to sign in).
+    if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
   }, wait)
   return true
 }
@@ -725,9 +731,10 @@ const SUBMIT_CHECK_MS = 3000
  * A freshly started agent can take the paste but miss the Enter after it
  * (Codex does, while it is still starting up), leaving the message in its
  * input box. With hooks, the prompt being taken changes the status; when
- * nothing at all has changed by then, Enter is pressed again.
+ * nothing at all has changed by then, Enter is pressed again, unless something else has been
+ * sent since (`freeAt` marks this message): that Enter would then go to what the later one opened.
  */
-function confirmSubmitted(sessionId: string, tries: number): void {
+function confirmSubmitted(sessionId: string, tries: number, freeAt: number): void {
   const e = entries.get(sessionId)
   // Only where hooks report the prompt: a missed Enter is then the one case where nothing
   // changes at all. Anything else (working, an approval prompt, a quick answer) ends the check,
@@ -737,10 +744,11 @@ function confirmSubmitted(sessionId: string, tries: number): void {
   setTimeout(() => {
     const now = entries.get(sessionId)
     if (!now || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    if (inputFreeAt.get(sessionId) !== freeAt) return
     // A screen of the agent's own has opened since: Enter would answer it.
     if (selectorOpen(screenLines(sessionId))) return
     now.term.input('\r', true)
-    confirmSubmitted(sessionId, tries - 1)
+    confirmSubmitted(sessionId, tries - 1, freeAt)
   }, SUBMIT_CHECK_MS)
 }
 
@@ -851,6 +859,7 @@ export function sendCommand(sessionId: string, command: string, stillOk?: () => 
   if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
   e.term.paste(command)
   const pastedAt = Date.now()
+  inputFreeAt.set(sessionId, pastedAt + 2 * SUBMIT_AFTER_MS)
   setTimeout(() => {
     // Looked at again before Enter (when asked): someone may have started typing meanwhile,
     // and Enter would send their words with the command. The command is then left in the box.
