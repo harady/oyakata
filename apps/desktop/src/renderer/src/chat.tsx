@@ -11,6 +11,7 @@ import {
   pathPieces,
   fileLinkTarget,
   isDrivePath,
+  isCodexCompactCommand,
   isNetworkPath,
   askAnswerKeys,
   shownConversation,
@@ -501,7 +502,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compactingSince?: number }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -512,7 +513,7 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
     }
     return undefined
   }, [props.items])
-  const since = startedAt && startedAt <= shownAt ? startedAt : shownAt
+  const since = props.compactingSince ?? (startedAt && startedAt <= shownAt ? startedAt : shownAt)
   // The count moves only while the row can be seen: not in a pane in the back (another tab or
   // workbench) or with the window hidden. Seen again, it shows the time from the start.
   const ref = useRef<HTMLParagraphElement>(null)
@@ -553,7 +554,13 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
       <span className="chat-working-mark" aria-hidden="true">
         {STILL}
       </span>
-      <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span>
+      {props.compactingSince !== undefined ? (
+        <>
+          <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
+        </>
+      ) : (
+        <><span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span></>
+      )}
     </p>
   )
 }
@@ -1623,7 +1630,12 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             <MessageText text={text} />
           </div>
         ))}
-        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
+        {streaming.compactionError && (
+          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(streaming.compactionError) })}</p>
+        )}
+        {(busy || streaming.compactingSince !== undefined) && (
+          <WorkingRow items={items} asking={status === 'needs-approval'} compactingSince={streaming.compactingSince} />
+        )}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -1806,7 +1818,8 @@ function Composer(props: {
     }
     if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
       lastSentAt.current = Date.now()
-      props.onSent(text.trim(), attachments.length)
+      // Codex's compaction is an operation on the conversation, not a message it will record.
+      if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       setText('')

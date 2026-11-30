@@ -24,6 +24,7 @@ import {
   codexServerDeclineLine,
   codexThreadOptions,
   codexUserInput,
+  isCodexCompactCommand,
   parseCodexServerLine,
   type ChatAttachment,
   type ClaudeStreamEvent,
@@ -38,9 +39,14 @@ interface CodexSession {
   nextId: number
   /** What each request the app sent does with its answer. */
   answers: Map<number | string, (result: unknown, error?: string) => void>
+  /** A normal turn was sent and its start has not been acknowledged yet. */
+  startingTurns: number
   threadId: string | null
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
+  /** A separate operation, even before Codex identifies its turn. */
+  compaction: { turnId?: string } | null
+  compact: () => void
   /** Lines waiting for the thread to be open. */
   queued: string[]
   /** The reply being written, so a new one starts the page's afresh. */
@@ -81,13 +87,35 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
 ): (data: string) => void {
-  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), threadId: start?.resume ?? null, turnId: null, queued: [], replyItem: null, nextTurn: {} }
+  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), startingTurns: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {} }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
     const id = s.nextId++
     s.answers.set(id, then)
     write(codexRequestLine(id, method, params))
+  }
+  const report = (event: ClaudeStreamEvent) => page('stream:event', sessionId, event)
+  const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
+  function compact(): void {
+    if (s.compaction) return
+    if (!s.threadId) {
+      compactFailed('Wait for Codex to open the conversation, then try again.')
+      return
+    }
+    if (s.turnId || s.startingTurns) {
+      compactFailed('Wait for the current turn to finish, then try again.')
+      return
+    }
+    const compaction: NonNullable<CodexSession['compaction']> = {}
+    s.compaction = compaction
+    report({ kind: 'compaction', startedAt: Date.now() })
+    request('thread/compact/start', { threadId: s.threadId }, (_result, error) => {
+      if (error && s.compaction === compaction) {
+        s.compaction = null
+        compactFailed(error)
+      }
+    })
   }
   const opened = (threadId: string) => {
     s.threadId = threadId
@@ -120,13 +148,19 @@ export function codexServerStarted(
           }
           case 'turn-start':
             s.turnId = event.turnId
+            if (s.compaction && event.threadId === s.threadId) s.compaction.turnId ??= event.turnId
             break
           case 'turn-end': {
             if (s.turnId === event.turnId) s.turnId = null
+            const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
+            if (compacted) s.compaction = null
             s.replyItem = null
             if (event.signInFailed) page('stream:event', sessionId, { kind: 'sign-in-failed' } satisfies ClaudeStreamEvent)
             const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status }
             page('stream:event', sessionId, end)
+            if (compacted && event.status !== 'completed') {
+              compactFailed(event.error ?? (event.status === 'interrupted' ? 'Compaction was interrupted.' : 'Codex could not finish compaction.'))
+            }
             // What the turn asked and was not answered goes with it.
             releaseSession(sessionId)
             break
@@ -174,6 +208,11 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
 export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
+  if (isCodexCompactCommand(text, attachments.length)) {
+    s.compact()
+    return true
+  }
+  if (s.compaction) return false
   const images = attachments.filter((a) => a.image).map((a) => a.path)
   const named = attachments.filter((a) => !a.image).map((a) => a.path)
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
@@ -182,7 +221,15 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   const id = s.nextId++
   // A message joining the turn under way cannot change it; the options chosen go with the next.
   const params = s.turnId ? { threadId: s.threadId, input, expectedTurnId: s.turnId } : { ...s.nextTurn, threadId: s.threadId, input }
-  if (!s.turnId) s.nextTurn = {}
+  if (!s.turnId) {
+    s.nextTurn = {}
+    s.startingTurns++
+    s.answers.set(id, (result) => {
+      s.startingTurns--
+      const turn = (result as { turn?: { id?: unknown; status?: unknown } } | undefined)?.turn
+      if (turn?.status === 'inProgress' && typeof turn.id === 'string') s.turnId ??= turn.id
+    })
+  }
   const line = codexRequestLine(id, s.turnId ? 'turn/steer' : 'turn/start', params)
   // Before the conversation is open, the message waits for it.
   if (s.threadId) s.p.write(line + '\n')

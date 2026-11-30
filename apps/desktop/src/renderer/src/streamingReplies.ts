@@ -34,5 +34,9 @@ const subscribe = (listener: () => void) => {
 
 /** The reply the session is writing now; empty when it writes none. */
 export function useStreamingReply(sessionId: string): StreamingReply {
-  return useSyncExternalStore(subscribe, () => replies.get(sessionId) ?? NO_STREAMING_REPLY)
+  return useSyncExternalStore(subscribe, () => streamingReplyOf(sessionId))
+}
+
+export function streamingReplyOf(sessionId: string): StreamingReply {
+  return replies.get(sessionId) ?? NO_STREAMING_REPLY
 }

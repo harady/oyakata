@@ -45,10 +45,12 @@ const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '11', '30')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, 'rollout-2026-11-30T09-00-00-${THREAD}.jsonl')
 const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
+const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
 let held = null
+let compactions = 0
 const asked = new Map()
 const reply = async (text) => {
   const item = 'msg_' + ++n
@@ -57,6 +59,7 @@ const reply = async (text) => {
     await new Promise((r) => setTimeout(r, 250))
   }
   record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
+  recordEvent({ type: 'token_count', info: { last_token_usage: { total_tokens: 24000 }, model_context_window: 100000 } })
   out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: 1796313623 }, secondary: null } } })
   const done = turn
   turn = null
@@ -72,6 +75,23 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
+    else if (m.method === 'thread/compact/start') {
+      compactions++
+      if (compactions === 2) {
+        out({ id: m.id, error: { code: -32600, message: 'Compaction rejected by the server.' } })
+        continue
+      }
+      out({ id: m.id, result: {} })
+      turn = 'compact-' + ++n
+      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+      const compactingTurn = turn
+      const fails = compactions === 3
+      setTimeout(() => {
+        turn = null
+        if (!fails) appendFileSync(file, JSON.stringify({ type: 'compacted', payload: { message: '', replacement_history: [] } }) + '\\n')
+        out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: compactingTurn, status: fails ? 'failed' : 'completed', error: fails ? { message: 'Compaction failed during the turn.' } : null } } })
+      }, 2200)
+    }
     else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
       if (held) {
@@ -165,6 +185,31 @@ try {
   const codexUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="codex"]')
   check('the usage bar shows its limits', await until(async () => /Week\s*35%/.test(await codexUsage.innerText())), await codexUsage.innerText().catch(() => 'none'))
   await settled(page)
+
+  const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
+  const compacting = page.getByText('Compacting the session', { exact: true })
+  const openCompact = async () => {
+    await page.locator('.context-chip').click()
+    await page.getByText('Compact the conversation', { exact: true }).click()
+  }
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('the composer requests compaction for the thread', await until(() => compactRequests().length === 1 && compactRequests()[0].params.threadId === THREAD))
+  check('progress is shown for the compaction', await until(() => compacting.isVisible()))
+  await openCompact()
+  check('a repeated request does not start a second compaction', compactRequests().length === 1)
+  check('the command is not sent as text', !sent().some((m) => m.params?.input?.some((x) => x.text === '/compact')))
+  check('it is not left waiting to appear in the conversation', (await page.locator('.chat-sent-text').filter({ hasText: '/compact' }).count()) === 0)
+  check('progress clears when the compaction ends', await until(async () => !(await compacting.isVisible())))
+
+  await openCompact()
+  check('the context ring requests the same operation', await until(() => compactRequests().length === 2))
+  const compactAlert = page.locator('.chat-list [role="alert"]')
+  check('a rejected request shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction rejected by the server.')))
+  check('a rejected request clears progress', !(await compacting.isVisible()))
+  await openCompact()
+  check('an accepted but failed compaction shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction failed during the turn.')))
+  check('a failed turn clears progress too', !(await compacting.isVisible()))
 
   await box.fill('run')
   await box.press('Enter')

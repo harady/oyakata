@@ -12,6 +12,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import { streamingReplyOf } from './streamingReplies'
 import {
   chatPastes,
   claudePermissionOnScreen,
@@ -29,6 +30,7 @@ import {
   claudeStreamPlan,
   planLaunch,
   isValidVendorSessionId,
+  isCodexCompactCommand,
   runsChatOnly,
   usesAcp,
   usesCodexAppServer,
@@ -753,6 +755,9 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
+    if (e.vendor === 'codex' && streamingReplyOf(sessionId).compactingSince !== undefined) {
+      return isCodexCompactCommand(text, attachments.length)
+    }
     void window.oyakata.streamSend(sessionId, text, attachments)
     return true
   }

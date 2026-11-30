@@ -22,6 +22,11 @@ import { codexToolSummary } from './codexChat.ts'
 
 type RpcId = number | string
 
+/** Codex's compact command takes no arguments or attachments. */
+export function isCodexCompactCommand(text: string, attachmentCount: number): boolean {
+  return attachmentCount === 0 && text.trim() === '/compact'
+}
+
 /** What one line from `codex app-server` says, as far as the app needs. */
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
