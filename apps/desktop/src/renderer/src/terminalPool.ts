@@ -27,6 +27,7 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  claudeInputEmpty,
   vendorCommand,
   vendorEnv,
   type AppSettings,
@@ -39,6 +40,7 @@ import {
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
 import { droppedFiles, openFile } from './files'
+import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
 interface Entry {
   vendor: VendorId
@@ -532,6 +534,8 @@ function pasteFiles(sessionId: string, vendor: string, files: readonly ChatAttac
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
 const READY_AFTER_QUIET_MS = 1500
+/** Once Claude Code's empty input box is on screen, the screen need be still only this long. */
+const PROMPT_SETTLE_MS = 300
 /** Give up on a first message if the agent is not ready by then. */
 const FIRST_MESSAGE_TIMEOUT_MS = 90_000
 
@@ -599,6 +603,8 @@ export function sendWhenReady(
       const finish = (sent: boolean) => {
         clearInterval(m.timer)
         firstMessages.delete(sessionId)
+        // The chat shows it as waiting until the conversation has it (see chat.tsx).
+        firstMessageDone(sessionId)
         onDone?.(sent)
       }
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
@@ -610,11 +616,16 @@ export function sendWhenReady(
       // The terminal's own start-up output (before the shell has started the agent, which can
       // take seconds) leaves the screen blank: nothing is ready until something is drawn.
       if (!screenLines(sessionId).some((line) => line.trim())) return
+      // Claude Code's empty input box on screen: it takes the message after a short settle. Its
+      // footer and status line go on changing for seconds after it has drawn the box, so waiting
+      // for the screen to be still kept the message back that long. Anything else on screen (a
+      // question, a dialog, something typed in) waits for the screen to be still, as before.
+      const quiet = e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === true ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
       // A selector of the agent's own (trusting the folder, a menu) would take the message as
       // its answer: it waits until the person has answered it, however long that takes (the
       // clock stops meanwhile), and the terminal says so once. Looked at on every round, so
       // the moment it closes is known.
-      if (m.toldWaiting || now - m.lastOutputAt >= READY_AFTER_QUIET_MS) {
+      if (m.toldWaiting || now - m.lastOutputAt >= quiet) {
         if (selectorOpen(screenLines(sessionId))) {
           m.since = now
           m.selectorClosedAt = undefined
@@ -633,12 +644,14 @@ export function sendWhenReady(
         finish(false)
         return
       }
-      if (now - m.lastOutputAt < READY_AFTER_QUIET_MS) return
+      if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }
   firstMessages.set(sessionId, m)
+  // Shown in the chat at once, waiting for the agent.
+  firstMessageWaiting(sessionId, { text, files: files.attachments.length })
 }
 
 /**

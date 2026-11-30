@@ -373,6 +373,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Click to enlarge': 'クリックで拡大',
   'Conversation with {agent}': '{agent} との会話',
   'No messages yet. Write to {agent} below.': 'まだメッセージはありません。下の欄から {agent} に書いてください。',
+  'Starting {agent}…': '{agent} を起動しています…',
   'Loading the conversation…': '会話を読み込んでいます…',
   '{agent} is asking for your approval. Answer it in the terminal.': '{agent} が承認を求めています。ターミナルで答えてください。',
   'Waiting for a choice in the terminal. Messages are not sent until you answer there.': 'ターミナルでの選択を待っています。そちらで答えるまで、メッセージは送りません。',
