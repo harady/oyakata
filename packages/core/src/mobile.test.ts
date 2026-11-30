@@ -5,6 +5,8 @@ import {
   archiveSession,
   createInitialState,
   mobileDeviceName,
+  parseMobileAct,
+  parseMobileAnswer,
   mobileSnapshot,
   parseSettings,
   setSessionUnread,
@@ -58,4 +60,32 @@ test('a paired phone is named in one short line', () => {
   assert.equal(mobileDeviceName(''), 'Phone')
   assert.equal(mobileDeviceName(42), 'Phone')
   assert.equal(mobileDeviceName('x'.repeat(100)).length, 60)
+})
+
+test('a phone asks only for what the chat does: a message, keys, or Esc', () => {
+  assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
+  assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
+  assert.deepEqual(parseMobileAct({ kind: 'keys', steps: [{ raw: '\x1b[B' }, { text: 'Blue' }, { raw: '\r' }] }), { kind: 'keys', steps: [{ raw: '\x1b[B' }, { text: 'Blue' }, { raw: '\r' }] })
+  // Nothing else, and nothing too big.
+  assert.equal(parseMobileAct({ kind: 'message', text: '   ' }), null)
+  assert.equal(parseMobileAct({ kind: 'message', text: 'x'.repeat(100_001) }), null)
+  assert.equal(parseMobileAct({ kind: 'keys', steps: [] }), null)
+  assert.equal(parseMobileAct({ kind: 'keys', steps: [{ raw: 'x'.repeat(17) }] }), null)
+  assert.equal(parseMobileAct({ kind: 'keys', steps: [{ raw: 'a', text: 'b' }] }), null)
+  assert.equal(parseMobileAct({ kind: 'run', command: 'rm -rf /' }), null)
+  assert.equal(parseMobileAct(null), null)
+})
+
+test('a phone answers an approval only as the chat does', () => {
+  assert.deepEqual(parseMobileAnswer({ behavior: 'allow' }), { behavior: 'allow' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'allow', suggestion: 0 }), { behavior: 'allow', suggestion: 0 })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'deny', extra: 1 }), { behavior: 'deny' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'acceptEdits' }), { behavior: 'plan', approve: true, mode: 'acceptEdits' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: false, feedback: 'smaller steps' }), { behavior: 'plan', approve: false, feedback: 'smaller steps' })
+  assert.deepEqual(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] }), { behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] })
+  assert.equal((parseMobileAnswer({ behavior: 'allow', suggestion: 'all' }) as { suggestion?: number } | null)?.suggestion, undefined)
+  assert.equal((parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'bypass Permissions!' }) as { mode?: string } | null)?.mode, undefined)
+  assert.equal(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: ['x'] }] }), null)
+  assert.equal(parseMobileAnswer({ behavior: 'yes' }), null)
+  assert.equal(parseMobileAnswer('allow'), null)
 })

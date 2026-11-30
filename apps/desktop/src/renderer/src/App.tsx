@@ -110,6 +110,7 @@ import {
   type PullRequest,
   type Session,
   type Workbench,
+  type MobileAct,
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
@@ -477,6 +478,41 @@ export function App() {
       }),
     [update],
   )
+  // What a phone asked this window to do in a session's terminal: send a message, type keys, or
+  // stop (Esc), as the chat here does. A session not drawn here is taken up first, unseen.
+  useEffect(() => {
+    let taking = false
+    const take = async () => {
+      if (taking) return
+      taking = true
+      try {
+        for (;;) {
+          const acts = await window.oyakata.phoneActs()
+          if (!acts.length) break
+          for (const a of acts) window.oyakata.phoneActDone(a.n, await doPhoneAct(a.sessionId, a.act).catch(() => false))
+        }
+      } finally {
+        taking = false
+      }
+    }
+    void take()
+    return window.oyakata.onPhoneActsWaiting(() => void take())
+  }, [])
+  const doPhoneAct = async (sessionId: string, act: MobileAct): Promise<boolean> => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
+    const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
+    if (!session) return false
+    // Drawn here or not, it may only now be taking the terminal up (a window just made again).
+    if (!terminals.drawsHere(sessionId)) terminals.startHidden(session)
+    for (let i = 0; i < 100 && terminals.statusOf(sessionId) === 'not-started'; i++) await wait(100)
+    if (act.kind === 'escape') {
+      terminals.sendEscape(sessionId)
+      return true
+    }
+    if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
+    return terminals.sendMessage(sessionId, act.text, session.vendor)
+  }
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>

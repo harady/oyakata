@@ -15,6 +15,7 @@ import {
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
+  type MobileAct,
   claudeHookSettings,
   isValidOptionValue,
   claudeStreamArgs,
@@ -88,7 +89,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
-import { initMobile, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
+import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { registerFileIpc } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -593,7 +594,58 @@ function inFront(w: BrowserWindow): boolean {
 
 /** The sessions shown as chats in any window (Codex's prompts wait for a chat; see setChatsShown). */
 function chatsShownChanged(): void {
-  setChatsShown([...new Set(openWindows().flatMap((w) => w.chats))])
+  setChatsShown([...new Set([...openWindows().flatMap((w) => w.chats), ...[...phoneChats.values()].flat()])])
+}
+
+/** The sessions each phone shows as a chat now (see mobile.ts). */
+const phoneChats = new Map<string, string[]>()
+
+/**
+ * What a phone asked to be done in a session's terminal (see MobileAct), waiting for the page
+ * of the window that does it to take it (phone:acts), each with what to call once it is done.
+ */
+const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct }[]>()
+const phoneDone = new Map<number, (ok: boolean) => void>()
+let phoneActs = 0
+/** How long a phone's act may take before it counts as not done. */
+const PHONE_ACT_MS = 20_000
+
+/**
+ * The window whose page does a phone's act in a session's terminal: the one looking after it, else
+ * the first open. With none (folded), one is made again, unseen.
+ */
+function windowForPhone(sessionId: string): AppWindow | null {
+  const open = openWindows()
+  const owner = open.find((w) => w.owns.includes(sessionId))
+  if (owner ?? open[0]) return owner ?? open[0]!
+  if (!app.isReady()) return null
+  stopFolding()
+  const away = keptWindowsAway()
+  const made = away.length ? away.map((k) => createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k }, true)) : [createWindow(undefined, undefined, true)]
+  return windowOf(made[0]!.webContents) ?? null
+}
+
+/** Does what a phone asked in a session's terminal, through a window's page; whether it was done. */
+function phoneAct(sessionId: string, act: MobileAct): Promise<boolean> {
+  const w = windowForPhone(sessionId)
+  if (!w) return Promise.resolve(false)
+  // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
+  // folds a while after.
+  const unseen = !w.win.isVisible()
+  if (unseen) stopFolding()
+  return new Promise((resolve) => {
+    const n = ++phoneActs
+    const done = (ok: boolean) => {
+      clearTimeout(timer)
+      phoneDone.delete(n)
+      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && ![...phoneDone.keys()].length) foldLater()
+      resolve(ok)
+    }
+    const timer = setTimeout(() => done(false), PHONE_ACT_MS)
+    phoneDone.set(n, done)
+    phoneQueue.set(w.pageId, [...(phoneQueue.get(w.pageId) ?? []), { n, sessionId, act }])
+    if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
+  })
 }
 
 /**
@@ -720,6 +772,15 @@ function registerIpc(): void {
     if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId)
   })
   ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
+  // A phone's acts this page is to do (see phoneAct), taken once; and each done.
+  ipcMain.handle('phone:acts', (e) => {
+    const acts = phoneQueue.get(e.sender.id) ?? []
+    phoneQueue.delete(e.sender.id)
+    return acts
+  })
+  ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown) => {
+    if (typeof n === 'number') phoneDone.get(n)?.(ok === true)
+  })
   // The phone's page (see mobile.ts): opened only when asked, on this computer only.
   ipcMain.handle('mobile:open', (_e, open: unknown) => (open === true ? startMobile(mobilePort()) : (stopMobile(), mobileStatus())))
   ipcMain.handle('mobile:status', () => mobileStatus())
@@ -1416,7 +1477,7 @@ let badgeOverlay: { image: Electron.NativeImage | null; description: string } | 
  * Makes a window of the app, showing a workbench. One opened again (at the start, or after it was
  * folded) is where it was; a new one opens a little below and to the right of the window in front.
  */
-function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }): BrowserWindow {
+function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }, unseen = false): BrowserWindow {
   if (process.platform === 'win32') Menu.setApplicationMenu(null)
   const first = !leadWindow()
   // Test runs keep their windows off screen.
@@ -1439,7 +1500,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.
-    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
+    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -1539,6 +1600,8 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
+    // What a phone asked it to do and it did not take counts as not done (see phoneAct).
+    phoneQueue.delete(me.pageId)
   })
   return w
 }
@@ -2013,8 +2076,14 @@ app.whenReady().then(async () => {
     console.error('Could not install the oyakata command:', err)
   }
   onApprovals({
-    request: (request) => send('approval:request', request),
-    cleared: (id, sessionId) => send('approval:cleared', id, sessionId),
+    request: (request) => {
+      send('approval:request', request)
+      mobileApproval({ kind: 'approval', request })
+    },
+    cleared: (id, sessionId) => {
+      send('approval:cleared', id, sessionId)
+      mobileApproval({ kind: 'approval-cleared', id, sessionId })
+    },
   })
   initSessionHost({
     dataDir: app.getPath('userData'),
@@ -2051,6 +2120,28 @@ app.whenReady().then(async () => {
     pageDir: join(__dirname, '../renderer'),
     onDevices: () => send('mobile:devices-changed'),
     snapshot: phoneSnapshot,
+    hooks: {
+      watchChat: (key, sessionId, from, sendEntries) => {
+        const s = parseState(appState())?.sessions.find((x) => x.id === sessionId)
+        if (!s || (s.vendor !== 'claude' && s.vendor !== 'codex') || !s.vendorSessionId) return false
+        return watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId))
+      },
+      unwatchChat: (key) => unwatchChat(key),
+      act: phoneAct,
+      pendingApprovals: () => pendingApprovals(),
+      answerApproval: (id, answer) => {
+        const asked = pendingApprovals().find((r) => r.id === id)
+        const ok = answerApproval(id, answer)
+        // Answered from the phone: the session's status takes it, as from the app's chat.
+        if (ok && asked) ptys.get(asked.sessionId)?.approvalAnswered()
+        return ok
+      },
+      chatsShown: (deviceId, ids) => {
+        if (ids.length) phoneChats.set(deviceId, ids)
+        else phoneChats.delete(deviceId)
+        chatsShownChanged()
+      },
+    },
     // A test run never asks the real Tailscale, nor changes it: it has the one it is given (or none).
     ...(hiddenWindow ? { testTailscale: testTailscaleState() } : {}),
   })

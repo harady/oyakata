@@ -143,6 +143,8 @@ export const ja: Readonly<Record<string, string>> = {
   'This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.':
     'このスマホはまだつながっていません。PC の親方で「設定 → スマホ」を開き、出てくる QR を読んでください。',
   'No sessions.': 'セッションがありません。',
+  'Its chat shows once it has a conversation.': 'やり取りが始まると、ここにチャットが出ます。',
+  'This session has no chat. Open it on the computer.': 'このセッションにはチャットがありません。PC で開いてください。',
   'Show its sessions': '中のセッションを表示',
   'Hide its sessions': '中のセッションをたたむ',
   '{n} sessions': '{n} 件のセッション',
@@ -451,6 +453,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Starting {agent}…': '{agent} を起動しています…',
   'Loading the conversation…': '会話を読み込んでいます…',
   '{agent} is asking for your approval. Answer it in the terminal.': '{agent} が承認を求めています。ターミナルで答えてください。',
+  '{agent} is asking for your approval. Answer it on the computer.': '{agent} が承認を求めています。PC で答えてください。',
   'Waiting for a choice in the terminal. Messages are not sent until you answer there.': 'ターミナルでの選択を待っています。そちらで答えるまで、メッセージは送りません。',
   'Send anyway': 'それでも送る',
   'Sends the message although the terminal seems to be waiting': 'ターミナルが待っているように見えても、メッセージを送ります',

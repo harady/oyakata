@@ -10,7 +10,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
-import { MOBILE_PAIR_MS, mobileDeviceName, tailscaleCallerAllowed, type MobileSnapshot } from '@oyakata/core'
+import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 
 interface Device {
@@ -23,6 +23,22 @@ interface Device {
 
 let server: Server | null = null
 let listening = { port: 0, error: '' }
+/** What the app does for a phone (see initMobile): it follows a chat, acts in a terminal, answers an approval. */
+export interface MobileHooks {
+  /** Follows a session's chat for one reader (`key`), sending what is read; false when the session has no chat to read. */
+  watchChat(key: string, sessionId: string, from: number, send: (entries: ChatEntry[], reset: boolean, at: number) => void): boolean
+  unwatchChat(key: string): void
+  /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done. */
+  act(sessionId: string, act: MobileAct): Promise<boolean>
+  pendingApprovals(): ApprovalRequest[]
+  answerApproval(id: string, answer: ApprovalAnswer): boolean
+  /** The sessions a phone shows as a chat now (an approval that waits for a chat waits for these too). */
+  chatsShown(deviceId: string, sessionIds: string[]): void
+}
+let hooks: MobileHooks | null = null
+/** Each phone's chats followed now, to stop when its stream ends. */
+let chatStreams = 0
+
 /** What the phones are shown now, worked out from the app's state when asked (see initMobile). */
 let snapshotOf: () => MobileSnapshot = () => ({ sessions: [], language: 'en' })
 /** What the open streams were sent last, so the same is not sent again. */
@@ -285,17 +301,61 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     saveDevices()
   }
   if (req.method === 'GET' && url === '/api/sessions') return send(res, 200, snapshotOf())
+  if (req.method === 'GET' && url === '/api/chat' && hooks) {
+    // A session's chat: what it has so far (or since `from`), then each line as it comes, one JSON object a line.
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const from = Number(query.get('from') ?? 0)
+    const key = `phone:${device.id}:${++chatStreams}\n${sessionId}`
+    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
+    const ok = /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) && hooks.watchChat(key, sessionId, Number.isSafeInteger(from) && from > 0 ? from : 0, (entries, reset, at) => {
+      res.write(`${JSON.stringify({ kind: 'entries', entries, reset, at })}\n`)
+    })
+    if (!ok) {
+      res.end(`${JSON.stringify({ kind: 'none' })}\n`)
+      return
+    }
+    const alive = setInterval(() => res.write(`${JSON.stringify({ kind: 'alive' })}\n`), 25_000)
+    req.on('close', () => {
+      clearInterval(alive)
+      hooks?.unwatchChat(key)
+    })
+    return
+  }
+  if (req.method === 'POST' && url === '/api/act' && hooks) {
+    const body = (await readBody(req, 256 * 1024)) as { session?: unknown; act?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const act = parseMobileAct(body?.act)
+    if (!sessionId || !act) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { ok: await hooks.act(sessionId, act) })
+  }
+  if (req.method === 'POST' && url === '/api/answer' && hooks) {
+    const body = (await readBody(req, 64 * 1024)) as { id?: unknown; answer?: unknown } | null
+    const answer = parseMobileAnswer(body?.answer)
+    if (typeof body?.id !== 'string' || !answer) return send(res, 400, { error: 'Not an answer.' })
+    return send(res, 200, { ok: hooks.answerApproval(body.id, answer) })
+  }
+  if (req.method === 'POST' && url === '/api/shown' && hooks) {
+    const body = (await readBody(req)) as { sessions?: unknown } | null
+    const ids = Array.isArray(body?.sessions) ? body.sessions.filter((s): s is string => typeof s === 'string').slice(0, 64) : []
+    hooks.chatsShown(device.id, ids)
+    return send(res, 200, { ok: true })
+  }
   if (req.method === 'GET' && url === '/api/events') {
     // One JSON object per line, each change as it happens.
     res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
     const stream = { res, deviceId: device.id }
     streams.add(stream)
     lastSent = ''
+    // The approvals open now; each new one, and each answered, comes as it happens.
+    if (hooks) res.write(`${JSON.stringify({ kind: 'approvals', approvals: hooks.pendingApprovals() })}\n`)
     res.write(`${JSON.stringify({ kind: 'snapshot', snapshot: snapshotOf() })}\n`)
     const alive = setInterval(() => res.write(`${JSON.stringify({ kind: 'alive' })}\n`), 25_000)
     req.on('close', () => {
       clearInterval(alive)
       streams.delete(stream)
+      // A phone gone shows no chat.
+      if (![...streams].some((s) => s.deviceId === device.id)) hooks?.chatsShown(device.id, [])
     })
     return
   }
@@ -313,6 +373,7 @@ export function initMobile(options: {
   pageDir: string
   onDevices: () => void
   snapshot: () => MobileSnapshot
+  hooks?: MobileHooks
   /** A test run: the Tailscale it has, in place of the real one. */
   testTailscale?: TailscaleState
 }): void {
@@ -321,6 +382,7 @@ export function initMobile(options: {
   pageDir = options.pageDir
   onDevicesChanged = options.onDevices
   snapshotOf = options.snapshot
+  hooks = options.hooks ?? null
   loadDevices()
 }
 
@@ -361,6 +423,13 @@ export function stopMobile(): void {
 
 export function mobileStatus(): MobileStatus {
   return { open: server !== null, port: listening.port, ...(listening.error ? { error: listening.error } : {}) }
+}
+
+/** An approval opened or answered: told to every phone following. */
+export function mobileApproval(event: { kind: 'approval'; request: ApprovalRequest } | { kind: 'approval-cleared'; id: string; sessionId: string }): void {
+  if (!streams.size) return
+  const line = `${JSON.stringify(event)}\n`
+  for (const { res } of streams) res.write(line)
 }
 
 /**

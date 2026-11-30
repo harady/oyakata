@@ -1037,6 +1037,11 @@ export function messagePending(sessionId: string): boolean {
   return firstMessages.has(sessionId)
 }
 
+/** Whether this window draws the session's terminal (one started or taken up here, shown or not). */
+export function drawsHere(sessionId: string): boolean {
+  return entries.get(sessionId)?.opened === true
+}
+
 export function statusOf(sessionId: string): SessionStatus {
   return entries.get(sessionId)?.status ?? drawnElsewhere.get(sessionId) ?? 'not-started'
 }

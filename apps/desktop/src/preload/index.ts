@@ -49,6 +49,13 @@ const api: OyakataApi = {
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
+  phoneActs: () => ipcRenderer.invoke('phone:acts'),
+  phoneActDone: (n, ok) => ipcRenderer.send('phone:act-done', n, ok),
+  onPhoneActsWaiting: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('phone:acts-waiting', handler)
+    return () => ipcRenderer.removeListener('phone:acts-waiting', handler)
+  },
   mobileStatus: () => ipcRenderer.invoke('mobile:status'),
   tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
   tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),

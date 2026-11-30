@@ -1169,7 +1169,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const { items, loaded } = useConversation(session)
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
-  const showTerminal = chatOnly ? undefined : props.onShowTerminal
+  const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
   const streamingText = useMemo(() => streamingReplyText(streaming, items), [streaming, items])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
@@ -1594,7 +1594,12 @@ function Composer(props: {
       ) : (
         status === 'needs-approval' && (
           <div className="composer-note ask" role="status">
-            <span>! {t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}</span>
+            <span>
+              !{' '}
+              {chatTerminal().remote
+                ? t('{agent} is asking for your approval. Answer it on the computer.', { agent: label })
+                : t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}
+            </span>
             {props.onShowTerminal && (
               <button className="mini" onClick={props.onShowTerminal}>
                 {t('Show terminal')}
@@ -1647,6 +1652,7 @@ function Composer(props: {
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
+        {!chatTerminal().remote && (
         <PlusMenu
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
@@ -1664,6 +1670,7 @@ function Composer(props: {
             })
           }}
         />
+        )}
         <textarea
           ref={ref}
           rows={1}

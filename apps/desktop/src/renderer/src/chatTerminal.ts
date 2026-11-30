@@ -5,6 +5,11 @@
 import type { ChatAttachment, KeyStep, SessionStatus } from '@oyakata/core'
 
 export interface ChatTerminal {
+  /**
+   * The terminals are on another computer (a phone's page): no file can be attached from here,
+   * nor a terminal shown in place of the chat.
+   */
+  readonly remote?: true
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
   sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean
   statusOf(sessionId: string): SessionStatus
