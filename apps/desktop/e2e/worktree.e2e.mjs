@@ -417,8 +417,9 @@ try {
   check('a worktree that is not there is refused, naming those there are', await until(page, async () => /no worktree "nowhere".*there are: .*lane/s.test(await repoPane.locator('.xterm-rows').innerText()), 20000), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
 } finally {
   await app.close()
-  // git keeps the worktrees' bookkeeping in the repository, which goes with the folder.
-  rmSync(userData, { recursive: true, force: true })
+  // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session
+  // host, whose copy is in the folder, may take a moment more to end.
+  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

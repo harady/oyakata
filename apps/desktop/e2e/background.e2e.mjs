@@ -1,0 +1,159 @@
+// End-to-end check of working in the background: a turn that ends while work the agent started
+// in the background goes on (a command run with run_in_background, as its record of the
+// conversation says) shows as working in the background, not done: nothing says it finished, the
+// computer is kept awake, and it is asked to go on after a restart. Once that work ends, the agent
+// carries on, and its turn's end is done as ever. Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/background.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs. A stand-in for Claude Code posts the app's hooks and writes its
+// record of the conversation when a file named after its session says so.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const cueDir = join(userData, 'cues')
+const record = join(userData, 'conversation.jsonl')
+for (const dir of [cueDir, join(userData, 'claude-home')]) mkdirSync(dir, { recursive: true })
+writeFileSync(record, '')
+
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+const record = ${JSON.stringify(record)}
+const hook = (name, extra = {}) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', transcript_path: record, ...extra }) }).catch(() => {}) : Promise.resolve()
+}
+const line = (o) => appendFileSync(record, JSON.stringify(o) + '\\n')
+const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
+process.stdout.write('stand-in agent ready\\r\\n')
+let busy = false
+setInterval(async () => {
+  if (busy || !existsSync(cue)) return
+  busy = true
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  // A turn that starts a command in the background and ends while it runs.
+  if (what === 'background') {
+    await hook('UserPromptSubmit')
+    line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_bg1', name: 'Bash', input: { command: 'npm test', run_in_background: true } }] } })
+    line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_bg1', content: 'Command running in background with ID: b1.' }] }, toolUseResult: { backgroundTaskId: 'b1' } })
+    await hook('Stop')
+  }
+  // The command ends: the agent is told, carries on, and ends its turn.
+  if (what === 'background-done') {
+    line({ type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\\n<task-id>b1</task-id>\\n<tool-use-id>toolu_bg1</tool-use-id>\\n<status>completed</status>\\n</task-notification>' })
+  }
+  if (what === 'stop') await hook('Stop')
+  busy = false
+}, 150)
+process.stdin.resume()
+`,
+)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      { id: 's_main', vendor: 'claude', cwd: repo, title: 'Main work', createdAt: 1 },
+      { id: 's_agent', vendor: 'claude', cwd: repo, title: 'Agent', createdAt: 2 },
+    ],
+    // The session working in the background is not the one shown, so its turn's end would notify.
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_main', tabs: ['s_main', 's_agent'] } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { keepAwake: 'agent', commands: { claude: `node '${agent}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const cue = (what) => writeFileSync(join(cueDir, 's_agent'), what)
+const working = () => {
+  try {
+    return JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
+  } catch {
+    return []
+  }
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    OYAKATA_E2E_CUE_DIR: cueDir.replace(/\\/g, '/'),
+  },
+})
+try {
+  const page = await app.firstWindow()
+  const until = async (fn, timeout = 10_000) => {
+    for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+    return false
+  }
+  const row = () => page.locator('.sidebar .session', { hasText: 'Agent' }).innerText()
+  const notifications = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
+  const awake = () => page.evaluate(() => window.oyakata.keepAwakeStatus())
+  // Shown once so it starts, then back to the other.
+  await page.waitForSelector('.pane .xterm')
+  await page.locator('.pane .tab', { hasText: 'Agent' }).click()
+  await until(async () => /stand-in agent ready/.test((await page.locator('.pane .xterm-rows').first().textContent()) ?? ''), 20_000)
+  await page.locator('.pane .tab', { hasText: 'Main work' }).click()
+  await page.waitForTimeout(800)
+
+  cue('background')
+  // The list says it in short (In background); its tooltip in full.
+  check('a turn that ends with work going on in the background shows as working in the background', await until(async () => /in background/i.test(await row())), await row())
+  check('in full where there is room', (await page.locator('.sidebar .session', { hasText: 'Agent' }).locator('.status').getAttribute('title')) === 'Working in background')
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'background-1-in-background.png'), Buffer.from(png, 'base64'))
+  await page.waitForTimeout(1500)
+  check('it is not said to have finished', !(await notifications()).some((n) => n.sessionId === 's_agent'), JSON.stringify(await notifications()))
+  check('nor made unread', !(await page.locator('.sidebar .session.unread', { hasText: 'Agent' }).count()))
+  check('the computer is kept awake meanwhile', (await awake()).active === true, JSON.stringify(await awake()))
+  check('and it is asked to go on if the app restarts meanwhile', working().includes('s_agent'), JSON.stringify(working()))
+
+  // The command ends: the agent is told and carries on by itself.
+  cue('background-done')
+  check('once that work ends, the agent carries on: working', await until(async () => /Working(?! in background)/.test(await row())), await row())
+  cue('stop')
+  check('its turn then ends as ever: done', await until(async () => (await row()).includes('Done')), await row())
+  check('and says it finished', await until(async () => (await notifications()).some((n) => n.sessionId === 's_agent' && n.title.endsWith('finished'))), JSON.stringify(await notifications()))
+  check('the computer is let sleep again', await until(async () => (await awake()).active === false), JSON.stringify(await awake()))
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

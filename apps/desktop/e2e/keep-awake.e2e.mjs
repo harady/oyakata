@@ -22,15 +22,52 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 
+// A stand-in for Claude Code: it posts the app's hooks when a file named after its session says so
+// (its turn starts, it asks for an answer, its turn ends), and ends when told to.
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { existsSync, readFileSync, rmSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+const hook = (name, extra = {}) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', ...extra }) }).catch(() => {})
+}
+const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
+process.stdout.write('stand-in agent ready\\r\\n')
+setInterval(() => {
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  if (what === 'work') void hook('UserPromptSubmit')
+  if (what === 'ask') void hook('Notification', { notification_type: 'permission_prompt' })
+  if (what === 'stop') void hook('Stop')
+  // It ends, as Claude Code does, saying so first.
+  if (what === 'exit') void Promise.resolve(hook('SessionEnd', { reason: 'other' })).then(() => process.exit(0))
+}, 150)
+process.stdin.resume()
+`,
+)
+const cueDir = join(userData, 'cues')
+mkdirSync(cueDir, { recursive: true })
+mkdirSync(join(userData, 'claude-home'), { recursive: true })
+const cue = (what) => writeFileSync(join(cueDir, 's_agent'), what)
+
 const writeState = (settings) =>
   writeFileSync(
     join(userData, 'state.json'),
     JSON.stringify({
       version: 2,
-      sessions: [{ id: 's_shell', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() }],
-      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } }],
+      sessions: [{ id: 's_agent', vendor: 'claude', cwd: repo, title: 'Agent', createdAt: Date.now() }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agent' } }],
       activeWorkbenchId: 'wb_main',
-      ...(settings ? { settings } : {}),
+      settings: { ...settings, commands: { claude: `node '${agent}'` } },
     }),
   )
 
@@ -45,7 +82,7 @@ async function launch() {
   const app = await electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_CUE_DIR: cueDir.replace(/\\/g, '/') },
   })
   const page = await app.firstWindow()
   const status = () => page.evaluate(() => window.oyakata.keepAwakeStatus())
@@ -75,22 +112,26 @@ const pick = async (label) => {
   await chip().click()
   await page.getByRole('menu', { name: 'Keep computer awake' }).getByRole('menuitemradio', { name: new RegExp(`^${label}`) }).click()
 }
-// The lists the page sends: agents working now, and sessions in a turn (which also counts one waiting for an answer).
-const working = (ids) => page.evaluate((list) => window.oyakata.setAgentsWorking(list), ids)
-const inTurn = (ids) => page.evaluate((list) => window.oyakata.setWorkingSessions(list), ids)
+// The agent's turn, as its hooks say: working, waiting for an answer, or done.
+const working = () => cue('work')
+const asking = () => cue('ask')
+const done = () => cue('stop')
 
 try {
   await page.waitForSelector('.pane .xterm-rows')
+  await page.waitForFunction(() => /stand-in agent ready/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 20_000 })
   await page.waitForTimeout(800)
 
   check('the chip is at the right end of the bottom bar and says Off by default', (await chip().textContent())?.includes('Off'), await chip().textContent())
-  await working(['s_shell'])
+  await working()
+  await page.waitForTimeout(600)
   check('Off by default: not held awake even while an agent works', (await status()).mode === 'off' && (await activeIs(false)))
-  await working([])
+  await done()
+  await page.waitForTimeout(600)
 
   await pick('Agent')
   check('with no agent working, Agent does not hold the computer awake', (await status()).mode === 'agent' && (await activeIs(false)))
-  await working(['s_shell'])
+  await working()
   check('Agent: held awake while an agent is working', await activeIs(true))
   check('the chip shows it is holding', await chip().evaluate((el) => el.classList.contains('active')))
   const box = await chip().boundingBox()
@@ -99,20 +140,23 @@ try {
   await chip().click()
   await shot('keep-awake-menu.png')
   await page.keyboard.press('Escape')
-  await working([])
+  await done()
   check('Agent: released when the agent stops working', await activeIs(false))
 
   // Waiting for an answer is still part of the turn, but nobody is there to give it.
-  await inTurn(['s_shell'])
+  await working()
+  await activeIs(true)
+  await asking()
   check('Agent: a session waiting for an answer does not hold the computer awake', await activeIs(false))
 
-  // A reload starts the list over, so a page that went away leaves nothing behind.
-  await inTurn([])
-  await working(['s_shell'])
+  // The statuses are kept apart from the page: a page loaded again (or gone) leaves the hold as it is.
+  await working()
   await activeIs(true)
   await page.reload()
   await page.waitForSelector('.pane .xterm-rows')
-  check('a reload releases a hold the old page asked for', await activeIs(false))
+  check('a reload keeps the hold while the agent works', await activeIs(true))
+  await done()
+  await activeIs(false)
 
   await pick('On')
   check('On: held awake with no agent working', await activeIs(true))
@@ -120,7 +164,8 @@ try {
   check('the choice is saved', saved().settings?.keepAwake === 'on', JSON.stringify(saved().settings))
 
   await pick('Off')
-  await working(['s_shell'])
+  await working()
+  await page.waitForTimeout(600)
   check('Off: not held awake even while an agent works', await activeIs(false))
   await page.waitForTimeout(600)
   check('Off, the default, is not stored', saved().settings?.keepAwake === undefined, JSON.stringify(saved().settings))
@@ -135,10 +180,8 @@ try {
   await page.waitForTimeout(600)
   check('Agent is stored, as it is not the default', saved().settings?.keepAwake === 'agent', JSON.stringify(saved().settings))
 
-  // A session whose process ends no longer counts, even if the list still names it.
-  await page.locator('.pane .xterm').click()
-  await page.keyboard.type('exit')
-  await page.keyboard.press('Enter')
+  // A session whose agent ends while it works no longer counts.
+  cue('exit')
   check('a working session that exits releases the hold', await activeIs(false))
 
   // Started again with On saved: held from the start, before anything is chosen.

@@ -10,6 +10,7 @@ import {
   isValidOptionValue,
   claudeStreamArgs,
   VENDORS,
+  type SessionStatus,
   parseEnvLines,
   claudeStatusLineRelay,
   pickClaudeStatusLine,
@@ -70,6 +71,7 @@ import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
+import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
@@ -522,7 +524,9 @@ function registerIpc(): void {
     try {
       const state = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
       noteSessionFolders(state)
-      return state
+      noteState(state)
+      noteWorkingState(state)
+      return withAttention(state)
     } catch {
       return null
     }
@@ -530,11 +534,9 @@ function registerIpc(): void {
 
   ipcMain.handle('state:save', (_e, state: unknown) => {
     noteSessionFolders(state)
-    const file = statePath()
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.tmp`
-    writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8')
-    renameSync(tmp, file)
+    noteState(state)
+    noteWorkingState(state)
+    writeState(state)
   })
 
   ipcMain.handle('dialog:pickFolder', async () => {
@@ -544,9 +546,16 @@ function registerIpc(): void {
   })
 
   // The chat view follows the vendor's own conversation file, read only.
-  ipcMain.handle('chat:watch', (_e, sessionId: string, vendor: unknown, vendorSessionId: unknown) =>
+  ipcMain.handle('chat:watch', (_e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) =>
     typeof sessionId === 'string' && (vendor === 'claude' || vendor === 'codex') && typeof vendorSessionId === 'string'
-      ? watchChat(sessionId, vendor, vendorSessionId, (entries, reset) => send('chat:entries', sessionId, entries, reset))
+      ? watchChat(
+          sessionId,
+          vendor,
+          vendorSessionId,
+          (entries, reset, at) => send('chat:entries', sessionId, entries, reset, at),
+          typeof from === 'number' ? from : 0,
+          () => sessionFolders.get(sessionId),
+        )
       : false,
   )
   ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))
@@ -585,43 +594,21 @@ function registerIpc(): void {
     }
   })()
   ipcMain.handle('working:atStart', () => workingAtStart)
-  ipcMain.on('awake:working', (_e, list: unknown) => {
-    if (Array.isArray(list) && list.every((s) => typeof s === 'string')) setWorkingForKeepAwake(list)
+  // What the page shows (the sessions in its panes): those the person can see are read.
+  ipcMain.on('attention:shown', (_e, ids: unknown) => {
+    if (!Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
+    shownSessions = new Set(ids.slice(0, 256))
+    if (windowInFront()) seen([...shownSessions])
   })
-  ipcMain.on('working:set', (_e, list: unknown) => {
-    if (!Array.isArray(list) || !list.every((s) => typeof s === 'string')) return
-    try {
-      writeFileSync(workingFile, JSON.stringify(list))
-    } catch {
-      // Without the file, a turn cut off by a restart is simply not continued.
-    }
+  ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown) => {
+    if (typeof sessionId === 'string') setUnread(sessionId, on === true)
   })
   // A session finished or needs the user: the computer's own notification. Clicking it shows
   // the window and the session. A test run keeps them in the app instead.
   ipcMain.on('notify:show', (_e, note: unknown) => {
     const n = (note ?? {}) as { sessionId?: unknown; title?: unknown; body?: unknown }
     if (typeof n.sessionId !== 'string' || typeof n.title !== 'string') return
-    const sessionId = n.sessionId
-    const title = n.title.slice(0, 200)
-    const body = typeof n.body === 'string' ? n.body.slice(0, 400) : ''
-    if (hiddenWindow) {
-      const shown = globalThis as { oyakataTestNotifications?: unknown[] }
-      shown.oyakataTestNotifications = [...(shown.oyakataTestNotifications ?? []), { sessionId, title, body }]
-      return
-    }
-    if (!Notification.isSupported()) return
-    const notification = new Notification({ title, body })
-    // Kept, or it may be collected before it is clicked. A notification that left the screen is in
-    // the notification center and can still be clicked there, so the last few are all kept.
-    shownNotifications.add(notification)
-    if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value!)
-    notification.on('click', () => {
-      shownNotifications.delete(notification)
-      if (!mainWindow) return
-      showWindow()
-      send('notify:clicked', sessionId)
-    })
-    notification.show()
+    showNotification({ sessionId: n.sessionId, title: n.title, body: typeof n.body === 'string' ? n.body : '' })
   })
   // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
   ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
@@ -939,8 +926,11 @@ function registerIpc(): void {
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
+        const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         statuses.set(req.sessionId, status)
         send('agent:status', req.sessionId, status.status, status.source)
+        noteWorking(req.sessionId, status.status)
+        noteStatus(req.sessionId, before, status.status)
       })
       p.onExit(({ exitCode, error }) => {
         if (streamed) streamEnded(req.sessionId, p)
@@ -949,6 +939,7 @@ function registerIpc(): void {
         ptys.delete(req.sessionId)
         statusSources.delete(req.sessionId)
         statuses.delete(req.sessionId)
+        agentsWorkingChanged()
         endedAgents.delete(req.sessionId)
         markTails.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
@@ -1194,13 +1185,16 @@ function createWindow(): void {
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
-  // A crashed page cannot report that its agents stopped working; it sends a fresh list when it loads again.
+  // A crashed page shows nothing: no chat, and no session the person could be reading.
   mainWindow.webContents.on('render-process-gone', () => {
-    setWorkingForKeepAwake([])
     setChatsShown([])
+    shownSessions = new Set()
   })
-  // A reload shows no chat until the page says so again.
-  mainWindow.webContents.on('did-start-loading', () => setChatsShown([]))
+  // A reload shows no chat, nor any session, until the page says so again.
+  mainWindow.webContents.on('did-start-loading', () => {
+    setChatsShown([])
+    shownSessions = new Set()
+  })
 
   // Open links from terminals in the user's browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1243,6 +1237,9 @@ function createWindow(): void {
   mainWindow.webContents.on('render-process-gone', forgetQuitQuestion)
   mainWindow.webContents.on('did-start-loading', forgetQuitQuestion)
 
+  // In front again, what it shows is read.
+  for (const event of ['focus', 'show', 'restore'] as const) mainWindow.on(event as 'focus', () => windowInFront() && seen([...shownSessions]))
+
   mainWindow.on('closed', () => {
     mainWindow = null
     // No window shows a chat any more: Codex's prompts go back to its terminal.
@@ -1269,7 +1266,101 @@ function ptyFolder(): string {
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
-protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
+
+/** The sessions the page shows in its panes (see attention:shown). */
+let shownSessions = new Set<string>()
+
+/** Whether the person can see the window: shown, not minimized, and in front (a test run's hidden window counts). */
+function windowInFront(): boolean {
+  const w = mainWindow
+  return !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
+}
+
+/** The state written to its file, with the marks the main process keeps (see attention.ts). */
+function writeState(state: unknown): void {
+  const file = statePath()
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp`
+  writeFileSync(tmp, JSON.stringify(withAttention(state), null, 2), 'utf8')
+  renameSync(tmp, file)
+}
+
+/** The marks changed: written to the state file a moment later (the page may save it first), and told to the page. */
+let marksTimer: ReturnType<typeof setTimeout> | null = null
+function attentionChanged(): void {
+  send('attention:changed', attentionMarks())
+  if (marksTimer) return
+  marksTimer = setTimeout(() => {
+    marksTimer = null
+    try {
+      if (existsSync(statePath())) writeState(JSON.parse(readFileSync(statePath(), 'utf8')))
+    } catch (err) {
+      console.warn('Oyakata could not write the unread marks:', err)
+    }
+  }, 1000)
+}
+
+/** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
+function showNotification(note: AttentionNote): void {
+  const sessionId = note.sessionId
+  const title = note.title.slice(0, 200)
+  const body = note.body.slice(0, 400)
+  if (hiddenWindow) {
+    const shown = globalThis as { oyakataTestNotifications?: unknown[] }
+    shown.oyakataTestNotifications = [...(shown.oyakataTestNotifications ?? []), { sessionId, title, body }]
+    return
+  }
+  if (!Notification.isSupported()) return
+  const notification = new Notification({ title, body })
+  // Kept, or it may be collected before it is clicked. A notification that left the screen is in
+  // the notification center and can still be clicked there, so the last few are all kept.
+  shownNotifications.add(notification)
+  if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value!)
+  notification.on('click', () => {
+    shownNotifications.delete(notification)
+    if (!mainWindow) return
+    showWindow()
+    send('notify:clicked', sessionId)
+  })
+  notification.show()
+}
+
+// Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
+// the background: its work ends with the app, and it is asked to go on again), written at
+// once on every change, so the list outlives a quit or a crash: each is asked to continue when it
+// is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
+const workingNow = new Set<string>()
+function noteWorking(sessionId: string, status: SessionStatus): void {
+  if (status === 'working' || status === 'needs-approval' || status === 'background') workingNow.add(sessionId)
+  else if (status !== 'exited') workingNow.delete(sessionId)
+  else return agentsWorkingChanged()
+  saveWorking()
+  agentsWorkingChanged()
+}
+function noteWorkingState(state: unknown): void {
+  const sessions = (state as { sessions?: unknown } | null)?.sessions
+  if (!Array.isArray(sessions)) return
+  const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))
+  let changed = false
+  for (const id of [...workingNow]) {
+    if (listed.has(id)) continue
+    workingNow.delete(id)
+    changed = true
+  }
+  if (changed) saveWorking()
+}
+function saveWorking(): void {
+  try {
+    writeFileSync(join(app.getPath('userData'), 'working-sessions.json'), JSON.stringify([...workingNow]))
+  } catch {
+    // Without the file, a turn cut off by a restart is simply not continued.
+  }
+}
+/** Sessions whose agent is working now, in the background too, keep the computer awake (one waiting for an answer does not). */
+function agentsWorkingChanged(): void {
+  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
+}
 
 /** Brings the window back: from the notification area, a notification, or the app started again. */
 function showWindow(): void {
@@ -1325,7 +1416,7 @@ app.whenReady().then(async () => {
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
-  protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url))
+  protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
   // What the sessions run runs in a process of its own: a host left running when the app last went
@@ -1403,6 +1494,7 @@ app.whenReady().then(async () => {
       console.error('Could not start the status hook server:', err)
     }
   })
+  startAttention({ looking: (id) => windowInFront() && shownSessions.has(id), notify: showNotification, changed: attentionChanged, language: () => uiLanguage })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
