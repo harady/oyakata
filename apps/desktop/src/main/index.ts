@@ -71,7 +71,7 @@ type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error:
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, findCommands } from './agentCheck'
-import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
+import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
@@ -487,6 +487,9 @@ function removeHookSettings(sessionId: string): void {
   removeQuietly(sessionHooksDir(sessionId))
 }
 
+/** Who follows a session's chat: a window's page, by its id. */
+const chatKey = (pageId: number, sessionId: string): string => `${pageId}\n${sessionId}`
+
 /** To every window's page. */
 function send(channel: string, ...args: unknown[]): void {
   for (const w of openWindows()) w.win.webContents.send(channel, ...args)
@@ -647,20 +650,21 @@ function registerIpc(): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  // The chat view follows the vendor's own conversation file, read only.
-  ipcMain.handle('chat:watch', (_e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) =>
-    typeof sessionId === 'string' && (vendor === 'claude' || vendor === 'codex') && typeof vendorSessionId === 'string'
-      ? watchChat(
-          sessionId,
-          vendor,
-          vendorSessionId,
-          (entries, reset, at) => send('chat:entries', sessionId, entries, reset, at),
-          typeof from === 'number' ? from : 0,
-          () => sessionFolders.get(sessionId),
-        )
-      : false,
-  )
-  ipcMain.on('chat:unwatch', (_e, sessionId: string) => unwatchChat(sessionId))
+  // The chat view follows the vendor's own conversation file, read only. Each window's page follows
+  // on its own, from where it got to: two windows showing one chat each get all of it.
+  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) => {
+    if (typeof sessionId !== 'string' || (vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
+    const page = e.sender
+    return watchChat(
+      chatKey(page.id, sessionId),
+      vendor,
+      vendorSessionId,
+      (entries, reset, at) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at),
+      typeof from === 'number' ? from : 0,
+      () => sessionFolders.get(sessionId),
+    )
+  })
+  ipcMain.on('chat:unwatch', (e, sessionId: string) => unwatchChat(chatKey(e.sender.id, sessionId)))
   // A whole conversation, once, for handing it to another vendor.
   ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
   ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
@@ -1430,6 +1434,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     me.owns = []
     chatsShownChanged()
     dropViewer(me.pageId)
+    unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
   }
   page.on('render-process-gone', pageGone)
   page.on('did-start-loading', pageGone)
@@ -1488,6 +1493,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     // What it showed is shown no more: Codex's prompts for its chats go back to their terminals.
     chatsShownChanged()
     dropViewer(me.pageId)
+    unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
   })
   return w
 }
