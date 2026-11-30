@@ -807,6 +807,19 @@ export function App() {
     onRemove: (session: Session) => {
       if (confirm(removeQuestion(state, session))) void removeWithWorktree(session.id)
     },
+    onMakeWorktreeAgain: async (session: Session): Promise<string | null> => {
+      const tree = session.worktree
+      if (!tree) return null
+      const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
+      if (!made.ok) return made.error
+      // Its folder is back: the session starts again, as for any folder that comes back.
+      setGoneFolders((before) => {
+        const next = new Set(before)
+        next.delete(sessionFolder(session))
+        return next
+      })
+      return null
+    },
     onMoveFolder: (session: Session) =>
       void window.oyakata.pickFolder().then((cwd) => {
         if (!cwd) return
@@ -1144,6 +1157,8 @@ type PaneProps = {
   folderGone: (session: Session) => boolean
   /** Asks, then removes a session (with its worktree when it was made for it). */
   onRemove: (session: Session) => void
+  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
+  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   /** Asks for the folder a session's folder became, moves the session there and starts it. */
   onMoveFolder: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
@@ -1233,6 +1248,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onRename={props.onRename}
         folderGone={session ? props.folderGone(session) : false}
         onRemove={props.onRemove}
+        onMakeWorktreeAgain={props.onMakeWorktreeAgain}
         onMoveFolder={props.onMoveFolder}
       />
     )
@@ -2406,17 +2422,45 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
   )
 }
 
-/** In a pane, a session whose worktree was taken away outside the app: what happened, and removing it. */
-function WorktreeGone(props: { session: Session; onRemove: () => void }) {
+/**
+ * In a pane, a session whose worktree was taken away outside the app: what happened, making it
+ * again where it was (on its branch, when that is still there: the session then goes on), and
+ * removing the session.
+ */
+/** Why the main process could not make a worktree again, in the app's language (git's own words stay as they are). */
+function whyInWords(why: string): string {
+  const branch = /^Its branch (.+) is not there either\.$/.exec(why)?.[1]
+  return branch ? t('Its branch {branch} is not there either.', { branch }) : t(why)
+}
+
+function WorktreeGone(props: { session: Session; onRemove: () => void; onMakeAgain: () => Promise<string | null> }) {
   const tree = props.session.worktree!
+  const [making, setMaking] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const again = () => {
+    setMaking(true)
+    setRefused(null)
+    void props.onMakeAgain().then((why) => {
+      setMaking(false)
+      setRefused(why)
+    })
+  }
   return (
     <div className="pane-gone" role="status">
       <h3>{t('This session’s worktree is gone')}</h3>
       <p>{t('{path} was taken away outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
-      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}.', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
-      <button className="mini" onClick={props.onRemove}>
-        {t('Remove the session')}
-      </button>
+      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}: made again on it, the session goes on (what was not committed went with the folder).', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
+      {refused && <p className="pane-gone-why">{t('It could not be made again: {why}', { why: whyInWords(refused) })}</p>}
+      <div className="pane-gone-actions">
+        {tree.branch && (
+          <button className="mini" disabled={making} onClick={again}>
+            {making ? t('Making it again…') : t('Make it again')}
+          </button>
+        )}
+        <button className="mini" onClick={props.onRemove}>
+          {t('Remove the session')}
+        </button>
+      </div>
     </div>
   )
 }
@@ -2464,6 +2508,8 @@ function Pane(props: {
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: boolean
   onRemove: (session: Session) => void
+  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
+  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   onMoveFolder: (session: Session) => void
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
@@ -2848,7 +2894,7 @@ function Pane(props: {
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}
-          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} />}
+          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
