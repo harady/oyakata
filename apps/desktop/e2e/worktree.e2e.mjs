@@ -511,6 +511,50 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
   check('a name taken already is refused, saying so', await until(page, async () => /fix-login-bug is taken/.test(await page.locator('.new-page').innerText()), 30000), (await page.locator('.new-page').innerText()).slice(-300))
+
+  // A branch that is there, worked on as it is: new commits go on it, and it stays when the session goes.
+  git(repo, 'branch', 'topic/docs', 'main')
+  await newSessionIn('In the repository')
+  await until(page, async () => worktreeChip.isEnabled())
+  await worktreeChip.click()
+  await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+  const onBranch = worktreeMenu.locator('.worktree-choice')
+  await onBranch.getByRole('radio', { name: 'Existing branch' }).click()
+  check('a branch that is there can be chosen in place of a new one, with no name to give', (await onBranch.getByRole('textbox', { name: 'Worktree name' }).count()) === 0 && (await onBranch.locator('.wc-hint').first().innerText()).includes('It stays when the session is removed'))
+  await until(page, async () => (await onBranch.getByRole('option').count()) > 0, 10000)
+  check('nothing is picked until one is', (await onBranch.locator('[role="option"][aria-selected="true"]').count()) === 0)
+  await shot('worktree-8-existing-branch.png')
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  check('starting with none picked asks for one', await until(page, async () => /Choose the branch to work on/.test(await page.locator('.new-page').innerText()), 10000))
+  // One checked out in a worktree already (the repository's own folder's too) is not offered:
+  // git works on a branch in one place only, and that worktree is listed below, to go into.
+  await worktreeChip.click()
+  await onBranch.getByRole('textbox', { name: 'Search branches' }).fill('feature/lane')
+  check('a branch checked out in another worktree is not offered', await until(page, async () => (await onBranch.getByRole('option').count()) === 0, 5000))
+  await onBranch.getByRole('textbox', { name: 'Search branches' }).fill('main')
+  const mains = await onBranch.getByRole('option').allInnerTexts()
+  check('nor the one the repository’s own folder has, nor its remote’s', !mains.includes('main') && !mains.includes('origin/main'), mains.join(','))
+  await onBranch.getByRole('textbox', { name: 'Search branches' }).fill('topic')
+  await onBranch.getByRole('option', { name: 'topic/docs' }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const onTopic = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'topic/docs')
+  check('the worktree is made on that branch, in a folder named after it', await until(page, async () => !!onTopic(), 30000) && onTopic().worktreeOnBranch.path.endsWith('topic-docs'), JSON.stringify(saved().sessions.map((s) => s.worktree ?? s.worktreeOnBranch ?? null)))
+  check('the branch itself is checked out in it', git(onTopic().worktreeOnBranch.path, 'rev-parse', '--abbrev-ref', 'HEAD') === 'topic/docs')
+  check('it is saved apart, so an earlier version never takes the branch for one of its own', !onTopic().worktree)
+  // Removed with its session: the worktree goes, the branch stays.
+  const topicPath = onTopic().worktreeOnBranch.path
+  // Named apart from the other sessions of the folder first (the newest is listed first).
+  await page.locator('.sidebar .session', { hasText: onTopic().title }).first().click({ button: 'right' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Rename…' }).click()
+  await page.locator('.sidebar input').fill('On topic')
+  await page.locator('.sidebar input').press('Enter')
+  await until(page, async () => onTopic()?.title === 'On topic', 5000)
+  await questions.clear()
+  await removeSessionRow('On topic')
+  check('removing it says the branch stays', await until(page, async () => (await questions.asked()).some((m) => m.includes('the branch topic/docs stays'))), (await questions.asked()).join(' | '))
+  check('and takes the worktree away, leaving the branch', await until(page, async () => !existsSync(topicPath), 30000) && git(repo, 'branch', '--list', 'topic/docs') !== '', `${existsSync(topicPath)} ${git(repo, 'branch', '--list', 'topic/docs')}`)
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session

@@ -25,7 +25,7 @@ export interface WorktreeList {
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[] }
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true }
   | { ok: false; error: string }
 
 /**
@@ -51,7 +51,7 @@ export interface WorktreeState {
  * or gone already. Not done when the worktree has changes not committed, unless asked.
  */
 export type RemoveWorktreeResult =
-  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' }
+  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error'; error?: string }
 
 export interface SpawnRequest {
@@ -205,7 +205,8 @@ export interface OyakataApi {
   /** `options`: where it goes and what its branch starts with (the settings). */
   createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
-  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[] } | null>
+  /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
+  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>

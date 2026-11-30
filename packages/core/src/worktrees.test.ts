@@ -128,6 +128,23 @@ test('a session started in a worktree that was there already keeps it, never del
   assert.equal(cleanWorktree({ root: '/work/app', path: '/w', branch: '' }), undefined)
 })
 
+test('a worktree made on a branch that was there already is deleted with its session, its branch never', () => {
+  const opened = openDraft(createInitialState(), { vendor: 'shell', cwd: '/work/app' })
+  const id = opened.session.id
+  const tree = { root: '/work/app', path: '/work/app/.claude/worktrees/topic-docs', branch: 'topic/docs', keepsBranch: true as const }
+  const state = startDraft(opened.state, id, { worktree: { ...tree, cwd: tree.path } })
+  const s = state.sessions.find((x) => x.id === id)!
+  assert.deepEqual(s.worktree, tree)
+  // Its worktree is the session's to delete.
+  assert.deepEqual(worktreeToDelete(state.sessions, s), tree)
+  // Kept under a key of its own, which a version that does not know to keep the branch never reads.
+  const saved = JSON.parse(JSON.stringify(savedState(state)))
+  const written = saved.sessions.find((x: { id: string }) => x.id === id)
+  assert.deepEqual([written.worktree, written.worktreeOnBranch], [undefined, { root: tree.root, path: tree.path, branch: tree.branch }])
+  assert.deepEqual(parseState(saved)!.sessions.find((x) => x.id === id)?.worktree, tree)
+  assert.deepEqual(cleanWorktree({ ...tree, keepsBranch: 'yes' }), { root: tree.root, path: tree.path, branch: tree.branch })
+})
+
 test('a worktree made for a session is deleted with it, unless another session works in it', () => {
   const tree = { root: 'C:\\work\\app', path: 'C:\\work\\app\\.claude\\worktrees\\calm-fox', branch: 'worktree-calm-fox' }
   const a = { id: 'a', cwd: tree.path, worktree: tree }

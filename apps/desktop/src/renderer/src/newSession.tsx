@@ -327,19 +327,25 @@ export function NewSessionPage(props: {
   )
 }
 
-/** A new worktree's name and the branch it starts from; empty is "chosen for it". */
+/**
+ * A new worktree's name and the branch it starts from; empty is "chosen for it". Or (`onBranch`)
+ * a branch that is there, to work on as it is (`branch`).
+ */
 export interface WorktreeChoiceValue {
   name: string
   from: string
+  onBranch?: boolean
+  branch?: string
 }
-type StartingPoints = { default: string | null; branches: string[] }
+type StartingPoints = { default: string | null; branches: string[]; inUse: string[] }
 /** The branches listed to start from, at most: more are found by searching. */
 const LISTED_BRANCHES = 30
 
 /**
- * A new worktree's name (optional: one is chosen) and the branch it starts from (the remote's
- * default branch unless another is picked), in the worktree menu below New worktree. Keys typed
- * here stay here: the menu's own keys (digits, arrows) do not take them.
+ * A new worktree's branch, in the worktree menu below New worktree: a new one (its name, optional,
+ * one is chosen; and the branch it starts from, the remote's default branch unless another is
+ * picked), or one that is there, worked on as it is. Keys typed here stay here: the menu's own
+ * keys (digits, arrows) do not take them.
  */
 function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoints | null; onChange: (v: WorktreeChoiceValue) => void }) {
   const [query, setQuery] = useState('')
@@ -347,13 +353,30 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
     if (e.key !== 'Escape') e.stopPropagation()
   }
   const plain = worktreeNameFrom(props.value.name)
+  const onBranch = props.value.onBranch === true
   const def = props.points?.default ?? null
-  const chosen = props.value.from || def
-  const all = props.points?.branches ?? []
-  const ordered = def ? [def, ...all.filter((b) => b !== def)] : all
+  const chosen = onBranch ? (props.value.branch ?? null) : props.value.from || def
+  // To work on as it is, only a branch no worktree has checked out (those are listed below, under
+  // the worktrees there already); a remote's, when no worktree has its local branch of that name.
+  const inUse = new Set(props.points?.inUse ?? [])
+  const free = (b: string) => !inUse.has(b) && !inUse.has(b.replace(/^[\w.-]+\//, ''))
+  const all = (props.points?.branches ?? []).filter((b) => !onBranch || free(b))
+  const ordered = def && !onBranch ? [def, ...all.filter((b) => b !== def)] : all
   const found = ordered.filter((b) => b.toLowerCase().includes(query.trim().toLowerCase())).slice(0, LISTED_BRANCHES)
+  const pick = (b: string) => props.onChange(onBranch ? { ...props.value, branch: b } : { ...props.value, from: b === def ? '' : b })
   return (
     <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="wc-mode" role="radiogroup" aria-label={t('Branch for this worktree')}>
+        {[false, true].map((existing) => (
+          <button key={String(existing)} type="button" role="radio" aria-checked={onBranch === existing} className={onBranch === existing ? 'on' : ''} onClick={() => props.onChange({ ...props.value, onBranch: existing })}>
+            {existing ? t('Existing branch') : t('New branch')}
+          </button>
+        ))}
+      </div>
+      {onBranch ? (
+        <p className="wc-hint">{t('New commits go on this branch. It stays when the session is removed.')}</p>
+      ) : (
+        <>
       <label className="wc-field">
         <span className="wc-label">{t('Name')}</span>
         <input
@@ -366,21 +389,16 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
         />
       </label>
       {props.value.name.trim() !== '' && <p className="wc-hint">{plain ? t('Its folder and branch: {name}', { name: plain }) : t('No letters or digits: a name will be chosen')}</p>}
+        </>
+      )}
       <div className="wc-field">
-        <span className="wc-label">{t('Create from')}</span>
+        <span className="wc-label">{onBranch ? t('Branch') : t('Create from')}</span>
         <input value={query} placeholder={t('Search branches…')} spellCheck={false} aria-label={t('Search branches')} onChange={(e) => setQuery(e.target.value)} onKeyDown={keep} />
       </div>
-      <div className="wc-branches" role="listbox" aria-label={t('Create from')}>
+      <div className="wc-branches" role="listbox" aria-label={onBranch ? t('Branch') : t('Create from')}>
         {found.map((b) => (
-          <button
-            key={b}
-            type="button"
-            role="option"
-            aria-selected={b === chosen}
-            className={b === chosen ? 'on' : ''}
-            onClick={() => props.onChange({ ...props.value, from: b === def ? '' : b })}
-          >
-            {b === def ? t('{ref} (default)', { ref: b }) : b}
+          <button key={b} type="button" role="option" aria-selected={b === chosen} className={b === chosen ? 'on' : ''} onClick={() => pick(b)}>
+            {b === def && !onBranch ? t('{ref} (default)', { ref: b }) : b}
           </button>
         ))}
         {found.length === 0 && <p className="wc-hint">{props.points ? t('No branches found.') : t('Checking…')}</p>}
