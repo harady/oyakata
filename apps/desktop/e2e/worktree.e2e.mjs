@@ -90,6 +90,12 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+/**
+ * How long making or removing a worktree may take: several git commands one after another (for
+ * a removal: waiting for git to be idle, checking it is registered, pruning, deleting the
+ * branch), each slow to start when the computer is busy (as when other checks run beside this one).
+ */
+const GIT_CHAIN_MS = 45000
 const until = async (page, fn, timeout = 15000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(250)) if (await fn()) return true
   return false
@@ -187,7 +193,7 @@ try {
   // The menu stays open for its name and starting point; closed, the page is there to start from.
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
-  check('the session starts in a worktree', await until(page, async () => saved().sessions.some(mine)))
+  check('the session starts in a worktree', await until(page, async () => saved().sessions.some(mine), GIT_CHAIN_MS))
   const started = saved().sessions.find(mine)
   const tree = started?.worktree ?? {}
   check(
@@ -220,7 +226,7 @@ try {
   await page.locator('.pane .tab-new').click()
   await page.locator('.new-page').waitFor({ timeout: 5000 })
   await page.locator('.new-page .start').click()
-  check('the pane’s ＋ starts another session in the worktree', await until(page, async () => saved().sessions.some((s) => s.id !== started.id && s.cwd === tree.path && !s.draft)))
+  check('the pane’s ＋ starts another session in the worktree', await until(page, async () => saved().sessions.some((s) => s.id !== started.id && s.cwd === tree.path && !s.draft), GIT_CHAIN_MS))
   const beside = saved().sessions.find((s) => s.id !== started.id && s.cwd === tree.path)
   await questions.clear()
   await removeSessionRow(started.title)
@@ -235,7 +241,7 @@ try {
   await newSessionIn('In the repository')
   await pickWorktree('New worktree')
   await page.locator('.new-page .start').click()
-  check('another session starts in a new worktree', await until(page, async () => saved().sessions.filter(mine).length === 1, 30000), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
+  check('another session starts in a new worktree', await until(page, async () => saved().sessions.filter(mine).length === 1, GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
   const second = saved().sessions.find(mine)
   writeFileSync(join(second.worktree.path, 'work.txt'), 'done\n')
   git(second.worktree.path, 'add', 'work.txt')
@@ -252,14 +258,14 @@ try {
   await questions.sayNoTo(null)
   await removeSessionRow(second.title)
   check('asked again, and about commits in no other branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed')) && (await questions.asked()).some((m) => m.includes('in no other branch'))), (await questions.asked()).join(' | '))
-  check('agreed to, the worktree and the branch go', await until(page, async () => !existsSync(second.worktree.path) && !branches().includes(second.worktree.branch)))
+  check('agreed to, the worktree and the branch go', await until(page, async () => !existsSync(second.worktree.path) && !branches().includes(second.worktree.branch), GIT_CHAIN_MS))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === second.id)))
 
   // Only a file git ignores changed in it (its .env): asked about too, as it would be lost.
   await newSessionIn('In the repository')
   await pickWorktree('New worktree')
   await page.locator('.new-page .start').click()
-  check('a third starts in a new worktree', await until(page, async () => saved().sessions.some((s) => mine(s) && s.id !== second.id), 30000), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
+  check('a third starts in a new worktree', await until(page, async () => saved().sessions.some((s) => mine(s) && s.id !== second.id), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
   const third = saved().sessions.find((s) => mine(s) && s.id !== second.id)
   writeFileSync(join(third.worktree.path, '.env'), 'SECRET=2\n')
   mkdirSync(join(third.worktree.path, 'data'))
@@ -268,8 +274,8 @@ try {
   await removeSessionRow(third.title)
   check('removing it asks, naming its worktree and branch', await until(page, async () => (await questions.asked()).some((m) => m.includes(third.worktree.branch))), (await questions.asked()).join(' | '))
   check('a changed ignored file is asked about, and an ignored folder only it has', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('.env') && m.includes('data/'))), (await questions.asked()).join(' | '))
-  check('the worktree goes', await until(page, async () => !existsSync(third.worktree.path)))
-  check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch)) && !(await questions.asked()).some((m) => m.includes('in no other branch')), branches().join(','))
+  check('the worktree goes', await until(page, async () => !existsSync(third.worktree.path), GIT_CHAIN_MS))
+  check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch), GIT_CHAIN_MS) && !(await questions.asked()).some((m) => m.includes('in no other branch')), branches().join(','))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === third.id)))
 
   // Switched on, then a folder outside git chosen: it is off, and the session starts there.
@@ -295,18 +301,18 @@ try {
     await newSessionIn('In the repository')
     await pickWorktree('New worktree')
     await page.locator('.new-page .start').click()
-    check('one more starts in a new worktree', await until(page, async () => saved().sessions.some(mine), 30000), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
+    check('one more starts in a new worktree', await until(page, async () => saved().sessions.some(mine), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
     const held = saved().sessions.find(mine)
     const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held.worktree.path, stdio: 'ignore' })
     await page.waitForTimeout(500)
     await questions.clear()
     await removeSessionRow(held.title)
-    check('a worktree in use is said not to be deleted', await until(page, async () => (await questions.asked()).some((m) => m.includes('could not be deleted')), 30000), (await questions.asked()).join(' | '))
+    check('a worktree in use is said not to be deleted', await until(page, async () => (await questions.asked()).some((m) => m.includes('could not be deleted')), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
     check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
     holder.kill()
     await page.waitForTimeout(1000)
     await removeSessionRow(held.title)
-    check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), 30000), (await questions.asked()).join(' | '))
+    check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
   }
 
   // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
@@ -322,7 +328,7 @@ try {
   check('which is still there', existsSync(join(handed, 'README.md')) && branches().includes('worktree-handed'))
   await questions.clear()
   await removeSessionRow(codex.title)
-  check('removing the last of them takes the worktree and its branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('deleted too')) && !existsSync(handed) && !branches().includes('worktree-handed'), 30000), (await questions.asked()).join(' | '))
+  check('removing the last of them takes the worktree and its branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('deleted too')) && !existsSync(handed) && !branches().includes('worktree-handed'), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
 
   // A worktree made outside the app (as a lane's, with git): listed, picked, kept.
   const lane = join(repo, '.claude', 'worktrees', 'lane')
@@ -369,7 +375,7 @@ try {
   await newSessionIn('In the repository')
   await pickWorktree('worktree-from-cli')
   await page.locator('.new-page .start').click()
-  check('a session starts in one made by the CLI, as one there already', await until(page, async () => saved().sessions.some((s) => s.cwd === cli && s.existingWorktree?.branch === 'worktree-from-cli')))
+  check('a session starts in one made by the CLI, as one there already', await until(page, async () => saved().sessions.some((s) => s.cwd === cli && s.existingWorktree?.branch === 'worktree-from-cli'), GIT_CHAIN_MS))
   const inCli = saved().sessions.find((s) => s.cwd === cli)
   await questions.clear()
   await removeSessionRow(inCli.title)
@@ -381,7 +387,7 @@ try {
   await newSessionIn('In the repository')
   await pickWorktree('New worktree')
   await page.locator('.new-page .start').click()
-  check('and one more, to take its worktree away', await until(page, async () => saved().sessions.some((s) => s.worktree && !s.worktree.existing), 30000), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
+  check('and one more, to take its worktree away', await until(page, async () => saved().sessions.some((s) => s.worktree && !s.worktree.existing), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
   const doomed = saved().sessions.find((s) => s.worktree && !s.worktree.existing)
   // Its shell ends, so nothing holds the folder.
   const doomedPane = page.locator('.pane', { hasText: doomed.title })
@@ -389,19 +395,32 @@ try {
   await page.keyboard.type('exit')
   await page.keyboard.press('Enter')
   const doomedRow = page.locator('.sidebar .session', { hasText: doomed.title })
-  await until(page, async () => (await doomedRow.innerText()).includes('Exited'))
-  git(repo, 'worktree', 'remove', '--force', doomed.worktree.path)
+  await until(page, async () => (await doomedRow.innerText()).includes('Exited'), GIT_CHAIN_MS)
+  // Taken away outside the app, as a person would: tried again while something still holds the
+  // folder (its shell lets go a moment after it exits, later when the computer is busy).
+  const takeAway = async (path) => {
+    for (let tries = 1; ; tries++) {
+      try {
+        git(repo, 'worktree', 'remove', '--force', path)
+        return
+      } catch (err) {
+        if (tries >= 15) throw err
+        await page.waitForTimeout(1000)
+      }
+    }
+  }
+  await takeAway(doomed.worktree.path)
   check('the sidebar notices its worktree is gone', await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone')), await doomedRow.innerText())
   check('its pane says so instead of a terminal', await until(page, async () => (await doomedPane.locator('.pane-gone').count()) === 1 && (await doomedPane.locator('.pane-body').count()) === 0))
   await shot('worktree-4-gone.png')
   // Its folder back (made again on its branch): the mark goes.
   git(repo, 'worktree', 'add', '-q', doomed.worktree.path, doomed.worktree.branch)
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
-  git(repo, 'worktree', 'remove', '--force', doomed.worktree.path)
+  await takeAway(doomed.worktree.path)
   await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'))
   await questions.clear()
   await doomedPane.locator('.pane-gone .mini', { hasText: 'Remove the session' }).click()
-  check('removed from there, its branch goes too', await until(page, async () => !saved().sessions.some((s) => s.id === doomed.id) && !branches().includes(doomed.worktree.branch)), (await questions.asked()).join(' | '))
+  check('removed from there, its branch goes too', await until(page, async () => !saved().sessions.some((s) => s.id === doomed.id) && !branches().includes(doomed.worktree.branch), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
 
   // Started from a session with `oyakata session new`: in a new worktree, and in one there already.
   await page.locator('.sidebar .session', { hasText: 'In the repository' }).click()
@@ -416,7 +435,7 @@ try {
   const fromCli = saved().sessions.find((s) => s.title === 'From the CLI')
   check('and git made it', existsSync(join(fromCli?.worktree?.path ?? '', 'README.md')) && branches().includes(fromCli?.worktree?.branch))
   await typeIn('oyakata session new --agent shell --worktree lane --name "In the lane"')
-  check('or starts one in a worktree there already, by its name, keeping it as such', await until(page, async () => saved().sessions.some((s) => s.title === 'In the lane' && s.cwd === lane && s.existingWorktree?.branch === 'feature/lane'), 30000), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd, s.existingWorktree])))
+  check('or starts one in a worktree there already, by its name, keeping it as such', await until(page, async () => saved().sessions.some((s) => s.title === 'In the lane' && s.cwd === lane && s.existingWorktree?.branch === 'feature/lane'), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd, s.existingWorktree])))
   await typeIn('oyakata session new --agent shell --worktree nowhere')
   check('a worktree that is not there is refused, naming those there are', await until(page, async () => /no worktree "nowhere".*there are: .*lane/s.test(await repoPane.locator('.xterm-rows').innerText()), 20000), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
 
@@ -475,7 +494,7 @@ try {
   await removeSessionRow('Elsewhere')
   check('removing it asks about its changes', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('note.txt'))), (await questions.asked()).join(' | '))
   const laneBranches = () => git(repo, 'branch', '--list', 'lane/*', '--format=%(refname:short)').split('\n').filter(Boolean)
-  check('and takes it away, with its branch', await until(page, async () => !existsSync(outside.worktree.path) && !laneBranches().includes(outside.worktree.branch), 30000), `${existsSync(outside.worktree.path)} ${laneBranches().join(',')} | ${(await questions.asked()).join(' | ')}`)
+  check('and takes it away, with its branch', await until(page, async () => !existsSync(outside.worktree.path) && !laneBranches().includes(outside.worktree.branch), GIT_CHAIN_MS), `${existsSync(outside.worktree.path)} ${laneBranches().join(',')} | ${(await questions.asked()).join(' | ')}`)
 
   // A new worktree's name and the branch it starts from, chosen in the worktree menu.
   await newSessionIn('In the repository')
@@ -498,7 +517,7 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
   const named = () => saved().sessions.find((s) => s.worktree?.path?.endsWith('fix-login-bug'))
-  check('the worktree is made with that name', await until(page, async () => !!named(), 30000), JSON.stringify(saved().sessions.map((s) => s.worktree?.path)))
+  check('the worktree is made with that name', await until(page, async () => !!named(), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => s.worktree?.path)))
   check('its branch too', named()?.worktree?.branch === 'worktree-fix-login-bug', named()?.worktree?.branch)
   check('from the branch picked', git(named()?.worktree?.path ?? repo, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'feature/lane'))
 
@@ -510,7 +529,7 @@ try {
   await worktreeMenu.locator('.worktree-choice').getByRole('textbox', { name: 'Worktree name' }).fill('fix login bug')
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
-  check('a name taken already is refused, saying so', await until(page, async () => /fix-login-bug is taken/.test(await page.locator('.new-page').innerText()), 30000), (await page.locator('.new-page').innerText()).slice(-300))
+  check('a name taken already is refused, saying so', await until(page, async () => /fix-login-bug is taken/.test(await page.locator('.new-page').innerText()), GIT_CHAIN_MS), (await page.locator('.new-page').innerText()).slice(-300))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session
