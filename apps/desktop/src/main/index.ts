@@ -96,8 +96,6 @@ import {
   keepOnlySessions,
   leaveSessionHost,
   prepareSessionHost,
-  renewSessionHost,
-  sessionHostOfOtherCode,
   sessionHostOutlivesUpdate,
   sessionHostRunning,
   onFoundStatus,
@@ -939,8 +937,6 @@ function registerIpc(): void {
   ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
     if (typeof sessionId === 'string') ptys.get(sessionId)?.approvalAnswered()
   })
-  ipcMain.handle('host:other-code', () => sessionHostOfOtherCode())
-  ipcMain.handle('host:renew', () => renewSessionHost())
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
   })
