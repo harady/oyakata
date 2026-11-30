@@ -3,6 +3,23 @@
 
 export const REPOSITORY_URL = 'https://github.com/harady/oyakata'
 
+/**
+ * Where problems are reported: a new issue of the repository. Null while the repository is not
+ * open to everyone (a report there could not be read or written by most people); Help › Report
+ * a problem shows once it is set.
+ */
+export const PROBLEM_REPORTS_URL: string | null = null
+
+/**
+ * The page to report a problem on, with the facts of this build filled in (the person adds what
+ * happened); null while reports are not taken (see PROBLEM_REPORTS_URL).
+ */
+export function problemReportUrl(facts: AboutFacts, reportsUrl: string | null = PROBLEM_REPORTS_URL): string | null {
+  if (!reportsUrl) return null
+  const body = ['**What happened**', '', '', '**What you expected**', '', '', '**Steps to make it happen again**', '', '', '**Oyakata**', '', '```', ...aboutLines(facts), '```', ''].join('\n')
+  return `${reportsUrl}?${new URLSearchParams({ body }).toString()}`
+}
+
 export interface AboutFacts {
   version: string
   /** The commit the app was built from; empty when it was not known at build time. */
