@@ -99,6 +99,11 @@ export interface SpawnRequest {
   rows: number
   /** Codex: look for the conversation ID this fresh launch creates. */
   findVendorSession?: boolean
+  /**
+   * Grok Build in a terminal: the conversation it runs (the ID it was given with --session-id, or
+   * the one it resumes), whose record tells its status (see grokWatch.ts).
+   */
+  conversationId?: string
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
@@ -293,6 +298,8 @@ export interface OyakataApi {
   createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
+  /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
+  onBrowserOpen(cb: (url: string) => void): () => void
   worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
@@ -306,6 +313,8 @@ export interface OyakataApi {
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
+  makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
@@ -336,6 +345,11 @@ export interface OyakataApi {
   setLanguage(language: 'en' | 'ja'): void
   /** Puts text on the clipboard through the main process, which works even when the window is not focused. */
   copyText(text: string): void
+  /**
+   * Puts a file itself (not its path) on the clipboard, to paste in the file manager: '' when it
+   * is there, else why not, in words to show.
+   */
+  copyFile(path: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */

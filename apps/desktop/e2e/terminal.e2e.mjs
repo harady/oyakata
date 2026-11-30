@@ -170,8 +170,16 @@ try {
   check('Esc closes it', (await search.count()) === 0)
   check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
 
+  // The terminal says what it is to the programs in it.
+  // (This terminal runs cmd on Windows.)
+  await page.keyboard.type(process.platform === 'win32' ? 'echo ENV=%TERM_PROGRAM%/%FORCE_HYPERLINK%/%COLORTERM%=END\r' : 'echo "ENV=$TERM_PROGRAM/$FORCE_HYPERLINK/$COLORTERM=END"\r')
+  const envSaid = async () => /ENV=Oyakata\/1\/truecolor=END/.test(await page.evaluate(() => document.querySelector('.pane .pane-body:not(.hidden) .xterm-rows')?.textContent ?? ''))
+  let saidEnv = false
+  for (let i = 0; i < 50 && !(saidEnv = await envSaid()); i++) await page.waitForTimeout(200)
+  check('the terminal names itself to the programs in it (TERM_PROGRAM, FORCE_HYPERLINK, COLORTERM)', saidEnv)
+
   // Links in the output: a file that is there, and a web address. Right-click offers a copy.
-  const echoedLine = 'apps/desktop/package.json https://example.com/docs'
+  const echoedLine ='apps/desktop/package.json https://example.com/docs'
   await page.keyboard.type(`echo ${echoedLine}\r`)
   // Where a piece of the echoed line is drawn on the screen.
   const pointAt = (needle, line = echoedLine) =>
@@ -204,7 +212,7 @@ try {
   const linkMenu = page.locator('.link-menu')
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on it offers to open or copy it', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy path`, fileItems.join(','))
+  check('right-click on it offers to open or copy it', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path`, fileItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'apps/desktop/package.json')
   const urlPoint = await pointAt('https')
@@ -213,7 +221,7 @@ try {
   await page.mouse.click(urlPoint.x, urlPoint.y, { button: 'right' })
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('a web address too', urlItems.join(',') === 'Open link,Copy link', urlItems.join(','))
+  check('a web address too (and opens in the app’s browser)', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link', urlItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
   check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
   // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.

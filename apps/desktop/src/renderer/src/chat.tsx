@@ -245,6 +245,38 @@ function useConversation(session: Session): { items: ChatItem[]; loaded: boolean
 
 const SAFE_IMAGE = /^(https?:|data:image\/(png|jpeg|gif|webp);base64,)/
 
+/** The least and the most time between the steps of an answer typed into the agent's selector. */
+const STEP_MIN_MS = 250
+const STEP_MAX_MS = 3000
+
+/**
+ * Answers an agent's selector (a question, a plan approval) by typing its steps one at a time,
+ * each once the screen shows the one before was taken (it changed), or after a while. Sent on a
+ * set beat, a busy computer could have the selector get the next key before it was ready for it
+ * (a choice and the words after it as one). False when the session's terminal is not running.
+ */
+function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
+  const term = chatTerminal()
+  let screen = term.screenLines(sessionId).join('\n')
+  if (!steps.length || !term.typeKeys(sessionId, [steps[0]!])) return false
+  let next = 1
+  let since = Date.now()
+  const look = () => {
+    if (next >= steps.length) return
+    const now = term.screenLines(sessionId).join('\n')
+    const waited = Date.now() - since
+    if ((now !== screen && waited >= STEP_MIN_MS) || waited >= STEP_MAX_MS) {
+      if (!term.typeKeys(sessionId, [steps[next]!])) return
+      screen = now
+      next++
+      since = Date.now()
+    }
+    setTimeout(look, 50)
+  }
+  setTimeout(look, 50)
+  return true
+}
+
 /** Code copied from the chat, with the line endings the platform's editors expect. */
 function clipboardCode(code: string): string {
   return navigator.userAgent.includes('Windows') ? code.replace(/\r?\n/g, '\r\n') : code
@@ -900,12 +932,21 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
   return runs
 }
 
+/** Notes on a diff's lines (see diffNotes.tsx): what shows under a line, and leaving one on it. */
+export interface DiffLineNotes {
+  /** Under a line: its notes, and the box while one is being written there. */
+  under: (line: DiffLine) => ReactNode
+  /** A note begun on a line (one in the file as changed: kept or added). */
+  onAdd: (line: DiffLine) => void
+}
+
 /**
  * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
  * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
- * and turns line numbers and wrapping on and off.
+ * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
+ * takes a note (its + in the margin), shown under it.
  */
-export function DiffView(props: { lines: readonly DiffLine[] }) {
+export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
   const [chosen, setAt] = useState(-1)
@@ -971,6 +1012,15 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
             </span>
           ) : (
             <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {props.notes && l.newNo !== undefined && (
+                <button
+                  type="button"
+                  className="diff-note-add"
+                  aria-label={t('Add a note on line {n}', { n: l.newNo })}
+                  title={t('Add a note on line {n}', { n: l.newNo })}
+                  onClick={() => props.notes?.onAdd(l)}
+                />
+              )}
               {numbers && (
                 <>
                   <span className="diff-no">{l.oldNo ?? ''}</span>
@@ -979,6 +1029,8 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
               )}
               {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
               {'\n'}
+              {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
+              {props.notes?.under(l)}
             </span>
           ),
         )}
@@ -1979,7 +2031,7 @@ function QuestionCard(props: {
       })
       return
     }
-    if (chatTerminal().typeKeys(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
+    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, selections))) setSent(true)
     else setFailed(true)
   }
   return (
@@ -2114,7 +2166,7 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
   const followLatest = useContext(FollowLatest)
   const press = (steps: KeyStep[]) => {
     followLatest()
-    if (chatTerminal().typeKeys(props.sessionId, steps)) setSent(true)
+    if (typeStepByStep(props.sessionId, steps)) setSent(true)
   }
   return (
     <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>

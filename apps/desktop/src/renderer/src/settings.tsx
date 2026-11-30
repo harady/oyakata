@@ -21,9 +21,14 @@ import {
   CHAT_TEXT_CHOICES,
   chatTextSize,
   terminalFontSize,
+  terminalClipboardWrites,
   terminalScrollback,
   TERMINAL_SCROLLBACK_CHOICES,
   TERMINAL_FONT_SIZE,
+  TERMINAL_FONT_FAMILY_DEFAULT,
+  TERMINAL_LINE_HEIGHT,
+  TERMINAL_CURSOR_CHOICES,
+  terminalLook,
   THEME_CHOICES,
   LANGUAGE_CHOICES,
   languageSetting,
@@ -172,6 +177,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           )}
         </div>
       </div>
+      <TerminalLookSettings settings={props.settings} update={props.update} />
       <div className="setting">
         <span className="setting-name" id="scrollback-label">
           {t('Terminal scrollback')}
@@ -191,6 +197,20 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         </div>
       </div>
       <p className="hint setting-note">{t('Each terminal keeps this many lines to scroll back to. More use more memory.')}</p>
+      <div className="setting">
+        <span className="setting-name">{t('Terminal clipboard')}</span>
+        <div className="checks">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={terminalClipboardWrites(props.settings)}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalClipboardWrites: e.target.checked }))}
+            />
+            {t('Let programs in a terminal copy to the clipboard (OSC 52)')}
+          </label>
+        </div>
+      </div>
+      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
       <div className="setting">
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}
@@ -588,5 +608,89 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
       </div>
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
+  )
+}
+
+/** The terminals' font, line spacing and cursor, below their text size. */
+function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
+  const look = terminalLook(props.settings)
+  const [font, setFont] = useState(props.settings?.terminalFontFamily ?? '')
+  const saveFont = (family: string) => props.update((s) => updateSettings(s, { terminalFontFamily: family }))
+  const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
+  const step = TERMINAL_LINE_HEIGHT.step
+  return (
+    <>
+      <div className="setting">
+        <span className="setting-name" id="term-font-label">
+          {t('Terminal font')}
+        </span>
+        <div className="stepper">
+          <input
+            className="setting-text"
+            value={font}
+            placeholder={TERMINAL_FONT_FAMILY_DEFAULT}
+            spellCheck={false}
+            aria-labelledby="term-font-label"
+            onChange={(e) => setFont(e.target.value)}
+            onBlur={() => saveFont(font)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+          {props.settings?.terminalFontFamily && (
+            <button
+              className="link"
+              onClick={() => {
+                setFont('')
+                saveFont('')
+              }}
+            >
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name" id="term-line-label">
+          {t('Terminal line spacing')}
+        </span>
+        <div className="stepper" role="group" aria-labelledby="term-line-label">
+          <button aria-label={t('Less')} disabled={look.lineHeight <= TERMINAL_LINE_HEIGHT.min} onClick={() => setHeight(look.lineHeight - step)}>
+            −
+          </button>
+          <output aria-live="polite">{look.lineHeight.toFixed(1)}</output>
+          <button aria-label={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
+            ＋
+          </button>
+          {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
+            <button className="link" onClick={() => setHeight(TERMINAL_LINE_HEIGHT.default)}>
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting">
+        <span className="setting-name" id="term-cursor-label">
+          {t('Terminal cursor')}
+        </span>
+        <div className="stepper">
+        <div className="segmented" role="radiogroup" aria-labelledby="term-cursor-label">
+          {TERMINAL_CURSOR_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === look.cursor}
+              className={choice.id === look.cursor ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { terminalCursor: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={look.cursorBlink} onChange={(e) => props.update((s) => updateSettings(s, { terminalCursorBlink: e.target.checked }))} />
+          {t('Blink')}
+        </label>
+        </div>
+      </div>
+    </>
   )
 }

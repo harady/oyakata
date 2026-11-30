@@ -113,6 +113,7 @@ const api: OyakataApi = {
   menuAction: (action) => ipcRenderer.send('menu:action', action),
   setLanguage: (language) => ipcRenderer.send('language:set', language),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
+  copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
@@ -137,6 +138,11 @@ const api: OyakataApi = {
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
+  onBrowserOpen: (cb) => {
+    const listener = (_e: unknown, url: string) => cb(url)
+    ipcRenderer.on('browser:open', listener)
+    return () => ipcRenderer.removeListener('browser:open', listener)
+  },
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh) => ipcRenderer.invoke('history:list', limit, fresh),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
@@ -161,6 +167,7 @@ const api: OyakataApi = {
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
   removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
+  makeWorktreeAgain: (root, path, branch) => ipcRenderer.invoke('worktree:again', root, path, branch),
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),

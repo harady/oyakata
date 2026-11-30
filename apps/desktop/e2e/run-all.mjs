@@ -8,6 +8,10 @@
 // Each check runs as its own process, as it would alone (`node e2e/<name>.e2e.mjs`). After each, what
 // it left running is ended, even when it was killed and could not do so itself (see testData.mjs).
 //
+// Runs from several working copies on one computer take turns, two at a time and with enough
+// memory free (see turn.mjs for the numbers and how to change them). OYAKATA_E2E_FIRST=1 goes
+// ahead of those waiting, as for the checks before a release.
+//
 // On Windows, a console window that shows while a check runs fails it (see consoleWindows.mjs;
 // OYAKATA_E2E_WINDOWS=0 does not watch). A window the person opens meanwhile is counted too: run
 // that check again.
@@ -18,6 +22,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
 import { endLeftovers } from './testData.mjs'
+import { takeTurn } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const all = readdirSync(here)
@@ -30,6 +35,9 @@ if (unknown.length) {
   process.exit(2)
 }
 const chosen = asked.length ? all.filter((n) => asked.includes(n.replace('.e2e.mjs', ''))) : all
+
+// Several runs on one computer wait for their turn (see turn.mjs); this run's checks run within it.
+takeTurn(asked.length ? `run-all ${asked.join(' ')}` : 'run-all')
 
 const failed = []
 const windows = await watchConsoleWindows()
