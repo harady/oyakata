@@ -1,0 +1,297 @@
+// End-to-end check of chat-only Claude sessions: Claude Code run in its stream mode (`claude -p`
+// with stream-json, as the Agent SDK runs it), with no terminal. Drives a build of the app with
+// Playwright, hidden like layout.e2e.mjs.
+//
+// No real agent is started: the Claude Code command is set to a small stand-in (written below)
+// that speaks stream-json on its standard input and output, writes its conversation file the way
+// Claude Code does (in a temporary CLAUDE_CONFIG_DIR) and posts to the hooks it is given. It
+// answers a message with a reply written in pieces; asks a question for "ask"; asks to go ahead
+// with a plan for "plan"; and holds its reply for "slow" until it is stopped.
+//
+//   pnpm build && node e2e/chat-only.e2e.mjs
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const claudeConfig = join(userData, 'claude-config')
+const work = join(userData, 'work')
+mkdirSync(work, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const argsLog = join(userData, 'args.log')
+
+const fake = join(userData, 'fake-claude.mjs')
+writeFileSync(
+  fake,
+  `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
+const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+if (!args.includes('-p')) {
+  // Started in a terminal (Continue in terminal): it only says how it was started.
+  console.log('terminal claude ' + args.join(' '))
+  setInterval(() => {}, 1000)
+} else {
+  const id = value('--session-id') ?? value('--resume') ?? 'none'
+  const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, id + '.jsonl')
+  const record = (o) => appendFileSync(file, JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), ...o }) + '\\n')
+  // The hooks the app passed, as Claude Code calls them.
+  const hooks = (() => {
+    try {
+      return JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks ?? {}
+    } catch {
+      return {}
+    }
+  })()
+  const hook = (name, extra = {}) => {
+    const url = hooks[name]?.[0]?.hooks?.[0]?.url
+    if (!url) return Promise.resolve()
+    return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file, ...extra }) }).catch(() => {})
+  }
+  const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+  out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: ['compact'] })
+  let n = 0
+  let held = null
+  let hookSaid = ''
+  const asked = new Map()
+  const reply = async (text) => {
+    const mid = 'msg_' + ++n
+    out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+    const words = text.split(/(?<= )/)
+    for (const w of words) {
+      out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: w } } })
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
+    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: 1796436000, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1796400000 }, seven_day: { utilization: 0.38, resetsAt: 1796436000 } } } })
+    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 200000 } } })
+    await hook('Stop')
+  }
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', async (d) => {
+    rest += d
+    let i
+    while ((i = rest.indexOf('\\n')) >= 0) {
+      const m = JSON.parse(rest.slice(0, i))
+      rest = rest.slice(i + 1)
+      if (m.type === 'control_request' && (m.request.subtype === 'set_model' || m.request.subtype === 'set_permission_mode')) {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        if (held) {
+          clearTimeout(held)
+          held = null
+          record({ type: 'user', uuid: 'i' + ++n, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
+          out({ type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming' })
+        }
+        continue
+      }
+      if (m.type === 'control_response') {
+        const was = asked.get(m.response.request_id)
+        asked.delete(m.response.request_id)
+        const r = m.response.response
+        if (was === 'ask') await reply('You chose ' + Object.values(r.updatedInput?.answers ?? {}).join(', ') + '.')
+        // An empty reply (or an empty object) is no decision.
+        const hookDecided = hookSaid.trim() && hookSaid.trim() !== '{}'
+        if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
+        if (was === 'plan') await reply(r.behavior === 'allow' ? 'Plan approved (' + (r.updatedPermissions?.[0]?.mode ?? 'as it was') + ').' : 'Back to planning: ' + r.message)
+        continue
+      }
+      if (m.type !== 'user') continue
+      const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      const images = m.message.content.filter((c) => c.type === 'image').length
+      record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
+      await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'ask') {
+        const rid = 'r' + ++n
+        asked.set(rid, 'ask')
+        const input = { questions: [{ question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }] }
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
+      } else if (text === 'plan') {
+        const rid = 'r' + ++n
+        asked.set(rid, 'plan')
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: '# The plan\\n1. Write hello.txt' }, tool_use_id: 'toolu_' + rid } })
+      } else if (text === 'write') {
+        // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
+        // is asked first here, so what it was told is known (it must not hold the prompt).
+        const url = hooks.PermissionRequest?.[0]?.hooks?.[0]?.url
+        hookSaid = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: id, tool_name: 'Write', tool_input: { file_path: 'note.txt', content: 'hi' } }) }).then((r) => r.text()).catch(() => 'failed') : 'none'
+        const rid = 'r' + ++n
+        asked.set(rid, 'write')
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'note.txt', content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
+      } else if (text === 'slow') {
+        out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_slow' } } })
+        out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Thinking for a long while' } } })
+        held = setTimeout(() => {}, 600_000)
+      } else {
+        await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.')
+      }
+    }
+  })
+}
+`,
+)
+
+const quote = (p) => `'${p}'`
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node ${quote(fake)}` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 15000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  return false
+}
+const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
+})
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.chat', { timeout: 40000 })
+
+  check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
+  const first = launches()[0] ?? []
+  check('a new conversation gets its ID at the start', first.includes('--session-id'), JSON.stringify(first))
+  check('with the app’s hooks', first.includes('--settings'))
+  check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
+
+  const box = page.locator('.composer textarea')
+  await box.fill('hello')
+  await box.press('Enter')
+  check('the reply shows while it is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Got it')))
+  check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
+  check('the message shows as the user’s', (await page.locator('.chat-user', { hasText: 'hello' }).count()) === 1)
+  await page.waitForTimeout(500)
+  const text = await page.locator('.chat-list').innerText()
+  check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  // With no status line, the stream says how full the context is and how much of the limits is used.
+  const contextChip = page.locator('.context-chip')
+  check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
+  check('the usage bar shows the limits', await until(async () => /5h\s*12%/.test(await claudeUsage.innerText()) && /Week\s*38%/.test(await claudeUsage.innerText())), await claudeUsage.innerText().catch(() => 'none'))
+
+  // The / picker offers no command that opens Claude Code's own screen: there is none to answer in.
+  await box.click()
+  await box.type('/')
+  const picker = page.locator('.chat .picker')
+  await picker.waitFor({ timeout: 15000 }).catch(() => {})
+  const listed = await picker.locator('.picker-label').allInnerTexts().catch(() => [])
+  check('/ offers the commands that work in a chat', listed.includes('/compact'), listed.join(' '))
+  check('and none that opens its own screen (the chips do those)', !listed.includes('/model') && !listed.includes('/config') && !listed.includes('/permissions'), listed.join(' '))
+  // Emptied, the box closes the picker (Esc would also stop the agent).
+  await box.fill('')
+
+  // A new model or permission mode goes to it as it runs: it is not started again.
+  const controls = () => (existsSync(join(userData, 'controls.log')) ? readFileSync(join(userData, 'controls.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  const started = launches().length
+  await page.locator('.pane .model-chip').click()
+  const modelMenu = page.locator('.options-menu').first()
+  await modelMenu.locator('.mi-label', { hasText: /^Sonnet/ }).first().click()
+  check('a model picked from its chip goes to it as it runs', await until(() => controls().some((c) => c.subtype === 'set_model' && c.model === 'sonnet')), JSON.stringify(controls()))
+  await page.locator('.pane .permission-chip').click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
+  check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
+  check('it is not started again', launches().length === started, JSON.stringify(launches()))
+  check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
+
+  // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
+  await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
+  const menu = page.locator('.tab-menu')
+  await menu.waitFor({ timeout: 5000 })
+  check('its tab offers Continue in terminal, not Show as', (await menu.getByText('Continue in terminal').count()) === 1 && (await menu.getByText('Show as').count()) === 0, await menu.innerText())
+  await page.keyboard.press('Escape')
+
+  await box.fill('ask')
+  await box.press('Enter')
+  const card = page.locator('.question-card')
+  check('a question asked in the stream shows as a card', await until(async () => (await card.count()) === 1))
+  check('with no terminal to show', (await card.getByText('Show terminal').count()) === 0)
+  await card.getByRole('button', { name: /Blue/ }).click()
+  await card.getByRole('button', { name: 'Submit' }).click()
+  check('its answer goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  await box.fill('plan')
+  await box.press('Enter')
+  const plan = page.locator('.plan-card')
+  check('a plan asked in the stream shows with its choices', await until(async () => (await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1))
+  check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
+  await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
+  check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
+
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  await box.fill('write')
+  await box.press('Enter')
+  const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
+  check('a tool asked about in the stream shows as an approval', await until(async () => (await allow.count()) === 1))
+  check('with its own suggestion', (await allow.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1)
+  await allow.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('allowing it goes back to the stream, and the hook asked at the same time is let go', await until(async () => (await page.locator('.chat-list').innerText()).includes('Wrote it (the hook left it).')), (await page.locator('.chat-list').innerText()).slice(-200))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  await box.fill('slow')
+  await box.press('Enter')
+  check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
+  await page.locator('.composer .stop').click()
+  check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
+  check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
+  await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
+
+  // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
+  await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
+  await menu.waitFor({ timeout: 5000 })
+  await menu.getByText('Continue in terminal').click()
+  check('Continue in terminal starts the copy in a terminal', await until(() => launches().some((a) => !a.includes('-p') && a.includes('--fork-session'))), JSON.stringify(launches()))
+  const conv = first[first.indexOf('--session-id') + 1]
+  check('from this conversation', launches().some((a) => a.includes('--fork-session') && a[a.indexOf('--resume') + 1] === conv))
+  check('in a new tab beside the chat', await until(async () => (await page.locator('.pane .tab').count()) === 2))
+  const saved = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  check('the chat stays chat-only', saved.sessions.find((s) => s.id === 's_chat')?.chatOnly === true)
+} finally {
+  await app.close().catch(() => {})
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

@@ -38,7 +38,7 @@ test('user and assistant messages, without the text Codex adds', () => {
   )
   assert.deepEqual(items, [
     { kind: 'user', id: 'u1', text: 'What is in this picture?', images: ['data:image/png;base64,iVBORw0K'] },
-    { kind: 'text', id: 'a1', text: 'A **cat**.' },
+    { kind: 'text', id: 'a1', text: 'A **cat**.', messageId: 'a1' },
   ])
 })
 

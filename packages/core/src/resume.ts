@@ -59,9 +59,16 @@ function planResume(session: Session, newId: string, base: string, sessions: rea
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   switch (session.vendor) {
     case 'claude':
-      return id ? { command: `${base} --resume ${id}`, resumed: true } : { command: base, resumed: false }
+      if (id) return { command: `${base} --resume ${id}`, resumed: true }
+      // A copy of another session's conversation, with an ID of its own (see continueInTerminal).
+      if (isValidVendorSessionId(session.forkOf)) return { command: `${base} --resume ${session.forkOf} --fork-session`, resumed: true }
+      return { command: base, resumed: false }
     case 'codex':
-      return id ? { command: `${base} resume ${id}`, resumed: true } : { command: base, resumed: false }
+      if (id) return { command: `${base} resume ${id}`, resumed: true }
+      // A copy of another session's conversation, under an ID of its own that is looked for as a
+      // new conversation's is (see continueInTerminal).
+      if (isValidVendorSessionId(session.forkOf)) return { command: `${base} fork ${session.forkOf}`, resumed: false }
+      return { command: base, resumed: false }
     case 'grok':
       if (id) return { command: `${base} --resume ${id}`, resumed: true }
       if (!isValidVendorSessionId(newId)) return { command: base, resumed: false }

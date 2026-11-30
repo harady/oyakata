@@ -1,0 +1,191 @@
+// Codex sessions run through `codex app-server` (see codexAppServer.ts in core), as the app's main
+// process sees them: the Codex counterpart of claudeStreamSessions.ts.
+//
+// Such a session's process is a pipe in the session host, spoken to in JSON-RPC. The app opens
+// the conversation (a new thread, or the session's own resumed), then starts a turn for each
+// message (or adds it to the turn under way), and stops a turn when asked. The conversation still
+// comes from the file Codex writes, its model and context from that file too (chatWatch.ts); what
+// the protocol adds is read here:
+//
+//   - the reply as it is written and the end of a turn go to the page (\`stream:event\`, in the
+//     shape Claude Code's stream gives them, so the chat follows both the same way);
+//   - a command or a file change to allow, and questions, become the chat's approvals, and the
+//     user's answer goes back by the request's ID; anything else Codex asks is declined at once;
+//   - the plan's limits go to the usage bar.
+
+import { randomBytes } from 'node:crypto'
+import {
+  JsonLineSplitter,
+  chatInput,
+  codexInitializeLines,
+  codexRequestLine,
+  codexServerAnswerLine,
+  codexServerApproval,
+  codexServerDeclineLine,
+  codexThreadOptions,
+  codexUserInput,
+  parseCodexServerLine,
+  type ChatAttachment,
+  type ClaudeStreamEvent,
+  type LaunchOptions,
+} from '@oyakata/core'
+import { holdStreamApproval, releaseSession } from './approvals'
+import type { Terminal } from './sessionHost'
+
+interface CodexSession {
+  p: Terminal
+  lines: JsonLineSplitter
+  nextId: number
+  /** What each request the app sent does with its answer. */
+  answers: Map<number | string, (result: unknown, error?: string) => void>
+  threadId: string | null
+  /** The turn under way, which a message joins and Stop ends. */
+  turnId: string | null
+  /** Lines waiting for the thread to be open. */
+  queued: string[]
+  /** The reply being written, so a new one starts the page's afresh. */
+  replyItem: string | null
+}
+
+const sessions = new Map<string, CodexSession>()
+
+export function isCodexServerSession(sessionId: string): boolean {
+  return sessions.has(sessionId)
+}
+
+export interface CodexServerStart {
+  cwd: string
+  options?: LaunchOptions
+  /** The session's conversation, to go on with; unset starts one. */
+  resume?: string
+  /** The app's version, which it gives Codex when it says who it is. */
+  version: string
+}
+
+/**
+ * A session's app-server started, or was taken up (`start` unset: it was opened before): returns
+ * what to do with what it prints. `onThread` learns the conversation's ID; `onRateLimits` takes
+ * the plan's limits.
+ */
+export function codexServerStarted(
+  sessionId: string,
+  p: Terminal,
+  page: (channel: string, ...args: unknown[]) => void,
+  start: CodexServerStart | null,
+  onThread: (threadId: string) => void,
+  onRateLimits: (rateLimits: unknown) => void,
+  onFailed: (message: string) => void,
+): (data: string) => void {
+  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), threadId: start?.resume ?? null, turnId: null, queued: [], replyItem: null }
+  sessions.set(sessionId, s)
+  const write = (line: string) => p.write(line + '\n')
+  const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
+    const id = s.nextId++
+    s.answers.set(id, then)
+    write(codexRequestLine(id, method, params))
+  }
+  const opened = (threadId: string) => {
+    s.threadId = threadId
+    onThread(threadId)
+    for (const line of s.queued.splice(0)) write(line.replace('"threadId":null', JSON.stringify({ threadId }).slice(1, -1)))
+  }
+  if (start) {
+    const [hello, ready] = codexInitializeLines(s.nextId++, start.version)
+    write(hello!)
+    write(ready!)
+    const thread = codexThreadOptions(start.cwd, start.options)
+    const then = (result: unknown, error?: string) => {
+      const id = (result as { thread?: { id?: unknown } } | undefined)?.thread?.id
+      if (typeof id === 'string') opened(id)
+      else onFailed(error ?? 'Codex did not open the conversation')
+    }
+    if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
+    else request('thread/start', thread, then)
+  }
+  return (data) => {
+    if (sessions.get(sessionId) !== s) return
+    for (const line of s.lines.push(data)) {
+      for (const event of parseCodexServerLine(line)) {
+        switch (event.kind) {
+          case 'response': {
+            const then = s.answers.get(event.id)
+            s.answers.delete(event.id)
+            then?.(event.result, event.error)
+            break
+          }
+          case 'turn-start':
+            s.turnId = event.turnId
+            break
+          case 'turn-end': {
+            if (s.turnId === event.turnId) s.turnId = null
+            s.replyItem = null
+            const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status }
+            page('stream:event', sessionId, end)
+            // What the turn asked and was not answered goes with it.
+            releaseSession(sessionId)
+            break
+          }
+          case 'text-delta':
+            if (s.replyItem !== event.itemId) {
+              s.replyItem = event.itemId
+              page('stream:event', sessionId, { kind: 'message-start', messageId: event.itemId } satisfies ClaudeStreamEvent)
+            }
+            page('stream:event', sessionId, { kind: 'text-delta', index: 0, text: event.text } satisfies ClaudeStreamEvent)
+            break
+          case 'approval':
+          case 'question': {
+            const ask = event
+            const approval = codexServerApproval(`codex-${randomBytes(8).toString('hex')}`, sessionId, ask)
+            holdStreamApproval(approval, (answer) => {
+              if (sessions.get(sessionId) === s) write(codexServerAnswerLine(ask, answer))
+            })
+            break
+          }
+          case 'unsupported-request':
+            write(codexServerDeclineLine(event.rpcId, event.method))
+            break
+          case 'rate-limits':
+            onRateLimits(event.rateLimits)
+            break
+          default:
+        }
+      }
+    }
+  }
+}
+
+/** Its process ended. What it asked is let go of. */
+export function codexServerEnded(sessionId: string, p: Terminal): void {
+  if (sessions.get(sessionId)?.p !== p) return
+  sessions.delete(sessionId)
+  releaseSession(sessionId)
+}
+
+/**
+ * Sends a message from the chat: a new turn, or more for the turn under way. Images go by their
+ * paths; other files are named at its top. False when the session does not run.
+ */
+export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  const images = attachments.filter((a) => a.image).map((a) => a.path)
+  const named = attachments.filter((a) => !a.image).map((a) => a.path)
+  const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
+  if (!body && !images.length) return false
+  const input = codexUserInput(body, images)
+  const id = s.nextId++
+  const params = s.turnId ? { threadId: s.threadId, input, expectedTurnId: s.turnId } : { threadId: s.threadId, input }
+  const line = codexRequestLine(id, s.turnId ? 'turn/steer' : 'turn/start', params)
+  // Before the conversation is open, the message waits for it.
+  if (s.threadId) s.p.write(line + '\n')
+  else s.queued.push(line)
+  return true
+}
+
+/** Stops the turn under way. */
+export function codexServerInterrupt(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  if (!s || !s.threadId || !s.turnId) return false
+  s.p.write(codexRequestLine(s.nextId++, 'turn/interrupt', { threadId: s.threadId, turnId: s.turnId }) + '\n')
+  return true
+}
