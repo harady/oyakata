@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { matchShortcut, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
+import { openInBrowser } from './browser'
 import { toggleSide } from './rightSidebar'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
@@ -47,6 +48,8 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
       name: t('View'),
       items: [
         { label: t('Files, changes and history'), keys: 'Ctrl+Shift+L', run: toggleSide },
+        // A tab of the app's browser, in the pane in use, to type an address in.
+        { label: t('New browser tab'), run: () => openInBrowser('') },
         'separator',
         { label: t('Zoom in'), keys: 'Ctrl+=', run: win('zoomIn') },
         { label: t('Zoom out'), keys: 'Ctrl+-', run: win('zoomOut') },

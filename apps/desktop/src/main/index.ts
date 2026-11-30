@@ -23,6 +23,7 @@ import {
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
+  terminalEnv,
   parseEnvLines,
   claudeStatusLineRelay,
   pickClaudeStatusLine,
@@ -79,10 +80,11 @@ type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error:
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, findCommands } from './agentCheck'
-import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { guardWebviews } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -761,6 +763,15 @@ function registerIpc(): void {
   })
   // A whole conversation, once, for handing it to another vendor.
   ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
+  // Old tool calls read again in full when the chat opens one (the page keeps them short).
+  ipcMain.handle('chat:toolDetail', async (_e, vendor: unknown, vendorSessionId: unknown, toolIds: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Array.isArray(toolIds)) return []
+    try {
+      return await readToolDetail(vendor, vendorSessionId, toolIds.filter((id): id is string => typeof id === 'string'))
+    } catch {
+      return []
+    }
+  })
   ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
     try {
@@ -1121,7 +1132,7 @@ function registerIpc(): void {
         rows: Math.max(req.rows, 2),
         cwd,
         // The user's own variables for this agent, under the app's (its command, the terminal's).
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) },
         statusSource,
       })
       // Stopped while it started: it does not run.
@@ -1597,6 +1608,8 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
       contextIsolation: true,
       // A hidden window must keep rendering and running timers at full speed.
       backgroundThrottling: !hiddenWindow,
+      // The app's own browser shows pages in <webview>s, each kept apart from the app (see browser.ts).
+      webviewTag: true,
     },
   })
   const page = w.webContents
@@ -1638,6 +1651,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   }
   page.on('render-process-gone', pageGone)
   page.on('did-start-loading', pageGone)
+
+  // A page of the app's browser that opens a window opens a tab of it instead.
+  guardWebviews(page, (url) => page.send('browser:open', url))
 
   // Open links from terminals in the user's browser, never inside the app.
   page.setWindowOpenHandler(({ url }) => {

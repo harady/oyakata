@@ -97,6 +97,15 @@ const PARENT_SESSION_VARS = new Set([
   'CLAUDE_PID',
 ])
 
+/**
+ * What a terminal says of itself to the programs in it, as established terminals do: the kind of
+ * terminal, its colours, its name and version (so a tool can tell where it runs, whatever started
+ * the app), and that it shows links a program marks (OSC 8), so tools print them.
+ */
+export function terminalEnv(appVersion: string): Record<string, string> {
+  return { TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Oyakata', TERM_PROGRAM_VERSION: appVersion, FORCE_HYPERLINK: '1' }
+}
+
 /** The environment for a session: the app's own, without a parent Claude Code session's markers. */
 export function sessionEnv(env: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {}
