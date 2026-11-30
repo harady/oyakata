@@ -193,6 +193,7 @@ export * from './usage.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
+export * from './diffNotes.ts'
 export * from './statePatch.ts'
 export * from './mobile.ts'
 export * from './devData.ts'
@@ -201,6 +202,7 @@ export * from './ask.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 import { cleanName } from './names.ts'
+import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -242,6 +244,8 @@ export interface AppState {
    * state saved before: there, the mode a session starts with is taken as the chosen one.
    */
   chosenPermissions?: true
+  /** Notes left on lines of folders' changes, for an agent (see diffNotes.ts). Unset when there are none. */
+  diffNotes?: DiffNote[]
 }
 
 export function createInitialState(): AppState {
@@ -682,5 +686,6 @@ export function parseState(raw: unknown): AppState | null {
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
-  return { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true }
+  const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
+  return { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true, ...(diffNotes.length ? { diffNotes } : {}) }
 }

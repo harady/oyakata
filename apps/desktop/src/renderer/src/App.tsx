@@ -13,6 +13,13 @@ import {
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
+  addDiffNote,
+  diffNotesMessage,
+  diffNotesOf,
+  diffNoteTargets,
+  editDiffNote,
+  markDiffNotesSent,
+  removeDiffNotes,
   canResume,
   addWorkbench,
   closePane,
@@ -700,6 +707,43 @@ export function App() {
     shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere)) : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
+  // Notes on the folder's changes, for an agent: kept with the state, sent together as one message.
+  const sideNotes = sideFolder
+    ? {
+        notes: diffNotesOf(state, sideFolder),
+        targets: diffNoteTargets(state, sideFolder, shownSession?.id ?? null).map((s) => ({
+          id: s.id,
+          title: s.title,
+          vendor: s.vendor,
+          status: statuses[s.id] ?? terminals.statusOf(s.id),
+        })),
+        add: (note: Omit<Parameters<typeof addDiffNote>[1], 'folder'>) => update((s) => addDiffNote(s, { ...note, folder: sideFolder })),
+        edit: (id: string, body: string) => update((s) => editDiffNote(s, id, body)),
+        remove: (ids: readonly string[]) => update((s) => removeDiffNotes(s, ids)),
+        send: async (targetId: string, ids: readonly string[]) => {
+          const chosen = new Set(ids)
+          const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id))
+          const session = stateRef.current?.sessions.find((s) => s.id === targetId)
+          if (!notes.length || !session) return false
+          const text = diffNotesMessage(notes)
+          const status = terminals.statusOf(targetId)
+          // Running here: sent at once. Else taken up (unseen when not shown), and sent once its agent has drawn its prompt.
+          const sent =
+            terminals.drawsHere(targetId) && status !== 'not-started' && status !== 'exited'
+              ? terminals.sendMessage(targetId, text, session.vendor)
+              : await new Promise<boolean>((done) => {
+                  if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
+                  terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments: [] })
+                })
+          if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
+          return sent
+        },
+        copy: (ids: readonly string[]) => {
+          const chosen = new Set(ids)
+          window.oyakata.copyText(diffNotesMessage(diffNotesOf(state, sideFolder).filter((n) => chosen.has(n.id))))
+        },
+      }
+    : undefined
   /**
    * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
    * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
@@ -1107,7 +1151,7 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
-        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} history={historyProps} />}
+        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} history={historyProps} notes={sideNotes} />}
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
