@@ -21,6 +21,8 @@ import {
   unshownMessages,
   type ChatEntry,
   type ChatItem,
+  type ChatTool,
+  shedToolDetail,
 } from './index.ts'
 
 const line = (o: object) => JSON.stringify(o)
@@ -449,6 +451,27 @@ test('what /context reports is shown in the chat, as its tables, in place of wha
   assert.deepEqual(reduceChat([], entries.slice(0, 2))[1], { kind: 'command-output', id: 'o', text: 'Context usage\n⛁ ⛁  12k/200k tokens (6%)', isError: false, command: 'context' })
   // Other lines Claude Code writes for itself stay out.
   assert.deepEqual(parseClaudeTranscriptLine(JSON.stringify({ type: 'user', uuid: 'm', isMeta: true, message: { content: 'Caveat: the messages below…' } })), [])
+})
+
+test('an old call is kept short: a long result and its edit lines go, what its row shows stays', () => {
+  const long: ChatItem = { kind: 'tool', id: 't1', name: 'Read', summary: 'a.ts', result: 'x'.repeat(5000) }
+  const short = shedToolDetail(long as ChatTool)
+  assert.equal(short.result, '')
+  assert.equal(short.cut, true)
+  assert.equal(short.summary, 'a.ts')
+  // A short result is kept as it is: nothing to let go.
+  const small: ChatTool = { kind: 'tool', id: 't2', name: 'Bash', summary: 'ls', result: 'a.ts' }
+  assert.equal(shedToolDetail(small), small)
+  // An edit keeps its counts, not its lines.
+  const edit: ChatTool = { kind: 'tool', id: 't3', name: 'Edit', summary: 'a.ts', result: 'ok', edits: [{ path: 'a.ts', added: 2, removed: 1, lines: [{ kind: 'add', text: 'b', newNo: 1 }] }] }
+  const edited = shedToolDetail(edit)
+  assert.deepEqual(edited.edits, [{ path: 'a.ts', added: 2, removed: 1, lines: [] }])
+  assert.equal(edited.result, 'ok')
+  assert.equal(edited.cut, true)
+  // One still running has nothing to let go; one kept short already stays as it is.
+  const running: ChatTool = { kind: 'tool', id: 't4', name: 'Bash', summary: 'npm test' }
+  assert.equal(shedToolDetail(running), running)
+  assert.equal(shedToolDetail(short), short)
 })
 
 test('a question put to the user keeps its questions, answered by its result', () => {
