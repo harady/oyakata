@@ -42,8 +42,6 @@ interface CodexSession {
   threadId: string | null
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
-  /** The ID of a review request waiting for its reply. */
-  reviewRequest?: number
   /** Lines waiting for the thread to be open. */
   queued: string[]
   /** The reply being written, so a new one starts the page's afresh. */
@@ -53,6 +51,8 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  /** The ID of a review request waiting for its reply. */
+  reviewRequest?: number
 }
 
 const sessions = new Map<string, CodexSession>()
