@@ -212,6 +212,7 @@ let cliBinDir: string | null = null
  */
 const isDevBuild = !app.isPackaged
 const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
+const baseWindowTitle = isDevBuild ? `${productName} (development build)` : productName
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
@@ -1671,7 +1672,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : beside ? { x: beside.x + 32, y: beside.y + 32 } : {}),
     minWidth: WINDOW_MIN_SIZE.width,
     minHeight: WINDOW_MIN_SIZE.height,
-    title: isDevBuild ? `${productName} (development build)` : productName,
+    title: baseWindowTitle,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
     // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
@@ -1713,7 +1714,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     w.on('closed', () => nativeTheme.off('updated', recolor))
   }
 
-  // Keep the window title, so a development build is told apart in the taskbar.
+  // The native title follows this window's workbench, even when its page reloads.
   w.on('page-title-updated', (e) => e.preventDefault())
 
   // The window never leaves the app's page: a file dropped outside the chat's message box
@@ -1876,21 +1877,27 @@ function shownElsewhere(w: AppWindow | undefined): string[] {
   return openWindows().flatMap((o) => (o !== w && o.workbenchId ? [o.workbenchId] : []))
 }
 
-/** Each page is told the workbenches other windows show (the sidebar marks them), when that changes. */
+/** Updates native window titles and tells each page which workbenches are shown elsewhere. */
 let workbenchesTold = new Map<number, string>()
 let workbenchesShown = ''
 function tellWorkbenchesShown(): void {
+  const windows = openWindows()
   // Which window shows which workbench is kept for the next launch too.
-  const now = openWindows()
+  const now = windows
     .map((w) => w.workbenchId ?? '')
     .join('\n')
   if (now !== workbenchesShown) windowPlacesChanged()
   workbenchesShown = now
+  const workbenches = (appState() as { workbenches?: unknown } | null)?.workbenches
   const told = new Map<number, string>()
-  for (const w of openWindows()) {
+  for (const w of windows) {
+    const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
+    const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
+    if (w.win.getTitle() !== title) w.win.setTitle(title)
     const ids = shownElsewhere(w).sort()
-    told.set(w.pageId, ids.join('\n'))
-    if (workbenchesTold.get(w.pageId) !== ids.join('\n')) w.win.webContents.send('window:elsewhere', ids)
+    const key = ids.join('\n')
+    told.set(w.pageId, key)
+    if (workbenchesTold.get(w.pageId) !== key) w.win.webContents.send('window:elsewhere', ids)
   }
   workbenchesTold = told
 }
@@ -2368,7 +2375,7 @@ app.whenReady().then(async () => {
   // The windows open when the app last went, each where it was, showing its workbench.
   for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
-    void startTray({ title: leadWindow()?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
+    void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
