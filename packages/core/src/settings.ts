@@ -56,6 +56,16 @@ export function keepAwakeBlocker(platform: string): 'prevent-display-sleep' | 'p
 const isKeepAwakeMode =(v: unknown): v is KeepAwakeMode => v === 'on' || v === 'agent' || v === 'off'
 
 export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
+/** The terminals' fonts, the first one there is used: a CSS font list. */
+export const TERMINAL_FONT_FAMILY_DEFAULT = 'Cascadia Mono, Consolas, Menlo, monospace'
+/** The space a terminal's line takes, as a multiple of its text's height. */
+export const TERMINAL_LINE_HEIGHT = { min: 1, max: 2, step: 0.1, default: 1 } as const
+export type TerminalCursor = 'block' | 'bar' | 'underline'
+export const TERMINAL_CURSOR_CHOICES: readonly { id: TerminalCursor; label: string }[] = [
+  { id: 'block', label: 'Block' },
+  { id: 'bar', label: 'Bar' },
+  { id: 'underline', label: 'Underline' },
+]
 
 /**
  * The chat view's text size: two steps rather than a slider, so the settings
@@ -87,6 +97,14 @@ export interface AppSettings {
   theme?: ThemeSetting
   /** Text size in the terminals, in pixels. */
   terminalFontSize?: number
+  /** The terminals' fonts (a CSS font list). Missing means TERMINAL_FONT_FAMILY_DEFAULT. */
+  terminalFontFamily?: string
+  /** The terminals' line spacing (see TERMINAL_LINE_HEIGHT). Missing means the default. */
+  terminalLineHeight?: number
+  /** The terminals' cursor shape. Missing means a block. */
+  terminalCursor?: 'bar' | 'underline'
+  /** The terminals' cursor blinks unless turned off; only `false` is stored. */
+  terminalCursorBlink?: false
   /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
   terminalScrollback?: number
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
@@ -190,6 +208,29 @@ export function terminalScrollback(settings: AppSettings | undefined): number {
   return isScrollbackChoice(settings?.terminalScrollback) ? settings.terminalScrollback : DEFAULT_TERMINAL_SCROLLBACK
 }
 
+/** The terminals' fonts, line spacing and cursor, as set or by default. */
+export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; cursor: TerminalCursor; cursorBlink: boolean } {
+  return {
+    fontFamily: cleanFontFamily(settings?.terminalFontFamily) ?? TERMINAL_FONT_FAMILY_DEFAULT,
+    lineHeight: cleanLineHeight(settings?.terminalLineHeight) ?? TERMINAL_LINE_HEIGHT.default,
+    cursor: settings?.terminalCursor === 'bar' || settings?.terminalCursor === 'underline' ? settings.terminalCursor : 'block',
+    cursorBlink: settings?.terminalCursorBlink !== false,
+  }
+}
+
+/** A font list as typed: one line, no more than a few hundred characters, nothing that ends a CSS value. */
+function cleanFontFamily(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const v = value.trim()
+  if (!v || v.length > 300 || /[;{}<>\\\u0000-\u001f]/.test(v)) return undefined
+  return v
+}
+
+function cleanLineHeight(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.round(Math.min(TERMINAL_LINE_HEIGHT.max, Math.max(TERMINAL_LINE_HEIGHT.min, value)) * 10) / 10
+}
+
 export function terminalFontSize(settings: AppSettings | undefined): number {
   return cleanFontSize(settings?.terminalFontSize) ?? TERMINAL_FONT_SIZE.default
 }
@@ -216,6 +257,10 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
 export function updateSettings(
   state: AppState,
   patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
+    terminalFontFamily?: string
+    terminalLineHeight?: number
+    terminalCursor?: TerminalCursor
+    terminalCursorBlink?: boolean
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean
     notifyNeedsYou?: boolean
@@ -245,6 +290,24 @@ export function updateSettings(
     const size = cleanFontSize(patch.terminalFontSize)
     if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) next.terminalFontSize = size
     else delete next.terminalFontSize
+  }
+  if ('terminalFontFamily' in patch) {
+    const family = cleanFontFamily(patch.terminalFontFamily)
+    if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) next.terminalFontFamily = family
+    else delete next.terminalFontFamily
+  }
+  if ('terminalLineHeight' in patch) {
+    const height = cleanLineHeight(patch.terminalLineHeight)
+    if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) next.terminalLineHeight = height
+    else delete next.terminalLineHeight
+  }
+  if ('terminalCursor' in patch) {
+    if (patch.terminalCursor === 'bar' || patch.terminalCursor === 'underline') next.terminalCursor = patch.terminalCursor
+    else delete next.terminalCursor
+  }
+  if ('terminalCursorBlink' in patch) {
+    if (patch.terminalCursorBlink === false) next.terminalCursorBlink = false
+    else delete next.terminalCursorBlink
   }
   if ('defaultVendor' in patch) {
     if (isVendorId(patch.defaultVendor) && patch.defaultVendor !== 'claude') next.defaultVendor = patch.defaultVendor
@@ -433,6 +496,12 @@ export function parseSettings(raw: unknown): AppSettings {
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (r.chatTextSize === 'large') settings.chatTextSize = 'large'
+  const family = cleanFontFamily(r.terminalFontFamily)
+  if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) settings.terminalFontFamily = family
+  const height = cleanLineHeight(r.terminalLineHeight)
+  if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) settings.terminalLineHeight = height
+  if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
+  if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   const folder = cleanFolder(r.updateFolder)

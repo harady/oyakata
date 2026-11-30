@@ -96,18 +96,30 @@ export interface Appearance {
   fontSize: number
   /** Lines kept to scroll back to. */
   scrollback: number
+  /** A CSS font list. */
+  fontFamily: string
+  /** The space a line takes, as a multiple of its text's height. */
+  lineHeight: number
+  cursor: 'block' | 'bar' | 'underline'
+  cursorBlink: boolean
 }
 
-let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000 }
+let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, cursor: 'block', cursorBlink: true }
 
-/** Applies the theme, text size and lines kept to every terminal, shown or parked. */
+/** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
-  if (next.theme === appearance.theme && next.fontSize === appearance.fontSize && next.scrollback === appearance.scrollback) return
-  const resized = next.fontSize !== appearance.fontSize
+  const same = (Object.keys(next) as (keyof Appearance)[]).every((k) => next[k] === appearance[k])
+  if (same) return
+  // What changes the size of a cell changes how many fit in the pane.
+  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight
   appearance = next
   for (const e of entries.values()) {
     e.term.options.theme = TERMINAL_THEMES[next.theme]
     e.term.options.fontSize = next.fontSize
+    e.term.options.fontFamily = next.fontFamily
+    e.term.options.lineHeight = next.lineHeight
+    e.term.options.cursorStyle = next.cursor
+    e.term.options.cursorBlink = next.cursorBlink
     // Fewer lines drops the oldest beyond them; more keeps more from now on.
     if (e.term.options.scrollback !== next.scrollback) e.term.options.scrollback = next.scrollback
     // A parked terminal is fitted when it is shown again.
@@ -360,9 +372,11 @@ function ensure(session: Session): Entry {
   poolElement().appendChild(host)
   const url = (target: string): TerminalLink => ({ kind: 'url', target, sessionId: session.id })
   const term = new Terminal({
-    fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace',
+    fontFamily: appearance.fontFamily,
     fontSize: appearance.fontSize,
-    cursorBlink: true,
+    lineHeight: appearance.lineHeight,
+    cursorStyle: appearance.cursor,
+    cursorBlink: appearance.cursorBlink,
     scrollback: appearance.scrollback,
     theme: TERMINAL_THEMES[appearance.theme],
     // Search marks its matches with decorations.
