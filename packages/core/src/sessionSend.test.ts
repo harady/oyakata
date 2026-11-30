@@ -131,5 +131,5 @@ test('the list names each session to send to, with its agent, status and folder'
 
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {
   for (const status of ['waiting', 'running', 'quiet', 'background'] as const) assert.equal(atRest(status), true, status)
-  for (const status of ['working', 'needs-approval', 'not-started', 'exited', undefined] as const) assert.equal(atRest(status), false, status)
+  for (const status of ['working', 'needs-approval', 'not-started', 'exited', undefined] as const) assert.equal(atRest(status), false, String(status))
 })
