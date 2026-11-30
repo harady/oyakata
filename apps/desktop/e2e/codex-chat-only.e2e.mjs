@@ -218,8 +218,9 @@ try {
   await box.press('Enter')
   check('a prompt starting with /compact and more words is still a message', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((item) => item.text === ordinary))))
   const working = page.locator('.chat-list .chat-working')
+  const recordedPrompt = page.locator('.chat-list').getByText(ordinary, { exact: true })
   check('after reading that prompt from history, the chat shows normal progress', await until(async () => {
-    return (await page.getByText(ordinary, { exact: true }).isVisible()) && (await working.innerText()).includes('Thinking')
+    return (await recordedPrompt.isVisible()) && (await working.innerText()).includes('Thinking')
   }))
   await settled(page)
 
