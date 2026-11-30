@@ -72,10 +72,11 @@ pnpm build
 pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
 pnpm dist:mac     # on a Mac: an unsigned dmg and zip (Apple silicon and Intel); not tried yet
 pnpm dist:linux   # on Linux: an AppImage; build node-pty first (see release.yml); not tried yet
-pnpm e2e          # drive a build through the layout and launch options with Playwright (run pnpm build first)
+pnpm e2e          # drive a build through every end-to-end check with Playwright (run pnpm build first)
+pnpm e2e chat     # only some checks, by name
 ```
 
-`pnpm e2e` runs the app off screen: no window appears, focus is never taken and the real mouse is not used, so it can run while you work. Screenshots go to `.scratch/e2e/`.
+`pnpm e2e` runs the app off screen: no window appears, focus is never taken and the real mouse is not used, so it can run while you work. Screenshots go to `.scratch/e2e/`. It runs every `apps/desktop/e2e/*.e2e.mjs` in turn (a new check needs only its file), goes on past a check that fails, and lists those that failed at the end.
 
 `pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
 
