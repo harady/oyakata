@@ -11,12 +11,12 @@
 
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect } from 'node:net'
-import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const hostScript = join(appDir, 'out', 'main', 'host.js')
@@ -25,7 +25,7 @@ if (!existsSync(hostScript)) {
   process.exit(1)
 }
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
-const dataDir = mkdtempSync(join(tmpdir(), 'oyakata-e2e-pipe-'))
+const dataDir = tempFolder('pipe-')
 
 // The stand-in agent: for each user message, part of a reply, then the end of the turn; for an
 // interrupt, the answer and an interrupted turn's end. "slow" holds its reply until stopped.

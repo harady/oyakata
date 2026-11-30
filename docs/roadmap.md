@@ -423,6 +423,20 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Meanwhile nothing says it finished, and it is not unread; it keeps the computer awake, counts as working when quitting asks first, and is asked to go on after a restart (its work ends with the app). It takes a prompt as ever. Once the work ends, the agent is told and carries on: working, then done as its turn ends, which is said as usual.
 - `e2e/background.e2e.mjs` checks it with a stand-in that writes its record: working in the background, nothing said, kept awake, on the list to go on; then working, done and said.
 
+## Done (a worktree on a branch that is there)
+
+- Under **New worktree** in the Worktree chip's menu, **New branch** (as before: its name, and the branch it starts from) or **Existing branch**: a branch that is there, local or a remote's, worked on as it is. New commits go on it.
+- The worktree is made in a folder named after the branch (`topic/docs` → `topic-docs`, with a number after it when taken), the branch checked out in it; a remote's branch with no local one of its name is fetched and made local, following the remote's. A branch checked out in a worktree already (the repository's own folder's too) is not offered, as git works on a branch in one place only; that worktree is listed below the choice, to go into.
+- **Removing the session deletes the worktree, never the branch**: the question says the branch stays, nothing is asked about its commits, and the main process keeps it whatever the page asks. It is saved under a key of its own (`worktreeOnBranch`), which an earlier version does not read, so none takes the branch for one it made and deletes it.
+- `e2e/worktree.e2e.mjs` checks the choice (no name to give, nothing picked until one is, starting with none asks for one), branches checked out elsewhere not offered, the worktree made on the branch in a folder named after it, saved apart, and removing it taking the worktree and leaving the branch.
+
+## Done (a worktree from a pull request)
+
+- The third choice under **New worktree** is **Pull request**: a GitHub pull request named by its number (`#42`), its page's address, or the command that checks it out (`gh pr checkout 42`). It is looked up as it is typed, with the GitHub CLI as signed in on this computer, and shown (its title, its state and its branch) before the session starts; one that is not there, one of another repository, and gh missing or signed out are said in its place.
+- On starting, the main process looks it up again (it does not take the page's word) and makes the worktree on its branch, as for a branch that is there: fetched from the remote first, the local branch of its name following the remote's. One from a fork, whose branch is not on the remote, is fetched from the ref the remote keeps for the pull request into a branch of its number (`pr-42`). Its branch stays when the session is removed.
+- Only GitHub pull requests, through gh: no other hosts or trackers. The app reads the pull request; it never changes it.
+- `e2e/worktree.e2e.mjs` (gh stood in for by a file) checks one not there, one named by its page shown, one of another repository refused, `gh pr checkout` read, the worktree made on its branch following the remote's, and one from a fork made on a branch of its number.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
