@@ -56,6 +56,7 @@ import {
   terminalFontSize,
   themeSetting,
   vendorCommand,
+  worktreeOptions,
   type LaunchOptions,
   panesOf,
   parseState,
@@ -110,6 +111,7 @@ import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, ShortcutSheet } from './palettes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
+import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { ChatView, keptChatViews, restoreChatViews } from './chat'
@@ -460,7 +462,7 @@ export function App() {
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
     let worktree: SessionWorktree | undefined
     if (request.worktree === 'new') {
-      const made = await window.oyakata.createWorktree(cwd)
+      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
       if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
       worktree = { root: made.root, path: made.path, branch: made.branch }
       cwd = made.cwd
@@ -651,7 +653,7 @@ export function App() {
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
       if (useWorktree) {
-        const made = await window.oyakata.createWorktree(session.cwd)
+        const made = await window.oyakata.createWorktree(session.cwd, worktreeOptions(stateRef.current?.settings))
         if (!made.ok) return made.error
         // Closed while it was being made: nothing of it is left behind.
         if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
@@ -1644,6 +1646,26 @@ function Sidebar(props: {
   )
 }
 
+/**
+ * Opens a session's folder (its worktree's, for one in a worktree) in an editor installed here or
+ * in the system's file manager. Any session has them; failing (the folder has gone), it says why.
+ */
+function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => void }) {
+  const editors = useEditors()
+  const say = (why: string) => why && alert(t(why))
+  return (
+    <>
+      <hr />
+      <p className="menu-note">{t('Open in')}</p>
+      {editors.map((e) => (
+        <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
+      ))}
+      <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
+      <hr />
+    </>
+  )
+}
+
 /** A session's menu in the sidebar (right-click on its row). */
 function SessionRowMenu(props: {
   at: { x: number; y: number }
@@ -1692,6 +1714,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.pullRequest && session.worktree && (
           <MenuItem
             label={t('Open pull request #{number}', { number: String(props.pullRequest.number) })}
@@ -1888,6 +1911,7 @@ function TabMenu(props: {
             <hr />
           </>
         )}
+        {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell } from 'electron'
+import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
@@ -62,7 +63,7 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent, findCommands } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, madeWorktree, startMadeWorktrees, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -668,8 +669,8 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
-  ipcMain.handle('worktree:create', (_e, folder: unknown) =>
-    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder) : { ok: false, error: 'No folder' },
+  ipcMain.handle('worktree:create', (_e, folder: unknown, options: unknown) =>
+    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder, worktreeOptionsFrom(options)) : { ok: false, error: 'No folder' },
   )
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
@@ -678,12 +679,7 @@ function registerIpc(): void {
     Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
   )
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
-  const sessionWorktree = (root: unknown, path: unknown, branch: unknown): { root: string; path: string; branch: string } | null => {
-    if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) return null
-    const inPlace = relative(join(root, '.claude', 'worktrees'), path)
-    if (!inPlace || inPlace.startsWith('..') || isAbsolute(inPlace) || !/^worktree-[\w./-]{1,190}$/.test(branch) || branch.includes('..')) return null
-    return { root, path, branch }
-  }
+  const sessionWorktree = madeWorktree
   ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
@@ -703,6 +699,8 @@ function registerIpc(): void {
     const file = chatImageFile(address)
     return file ? shell.openPath(file) : 'Not an image of the chat'
   })
+  // The code editors installed here, to open a file or a session's folder in.
+  ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -712,21 +710,20 @@ function registerIpc(): void {
     } catch {
       return 'The file is not there'
     }
-    if (how === 'reveal' || how === 'editor') {
+    // An editor: `editor` is VS Code, `editor:<id>` one of the others (see editors.ts).
+    const editor = how === 'editor' ? editorById('vscode') : typeof how === 'string' && how.startsWith('editor:') ? editorById(how.slice(7)) : undefined
+    if (how === 'reveal' || editor) {
       if (hiddenWindow) {
-        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: how === 'reveal' ? 'shown in its folder' : 'opened in VS Code' }
+        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: editor ? `opened in ${editor.label}` : 'shown in its folder' }
         return ''
       }
-      if (how === 'reveal') {
+      if (!editor) {
         shell.showItemInFolder(full)
         return ''
       }
-      // VS Code's own address for a file: no command is run, and nothing in the path is read as one.
-      const slashed = full.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:')
-      const url = `vscode://file${slashed.startsWith('/') ? '' : '/'}${slashed}`
-      return shell.openExternal(url).then(
+      return shell.openExternal(editorUrl(editor, full)).then(
         () => '',
-        () => 'VS Code could not be opened',
+        () => `${editor.label} could not be opened`,
       )
     }
     const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
@@ -1424,6 +1421,7 @@ app.whenReady().then(async () => {
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
