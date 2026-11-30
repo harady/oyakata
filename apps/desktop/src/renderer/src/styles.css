@@ -344,6 +344,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .stepper > button:not(.link) { width: 28px; height: 26px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .stepper button:disabled { opacity: .4; cursor: default; }
 .stepper output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+/* A font list typed in: wide enough for a few names. */
+.stepper .setting-text { width: min(320px, 60vw); height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; }
 .link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
 .setting-group { font-size: 13px; margin: 20px 0 2px; }
 .update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
@@ -705,6 +707,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane-gone p { margin: 0; max-width: 520px; overflow-wrap: anywhere; }
 .pane-gone .mini { margin-top: 8px; }
 .pane-gone-actions { display: flex; gap: 8px; }
+.pane-gone p.pane-gone-why { color: var(--warn); }
 .pane-empty { flex-direction: column; }
 
 /* Tabs even for one session: the agent's mark, the title, then ＋ for a new session in this pane */

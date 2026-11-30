@@ -15,11 +15,12 @@
 // tool or for another session.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { cleanBranchPrefix, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import { renameSyncInTime } from './fileInPlace'
 
 interface GitResult {
   ok: boolean
@@ -377,7 +378,7 @@ function saveMade(): void {
   try {
     const tmp = `${madeFile}.tmp`
     writeFileSync(tmp, JSON.stringify(made, null, 2), 'utf8')
-    renameSync(tmp, madeFile)
+    renameSyncInTime(tmp, madeFile)
   } catch {
     // Kept in memory; written with the next change.
   }
@@ -654,6 +655,31 @@ async function sameAsIn(root: string, worktree: string, file: string): Promise<b
  * kept unless `discardChanges`; the branch is deleted only when `dropBranch` (asked first when
  * it has commits in no other branch), else only if git finds it merged.
  */
+/**
+ * Makes a session's worktree again where it was, after it was taken away outside the app: on its
+ * branch, when the branch is still there (its commits are then all there again; what was not
+ * committed went with the folder). The files `.worktreeinclude` names are copied in again, as
+ * when it was first made. Why it cannot be (no branch any more, a branch checked out elsewhere,
+ * the folder back already) is said.
+ */
+export async function makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isAbsolute(root) || !isAbsolute(path)) return { ok: false, error: 'Not a worktree.' }
+  if (!branch) return { ok: false, error: 'It was on no branch.' }
+  if (existsSync(path)) return { ok: false, error: 'Its folder is there already.' }
+  if ((await repositoryRoot(root)) === null) return { ok: false, error: `The repository ${root} is not there.` }
+  // What git still holds of the old worktree goes first, so the branch can be checked out again.
+  await git(root, ['worktree', 'prune'], 20_000)
+  const there = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}`], 10_000)
+  if (!there.ok) return { ok: false, error: `Its branch ${branch} is not there either.` }
+  const made = await git(root, ['worktree', 'add', '--end-of-options', path, branch], 120_000)
+  if (!made.ok) {
+    if (/already (checked out|used by worktree)/i.test(made.err)) return { ok: false, error: `The branch ${branch} is checked out in another worktree.` }
+    return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
+  }
+  await copyIncluded(root, path)
+  return { ok: true }
+}
+
 export async function removeWorktree(
   root: string,
   path: string,
