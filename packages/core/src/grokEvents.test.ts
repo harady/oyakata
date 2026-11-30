@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { grokEventHook } from './grokEvents.ts'
-import { nextStatusState, type StatusState } from './status.ts'
+import { nextStatus, nextStatusState, type StatusState } from './status.ts'
 
 test('the lines of Grok Build’s record of a conversation say its status, as its hooks did', () => {
   // Lines as Grok Build 1.0.92 writes them (their other fields left out).
@@ -29,6 +29,11 @@ test('the lines of Grok Build’s record of a conversation say its status, as it
 test('a turn that did not complete ends too, and a line that cannot be read says nothing', () => {
   assert.deepEqual(grokEventHook('{"type":"turn_ended","outcome":"cancelled"}'), { name: 'StopCancelled' })
   assert.deepEqual(grokEventHook('{"type":"turn_ended","outcome":"error"}'), { name: 'StopFailure' })
+  // Either way it is done, from working or from asking.
+  for (const name of ['StopCancelled', 'StopFailure']) {
+    assert.equal(nextStatus('working', { kind: 'hook', hook: { name } }), 'waiting')
+    assert.equal(nextStatus('needs-approval', { kind: 'hook', hook: { name } }), 'waiting')
+  }
   assert.equal(grokEventHook('{"type":"first_token"}'), null)
   assert.equal(grokEventHook('{"type":"turn_st'), null)
   assert.equal(grokEventHook(''), null)
