@@ -9,6 +9,7 @@
 import type { AppState, VendorId } from './index.ts'
 import { VENDORS, vendorById } from './index.ts'
 import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
+import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -103,6 +104,10 @@ export interface AppSettings {
    * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
    */
   shell?: string
+  /** Where new sessions' worktrees go: a folder of their own, by repository. Unset: `.claude/worktrees` in the repository. */
+  worktreeFolder?: string
+  /** What new worktrees' branches start with. Unset: `worktree-`. */
+  branchPrefix?: string
   /**
    * A folder holding electron-builder's output (`latest.yml` and the
    * installer) to update from instead of GitHub Releases. For builds made on
@@ -306,6 +311,30 @@ export function shellLaunch(settings: AppSettings | undefined): { file: string; 
   return file ? { file, args } : undefined
 }
 
+/** Where new worktrees go, and what their branches start with: as set, else the defaults. */
+export function worktreeOptions(settings: AppSettings | undefined): { folder?: string; branchPrefix: string } {
+  const folder = cleanFolder(settings?.worktreeFolder)
+  return { ...(folder ? { folder } : {}), branchPrefix: cleanBranchPrefix(settings?.branchPrefix) ?? DEFAULT_BRANCH_PREFIX }
+}
+
+/** Sets where new worktrees go; empty puts them back in the repository. */
+export function setWorktreeFolder(state: AppState, folder: string): AppState {
+  const settings: AppSettings = { ...state.settings }
+  const clean = cleanFolder(folder)
+  if (clean) settings.worktreeFolder = clean
+  else delete settings.worktreeFolder
+  return { ...state, settings }
+}
+
+/** Sets what new worktrees' branches start with; one git would not take is not kept. */
+export function setBranchPrefix(state: AppState, prefix: string): AppState {
+  const settings: AppSettings = { ...state.settings }
+  const clean = cleanBranchPrefix(prefix)
+  if (clean !== undefined && clean !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = clean
+  else delete settings.branchPrefix
+  return { ...state, settings }
+}
+
 /** Sets (or with an empty value, resets) the shell Shell sessions start. */
 export function setShellCommand(state: AppState, command: string): AppState {
   const settings: AppSettings = { ...state.settings }
@@ -381,6 +410,10 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   const shell = cleanCommand(r.shell)
   if (shell) settings.shell = shell
+  const worktreeFolder = cleanFolder(r.worktreeFolder)
+  if (worktreeFolder) settings.worktreeFolder = worktreeFolder
+  const branchPrefix = cleanBranchPrefix(r.branchPrefix)
+  if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false) settings.notifyFinished = false
   if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false

@@ -51,8 +51,12 @@ export function FileEditor(props: { path: string; folder: string | null; onEdite
     let live = true
     let editor: Monaco.editor.IStandaloneCodeEditor | null = null
     let model: Monaco.editor.ITextModel | null = null
-    let mtimeMs = 0
     let bom = false
+    /**
+     * The file's text as last saved or read: what tells a change on disk from the editor's own.
+     * Not its time on disk: a time read just as an agent wrote the file is the agent's.
+     */
+    let known = ''
     /** Edits not saved yet. */
     let dirty = false
     /** Saving is held while the bar asks what to do. */
@@ -69,13 +73,16 @@ export function FileEditor(props: { path: string; folder: string | null; onEdite
       if (!model || (!dirty && !overwrite) || (held && !overwrite)) return saving
       const text = model.getValue()
       saving = saving.then(async () => {
-        const saved = await window.oyakata.writeTextFile(path, text, overwrite ? null : mtimeMs, bom)
+        // Written only if the file is still as known: changed on disk since it was saved or read
+        // (an agent wrote it), it is not written over, and the bar asks. The main process reads
+        // and compares right before it writes.
+        const saved = await window.oyakata.writeTextFile(path, text, overwrite ? null : known, bom)
         if ('error' in saved) {
           held = true
           if (live) setProblem(saved.error === 'changed' ? 'changed' : 'failed')
           return
         }
-        mtimeMs = saved.mtimeMs
+        known = text
         held = false
         if (live) setProblem(null)
         // Typed again while it was being saved: that is saved in turn.
@@ -87,14 +94,18 @@ export function FileEditor(props: { path: string; folder: string | null; onEdite
 
     /** The file on disk, read again: taken as it is when nothing was typed meanwhile. */
     const lookAgain = async (take = false) => {
+      // After a save under way, so what it wrote is known.
+      await saving
       const read = await window.oyakata.readTextFile(path)
-      if (!live || !model || 'error' in read || (read.mtimeMs === mtimeMs && !take)) return
+      if (!live || !model || 'error' in read) return
+      // Its text as known: nothing changed (the editor's own save, or the file only touched).
+      if (!take && read.text === known) return
       if (dirty && !take) {
         held = true
         setProblem('changed')
         return
       }
-      mtimeMs = read.mtimeMs
+      known = read.text
       bom = read.bom === true
       if (model.getValue() !== read.text) {
         // As an edit, so the cursor stays and Ctrl+Z can take it back.
@@ -114,7 +125,7 @@ export function FileEditor(props: { path: string; folder: string | null; onEdite
       const [api, read] = await Promise.all([loadMonaco(), window.oyakata.readTextFile(path)])
       if (!live) return
       if ('error' in read) return setState(read.error)
-      mtimeMs = read.mtimeMs
+      known = read.text
       bom = read.bom === true
       const uri = api.Uri.file(path)
       model = api.editor.getModel(uri) ?? api.editor.createModel(read.text, undefined, uri)

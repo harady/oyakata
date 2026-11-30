@@ -675,7 +675,8 @@ function ModelMenu(props: {
           hint={launch.effort ?? (effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default'))}
           arrow
           expanded={sub === 'effort'}
-          onPick={() => setSub(sub === 'effort' ? null : 'effort')}
+          // Opens: pointing at it has opened it already, and a click must not close it again.
+          onPick={() => setSub('effort')}
           onHover={() => setSub('effort')}
         />
         {sub === 'effort' && (
@@ -701,7 +702,7 @@ function ModelMenu(props: {
         )}
       </div>
       <div className="submenu-anchor">
-        <MenuItem label={t('Other model')} arrow expanded={sub === 'other'} onPick={() => setSub(sub === 'other' ? null : 'other')} onHover={() => setSub('other')} />
+        <MenuItem label={t('Other model')} arrow expanded={sub === 'other'} onPick={() => setSub('other')} onHover={() => setSub('other')} />
         {sub === 'other' && (
           <div className="options-menu submenu" role="dialog" aria-label={t('Other model')}>
             {others.length > 0 && (
