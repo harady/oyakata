@@ -22,12 +22,6 @@ import { codexToolSummary } from './codexChat.ts'
 
 type RpcId = number | string
 
-type PermissionPath = { access: 'read' | 'write'; path: { type: 'path'; path: string } }
-type CodexPermissionGrant = {
-  network?: { enabled: true }
-  fileSystem?: { read: string[] | null; write: string[] | null; entries?: PermissionPath[] }
-}
-
 /** What one line from `codex app-server` says, as far as the app needs. */
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
@@ -152,6 +146,12 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexS
 }
 
 const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
+
+type PermissionPath = { access: 'read' | 'write'; path: { type: 'path'; path: string } }
+type CodexPermissionGrant = {
+  network?: { enabled: true }
+  fileSystem?: { read: string[] | null; write: string[] | null; entries?: PermissionPath[] }
+}
 
 /** Only concrete absolute paths can be approved. Keep their spelling as sent by the server. */
 function permissionPath(value: unknown): value is string {
