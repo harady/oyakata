@@ -1,0 +1,173 @@
+// Scheduled tasks, run by the app while it runs (its window may be closed: it keeps running by its
+// icon). When each is due and what to do with missed times is core's (scheduled.ts); here the tasks
+// and their runs are kept in the data folder, looked at every half minute and when the computer
+// wakes, and each run is started through `start` (a window's page starts the session).
+
+import { powerMonitor } from 'electron'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { addRuns, decideDue, parseSchedule, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+
+/** What starting a run gave: the session it started, or why it did not. */
+export type ScheduledStart = { ok: true; sessionId: string } | { ok: false; error: string }
+
+interface Saved {
+  tasks: ScheduledTask[]
+  runs: Record<string, ScheduledRun[]>
+  /** When each task was last looked at: what was due since then is what is due now. */
+  checkedAt: Record<string, number>
+}
+
+const TICK_MS = 30_000
+let file = ''
+let saved: Saved = { tasks: [], runs: {}, checkedAt: {} }
+let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
+let isWorking: (sessionId: string) => boolean = () => false
+let changed: () => void = () => {}
+let timer: ReturnType<typeof setInterval> | null = null
+let looking = false
+
+function load(): Saved {
+  try {
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved>
+    const tasks = (Array.isArray(raw.tasks) ? raw.tasks : []).flatMap((t) => {
+      const task = parseTask(t)
+      return task ? [task] : []
+    })
+    const ids = new Set(tasks.map((t) => t.id))
+    const keep = <T>(map: unknown): Record<string, T> =>
+      Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
+    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt) }
+  } catch {
+    return { tasks: [], runs: {}, checkedAt: {} }
+  }
+}
+
+/** A task as saved or as the page gave it, checked; null when it is not one. */
+export function parseTask(value: unknown): ScheduledTask | null {
+  const t = value as Record<string, unknown> | null
+  if (!t || typeof t !== 'object') return null
+  const schedule = parseSchedule(t.schedule)
+  if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
+  if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
+  const launch = t.launch && typeof t.launch === 'object' ? (t.launch as ScheduledTask['launch']) : undefined
+  return {
+    id: t.id,
+    name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 120) : t.prompt.trim().slice(0, 60),
+    enabled: t.enabled !== false,
+    schedule,
+    vendor: t.vendor as ScheduledTask['vendor'],
+    cwd: t.cwd,
+    prompt: t.prompt.slice(0, 20_000),
+    ...(launch ? { launch } : {}),
+    ...(t.worktree === true ? { worktree: true } : {}),
+    createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
+  }
+}
+
+function save(): void {
+  try {
+    writeFileSync(`${file}.part`, JSON.stringify(saved))
+    renameSync(`${file}.part`, file)
+  } catch (err) {
+    console.warn('Oyakata could not save the scheduled tasks:', err)
+  }
+  changed()
+}
+
+/**
+ * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
+ * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
+ * when the tasks or their runs change.
+ */
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void): void {
+  file = join(dataDir, 'scheduled-tasks.json')
+  saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {} }
+  startRun = start
+  isWorking = working
+  changed = onChange
+  timer = setInterval(() => void lookNow(), TICK_MS)
+  timer.unref()
+  // Back from sleep: what came due meanwhile is looked at at once.
+  powerMonitor.on('resume', () => void lookNow())
+  void lookNow()
+}
+
+export function stopScheduledTasks(): void {
+  if (timer) clearInterval(timer)
+  timer = null
+}
+
+/** Looks at every task: records what was skipped, and starts what is due. */
+export async function lookNow(now = Date.now()): Promise<void> {
+  if (looking || !file) return
+  looking = true
+  try {
+    for (const task of saved.tasks) {
+      const since = saved.checkedAt[task.id] ?? task.createdAt
+      const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
+      const decision = decideDue(task, since, now, !!last?.sessionId && isWorking(last.sessionId))
+      // Never back: a clock set back does not make the times since then due again.
+      saved.checkedAt[task.id] = Math.max(since, now)
+      if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
+      if (decision.run !== null) await run(task, decision.run)
+    }
+    save()
+  } finally {
+    looking = false
+  }
+}
+
+async function run(task: ScheduledTask, dueAt: number): Promise<ScheduledRun> {
+  let started: ScheduledStart
+  try {
+    started = await startRun(task)
+  } catch (err) {
+    started = { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+  const record: ScheduledRun = started.ok
+    ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId }
+    : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: started.error }
+  saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+  return record
+}
+
+export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> } {
+  return { tasks: saved.tasks, runs: saved.runs }
+}
+
+/** Adds a task, or replaces the one with its ID. It is looked at from now: nothing before it runs. */
+export function saveScheduledTask(value: unknown): ScheduledTask | null {
+  const task = parseTask(value)
+  if (!task) return null
+  const at = saved.tasks.findIndex((t) => t.id === task.id)
+  saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
+  saved.checkedAt[task.id] = Date.now()
+  save()
+  return task
+}
+
+export function removeScheduledTask(id: unknown): void {
+  if (typeof id !== 'string') return
+  saved.tasks = saved.tasks.filter((t) => t.id !== id)
+  delete saved.runs[id]
+  delete saved.checkedAt[id]
+  save()
+}
+
+/** Runs a task now, apart from its schedule (unless its previous run is still going). */
+export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | null> {
+  const task = saved.tasks.find((t) => t.id === id)
+  if (!task) return null
+  const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
+  const now = Date.now()
+  if (last?.sessionId && isWorking(last.sessionId)) {
+    const skipped: ScheduledRun = { taskId: task.id, dueAt: now, at: now, status: 'skipped-running' }
+    saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
+    save()
+    return skipped
+  }
+  const record = await run(task, now)
+  save()
+  return record
+}

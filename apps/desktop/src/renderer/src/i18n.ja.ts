@@ -291,6 +291,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Copy branch name': 'ブランチ名をコピー',
   'Jump to the latest': '最新へ',
   '{caller} started {title}': '「{caller}」が「{title}」を始めました',
+  'Scheduled: {name}': '予定：{name}',
+  'Started in {folder}': '{folder} で始めました',
   'Started by {name}': '「{name}」が始めたセッション',
   'Next start: {mode}': '次の起動は {mode}',
   'It is never started looser than the mode chosen for it': '選んだ権限より緩い権限では起動しません',
