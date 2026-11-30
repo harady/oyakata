@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -44,11 +44,13 @@ writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
 writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true }) + '\\n')\n`)
-// Grok Build and Antigravity are here and signed in (their checks run \`grok models\` and \`agy models\`).
+// Grok Build and Antigravity are here and signed in. Grok's check runs \`grok models\`; Antigravity's
+// stand-in says so if it is ever run, and it must not be: the bar does not ask Antigravity.
 const fakeGrok = join(userData, 'fake-grok.mjs')
 writeFileSync(fakeGrok, `process.stdout.write('You are logged in with grok.com.\\n')\n`)
 const fakeAgy = join(userData, 'fake-agy.mjs')
-writeFileSync(fakeAgy, `process.stdout.write('Fetching available models...\\ngemini-3.8-flash-low\\tGemini 3.8 Flash (Low)\\n')\n`)
+const agyRan = join(userData, 'agy-ran')
+writeFileSync(fakeAgy, `require('node:fs').writeFileSync(${JSON.stringify(agyRan)}, 'ran')\nprocess.stdout.write('Fetching available models...\\ngemini-3.8-flash-low\\tGemini 3.8 Flash (Low)\\n')\n`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -162,30 +164,33 @@ try {
   check('narrower: only the fullest window', visibleWins === 1, String(visibleWins))
   await shot('usage-3-narrow.png')
 
-  // Grok Build and Antigravity, once read: Antigravity's groups of models each have their windows;
-  // the bar shows the one with the least left, the list all of them.
+  // Grok Build, once read, with its two windows (the week's credits, the month's spending): the
+  // bar shows the one with the least left, the list both. Antigravity is not on the bar even with
+  // a reading, and its CLI is never run for it.
   await narrow('')
-  const agy = {
-    vendor: 'antigravity',
+  const agy = { vendor: 'antigravity', state: 'ok', readAt: -2 * MIN, windows: [{ label: 'Gemini · Week', usedPercent: 25, resetsAt: 6 * 1440 * MIN }] }
+  const grokUsage = {
+    vendor: 'grok',
     state: 'ok',
     readAt: -2 * MIN,
+    plan: 'SuperGrok',
     windows: [
-      { label: 'Gemini · Week', usedPercent: 25, resetsAt: 6 * 1440 * MIN },
-      { label: 'Claude/GPT · Week', usedPercent: 60, resetsAt: 3 * 1440 * MIN },
-      { label: 'Claude/GPT · 5h', usedPercent: 10, resetsAt: 120 * MIN },
+      { label: 'Week', usedPercent: 40, resetsAt: 4 * 1440 * MIN },
+      { label: 'Month', usedPercent: 70, resetsAt: 20 * 1440 * MIN },
     ],
   }
-  const grokUsage = { vendor: 'grok', state: 'ok', readAt: -2 * MIN, plan: 'SuperGrok', windows: [{ label: 'Week', usedPercent: 40, resetsAt: 4 * 1440 * MIN }] }
   writeFileSync(fixture, JSON.stringify([claude, codex(), agy, grokUsage]))
   await bar.locator('.usage-summary').click()
   await panel.getByRole('button', { name: 'Used' }).click()
   await panel.getByRole('button', { name: 'Refresh' }).click()
-  const agyPart = bar.locator('.usage-vendor[data-vendor="antigravity"]')
-  check('Antigravity and Grok Build join the bar once read', await agyPart.waitFor({ timeout: 10000 }).then(() => true, () => false) && (await bar.locator('.usage-vendor[data-vendor="grok"]').count()) === 1)
-  check('the bar shows the group of models with the least left', (await text(agyPart)) === 'Antigravity Claude/GPT · Week 60%', await text(agyPart))
-  const agyRows = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-row-label').allTextContents()
-  check('the list shows every group’s windows', agyRows.join(',') === 'Gemini · Week,Claude/GPT · Week,Claude/GPT · 5h', agyRows.join(','))
+  const grokPart = bar.locator('.usage-vendor[data-vendor="grok"]')
+  check('Grok Build joins the bar once read', await grokPart.waitFor({ timeout: 10000 }).then(() => true, () => false))
+  check('the bar shows the window with the least left', (await text(grokPart)).endsWith('Month 70%'), await text(grokPart))
+  const grokRows = await panel.locator('.usage-card[data-vendor="grok"] .usage-row-label').allTextContents()
+  check('the list shows every window', grokRows.join(',') === 'Week,Month', grokRows.join(','))
   check('Grok Build’s plan is shown', (await text(panel.locator('.usage-card[data-vendor="grok"] .usage-plan'))) === 'SuperGrok')
+  check('Antigravity is not on the bar, even with a reading', (await bar.locator('.usage-vendor[data-vendor="antigravity"]').count()) === 0 && (await panel.locator('.usage-card[data-vendor="antigravity"]').count()) === 0)
+  check('Antigravity’s CLI was never run', !existsSync(agyRan))
   await shot('usage-4-more.png')
 } finally {
   await app.close()

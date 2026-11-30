@@ -151,21 +151,22 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
 }
 
 /**
- * Starts following a session's conversation and sends what is read through
- * `send`, with where the reading has got to (the end of the last whole line).
+ * Starts following a session's conversation for one reader (`key`: a window's page, or a phone,
+ * with the session) and sends what is read through `send`, with where the reading has got to (the
+ * end of the last whole line). Each reader follows on its own, from where it got to.
  * The first send holds everything so far, or, given where an earlier reading
  * stopped (`from`, for a chat shown again), what came after it: a file that is
  * shorter than that now is read again from its start.
  */
 export function watchChat(
-  sessionId: string,
+  key: string,
   vendor: ChatVendor,
   vendorSessionId: string,
   send: (entries: ChatEntry[], reset: boolean, at: number) => void,
   from = 0,
   folder?: () => string | undefined,
 ): boolean {
-  unwatchChat(sessionId)
+  unwatchChat(key)
   if (!isValidVendorSessionId(vendorSessionId)) return false
   const w: Watch = {
     vendor,
@@ -186,18 +187,23 @@ export function watchChat(
       // A file being written can fail to read for a moment; the next poll tries again.
     }
   }
-  watches.set(sessionId, w)
+  watches.set(key, w)
   // Everything so far (or since `from`), at once; from the start, it is marked as a fresh start.
   const first = readNew(w)
   send(first.entries, w.offset === 0 || first.reset || from === 0, at())
   return true
 }
 
-export function unwatchChat(sessionId: string): void {
-  const w = watches.get(sessionId)
+export function unwatchChat(key: string): void {
+  const w = watches.get(key)
   if (!w) return
   clearInterval(w.timer)
-  watches.delete(sessionId)
+  watches.delete(key)
+}
+
+/** Stops every reader's following that `gone` says has gone (a window closed, a phone away). */
+export function unwatchChatsOf(gone: (key: string) => boolean): void {
+  for (const key of [...watches.keys()]) if (gone(key)) unwatchChat(key)
 }
 
 export function unwatchAllChats(): void {

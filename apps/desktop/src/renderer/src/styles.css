@@ -505,6 +505,15 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .workbench { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; border-radius: 8px; padding: 5px 8px; text-align: left; }
 .workbench-list li.on .workbench { color: var(--accent); font-weight: 700; }
 .wb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A workbench shown in another window: a quiet window beside its name (choosing it goes there). */
+.wb-elsewhere { flex: none; align-self: center; color: var(--muted); }
+/* A workbench's sessions: folded, a count (and the attention badge); opened, its sessions under it. */
+.wb-twisty { flex: none; width: 16px; padding: 0; border: 0; background: transparent; color: var(--muted); border-radius: 6px; }
+.wb-twisty:hover:not(:disabled) { color: var(--ink); }
+.wb-count { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.workbench-list li.wb-sessions { display: block; padding-left: 18px; }
+.workbench-list li.wb-sessions:hover { background: transparent; }
+.wb-sessions .sessions { margin: 0 0 2px; }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 /* A new worktree's name and the branch it starts from, in the worktree menu. */
@@ -850,3 +859,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 @media (prefers-reduced-motion: reduce) {
   .pane.pane-new, .side-section .sessions, .workbench-list { animation: none; }
 }
+/* Settings → Phone: each step's control with its note under it; the pairing QR code; the phones paired. */
+.mobile-step { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.setting-note.warn { color: var(--ask); }
+.mobile-url { font-size: 12px; overflow-wrap: anywhere; }
+.mobile-pairing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.mobile-qr { width: 200px; height: 200px; border: 1px solid var(--line); border-radius: 6px; }
+.mobile-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mobile-devices li { display: flex; align-items: baseline; gap: 8px; }
+.md-when { font-size: 12px; }

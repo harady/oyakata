@@ -272,4 +272,7 @@ if (save) {
   console.log(`saved as the baseline (${version})`)
 }
 console.log(failed ? `${failed} failed` : 'all passed')
-process.exit(failed && !save ? 1 : 0)
+// Then the weight of long working sessions shown as chats (see perf-load.mjs), with the same options.
+console.log('\nLong working sessions shown as chats:')
+const load = spawnSync(process.execPath, [join(appDir, 'e2e', 'perf-load.mjs'), ...process.argv.slice(2)], { stdio: 'inherit' })
+process.exit((failed || load.status !== 0) && !save ? 1 : 0)

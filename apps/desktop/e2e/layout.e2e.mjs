@@ -185,7 +185,7 @@ try {
   // (A test run does not restore it: it always starts off screen at the default size.)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700))
   await page.waitForTimeout(1000)
-  const place = JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8'))
+  const place = JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows?.[0] ?? {}
   check('the window size is saved for the next launch', place.width === 1000 && place.height === 700, JSON.stringify(place))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900))
 

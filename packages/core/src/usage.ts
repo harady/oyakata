@@ -141,49 +141,6 @@ export function claudePlanName(subscriptionType: unknown, rateLimitTier: unknown
   return known[type] ?? subscriptionType
 }
 
-/** A group of Antigravity's models, shortly: "Gemini Models" is Gemini, "Claude and GPT models" Claude/GPT. */
-function agyGroupName(name: string): string {
-  return name.replace(/\s+models?$/i, '').replace(/\s+and\s+/gi, '/').trim() || name
-}
-
-/**
- * Reads `agy -p /usage --output-format json` (Antigravity CLI 1.5.20): for each group of models,
- * a weekly limit and a 5-hour one, each with the share left and when it is refilled. A group not
- * used yet says it is refilled in 1970: not known. Asking for it runs no turn and uses nothing.
- */
-export function parseAgyUsage(output: string, readAt: number): VendorUsage {
-  const start = output.indexOf('{')
-  let json: unknown
-  try {
-    json = JSON.parse(output.slice(start, output.lastIndexOf('}') + 1))
-  } catch {
-    return { vendor: 'antigravity', state: 'unavailable', windows: [], readAt, detail: 'Antigravity did not say its usage.' }
-  }
-  const o = json as { status?: unknown; command?: { data?: { groups?: unknown } } }
-  if (o.status !== 'SUCCESS') {
-    const text = output.toLowerCase()
-    if (/not (logged|signed) in|sign in|log in|unauthenticated/.test(text)) return { vendor: 'antigravity', state: 'signed-out', windows: [], readAt }
-    return { vendor: 'antigravity', state: 'unavailable', windows: [], readAt, detail: 'Antigravity did not say its usage.' }
-  }
-  const groups = Array.isArray(o.command?.data?.groups) ? o.command!.data!.groups : []
-  const windows: UsageWindow[] = []
-  for (const g of groups as unknown[]) {
-    if (!g || typeof g !== 'object') continue
-    const group = g as { name?: unknown; buckets?: unknown }
-    const name = typeof group.name === 'string' ? agyGroupName(group.name) : ''
-    for (const b of Array.isArray(group.buckets) ? (group.buckets as unknown[]) : []) {
-      if (!b || typeof b !== 'object') continue
-      const bucket = b as { window?: unknown; remaining_fraction?: unknown; reset_time?: unknown }
-      const left = finite(bucket.remaining_fraction)
-      if (left === null) continue
-      const span = bucket.window === 'weekly' ? 'Week' : typeof bucket.window === 'string' && /^\d+h$/.test(bucket.window) ? bucket.window : 'Limit'
-      const resets = toMillis(bucket.reset_time)
-      windows.push({ label: name ? `${name} · ${span}` : span, usedPercent: clampPercent((1 - left) * 100), resetsAt: resets !== null && resets > 0 ? resets : null })
-    }
-  }
-  return { vendor: 'antigravity', state: windows.length ? 'ok' : 'no-limits', windows, readAt }
-}
-
 /** A sum of money as Grok's billing gives it, `{ val: "12.5" }` or a number. */
 const money = (v: unknown): number | null => finite(v) ?? (v && typeof v === 'object' ? finite(Number((v as { val?: unknown }).val)) : null)
 
