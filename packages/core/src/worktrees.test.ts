@@ -15,6 +15,13 @@ import {
   worktreeBranch,
   worktreeName,
   worktreeToDelete,
+  cleanBranchPrefix,
+  cleanStartingPoint,
+  worktreeNameFrom,
+  setBranchPrefix,
+  setWorktreeFolder,
+  worktreeOptions,
+  parseSettings,
   createInitialState,
   type AppState,
 } from './index.ts'
@@ -31,6 +38,34 @@ test('a worktree gets a three-word name, none taken, and a branch named after it
   // A branch kept when its worktree went takes its name too.
   assert.deepEqual(takenWorktreeNames(['calm-fox'], ['worktree-quiet-owl', ' main', 'feature/x', '']), ['calm-fox', 'quiet-owl'])
   assert.equal(isWorktreeName('../etc'), false)
+})
+
+test('a name typed for a new worktree is made plain; a starting point must plainly be a branch', () => {
+  assert.equal(worktreeNameFrom('Fix login bug'), 'fix-login-bug')
+  assert.equal(worktreeNameFrom('  feature/Ｘ_2  '), 'feature-x-2')
+  assert.equal(worktreeNameFrom('ログイン'), undefined)
+  assert.equal(worktreeNameFrom(''), undefined)
+  assert.equal(worktreeNameFrom('a'.repeat(80))?.length, 63)
+  assert.equal(cleanStartingPoint('origin/main'), 'origin/main')
+  assert.equal(cleanStartingPoint('feature/x'), 'feature/x')
+  for (const bad of ['-x', '../x', 'a..b', 'a b', 'main@{1}', 'x.lock', 'x/', '', 42]) assert.equal(cleanStartingPoint(bad), undefined, String(bad))
+})
+
+test('a branch prefix of the user’s own: one git takes, kept in settings, used for names', () => {
+  assert.equal(cleanBranchPrefix('claude/'), 'claude/')
+  assert.equal(cleanBranchPrefix(''), '')
+  for (const bad of ['-x', '/x', '.x', 'a..b', 'a//b', 'a b', 'x.lock/', 'a/.b', 'x'.repeat(41), 'a~b']) assert.equal(cleanBranchPrefix(bad), undefined, bad)
+  assert.equal(worktreeBranch('calm-fox', 'claude/'), 'claude/calm-fox')
+  assert.deepEqual(takenWorktreeNames([], ['claude/quiet-owl', 'worktree-old'], 'claude/'), ['quiet-owl'])
+  let s = setBranchPrefix(createInitialState(), 'claude/')
+  s = setWorktreeFolder(s, 'D:\\worktrees')
+  assert.deepEqual(worktreeOptions(s.settings), { folder: 'D:\\worktrees', branchPrefix: 'claude/' })
+  // Read back as saved; one git would not take, or the default, is not kept.
+  assert.deepEqual(worktreeOptions(parseSettings({ branchPrefix: 'claude/', worktreeFolder: 'D:\\worktrees' })), { folder: 'D:\\worktrees', branchPrefix: 'claude/' })
+  assert.equal(parseSettings({ branchPrefix: '../x' }).branchPrefix, undefined)
+  assert.equal(setBranchPrefix(s, 'worktree-').settings?.branchPrefix, undefined)
+  assert.deepEqual(worktreeOptions(setWorktreeFolder(s, '').settings), { branchPrefix: 'claude/' })
+  assert.deepEqual(worktreeOptions(undefined), { branchPrefix: 'worktree-' })
 })
 
 test('a draft started in a worktree runs there, keeping its repository and branch', () => {

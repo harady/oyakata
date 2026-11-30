@@ -247,7 +247,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   terminals.set(id, r)
   p.onData((data) => {
     r.kept.add(data)
-    status.output()
+    status.output(data)
     if (r.agent && !r.agentEnded) {
       const read = readAgentEndedMark(r.markTail, data)
       r.agentEnded = read.seen

@@ -30,6 +30,7 @@ import type { AgentEvent, StatusSource } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
+import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import {
   HOST_INFO_FILE,
@@ -66,6 +67,12 @@ export interface Terminal {
   statusHook(event: AgentEvent): void
   /** A permission prompt was answered from the app. */
   approvalAnswered(): void
+  /**
+   * What it printed lately comes again, then all it prints, for a window that draws it anew (one
+   * loaded again, or opened again after it was folded). A terminal run in this process keeps
+   * nothing to give again.
+   */
+  replay(): void
 }
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
@@ -110,6 +117,8 @@ class HostedTerminal implements Terminal {
   readonly exit = new Listeners<{ exitCode: number; error?: string }>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
+  /** Asked to give again what it printed lately: what it prints meanwhile is in that already. */
+  private replaying = false
   ended = false
   constructor(
     private readonly host: HostConnection,
@@ -121,10 +130,17 @@ class HostedTerminal implements Terminal {
     this.local = host.keepsStatus ? null : new StatusTracker(source, (s) => this.setStatus(s))
     this.local?.started()
   }
-  /** What it printed (or printed lately, when taken up). */
-  received(data: string): void {
-    this.local?.output()
+  /** What it printed (`again`: what it printed lately, when taken up or drawn anew). */
+  received(data: string, again: boolean): void {
+    if (this.replaying && !again) return
+    if (again) this.replaying = false
+    else this.local?.output(data)
     this.data.emit(data)
+  }
+  replay(): void {
+    if (this.ended) return
+    this.replaying = true
+    this.host.send({ t: 'attach', id: this.id, pid: this.pid })
   }
   onStatus(listener: (status: TrackedStatus) => void): void {
     this.statuses.add(listener)
@@ -309,7 +325,7 @@ class HostConnection {
       }
       case 'data':
       case 'replay':
-        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data)
+        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data, m.t === 'replay')
         return
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
@@ -405,7 +421,7 @@ function inProcess(spawn: HostSpawn): Terminal {
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
   const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
-  p.onData(() => tracker.output())
+  p.onData((data) => tracker.output(data))
   p.onExit(() => {
     tracker.exited()
     tracker.dispose()
@@ -427,6 +443,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     },
     statusHook: (event) => tracker.hook(event),
     approvalAnswered: () => tracker.approvalAnswered(),
+    replay: () => {},
   }
 }
 
@@ -546,6 +563,9 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
 
 function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
   const hooks = hello.hooks && typeof hello.hooks.port === 'number' && typeof hello.hooks.secret === 'string' && typeof hello.hooks.sharedKey === 'string' ? hello.hooks : null
+  // The hooks' addresses are made from these: never in the log.
+  hideInLog(hooks?.secret)
+  hideInLog(hooks?.sharedKey)
   const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, () => {
     if (connection === c) connection = null
   })
@@ -567,6 +587,7 @@ async function findHost(): Promise<HostConnection | null> {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
+  if (typeof info.token === 'string') hideInLog(info.token)
   const answer =
     pid && alive(pid) && typeof info.pipe === 'string' && typeof info.token === 'string'
       ? await (async () => {
@@ -602,6 +623,7 @@ async function startHost(): Promise<HostConnection | null> {
   // The app began to quit meanwhile.
   if (hostUnavailable) return null
   const token = randomBytes(32).toString('hex')
+  hideInLog(token)
   const name = `oyakata-host-${randomBytes(8).toString('hex')}`
   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`)
   return new Promise((resolve) => {

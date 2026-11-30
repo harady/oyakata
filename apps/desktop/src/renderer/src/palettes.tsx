@@ -1,9 +1,10 @@
-// Two windows over the app, opened by keys: the keyboard shortcut sheet
-// (Ctrl+/) and the jump palette (Ctrl+Shift+J), which finds any session and
-// shows it. Both close with Esc or a click outside.
+// Windows over the app, opened by keys: the keyboard shortcut sheet (Ctrl+/),
+// the jump palette (Ctrl+Shift+J), which finds any session and shows it, and
+// the file palette (Ctrl+P), which finds a file of the session in use and opens
+// it. All close with Esc or a click outside.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { folderName, jumpItems, SHORTCUTS, vendorById, type AppState, type JumpItem, type SessionStatus, type ShortcutGroup } from '@oyakata/core'
+import { folderName, jumpItems, quickOpenFiles, SHORTCUTS, vendorById, type AppState, type JumpItem, type SessionStatus, type ShortcutGroup } from '@oyakata/core'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
 
@@ -37,6 +38,91 @@ function Overlay(props: { label: string; className: string; onClose: () => void;
         {props.children}
       </div>
     </div>
+  )
+}
+
+/** The files opened from the palette lately, by folder, latest first (while the app runs). */
+const openedLately = new Map<string, string[]>()
+
+/**
+ * Finds a file of a session's folder by a few letters of it and opens it (Ctrl+P). The folder's
+ * files are read once, when the palette opens: the files git knows and the new ones it does not
+ * ignore (outside git, a walk of the folder).
+ */
+export function QuickOpen(props: { folder: string; onOpen: (path: string) => void; onClose: () => void }) {
+  const { folder } = props
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const [files, setFiles] = useState<readonly string[] | null>(null)
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    let live = true
+    void window.oyakata.composerFiles(folder).then(
+      (found) => live && setFiles(found),
+      () => live && setFiles([]),
+    )
+    return () => {
+      live = false
+    }
+  }, [folder])
+  const items = useMemo(() => (files ? quickOpenFiles(files, query, openedLately.get(folder) ?? []) : []), [files, query, folder])
+  const at = Math.min(index, Math.max(0, items.length - 1))
+  useEffect(() => setIndex(0), [query])
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [at])
+  const open = (rel: string | undefined) => {
+    if (!rel) return
+    openedLately.set(folder, [rel, ...(openedLately.get(folder) ?? []).filter((p) => p !== rel)].slice(0, 20))
+    props.onClose()
+    const sep = folder.includes('\\') ? '\\' : '/'
+    props.onOpen(`${folder.replace(/[\\/]+$/, '')}${sep}${rel.replace(/\//g, sep)}`)
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (items.length) setIndex((at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault()
+      open(items[at])
+    }
+  }
+  return (
+    <Overlay label={t('Open a file')} className="jump-palette quick-open" onClose={props.onClose}>
+      <input
+        className="palette-input"
+        autoFocus
+        value={query}
+        placeholder={t('Search files in {folder} by name', { folder: folderName(folder) })}
+        aria-label={t('Open a file')}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <ul className="palette-list" role="listbox" ref={list}>
+        {items.map((rel, i) => {
+          const name = rel.slice(rel.lastIndexOf('/') + 1)
+          const dir = rel.slice(0, rel.length - name.length).replace(/\/$/, '')
+          return (
+            <li
+              key={rel}
+              role="option"
+              aria-selected={i === at}
+              className={i === at ? 'on' : ''}
+              onMouseEnter={() => setIndex(i)}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                open(rel)
+              }}
+            >
+              <span className="palette-title">{name}</span>
+              <span className="palette-meta">{dir}</span>
+            </li>
+          )
+        })}
+        {files === null && <li className="palette-empty">{t('Loading…')}</li>}
+        {files !== null && items.length === 0 && <li className="palette-empty">{t('No files found')}</li>}
+      </ul>
+    </Overlay>
   )
 }
 
