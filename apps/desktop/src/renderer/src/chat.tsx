@@ -814,12 +814,21 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
   return runs
 }
 
+/** Notes on a diff's lines (see diffNotes.tsx): what shows under a line, and leaving one on it. */
+export interface DiffLineNotes {
+  /** Under a line: its notes, and the box while one is being written there. */
+  under: (line: DiffLine) => ReactNode
+  /** A note begun on a line (one in the file as changed: kept or added). */
+  onAdd: (line: DiffLine) => void
+}
+
 /**
  * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
  * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
- * and turns line numbers and wrapping on and off.
+ * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
+ * takes a note (its + in the margin), shown under it.
  */
-export function DiffView(props: { lines: readonly DiffLine[] }) {
+export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
   const [chosen, setAt] = useState(-1)
@@ -885,6 +894,15 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
             </span>
           ) : (
             <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {props.notes && l.newNo !== undefined && (
+                <button
+                  type="button"
+                  className="diff-note-add"
+                  aria-label={t('Add a note on line {n}', { n: l.newNo })}
+                  title={t('Add a note on line {n}', { n: l.newNo })}
+                  onClick={() => props.notes?.onAdd(l)}
+                />
+              )}
               {numbers && (
                 <>
                   <span className="diff-no">{l.oldNo ?? ''}</span>
@@ -893,6 +911,8 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
               )}
               {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
               {'\n'}
+              {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
+              {props.notes?.under(l)}
             </span>
           ),
         )}

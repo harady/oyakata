@@ -1,10 +1,12 @@
 // What a session's folder has changed: a "+N −M" chip in its pane's header, and the files in two
 // groups (not committed yet, committed on the branch) whose diffs open in place (ChangesView),
-// shown in the right sidebar (rightSidebar.tsx).
+// shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
+// (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
+import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch } from '@oyakata/core'
 import { DiffView } from './chat'
+import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
@@ -100,19 +102,21 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; trigger: unknown }) {
+export function ChangesView(props: { folder: string; trigger: unknown; notes?: ChangesNotes }) {
   const changes = useChanges(props.folder)
   useLookAgain(props.folder, props.trigger)
   const empty = !changes.uncommitted.length && !changes.committed.length
   return (
     <div className="changes-view">
+      {props.notes && <NotesBar notes={props.notes} />}
       {empty && <p className="changes-none">{t('No changes')}</p>}
-      <ChangeGroupList folder={props.folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} />
+      <ChangeGroupList folder={props.folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} notes={props.notes} />
       <ChangeGroupList
         folder={props.folder}
         group="committed"
         title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')}
         files={changes.committed}
+        notes={props.notes}
       />
       {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
       {!changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
@@ -120,7 +124,7 @@ export function ChangesView(props: { folder: string; trigger: unknown }) {
   )
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: string; files: readonly BranchFile[]; more?: boolean }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -129,16 +133,19 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: str
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={`${f.oldPath ?? ''}>${f.path}`} folder={props.folder} group={props.group} file={f} />
+          <ChangedFileRow key={`${f.oldPath ?? ''}>${f.path}`} folder={props.folder} group={props.group} file={f} notes={props.notes} />
         ))}
       </ul>
     </section>
   )
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: BranchFile }) {
-  const { file } = props
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: BranchFile; notes?: ChangesNotes }) {
+  const { file, notes } = props
   const [shown, setShown] = useState(false)
+  // The line a note is being written on, if any.
+  const [writing, setWriting] = useState<DiffLine | null>(null)
+  const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
   const [diff, setDiff] = useState<RecordedPatch | null | undefined>(undefined)
   // Read again when the file's counts change (the agent edited it again).
   const counts = `${file.added}/${file.removed}`
@@ -160,6 +167,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: Branc
         {dir && <span className="changes-dir">{dir}</span>}
         {file.untracked && <span className="changes-tag">{t('New')}</span>}
         {file.oldPath && <span className="changes-tag">{t('Moved')}</span>}
+        {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
         <span className="changes-nums">
           {file.uncounted ? (
             <span title={t('Too large to count its lines')}>?</span>
@@ -172,7 +180,66 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: Branc
           )}
         </span>
       </button>
-      {shown && (diff === undefined ? <p className="changes-note">{t('Loading…')}</p> : diff ? <DiffView lines={diff.lines} /> : <p className="changes-note">{t('This change cannot be shown line by line')}</p>)}
+      {shown &&
+        (diff === undefined ? (
+          <p className="changes-note">{t('Loading…')}</p>
+        ) : diff ? (
+          <>
+            <DiffView
+              lines={diff.lines}
+              notes={
+                notes && {
+                  onAdd: (line) => setWriting(line),
+                  under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} group={props.group} file={file.path} />,
+                }
+              }
+            />
+            {notes && <MovedNotes lines={diff.lines} notes={fileNotes} all={notes} />}
+          </>
+        ) : (
+          <p className="changes-note">{t('This change cannot be shown line by line')}</p>
+        ))}
     </li>
+  )
+}
+
+/** Under a line of the diff: its notes, and the box while one is being written on it. */
+function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; onDone: () => void; all: ChangesNotes; group: ChangeGroup; file: string }) {
+  const { line } = props
+  if (line.newNo === undefined) return null
+  const here = props.notes.filter((n) => n.line === line.newNo)
+  // By its number: the diff read again brings the same line anew.
+  const open = props.writing !== null && props.writing.newNo === line.newNo
+  if (!here.length && !open) return null
+  return (
+    <span className="diff-notes">
+      {here.map((n) => (
+        <NoteCard key={n.id} note={n} onEdit={(body) => props.all.edit(n.id, body)} onRemove={() => props.all.remove([n.id])} />
+      ))}
+      {open && (
+        <NoteEditor
+          saveLabel={t('Add note')}
+          onSave={(body) => {
+            props.all.add({ group: props.group, file: props.file, line: line.newNo!, text: line.text, body })
+            props.onDone()
+          }}
+          onCancel={props.onDone}
+        />
+      )}
+    </span>
+  )
+}
+
+/** Notes whose line is no longer among the changes shown (the file changed since): under the diff, with their line. */
+function MovedNotes(props: { lines: readonly DiffLine[]; notes: readonly DiffNote[]; all: ChangesNotes }) {
+  const shown = new Set(props.lines.flatMap((l) => (l.newNo === undefined ? [] : [l.newNo])))
+  const moved = props.notes.filter((n) => !shown.has(n.line))
+  if (!moved.length) return null
+  return (
+    <div className="diff-notes moved">
+      {moved.map((n) => (
+        <NoteCard key={n.id} note={n} showLine onEdit={(body) => props.all.edit(n.id, body)} onRemove={() => props.all.remove([n.id])} />
+      ))}
+    </div>
   )
 }

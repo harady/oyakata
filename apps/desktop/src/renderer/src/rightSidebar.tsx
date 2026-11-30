@@ -5,6 +5,7 @@
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
+import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -103,7 +104,13 @@ export function SideToggle() {
  * session, or one whose folder is not there). `busy` changes when its agent starts or ends a turn,
  * when the changes are looked at again.
  */
-export function RightSidebar(props: { folder: string | null; busy: unknown; onOpenFile: (path: string, keep: boolean) => void }) {
+export function RightSidebar(props: {
+  folder: string | null
+  busy: unknown
+  onOpenFile: (path: string, keep: boolean) => void
+  /** Notes on the folder's changes, for an agent (the Changes tab). */
+  notes?: ChangesNotes
+}) {
   const s = useSide()
   const { folder } = props
   const name = folder ? folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder : ''
@@ -131,7 +138,7 @@ export function RightSidebar(props: { folder: string | null; busy: unknown; onOp
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
-          <ChangesView folder={folder} trigger={props.busy} />
+          <ChangesView folder={folder} trigger={props.busy} notes={props.notes} />
         )}
       </div>
     </aside>

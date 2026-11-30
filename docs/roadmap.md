@@ -437,6 +437,13 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Only GitHub pull requests, through gh: no other hosts or trackers. The app reads the pull request; it never changes it.
 - `e2e/worktree.e2e.mjs` (gh stood in for by a file) checks one not there, one named by its page shown, one of another repository refused, `gh pr checkout` read, the worktree made on its branch following the remote's, and one from a fork made on a branch of its number.
 
+## Done (notes on the changes, sent to an agent)
+
+- In the Changes tab, each line of a diff that is in the file as changed (kept or added) has a **+** in its margin: a note for the agent is written there (Ctrl+Enter keeps it, Esc leaves it) and shows under its line, to edit or delete. A file's row says how many notes it has; a note whose line is no longer among the changes shows under the diff with its line and what the line said.
+- Notes are kept, not sent one by one: the bar above the changes counts those still to send, and **Send notes** sends them together, as one message, to an agent working in the folder (a menu of those sessions: the one shown first, then the latest to work; no plain shell). The message gives each note's file, line and what it says, in a fixed form (`File:`, `Line:`, `User comment: "…"`, quotes and line breaks escaped), so any agent reads it alike. An agent running is sent it at once; one not running is started (unseen when not shown) and sent it once it has drawn its prompt. Sent notes are marked so (editing one makes it unsent); the same menu sends them again, copies the message, or deletes all notes.
+- Notes are kept with the app's state (`diffNotes`, at most 500, the oldest sent ones going first), so they outlive a window let go of and a restart, and a change in one window reaches the others note by note. An earlier version leaves them out.
+- `e2e/diff-notes.e2e.mjs` checks, with a repository and a stand-in agent that writes down what is pasted into it: a + on each line of the file as changed (none on a removed line), a note written, left unwritten with Esc, edited, counted and kept in the state; the menu listing the agents in the folder (the one shown first, no shell); the notes going as one message, exactly, to an agent not started (taken up unseen) and again to the one shown (at once); marked sent; copied; there again after the page is loaded again; and all deleted.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
