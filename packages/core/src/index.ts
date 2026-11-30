@@ -173,6 +173,7 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
 export * from './composerPicker.ts'
+export * from './signIn.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
@@ -346,6 +347,18 @@ export function handOffSession(
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
+  const withSession = { ...state, sessions: [...state.sessions, session] }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
+}
+
+/**
+ * A shell beside a session, in its folder, for its agent to sign in at (a chat with no terminal
+ * has none of its own). Null when there is no such session.
+ */
+export function signInSession(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from) return null
+  const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
 }

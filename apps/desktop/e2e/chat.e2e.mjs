@@ -300,6 +300,13 @@ process.stdin.on('data', (d) => {
       continue
     }
     if (text === 'This one is lost') continue
+    // The sign-in no longer works: the turn fails, and the hook says why.
+    if (text === 'Try with an old sign-in') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('Login reached its time limit · Please run /login')
+      void post('UserPromptSubmit', { prompt: text }).then(() => post('StopFailure', { error: 'authentication_failed' }))
+      continue
+    }
     // A command whose screen is a bare list, which Enter would choose from.
     if (text === '/accounts') {
       selector = 'press'
@@ -815,6 +822,23 @@ try {
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
   await showAs('Chat')
+
+  // A sign-in that no longer works is said above the session, with the agent's own sign-in a
+  // press away: nothing opens by itself.
+  const signInBar = page.locator('.pane .sign-in-bar')
+  await box.fill('Try with an old sign-in')
+  await box.press('Enter')
+  check('a turn that failed on the sign-in says so, with a button', await signInBar.getByRole('button', { name: 'Sign in' }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  check('and nothing opens by itself', (await page.locator('.chat').count()) === 1)
+  await shot('chat-28-sign-in.png')
+  await signInBar.getByRole('button', { name: 'Sign in' }).click()
+  check('pressed, it shows the terminal', await soon(async () => (await page.locator('.chat').count()) === 0))
+  check('and runs /login there, then says signed in', await signInBar.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 15_000 }).then(() => true, () => false), await signInBar.innerText().catch(() => 'no bar'))
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await showAs('Chat')
+  await signInBar.getByRole('button', { name: 'Continue' }).click()
+  check('Continue asks the agent to go on, and the bar goes', (await chat.getByText('Echo: Please continue from where you left off.').waitFor({ timeout: 10_000 }).then(() => true, () => false)) && (await signInBar.count()) === 0)
 
   // A message that never shows in the conversation is not dropped without a word.
   await box.fill('This one is lost')

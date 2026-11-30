@@ -543,6 +543,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-sent-state { flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
 .chat-sent-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-sent-now { flex-shrink: 0; }
+/* Above a session whose agent's sign-in no longer works. */
+.sign-in-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--ask-soft); color: var(--ask); font-size: 12px; font-weight: 700; }
+.sign-in-bar span { flex: 1; min-width: 0; }
+.sign-in-bar button { flex-shrink: 0; }
+.sign-in-bar.signed-in { background: var(--side); color: var(--ink); }
 .chat-sent-card.lost { border-color: var(--warn); }
 .chat-sent-card.lost .chat-sent-state { color: var(--warn); }
 .chat-sent-card.lost .mini { flex-shrink: 0; }

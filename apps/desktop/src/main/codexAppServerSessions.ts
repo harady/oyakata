@@ -124,6 +124,7 @@ export function codexServerStarted(
           case 'turn-end': {
             if (s.turnId === event.turnId) s.turnId = null
             s.replyItem = null
+            if (event.signInFailed) page('stream:event', sessionId, { kind: 'sign-in-failed' } satisfies ClaudeStreamEvent)
             const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status }
             page('stream:event', sessionId, end)
             // What the turn asked and was not answered goes with it.

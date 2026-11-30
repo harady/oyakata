@@ -34,6 +34,11 @@ writeFileSync(
   `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
+// Its own sign-in, as run in a shell.
+if (args[0] === 'auth' && args[1] === 'login') {
+  console.log('Login successful.')
+  process.exit(0)
+}
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 if (!args.includes('-p')) {
@@ -118,6 +123,12 @@ if (!args.includes('-p')) {
       const images = m.message.content.filter((c) => c.type === 'image').length
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'old sign-in') {
+        // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
+        out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
+        out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
+        continue
+      }
       if (text === 'ask' || text === 'ask two') {
         const rid = 'r' + ++n
         asked.set(rid, 'ask')
@@ -313,6 +324,23 @@ try {
   check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
+
+  // A sign-in that no longer works: signed in at a shell beside the chat, then gone on with.
+  const signInBar = page.locator('.pane .sign-in-bar')
+  await box.fill('old sign-in')
+  await box.press('Enter')
+  check('a chat with no terminal says its sign-in failed', await until(async () => (await signInBar.getByRole('button', { name: 'Sign in' }).count()) === 1))
+  await signInBar.getByRole('button', { name: 'Sign in' }).click()
+  check('pressed, a shell opens beside it', await until(async () => (await page.locator('.pane').count()) === 2))
+  check('runs the agent’s own sign-in there, then says signed in', await until(async () => (await signInBar.getByRole('button', { name: 'Continue' }).count()) === 1, 30_000))
+  await page.screenshot({ path: join(shotsDir, 'chat-only-sign-in.png') })
+  await signInBar.getByRole('button', { name: 'Continue' }).click()
+  check('Continue asks it to go on', await until(async () => (await page.locator('.chat-user', { hasText: 'Please continue from where you left off.' }).count()) === 1))
+  check('and the bar goes', await until(async () => (await signInBar.count()) === 0))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  // The shell closed again, its pane with it.
+  await page.locator('.pane:not(:has(.chat))').getByRole('button', { name: 'Close pane' }).click()
+  await until(async () => (await page.locator('.pane').count()) === 1)
 
   // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
