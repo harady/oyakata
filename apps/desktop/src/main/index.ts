@@ -696,6 +696,8 @@ function registerIpc(): void {
   // The page asked first whether to stop working agents (see askToQuit).
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
+  // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
+  ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
@@ -1417,10 +1419,12 @@ function killSession(sessionId: string): void {
  * Windows: no title bar and no menu bar. The top bar of the page is the title bar (it can be dragged), the
  * window buttons are drawn over its right end, and the menu is the ☰ at its
  * left. macOS: the same top bar, with the window buttons at its left end, and the system's menu
- * bar kept (its shortcuts, such as Cmd+C, come from it). Linux keeps its own frame and menu for now.
+ * bar kept (its shortcuts, such as Cmd+C, come from it). Linux: no frame at all, and the page draws
+ * the window buttons at the top bar's right end, as Windows shows them; the system still moves the
+ * window by the top bar (a double-click maximizes it) and resizes it by its edges.
+ *
+ * Height of the top bar, which the window buttons drawn over it must match.
  */
-const customTitleBar = process.platform === 'win32' || process.platform === 'darwin'
-/** Height of the top bar, which the window buttons drawn over it must match. */
 const TITLE_BAR_HEIGHT = 36
 
 function titleBarColors(): { color: string; symbolColor: string; height: number } {
@@ -1563,6 +1567,8 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
     // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: (TITLE_BAR_HEIGHT - 12) / 2 } } : {}),
+    // Linux: no frame (it has no title bar to hide); the page draws the window buttons.
+    ...(process.platform === 'linux' ? { frame: false } : {}),
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.
@@ -1585,6 +1591,10 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(w, () => me.workbenchId, again?.entry)
   if (badgeOverlay) w.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
+  // The page's maximize button (Linux) shows whether the window is maximized.
+  const tellMaximized = () => !w.isDestroyed() && w.webContents.send('window:maximized', w.isMaximized())
+  w.on('maximize', tellMaximized)
+  w.on('unmaximize', tellMaximized)
   // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
     const recolor = () => !w.isDestroyed() && w.setTitleBarOverlay(titleBarColors())
