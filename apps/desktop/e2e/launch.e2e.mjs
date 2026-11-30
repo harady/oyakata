@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -331,6 +331,22 @@ try {
     about.startsWith('Oyakata Dev\n') && /^Version,(Commit,)?Date,Electron,Chromium,Node\.js,V8,OS,License$/.test(names.join(',')),
     about,
   )
+
+  // Help: the logs to look at, then help with the app, then this version. No problem report
+  // while reports are not taken.
+  await page.locator('.app-menu-button').click()
+  await page.getByRole('menuitem', { name: 'Help' }).click()
+  const helpItems = (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',')
+  check('the Help menu: logs, keyboard shortcuts, about and updates, in that order', helpItems === 'Open logs folder,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
+  await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Open logs folder' }).click()
+  const opened = await page.waitForTimeout(300).then(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
+  check('Open logs folder opens the logs in the app’s data folder', opened === join(userData, 'logs'), opened)
+  const log = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log'), 'utf8') : ''
+  check('where the log says when the app started and on what', /Oyakata [\d.]+ started \(\w+ \w+, Electron [\d.]+\)/.test(log), log.split('\n')[0])
+  await app.evaluate(() => console.error('A test error, %d', 42))
+  let logged = false
+  for (const end = Date.now() + 3000; !logged && Date.now() < end; await page.waitForTimeout(100)) logged = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').includes('error A test error, 42')
+  check('and an error of the app is written there', logged)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })

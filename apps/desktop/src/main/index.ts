@@ -53,8 +53,11 @@ import {
   subagentDescription,
   subagentMetaPath,
   aboutLines,
+  problemReportUrl,
   REPOSITORY_URL,
+  type AboutFacts,
 } from '@oyakata/core'
+import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
@@ -151,6 +154,7 @@ if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_U
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
+else startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 /**
@@ -1014,6 +1018,18 @@ function runMenuAction(action: unknown): void {
     case 'about':
       void showAbout(w)
       return
+    // In a test run, what would open is noted instead (no window of the system's may show).
+    case 'logs':
+      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = logsFolder()
+      else void shell.openPath(logsFolder())
+      return
+    case 'reportProblem': {
+      const url = problemReportUrl(aboutFacts())
+      if (!url) return
+      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = url
+      else void shell.openExternal(url)
+      return
+    }
   }
 }
 
@@ -1021,8 +1037,8 @@ declare const __BUILD_COMMIT__: string
 declare const __BUILD_DATE__: string
 
 /** The facts of this build, for the About box. */
-function aboutText(): string {
-  const lines = aboutLines({
+function aboutFacts(): AboutFacts {
+  return {
     version: app.getVersion(),
     commit: __BUILD_COMMIT__,
     built: __BUILD_DATE__,
@@ -1031,8 +1047,11 @@ function aboutText(): string {
     node: process.versions.node,
     v8: process.versions.v8,
     os: `${type()} ${process.arch} ${release()}`,
-  })
-  return `${productName}\n${lines.join('\n')}`
+  }
+}
+
+function aboutText(): string {
+  return `${productName}\n${aboutLines(aboutFacts()).join('\n')}`
 }
 
 /**
