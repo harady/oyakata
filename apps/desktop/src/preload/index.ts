@@ -153,6 +153,7 @@ const api: OyakataApi = {
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
+  copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
@@ -218,6 +219,7 @@ const api: OyakataApi = {
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   onStreamEvent: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
     ipcRenderer.on('stream:event', handler)
