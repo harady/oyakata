@@ -21,6 +21,16 @@ import {
   type SpawnSyncReturns,
 } from 'node:child_process'
 
+/**
+ * Writing to a program that has ended (or closed its input) fails with EPIPE, as an error of its
+ * input stream: with none to take it, that error ends the app, with the system's error box. What
+ * the program did is said by how it ends (its exit and its output), so the error is taken here.
+ */
+function quietInput(child: ChildProcess): ChildProcess {
+  child.stdin?.on('error', () => {})
+  return child
+}
+
 type Stream = 'pipe' | 'ignore'
 type Stdio = Stream | [Stream, Stream, Stream]
 
@@ -36,7 +46,7 @@ export type HiddenSpawnOptions = Omit<SpawnOptions, 'stdio' | 'windowsHide' | 's
 
 /** spawn, hidden, its standard streams piped (or ignored). */
 export function spawnHidden(file: string, args: readonly string[], options: HiddenSpawnOptions = {}): ChildProcess {
-  return spawn(file, args, { ...options, stdio: ownStreams(options.stdio), windowsHide: true })
+  return quietInput(spawn(file, args, { ...options, stdio: ownStreams(options.stdio), windowsHide: true }))
 }
 
 export type HiddenSpawnSyncOptions = Omit<SpawnSyncOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
@@ -55,5 +65,5 @@ export function execFileHidden(
   options: HiddenExecFileOptions,
   done: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void,
 ): ChildProcess {
-  return execFile(file, args, { ...options, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr)))
+  return quietInput(execFile(file, args, { ...options, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
 }
