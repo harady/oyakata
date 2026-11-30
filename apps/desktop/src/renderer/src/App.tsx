@@ -107,6 +107,7 @@ import {
   sessionNewRefusal,
   type CliReply,
   type SessionNewRequest,
+  type ScheduledTask,
   applyChosenNames,
   type ClaudeNames,
   resizeSplit,
@@ -512,6 +513,62 @@ export function App() {
       }),
     [update],
   )
+  // A scheduled task's runs the main process asked this window to start (see scheduledTasks.ts).
+  useEffect(() => {
+    let taking = false
+    const take = async () => {
+      if (taking) return
+      taking = true
+      try {
+        for (;;) {
+          const starts = await window.oyakata.scheduledStarts()
+          if (!starts.length) break
+          for (const s of starts) {
+            const result = await startScheduledRef.current(s.task).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+            window.oyakata.scheduledStarted(s.n, result)
+          }
+        }
+      } finally {
+        taking = false
+      }
+    }
+    void take()
+    return window.oyakata.onScheduledWaiting(() => void take())
+  }, [])
+  const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
+  /**
+   * A scheduled task's run: a new session in its folder (in a new worktree if it asks for one),
+   * with the task's options, listed (in no pane, so nothing shown changes), unread, and started at
+   * once with the task's prompt. Said by the computer too when the window is not in front.
+   */
+  startScheduledRef.current = async (task) => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
+    const current = stateRef.current
+    if (!current) return { ok: false, error: 'The app is still loading' }
+    if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
+    let cwd = task.cwd
+    let worktree: SessionWorktree | undefined
+    if (task.worktree) {
+      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
+      if (!made.ok) return { ok: false, error: `The worktree could not be made: ${made.error}` }
+      worktree = { root: made.root, path: made.path, branch: made.branch }
+      cwd = made.cwd
+    } else {
+      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+    }
+    const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
+    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now() }
+    const { session } = addStartedSession(stateRef.current ?? current, '', input)
+    update((s) => addStartedSession(s, '', input).state)
+    window.oyakata.setUnread(session.id, true)
+    terminals.startHidden(session)
+    terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
+    if (!document.hasFocus()) {
+      window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
+    }
+    return { ok: true, sessionId: session.id }
+  }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string) => void>(() => {})
   useEffect(() => {

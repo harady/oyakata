@@ -62,6 +62,22 @@ const api: OyakataApi = {
     ipcRenderer.on('phone:acts-waiting', handler)
     return () => ipcRenderer.removeListener('phone:acts-waiting', handler)
   },
+  scheduledStarts: () => ipcRenderer.invoke('scheduled:starts'),
+  scheduledStarted: (n, result) => ipcRenderer.send('scheduled:started', n, result),
+  onScheduledWaiting: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:waiting', handler)
+    return () => ipcRenderer.removeListener('scheduled:waiting', handler)
+  },
+  scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
+  saveScheduledTask: (task) => ipcRenderer.invoke('scheduled:save', task),
+  removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
+  runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
+  onScheduledChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:changed', handler)
+    return () => ipcRenderer.removeListener('scheduled:changed', handler)
+  },
   mobileStatus: () => ipcRenderer.invoke('mobile:status'),
   tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
   tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),
