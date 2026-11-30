@@ -22,6 +22,7 @@ import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } fro
 import type { AgentHookEvent } from './status.ts'
 import { launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
+import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
 
@@ -538,9 +539,9 @@ export function claudeStreamLiveChangeLines(change: { model?: string | null; per
 }
 
 /**
- * Whether a session runs as a chat with no terminal: Claude Code in its stream mode, or Codex
- * through its app-server (codexAppServer.ts).
+ * Whether a session runs as a chat with no terminal: Claude Code in its stream mode, Codex through
+ * its app-server (codexAppServer.ts), or an agent over ACP (acp.ts).
  */
 export function runsChatOnly(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
-  return (session.vendor === 'claude' || session.vendor === 'codex') && session.chatOnly === true
+  return session.chatOnly === true && (session.vendor === 'claude' || session.vendor === 'codex' || acpAgentArgs(session.vendor) !== null)
 }

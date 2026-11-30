@@ -1,0 +1,205 @@
+// End-to-end check of chat-only sessions over the Agent Client Protocol (ACP): Antigravity run
+// with `agy acp`, with no terminal. Drives a build of the app with Playwright, hidden like
+// layout.e2e.mjs.
+//
+// No real agent is started: the Antigravity command is set to a small stand-in (written below)
+// that speaks ACP the way `agy acp` does and keeps its history in a file, which a loaded session
+// replays. It answers a message with a reply in chunks; asks to run a command for "run"; and holds
+// its reply for "slow" until the turn is cancelled. The app is started again at the end, to check
+// that the session loads its conversation and the chat shows it.
+//
+//   pnpm build && pnpm e2e acp-chat-only
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const work = join(userData, 'work')
+mkdirSync(work, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const argsLog = join(userData, 'args.log')
+const sentLog = join(userData, 'sent.log')
+const historyFile = join(userData, 'history.json')
+const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
+
+const fake = join(userData, 'fake-agy.mjs')
+writeFileSync(
+  fake,
+  `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
+const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
+const update = (u) => out({ method: 'session/update', params: { sessionId: '${SESSION}', update: u } })
+const history = existsSync(${JSON.stringify(historyFile)}) ? JSON.parse(readFileSync(${JSON.stringify(historyFile)}, 'utf8')) : []
+const remember = (role, text) => {
+  history.push({ role, text })
+  writeFileSync(${JSON.stringify(historyFile)}, JSON.stringify(history))
+}
+let held = null
+const asked = new Map()
+const reply = async (promptId, text) => {
+  for (const w of text.split(/(?<= )/)) {
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: w } })
+    await new Promise((r) => setTimeout(r, 120))
+  }
+  remember('agent', text)
+  update({ sessionUpdate: 'usage_update', used: 52000, size: 200000 })
+  out({ id: promptId, result: { stopReason: 'end_turn' } })
+}
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', async (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
+    if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+    else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: '${SESSION}' } })
+    else if (m.method === 'session/load') {
+      for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
+      out({ id: m.id, result: null })
+    } else if (m.method === 'session/cancel') {
+      if (held) {
+        held.stop()
+        held = null
+      }
+    } else if (m.method === 'session/prompt') {
+      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('')
+      remember('user', text)
+      update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
+      if (text === 'run') {
+        update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
+        asked.set(50, m.id)
+        out({ id: 50, method: 'session/request_permission', params: { sessionId: '${SESSION}', toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'slow') {
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking for a long while' } })
+        const promptId = m.id
+        const timer = setTimeout(() => {}, 600_000)
+        held = { stop: () => (clearTimeout(timer), out({ id: promptId, result: { stopReason: 'cancelled' } })) }
+      } else await reply(m.id, 'Got it: ' + text + '. This reply came in chunks.')
+    } else if (m.id !== undefined && asked.has(m.id)) {
+      const promptId = asked.get(m.id)
+      asked.delete(m.id)
+      const chose = m.result?.outcome?.optionId ?? 'cancelled'
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: chose === 'allow' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: chose === 'allow' ? 'hi written' : 'Denied' } }] })
+      await reply(promptId, 'Ran it: ' + chose + '.')
+    }
+  }
+})
+`,
+)
+
+const writeState = (extra = {}) =>
+  writeFileSync(
+    join(userData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_agy', vendor: 'antigravity', cwd: work, title: 'Antigravity chat only', createdAt: 1, view: 'chat', chatOnly: true, ...extra }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agy' } }],
+      activeWorkbenchId: 'wb_main',
+      settings: { commands: { antigravity: `node '${fake}'` } },
+    }),
+  )
+writeState()
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 15000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  return false
+}
+const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+const launch = () =>
+  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const idle = (page) => until(async () => (await page.locator('.composer .stop').count()) === 0)
+
+let app = await launch()
+try {
+  let page = await app.firstWindow()
+  await page.waitForSelector('.chat', { timeout: 40000 })
+  check('it starts the agent’s ACP command, with no shell', await until(() => existsSync(argsLog) && JSON.parse(readFileSync(argsLog, 'utf8').trim().split('\n')[0])[0] === 'acp'))
+  check('says hello, offering no file system or terminal of its own', await until(() => sent().some((m) => m.method === 'initialize' && m.params.clientCapabilities.terminal === false)))
+  check('and opens a session in the session’s folder', await until(() => sent().some((m) => m.method === 'session/new' && m.params.cwd === work)))
+  check('whose ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === SESSION))
+  check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
+
+  const box = page.locator('.composer textarea')
+  const list = page.locator('.chat-list')
+  await box.fill('hello')
+  await box.press('Enter')
+  check('a message goes as a prompt', await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello'))))
+  check('the message and the reply show', await until(async () => (await list.innerText()).includes('This reply came in chunks.') && (await page.locator('.chat-user', { hasText: 'hello' }).count()) === 1))
+  await idle(page)
+  await page.waitForTimeout(400)
+  const text = await list.innerText()
+  check('each once', text.split('This reply came in chunks.').length === 2 && text.split('hello').length === 3, text.slice(-300))
+  check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
+
+  await box.fill('run')
+  await box.press('Enter')
+  const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
+  check('a permission request shows as an approval', await until(async () => (await allow.count()) === 1))
+  check('with no terminal to show', (await allow.getByText('Show terminal').count()) === 0)
+  await allow.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('allowing it answers with the agent’s own option', await until(() => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow')))
+  check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+
+  await box.fill('slow')
+  await box.press('Enter')
+  check('a long reply shows as it comes', await until(async () => (await list.innerText()).includes('Thinking for a long while')))
+  await page.locator('.composer .stop').click()
+  check('Stop cancels the turn', await until(() => sent().some((m) => m.method === 'session/cancel' && m.params.sessionId === SESSION)))
+  check('which shows as interrupted', await until(async () => (await list.innerText()).includes('Interrupted')))
+  check('and its status is done again', await idle(page))
+  await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
+
+  // From the New session page, Antigravity starts as a chat with no terminal too.
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  await draft.getByRole('radio', { name: /Antigravity/ }).click()
+  await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('the New session page offers Antigravity as a chat, and in the terminal', (await draft.getByRole('button', { name: /Start chat/ }).count()) === 1 && (await draft.getByRole('button', { name: /Start in the terminal/ }).count()) === 1)
+  const before = readFileSync(argsLog, 'utf8').trim().split('\n').length
+  await draft.getByRole('textbox').fill('hello again')
+  await draft.getByRole('button', { name: /Start chat/ }).click()
+  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft)
+  check('started as a chat, it runs over ACP with no terminal', await until(() => started()?.chatOnly === true && readFileSync(argsLog, 'utf8').trim().split('\n').length > before), JSON.stringify(started()))
+  check('and its first message goes as a prompt', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello again')).length === 1))
+  await idle(page)
+
+  // Started again: the session loads its conversation, which the agent replays.
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  await page.waitForSelector('.chat', { timeout: 40000 })
+  check('started again, it loads its session', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === SESSION)))
+  check('and the chat shows what came before', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in chunks.')), await page.locator('.chat-list').innerText().catch(() => ''))
+} finally {
+  await app.close().catch(() => {})
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
