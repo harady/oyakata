@@ -150,6 +150,7 @@ const api: OyakataApi = {
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
   removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
+  makeWorktreeAgain: (root, path, branch) => ipcRenderer.invoke('worktree:again', root, path, branch),
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),

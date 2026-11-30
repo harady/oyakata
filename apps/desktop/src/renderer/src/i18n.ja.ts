@@ -379,7 +379,14 @@ export const ja: Readonly<Record<string, string>> = {
   'This session’s worktree is gone': 'このセッションの作業ブランチがありません',
   '{path} was taken away outside Oyakata, so the session does not start: in another folder it would work on other files.':
     '{path} は親方の外で消されたので、このセッションは始めません（ほかのフォルダで始めると、別のファイルを触ってしまうため）。',
-  'Its branch {branch} may still be there, in {repo}.': 'ブランチ {branch} は、{repo} にまだ残っているかもしれません。',
+  'Its branch {branch} may still be there, in {repo}: made again on it, the session goes on (what was not committed went with the folder).':
+    'ブランチ {branch} は、{repo} にまだ残っているかもしれません。作り直すと、そのブランチでセッションを続けられます（コミットしていなかった変更は、フォルダと一緒に消えています）。',
+  'Make it again': '作り直す',
+  'Making it again…': '作り直しています…',
+  'It could not be made again: {why}': '作り直せませんでした：{why}',
+  'It was on no branch.': 'ブランチの無い作業ブランチでした。',
+  'Its branch {branch} is not there either.': 'ブランチ {branch} も、もうありません。',
+  'Its folder is there already.': 'フォルダはもう戻っています。',
   'Remove the session': 'セッションを削除',
   'Folder missing': 'フォルダなし',
   'Its folder {path} is not there': 'フォルダ {path} がありません',
