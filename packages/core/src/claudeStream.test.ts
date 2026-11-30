@@ -16,6 +16,10 @@ import {
   planLaunch,
   type AppState,
   claudeStreamPlan,
+  claudeStreamStatusLine,
+  parseClaudeStatusLineInfo,
+  parseClaudeStatusLineUsage,
+  type ClaudeStreamStatus,
   usesClaudeStream,
   claudeQuestionAnswerLine,
   claudeStreamArgs,
@@ -172,7 +176,40 @@ test('reads a usage limit', () => {
     window: 'seven_day',
     resetsAt: 1796436000000,
     utilization: 0.38,
+    windows: [{ key: 'seven_day', utilization: 0.38, resetsAt: 1796436000000 }],
   })
+})
+
+test('what a terminal’s status line would say comes from the stream: the model, the context, the limits', () => {
+  // A reply of the session's own, and the end of its turn with the model's context window.
+  const reply =
+    '{"type":"assistant","message":{"model":"claude-haiku-5-5","id":"msg_1","role":"assistant","content":[{"type":"text","text":"pong"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":21709,"cache_read_input_tokens":17322,"output_tokens":4}},"parent_tool_use_id":null,"session_id":"s-1"}'
+  const subagent = reply.replace('"parent_tool_use_id":null', '"parent_tool_use_id":"toolu_x"')
+  const end =
+    '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","modelUsage":{"claude-haiku-5-5":{"inputTokens":2,"contextWindow":1000000}},"session_id":"s-1"}'
+  assert.deepEqual(one(reply), { kind: 'context', model: 'claude-haiku-5-5', usedTokens: 39033 })
+  assert.deepEqual(parseClaudeStreamLine(subagent), [])
+  const ended = one(end)
+  assert.equal(ended.kind === 'turn-end' && ended.contextWindow, 1000000)
+
+  let status: ClaudeStreamStatus = {}
+  const payloads: unknown[] = []
+  for (const line of [INIT, reply, end, RATE_LIMIT, TEXT_DELTA]) {
+    for (const event of parseClaudeStreamLine(line)) {
+      const next = claudeStreamStatusLine(status, event)
+      status = next.status
+      if (next.payload) payloads.push(next.payload)
+    }
+  }
+  assert.deepEqual(payloads, [
+    { model: { id: 'claude-haiku-5-5' } },
+    { model: { id: 'claude-haiku-5-5' } },
+    { model: { id: 'claude-haiku-5-5' }, context_window: { context_window_size: 1000000, current_usage: { input_tokens: 39033 } } },
+    { rate_limits: { seven_day: { used_percentage: 38, resets_at: 1796436000 } } },
+  ])
+  // Read as the status line's would be.
+  assert.deepEqual(parseClaudeStatusLineInfo(payloads[2])?.context, { used: 39033, size: 1000000, percent: 4 })
+  assert.deepEqual(parseClaudeStatusLineUsage(payloads[3], 0)?.windows, [{ label: 'Week', usedPercent: 38, resetsAt: 1796436000000 }])
 })
 
 test('gives the status events the hooks leave out', () => {

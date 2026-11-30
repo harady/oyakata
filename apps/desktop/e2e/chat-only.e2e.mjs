@@ -74,7 +74,10 @@ if (!args.includes('-p')) {
       await new Promise((r) => setTimeout(r, 250))
     }
     record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
-    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
+    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: 1796436000, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1796400000 }, seven_day: { utilization: 0.38, resetsAt: 1796436000 } } } })
+    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 200000 } } })
     await hook('Stop')
   }
   let rest = ''
@@ -196,6 +199,11 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  // With no status line, the stream says how full the context is and how much of the limits is used.
+  const contextChip = page.locator('.context-chip')
+  check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
+  check('the usage bar shows the limits', await until(async () => /5h\s*12%/.test(await claudeUsage.innerText()) && /Week\s*38%/.test(await claudeUsage.innerText())), await claudeUsage.innerText().catch(() => 'none'))
 
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

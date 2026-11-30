@@ -915,7 +915,7 @@ function registerIpc(): void {
    * A stream-mode session's output is read here instead (see claudeStreamSessions.ts).
    */
   function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource): void {
-      const streamed = req.stream ? streamStarted(req.sessionId, p, send) : null
+      const streamed = req.stream ? streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId)) : null
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
