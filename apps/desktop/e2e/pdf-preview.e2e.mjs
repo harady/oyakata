@@ -73,18 +73,20 @@ try {
   const page = await app.firstWindow()
   const session = page.locator('.pane .tab').filter({ hasText: 'Prepare report' })
   const pdfTab = page.locator('.pane .web-tab').filter({ hasText: 'report.pdf' })
-  const viewer = (top) => app.evaluate(async ({ webContents }, { url, top }) => {
+  const viewer = (second = false) => app.evaluate(async ({ webContents }, { url, second }) => {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
     const frame = guest?.mainFrame.framesInSubtree.find((f) => /^chrome-extension:\/\/[^/]+\/index\.html/.test(f.url))
     if (!frame) return null
-    const scroll = await frame.executeJavaScript(`(() => {
-      const scroller = document.querySelector('pdf-viewer')?.shadowRoot?.getElementById('scroller')
-      if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return null
-      if (${top ?? 'null'} !== null) scroller.scrollTop = ${top ?? 'null'}
-      return scroller.scrollTop
+    const position = await frame.executeJavaScript(`(() => {
+      const viewer = document.querySelector('pdf-viewer')
+      if (viewer?.loadProgress_ !== 100) return null
+      const viewport = viewer.viewport
+      if (${second}) viewport.goToPage(1)
+      const index = viewport.getMostVisiblePage()
+      return { index, top: viewport.getPageScreenRect(index).y }
     })()`)
-    return scroll === null ? null : { id: guest.id, scroll }
-  }, { url, top })
+    return position === null ? null : { id: guest.id, ...position }
+  }, { url, second })
   await session.waitFor()
   assert.equal(await page.evaluate((path) => window.oyakata.sessionPdfUrl(path), outside), null)
   assert.equal(await page.evaluate((cwd) => window.oyakata.sessionPdfUrl('text.pdf', cwd), folder), null)
@@ -93,11 +95,10 @@ try {
   await pdfTab.waitFor()
   let position
   for (const end = Date.now() + 15_000; Date.now() < end;) {
-    position = await viewer(900)
-    if (position?.scroll > 100) break
+    position = await viewer(true)
+    if (position?.index === 1) break
     await delay(150)
   }
-  assert.ok(position?.scroll > 100, 'Built-in PDF viewer did not render scrollable pages')
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
     contents.invalidate()
@@ -107,12 +108,17 @@ try {
   const shotsDir = resolve(appDir, '../../.scratch/e2e')
   mkdirSync(shotsDir, { recursive: true })
   writeFileSync(join(shotsDir, 'pdf-preview.png'), Buffer.from(png, 'base64'))
+  assert.equal(position?.index, 1, 'The native PDF viewer should show the second page')
   await session.click()
   await page.locator('.web-frame.hidden').waitFor({ state: 'attached' })
   await page.locator('.chat .file-link').filter({ hasText: 'the report' }).click()
   await page.locator('.pane .web-tab[aria-selected="true"]').waitFor()
+  await page.locator('.web-frame:not(.hidden)').waitFor({ state: 'attached' })
   assert.equal(await pdfTab.count(), 1)
-  assert.deepEqual(await viewer(), position)
+  const resumed = await viewer()
+  assert.equal(resumed?.id, position.id)
+  assert.equal(resumed?.index, position.index)
+  assert.ok(Math.abs(resumed.top - position.top) <= 2, 'The second page should keep its position in the pane')
   console.log('PASS Files and chat open one sandboxed PDF tab and preserve its reading position')
 } finally {
   await app.close().catch(() => {})
