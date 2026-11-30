@@ -59,7 +59,7 @@ import { t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
-import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 
@@ -1436,6 +1436,17 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // or pasting them into the box.
   const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
+  // A file attached from a file's menu (the file tree, a path a terminal printed).
+  useEffect(() => {
+    const onAttach = (e: Event) => {
+      const { sessionId, paths } = (e as CustomEvent<{ sessionId: string; paths: string[] }>).detail
+      if (sessionId !== session.id) return
+      addPaths(paths)
+      document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
+    }
+    window.addEventListener(ATTACH_EVENT, onAttach)
+    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+  })
   useEffect(() => {
     if (attachments.length) draftAttachments.set(session.id, attachments)
     else draftAttachments.delete(session.id)

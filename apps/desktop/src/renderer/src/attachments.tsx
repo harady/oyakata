@@ -78,6 +78,18 @@ export function useAttachments(initial: () => PendingAttachment[] = () => []) {
 }
 
 /**
+ * Told (on the window) to put files in a chat's message box, as if dropped on it: detail
+ * `{ sessionId, paths }`. Only a chat shown takes them (see chatTakesFiles).
+ */
+export const ATTACH_EVENT = 'oyakata:attach-to-chat'
+
+/** Whether a session shows as a chat now, with its message box open to files. */
+export function chatTakesFiles(sessionId: string): boolean {
+  const box = document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(sessionId)}"] .composer-box textarea`)
+  return Boolean(box && !box.disabled)
+}
+
+/**
  * Dropping files on an area: whether something is being dragged over it, and the handlers
  * to put on it. Only files count; dragged text is left to the box.
  */
