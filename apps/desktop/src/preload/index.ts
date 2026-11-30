@@ -15,6 +15,12 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  windowMaximized: () => ipcRenderer.invoke('window:maximized'),
+  onWindowMaximized: (listener) => {
+    const handler = (_e: IpcRendererEvent, maximized: boolean) => listener(maximized)
+    ipcRenderer.on('window:maximized', handler)
+    return () => ipcRenderer.removeListener('window:maximized', handler)
+  },
   updateKeepsSessions: () => ipcRenderer.invoke('update:keepsSessions'),
   onQuitAsked: (listener) => {
     const handler = () => listener()
@@ -48,6 +54,25 @@ const api: OyakataApi = {
   openWindow: (workbenchId) => ipcRenderer.send('window:open', workbenchId),
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
+  phoneActs: () => ipcRenderer.invoke('phone:acts'),
+  phoneActDone: (n, ok) => ipcRenderer.send('phone:act-done', n, ok),
+  onPhoneActsWaiting: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('phone:acts-waiting', handler)
+    return () => ipcRenderer.removeListener('phone:acts-waiting', handler)
+  },
+  mobileStatus: () => ipcRenderer.invoke('mobile:status'),
+  tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
+  tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),
+  mobilePair: () => ipcRenderer.invoke('mobile:pair'),
+  mobileDevices: () => ipcRenderer.invoke('mobile:devices'),
+  removeMobileDevice: (id) => ipcRenderer.invoke('mobile:remove-device', id),
+  onMobileDevices: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('mobile:devices-changed', handler)
+    return () => ipcRenderer.removeListener('mobile:devices-changed', handler)
+  },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('window:elsewhere', handler)
@@ -60,7 +85,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
-  checkAgent: (vendor, command, force, cwd) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd),
+  checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {
@@ -96,6 +121,7 @@ const api: OyakataApi = {
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
+  worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),

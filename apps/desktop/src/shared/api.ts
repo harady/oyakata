@@ -1,7 +1,42 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+
+/** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
+export interface MobileStatus {
+  open: boolean
+  port: number
+  error?: string
+}
+
+/** What Tailscale has on this computer, for reaching the phone's page (see mobile.ts in main). */
+export interface TailscaleState {
+  installed: boolean
+  running?: boolean
+  /** This computer's name in the tailnet (`name.tailnet.ts.net`). */
+  host?: string
+  /** The person this computer belongs to, as Tailscale names them. */
+  ownerLogin?: string
+  /** Whether the tailnet gives HTTPS certificates (turned on once, in Tailscale's admin console). */
+  httpsReady?: boolean
+  /** The page's address, while Tailscale serves it. */
+  url?: string
+}
+
+/** A pairing code, for the QR code a phone reads (once, before it expires). */
+export interface MobilePairing {
+  code: string
+  expiresAt: number
+}
+
+/** A phone paired with this computer. */
+export interface MobileDevice {
+  id: string
+  name: string
+  createdAt: number
+  lastSeenAt?: number
+}
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -25,7 +60,7 @@ export interface WorktreeList {
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[] }
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true }
   | { ok: false; error: string }
 
 /**
@@ -51,7 +86,7 @@ export interface WorktreeState {
  * or gone already. Not done when the worktree has changes not committed, unless asked.
  */
 export type RemoveWorktreeResult =
-  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' }
+  | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error'; error?: string }
 
 export interface SpawnRequest {
@@ -131,6 +166,9 @@ export interface OyakataApi {
   appInfo(): Promise<AppInfo>
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** Whether the window is maximized, and when that changes (for the maximize button Linux's top bar draws). */
+  windowMaximized(): Promise<boolean>
+  onWindowMaximized(listener: (maximized: boolean) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
   /** Whether restarting to update leaves the sessions running (their host stays), so nothing is cut off. */
@@ -166,6 +204,23 @@ export interface OyakataApi {
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
+  /** Opens or closes the phone's page (see MobileStatus). */
+  mobileOpen(open: boolean): Promise<MobileStatus>
+  /** What a phone asked this window to do in sessions' terminals (taken once), and each done. */
+  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct }[]>
+  phoneActDone(n: number, ok: boolean): void
+  /** Called when a phone has asked this window for something (see phoneActs). */
+  onPhoneActsWaiting(listener: () => void): () => void
+  mobileStatus(): Promise<MobileStatus>
+  tailscaleState(): Promise<TailscaleState>
+  /** Serves the phone's page through Tailscale (in the tailnet only), or stops. */
+  tailscaleServe(on: boolean): Promise<{ ok: boolean; error?: string }>
+  /** A new pairing code; null while the page is closed. */
+  mobilePair(): Promise<MobilePairing | null>
+  mobileDevices(): Promise<MobileDevice[]>
+  removeMobileDevice(id: string): Promise<void>
+  /** Called when a phone is paired or removed. */
+  onMobileDevices(listener: () => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
   showSessionInWindow(workbenchId: string, sessionId: string): void
@@ -222,9 +277,12 @@ export interface OyakataApi {
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
-  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string }): Promise<CreateWorktreeResult>
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
-  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[] } | null>
+  /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
+  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
+  /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
+  worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
@@ -237,9 +295,10 @@ export interface OyakataApi {
   composerFiles(cwd: string): Promise<string[]>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
-   * settings are read again each time. `cwd` adds that folder's own settings.
+   * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
+   * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
-  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string): Promise<AgentCheck>
+  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /**

@@ -9,19 +9,19 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 // Japanese in the data folder's name, as in a Windows user name: the launchers must still find their script.
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-日本語-'))
+const userData = tempFolder('日本語-')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
-const claudeDir = mkdtempSync(join(tmpdir(), 'oyakata-e2e-claude-'))
+const claudeDir = tempFolder('claude-')
 mkdirSync(join(claudeDir, 'sessions'))
 const CONVERSATION = '0f0e0d0c-1111-4222-8333-444455556666'
 const claudeFile = (o) =>

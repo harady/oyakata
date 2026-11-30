@@ -8,15 +8,15 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -127,7 +127,7 @@ try {
   const modal = page.locator('.modal.settings')
   await modal.waitFor()
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
-  check('settings have three groups', groups.join(',') === 'General,New sessions,Agents', groups.join(','))
+  check('settings have four groups', groups.join(',') === 'General,New sessions,Agents,Phone', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   check('the theme follows the system at first', (await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
   // Updates: a development build shows its version and never checks. The version is read once the group opens.
@@ -204,7 +204,7 @@ try {
   await page.waitForTimeout(500)
   check('choosing 日本語 is saved', saved().settings.language === 'ja')
   const jaNav = await page.locator('.modal.settings .settings-nav button').allInnerTexts()
-  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント', jaNav.join(','))
+  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマホ', jaNav.join(','))
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   await shot('settings-5-japanese.png')

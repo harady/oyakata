@@ -54,6 +54,17 @@ export interface ChatTool {
   edits?: FileEdit[]
   /** Images its result holds: one made (image generation), a screenshot, an image file read. */
   images?: string[]
+  /** The questions the call puts to the user (Claude Code's AskUserQuestion, Codex's request_user_input), each answered once its result comes. */
+  asks?: ChatAsk[]
+  /** The plan the call asks to go ahead with (Claude Code's ExitPlanMode), in Markdown. */
+  plan?: string
+}
+/** A question put to the user, and the answer once given. */
+export interface ChatAsk {
+  question: string
+  /** The vendor's ID for the question, which its answer names (Codex). */
+  id?: string
+  answer?: string
 }
 /** One item of an agent's task list. */
 export interface ChatTodo {
@@ -104,7 +115,16 @@ export interface ChatToolResult {
   /** For each image, the file the agent saved it to, when it says (Codex's generated images); '' when none. */
   imageFiles?: string[]
 }
-export type ChatEntry = ChatItem | ChatToolResult
+/**
+ * An item shown already, written again as it changed: a reply that grew, a tool call that ended.
+ * Only a conversation built as it goes sends these (acpChat.ts); one read from a file never does.
+ */
+export interface ChatRevision {
+  kind: 'revision'
+  item: ChatItem
+}
+
+export type ChatEntry = ChatItem | ChatToolResult | ChatRevision
 
 /** Longest tool result kept, in characters. The full output stays in the terminal. */
 export const TOOL_RESULT_LIMIT = 4000
@@ -284,6 +304,54 @@ export function toolSummary(name: string, input: unknown): string {
   return line.length > 160 ? `${line.slice(0, 157)}…` : line
 }
 
+/** The most of a plan kept with its call. */
+const PLAN_LIMIT = 20_000
+
+/** The questions a call puts to the user: `questions`, each with its `question` (and an `id`, Codex). */
+export function askQuestions(input: unknown): ChatAsk[] | undefined {
+  const questions = (input && typeof input === 'object' ? (input as { questions?: unknown }).questions : undefined) ?? []
+  if (!Array.isArray(questions)) return undefined
+  const asks = questions.flatMap((q) => {
+    const o = (q && typeof q === 'object' ? q : {}) as Record<string, unknown>
+    const question = str(o.question).trim()
+    return question ? [{ question, ...(str(o.id) ? { id: str(o.id) } : {}) }] : []
+  })
+  return asks.length ? asks : undefined
+}
+
+/**
+ * The answers a call's result gives its questions: Claude Code's `"question"="answer"` pairs in
+ * its words, or Codex's JSON of answers by question ID. A question with none found is left as it was.
+ */
+export function answerAsks(asks: readonly ChatAsk[], result: string): ChatAsk[] {
+  const byId = new Map<string, string>()
+  try {
+    const answers = (JSON.parse(result) as { answers?: unknown }).answers
+    if (answers && typeof answers === 'object') {
+      for (const [id, a] of Object.entries(answers as Record<string, unknown>)) {
+        const list = (a && typeof a === 'object' ? (a as { answers?: unknown }).answers : a) as unknown
+        const text = Array.isArray(list) ? list.map(str).filter(Boolean).join(', ') : str(list)
+        if (text) byId.set(id, text)
+      }
+    }
+  } catch {
+    // Words, not JSON.
+  }
+  const byQuestion = new Map<string, string>()
+  for (const m of result.matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g)) byQuestion.set(m[1]!, m[2]!)
+  return asks.map((a) => {
+    const answer = (a.id ? byId.get(a.id) : undefined) ?? byQuestion.get(a.question)
+    return answer ? { ...a, answer } : a
+  })
+}
+
+/** The plan a call asks to go ahead with (`plan`), or undefined. */
+export function planOf(name: string, input: unknown): string | undefined {
+  if (name !== 'ExitPlanMode') return undefined
+  const plan = str((input && typeof input === 'object' ? (input as { plan?: unknown }).plan : undefined) ?? '').trim()
+  return plan ? truncate(plan, PLAN_LIMIT) : undefined
+}
+
 /** A user turn's blocks: what the user wrote and pasted, and the tool results it carries. */
 function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
   const out: ChatEntry[] = []
@@ -423,6 +491,8 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       const name = str(block.name) || 'Tool'
       const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined
       const edits = claudeEdits(name, block.input)
+      const asks = name === 'AskUserQuestion' ? askQuestions(block.input) : undefined
+      const plan = planOf(name, block.input)
       out.push({
         kind: 'tool',
         id: str(block.id) || `${uuid}:${index}`,
@@ -430,6 +500,8 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
         summary: todos ? todoSummary(todos) : toolSummary(name, block.input),
         ...(todos ? { todos } : {}),
         ...(edits.length ? { edits } : {}),
+        ...(asks ? { asks } : {}),
+        ...(plan ? { plan } : {}),
       })
     }
   })
@@ -507,19 +579,59 @@ export function latestTodos(items: readonly ChatItem[]): ChatTodo[] | null {
   return null
 }
 
+/**
+ * What reduceChat knows of the conversation it made last: the items it holds (by kind and ID)
+ * and where each tool call is. Handed on to the conversation it makes next, so a few entries
+ * added to a long conversation cost a few lookups, not a pass over all of it. Kept for the
+ * newest conversation only: given an older one, it is worked out again.
+ */
+interface ChatIndex {
+  seen: Set<string>
+  tools: Map<string, number>
+}
+const chatIndexes = new WeakMap<readonly ChatItem[], ChatIndex>()
+
+function indexOf(items: readonly ChatItem[]): ChatIndex {
+  const known = chatIndexes.get(items)
+  if (known) {
+    // Handed on: an older conversation given again works it out anew.
+    chatIndexes.delete(items)
+    return known
+  }
+  const seen = new Set<string>()
+  const tools = new Map<string, number>()
+  items.forEach((i, at) => {
+    seen.add(`${i.kind}:${i.id}`)
+    if (i.kind === 'tool') tools.set(i.id, at)
+  })
+  return { seen, tools }
+}
+
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */
 export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[]): ChatItem[] {
   if (!entries.length) return items as ChatItem[]
   const next = [...items]
-  const seen = new Set(next.map((i) => `${i.kind}:${i.id}`))
+  const { seen, tools } = indexOf(items)
   for (const e of entries) {
+    if (e.kind === 'revision') {
+      const key = `${e.item.kind}:${e.item.id}`
+      const at = next.findIndex((i) => `${i.kind}:${i.id}` === key)
+      if (at >= 0) next[at] = e.item
+      else {
+        seen.add(key)
+        next.push(e.item)
+      }
+      continue
+    }
     if (e.kind === 'tool-result') {
-      const at = next.findLastIndex((i) => i.kind === 'tool' && i.id === e.toolId)
+      const at = tools.get(e.toolId) ?? -1
       if (at >= 0) {
         const tool = next[at] as ChatTool
         // A single edit is shown with its line numbers once its result says where it went.
         const edits = e.patch && tool.edits?.length === 1 ? [{ ...tool.edits[0]!, ...e.patch }] : tool.edits
-        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images } : {}) }
+        // Questions are answered by their result.
+        const asks = tool.asks && !e.isError ? answerAsks(tool.asks, e.text) : tool.asks
+        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images } : {}), ...(asks ? { asks } : {}) }
       }
       continue
     }
@@ -535,8 +647,10 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
         continue
       }
     }
+    if (e.kind === 'tool') tools.set(e.id, next.length)
     next.push(e)
   }
+  chatIndexes.set(next, { seen, tools })
   return next
 }
 

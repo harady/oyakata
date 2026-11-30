@@ -1,29 +1,39 @@
-// The session host runs from a copy of what it needs, outside the app's installation folder, on a
-// Node runtime the app ships for it (`oyakata-host.exe`, made by scripts/host-runtime.cjs). An
-// update's installer then finds none of the app's files held, and can replace them while the host
-// runs on with its sessions. Uninstalling the app leaves the copy in place (at most one runtime and
+// The session host runs on the app's own Electron, run as Node (ELECTRON_RUN_AS_NODE), as other
+// Electron apps run their background processes. It runs from a copy of what it needs, outside the
+// app's installation folder: an update's installer then finds none of the app's files held, and
+// can replace them while the host runs on with its sessions. The copy of the program has another
+// name (`oyakata-host.exe`), so an installer that ends the app's running program by its name
+// leaves the host alone. Uninstalling the app leaves the copy in place (at most one runtime and
 // the host's code, as old ones are removed), as the updater leaves its cache: the uninstaller is
 // also run, quietly, by each update, while the host runs on from this copy.
 //
 // Each copy is made once, in a folder named after what it holds, written under another name first
-// and renamed when whole: `runtime-<Node's version>-<hash>` holds the runtime, and `<the host's
-// mark>` (see hostFingerprint.ts) its script, the files it loads beside it and the terminal library.
-// Copies no host uses any more are removed later (`pruneHostFiles`).
+// and renamed when whole: `runtime-electron-<version>-<size>` holds the Electron files it runs on
+// (not the app's own), and `<the host's mark>` (see hostFingerprint.ts) its script, the files it loads
+// beside it and the terminal library. Copies no host uses any more are removed later
+// (`pruneHostFiles`).
+//
+// Only on Windows: elsewhere a running program's files can be replaced, so the host runs on the
+// app's own files.
 
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { copyFile, cp, link, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { hostScriptFiles } from '../shared/hostFingerprint'
 
-/** The runtime the app ships, as its runtime.json says. */
+/** The Electron the app runs on, as the host's copy is made of it. */
 export interface HostRuntime {
+  /** The folder copied: the program's own. */
   dir: string
-  node: string
-  file: string
-  sha256: string
-  /** Node's licence, shipped beside it and copied with it. */
-  license?: string
+  /** The program in that folder. */
+  exe: string
+  /** The program's name in the copy. */
+  copyName: string
+  /** Electron's version. */
+  electron: string
+  /** The program's size: a build of the same version with other parts is copied apart. */
+  size: number
 }
 
 /** Where a copy of the host is: the program to run, its script and its folder. */
@@ -33,23 +43,30 @@ export interface HostFiles {
   dir: string
 }
 
-/** The runtime the app ships for this system, or null: a development build without it, or a system it has none for. */
-export function shippedRuntime(dir: string): HostRuntime | null {
+/** The Electron this app runs on, to copy for the host; null where none is copied (see above) or it cannot be read. */
+export function electronRuntime(execPath: string, electron: string, platform: NodeJS.Platform = process.platform): HostRuntime | null {
+  if (platform !== 'win32') return null
   try {
-    const m = JSON.parse(readFileSync(join(dir, 'runtime.json'), 'utf8')) as Record<string, unknown>
-    if (m.platform !== process.platform || m.arch !== process.arch) return null
-    if (typeof m.node !== 'string' || typeof m.file !== 'string' || typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(m.sha256)) return null
-    if (basename(m.file) !== m.file || !existsSync(join(dir, m.file))) return null
-    const license = typeof m.license === 'string' && basename(m.license) === m.license && existsSync(join(dir, m.license)) ? m.license : undefined
-    return { dir, node: m.node, file: m.file, sha256: m.sha256, ...(license ? { license } : {}) }
+    return { dir: dirname(execPath), exe: basename(execPath), copyName: 'oyakata-host.exe', electron, size: statSync(execPath).size }
   } catch {
     return null
   }
 }
 
+/**
+ * Of the program's folder, what Electron needs to run as Node: the program, its language data and
+ * the start of its JavaScript engine (it cannot start without these), two small parts it may load,
+ * and its licences. Not the app (its resources), nor what draws windows.
+ */
+const RUNTIME_FILES = ['icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'ffmpeg.dll']
+function runtimeFiles(runtime: HostRuntime): string[] {
+  const licences = readdirSync(runtime.dir).filter((name) => /^LICENSE/i.test(name))
+  return [runtime.exe, ...RUNTIME_FILES.filter((name) => existsSync(join(runtime.dir, name))), ...licences]
+}
+
 /** The folder of the runtime's copy. */
 export function runtimeFolder(runtime: HostRuntime): string {
-  return `runtime-${runtime.node}-${runtime.sha256.slice(0, 12)}`
+  return `runtime-electron-${runtime.electron}-${runtime.size}`
 }
 
 /** A folder made whole, once: filled under another name, then renamed. */
@@ -96,23 +113,17 @@ function ptyFilter(from: string): (src: string) => boolean {
 
 /**
  * Copies the host into `home`, once for each runtime and each host's code. A development build
- * links the runtime rather than copying it (it is not replaced by an installer).
+ * links the runtime's files rather than copying them (they are not replaced by an installer).
  */
 export async function copyHostFiles(o: { home: string; runtime: HostRuntime; script: string; ptyDir: string; fingerprint: string; linkRuntime: boolean }): Promise<HostFiles> {
   await mkdir(o.home, { recursive: true })
   const runtimeDir = await made(join(o.home, runtimeFolder(o.runtime)), async (to) => {
-    if (o.runtime.license) await copyFile(join(o.runtime.dir, o.runtime.license), join(to, o.runtime.license))
-    const from = join(o.runtime.dir, o.runtime.file)
-    const target = join(to, o.runtime.file)
-    if (o.linkRuntime) {
-      try {
-        await link(from, target)
-        return
-      } catch {
-        // Another drive, say: copied.
-      }
+    for (const name of runtimeFiles(o.runtime)) {
+      const from = join(o.runtime.dir, name)
+      const target = join(to, name === o.runtime.exe ? o.runtime.copyName : name)
+      if (o.linkRuntime) await link(from, target).catch(() => copyFile(from, target))
+      else await copyFile(from, target)
     }
-    await copyFile(from, target)
   })
   const codeDir = await made(join(o.home, o.fingerprint), async (to) => {
     const base = dirname(o.script)
@@ -125,7 +136,7 @@ export async function copyHostFiles(o: { home: string; runtime: HostRuntime; scr
     // Where the host's script finds it (require('node-pty')).
     await cp(o.ptyDir, join(to, 'node_modules', 'node-pty'), { recursive: true, filter: ptyFilter(o.ptyDir) })
   })
-  return { exe: join(runtimeDir, o.runtime.file), script: join(codeDir, basename(o.script)), dir: codeDir }
+  return { exe: join(runtimeDir, o.runtime.copyName), script: join(codeDir, basename(o.script)), dir: codeDir }
 }
 
 /**
