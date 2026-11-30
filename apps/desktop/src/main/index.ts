@@ -982,7 +982,7 @@ function registerIpc(): void {
       const { file, args } = pipeCommand(base, env)
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...(acpAgentArgs(req.vendor) ?? [])],
+        args: [...args, ...(acpAgentArgs(req.vendor, req.stream?.options) ?? [])],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
