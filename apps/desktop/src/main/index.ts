@@ -218,6 +218,10 @@ if (!isFirstInstance) app.quit()
 else startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+// A test run never shows the system's error box for an error nothing caught (it would be on the
+// screen of the person at the computer, and wait for them): it is written to the log, and the
+// check fails on what did not happen.
+if (hiddenWindow) process.on('uncaughtException', (err) => console.error('Uncaught in a test run:', err))
 /**
  * Closing the window leaves the app running, with its icon in the notification area (Windows)
  * or the menu bar (macOS): the sessions go on, and so do their notifications and keeping the
