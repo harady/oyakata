@@ -3,7 +3,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ApprovalAnswer, ApprovalRequest } from '@oyakata/core'
-import { approvalAnswered } from './terminalPool'
+import { chatTerminal } from './chatTerminal'
 
 const bySession = new Map<string, ApprovalRequest>()
 const listeners = new Set<() => void>()
@@ -79,7 +79,7 @@ export function useApproval(sessionId: string): ApprovalRequest | undefined {
 /** Answers from the chat. The prompt disappears when the main process confirms it. */
 export async function answer(request: ApprovalRequest, a: ApprovalAnswer): Promise<boolean> {
   const ok = await window.oyakata.answerApproval(request.id, a)
-  if (ok) approvalAnswered(request.sessionId)
+  if (ok) chatTerminal().approvalAnswered(request.sessionId)
   // Already answered in the terminal: drop the stale question.
   if (!ok && bySession.get(request.sessionId)?.id === request.id) {
     bySession.delete(request.sessionId)

@@ -122,6 +122,8 @@ export interface AppSettings {
   notifyFinished?: false
   /** A notification when an agent needs the user (an approval, a question). Missing means yes; only `false` is stored. */
   notifyNeedsYou?: false
+  /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
+  mobile?: true
 }
 
 /** Whether the computer's notification is shown for this reason (on unless turned off). */
@@ -199,6 +201,7 @@ export function updateSettings(
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean
     notifyNeedsYou?: boolean
+    mobile?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
   },
@@ -242,6 +245,10 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === false) next[key] = false
     else delete next[key]
+  }
+  if ('mobile' in patch) {
+    if (patch.mobile === true) next.mobile = true
+    else delete next.mobile
   }
   return { ...state, settings: next }
 }
@@ -417,6 +424,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false) settings.notifyFinished = false
   if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false
+  if (r.mobile === true) settings.mobile = true
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}
