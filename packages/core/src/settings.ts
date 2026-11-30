@@ -87,6 +87,8 @@ export interface AppSettings {
   theme?: ThemeSetting
   /** Text size in the terminals, in pixels. */
   terminalFontSize?: number
+  /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
+  terminalScrollback?: number
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -172,6 +174,22 @@ export function chatTextSize(settings: AppSettings | undefined): ChatTextSize {
   return settings?.chatTextSize === 'large' ? 'large' : 'standard'
 }
 
+/**
+ * Lines a terminal keeps to scroll back to. More cost memory in the window for each terminal
+ * (about 20 MB for 5,000 lines of a wide one): 5,000 by default, as is usual for such apps, and
+ * more when chosen.
+ */
+export const TERMINAL_SCROLLBACK_CHOICES = [5_000, 10_000, 25_000, 50_000] as const
+export const DEFAULT_TERMINAL_SCROLLBACK = 5_000
+
+function isScrollbackChoice(value: unknown): value is number {
+  return typeof value === 'number' && (TERMINAL_SCROLLBACK_CHOICES as readonly number[]).includes(value)
+}
+
+export function terminalScrollback(settings: AppSettings | undefined): number {
+  return isScrollbackChoice(settings?.terminalScrollback) ? settings.terminalScrollback : DEFAULT_TERMINAL_SCROLLBACK
+}
+
 export function terminalFontSize(settings: AppSettings | undefined): number {
   return cleanFontSize(settings?.terminalFontSize) ?? TERMINAL_FONT_SIZE.default
 }
@@ -197,7 +215,7 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean
     notifyNeedsYou?: boolean
@@ -210,6 +228,10 @@ export function updateSettings(
   if ('chatTextSize' in patch) {
     if (patch.chatTextSize === 'large') next.chatTextSize = 'large'
     else delete next.chatTextSize
+  }
+  if ('terminalScrollback' in patch) {
+    if (isScrollbackChoice(patch.terminalScrollback) && patch.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) next.terminalScrollback = patch.terminalScrollback
+    else delete next.terminalScrollback
   }
   if ('theme' in patch) {
     if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
@@ -411,6 +433,7 @@ export function parseSettings(raw: unknown): AppSettings {
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (r.chatTextSize === 'large') settings.chatTextSize = 'large'
+  if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder

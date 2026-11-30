@@ -637,6 +637,8 @@ export const ja: Readonly<Record<string, string>> = {
   Dark: 'ダーク',
   Language: '言語',
   'Terminal text size': 'ターミナルの文字の大きさ',
+  'Terminal scrollback': 'ターミナルの巻き戻し',
+  'Each terminal keeps this many lines to scroll back to. More use more memory.': 'ターミナル 1 本ごとに、上へ戻って読める行数です。多いほどメモリを使います。',
   'Chat text size': 'チャットの文字の大きさ',
   Standard: '標準',
   Large: '大きめ',

@@ -94,18 +94,22 @@ const TERMINAL_THEMES = {
 export interface Appearance {
   theme: 'light' | 'dark'
   fontSize: number
+  /** Lines kept to scroll back to. */
+  scrollback: number
 }
 
-let appearance: Appearance = { theme: 'light', fontSize: 13 }
+let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000 }
 
-/** Applies the theme and text size to every terminal, shown or parked. */
+/** Applies the theme, text size and lines kept to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
-  if (next.theme === appearance.theme && next.fontSize === appearance.fontSize) return
+  if (next.theme === appearance.theme && next.fontSize === appearance.fontSize && next.scrollback === appearance.scrollback) return
   const resized = next.fontSize !== appearance.fontSize
   appearance = next
   for (const e of entries.values()) {
     e.term.options.theme = TERMINAL_THEMES[next.theme]
     e.term.options.fontSize = next.fontSize
+    // Fewer lines drops the oldest beyond them; more keeps more from now on.
+    if (e.term.options.scrollback !== next.scrollback) e.term.options.scrollback = next.scrollback
     // A parked terminal is fitted when it is shown again.
     if (resized && e.opened && e.host.parentElement !== pool) safeFit(e)
   }
@@ -359,7 +363,7 @@ function ensure(session: Session): Entry {
     fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace',
     fontSize: appearance.fontSize,
     cursorBlink: true,
-    scrollback: 10000,
+    scrollback: appearance.scrollback,
     theme: TERMINAL_THEMES[appearance.theme],
     // Search marks its matches with decorations.
     allowProposedApi: true,

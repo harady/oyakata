@@ -61,6 +61,7 @@ import {
   CHAT_TEXT_SIZES,
   chatTextSize,
   terminalFontSize,
+  terminalScrollback,
   themeSetting,
   vendorCommand,
   worktreeOptions,
@@ -161,13 +162,14 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const [startTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
   const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
+  const scrollback = terminalScrollback(settings)
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)
   }, [setting, loaded])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    terminals.setAppearance({ theme, fontSize })
-  }, [theme, fontSize])
+    terminals.setAppearance({ theme, fontSize, scrollback })
+  }, [theme, fontSize, scrollback])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {
