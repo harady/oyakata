@@ -112,6 +112,22 @@ try {
   writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
   check('a file changed on disk, with nothing typed, is read again', await until(page, async () => (await editorText()).includes('Written by the agent.'), 8000), await editorText().catch(() => ''))
 
+  // An agent writing the file the moment the editor has saved it: its text is not taken for the
+  // editor's own, nor written over by the next save.
+  let raced = 0
+  for (let round = 1; round <= 3; round++) {
+    await page.locator('.pane .file-editor .view-lines').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(` Mine ${round}.`)
+    await page.keyboard.press('Control+S')
+    // Written by the agent as soon as the save is on disk, with no wait in between.
+    for (const end = Date.now() + 3000; Date.now() < end; ) if (disk(notes).includes(`Mine ${round}.`)) break
+    writeFileSync(notes, `# Notes\n\nThe agent, round ${round}.\n`)
+    if (await until(page, async () => (await editorText()).includes(`The agent, round ${round}.`), 8000)) raced++
+  }
+  check('an agent writing just as the editor saved: its text shows, every time', raced === 3, `${raced} of 3`)
+  check('and stays on disk', disk(notes) === '# Notes\n\nThe agent, round 3.\n', JSON.stringify(disk(notes)))
+
   // Changed on disk while something was typed: nothing is overwritten; a bar asks.
   await page.locator('.pane .file-editor .view-lines').click()
   await page.keyboard.press('Control+End')
