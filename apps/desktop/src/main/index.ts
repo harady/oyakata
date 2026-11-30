@@ -16,6 +16,8 @@ import {
   mobileSnapshot,
   type MobileSnapshot,
   claudeHookSettings,
+  isValidOptionValue,
+  claudeStreamArgs,
   VENDORS,
   type SessionStatus,
   parseEnvLines,
@@ -55,6 +57,7 @@ import {
   readAgentEndedMark,
   type ClaudePeer,
   type ApprovalAnswer,
+  type ChatAttachment,
   type VendorId,
   WINDOW_DEFAULT_SIZE,
   WINDOW_MIN_SIZE,
@@ -84,7 +87,7 @@ import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention,
 import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
-import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
+import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { initMobile, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { registerFileIpc } from './files'
@@ -103,12 +106,16 @@ import {
   sessionHostOutlivesUpdate,
   sessionHostRunning,
   setHostHookHandlers,
+  spawnPipe,
   spawnTerminal,
   stopSessionHostAndWait,
   type HookHandlers,
   type Terminal,
 } from './sessionHost'
 import { shippedRuntime } from './hostFiles'
+import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
+import { pipeCommand } from './pipeCommand'
+import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
 import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
@@ -411,7 +418,7 @@ const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) =>
  * Other vendors, and these two when their hooks cannot be set up, fall back
  * to activity-based status.
  */
-function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource } {
+function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string } {
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
   const fallback = { command: req.command, statusSource: 'activity' as const }
   const hookServer = hooks()
@@ -421,7 +428,7 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
       const file = join(sessionHooksDir(req.sessionId), 'claude-settings.json')
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file, JSON.stringify({ fastMode: req.fastMode }, null, 2), 'utf8')
-      return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'activity' }
+      return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'activity', settingsFile: file }
     }
     return fallback
   }
@@ -436,7 +443,7 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
-    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks' }
+    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks', settingsFile: file }
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)
@@ -954,7 +961,7 @@ function registerIpc(): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const started = (req.adopt ? adoptSession(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
+    const started = (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
     starting.set(req.sessionId, started)
     return started
   })
@@ -992,7 +999,7 @@ function registerIpc(): void {
     if (statusSource === 'hooks' && req.vendor === 'claude') claudeSessions.add(req.sessionId)
     if (statusSource === 'hooks' && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
-    if (got.agentEnded) endedAgents.add(req.sessionId)
+    if (got.agentEnded && !req.stream) endedAgents.add(req.sessionId)
     return { ok: true, statusSource }
   }
 
@@ -1039,8 +1046,99 @@ function registerIpc(): void {
     }
   }
 
-  /** A session's terminal, started or taken up: what it prints goes to the page, and its end too. */
-  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource): void {
+  /**
+   * Starts a Claude Code session in its stream mode (see claudeStreamSessions.ts): `claude -p` as
+   * a pipe in the session host, with the same hooks as in a terminal, and no shell in between.
+   */
+  async function startStream(req: SpawnRequest): Promise<SpawnReply> {
+    if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
+    if (!req.stream || (req.vendor !== 'claude' && req.vendor !== 'codex')) return { ok: false, error: 'Only Claude Code and Codex run as a chat' }
+    if (req.vendor === 'codex') return startCodexServer(req)
+    await oldSettingsCleared
+    const base = req.command.trim() || 'claude'
+    const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    try {
+      const { file, args } = pipeCommand(base, env)
+      const p = await spawnPipe(req.sessionId, {
+        file,
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}) })],
+        cols: 0,
+        rows: 0,
+        cwd: req.cwd,
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        statusSource,
+      })
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, statusSource)
+      return { ok: true, statusSource }
+    } catch (err) {
+      removeHookSettings(req.sessionId)
+      claudeSessions.delete(req.sessionId)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /**
+   * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
+   * the session host, its status read from the protocol itself, and no shell in between.
+   */
+  async function startCodexServer(req: SpawnRequest): Promise<SpawnReply> {
+    const base = req.command.trim() || 'codex'
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    try {
+      const { file, args } = pipeCommand(base, env)
+      const p = await spawnPipe(req.sessionId, {
+        file,
+        args: [...args, 'app-server'],
+        cols: 0,
+        rows: 0,
+        cwd: req.cwd,
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        statusSource: 'hooks',
+        protocol: 'codex-app-server',
+      })
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, 'hooks', { cwd: req.cwd, ...(req.stream?.options ? { options: req.stream.options } : {}), ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      return { ok: true, statusSource: 'hooks' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** Why a Codex session's app-server was let go of, to say with its end. */
+  const codexFailures = new Map<string, string>()
+
+  /**
+   * A session's process, started or taken up: what it prints goes to the page, and its end too.
+   * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
+   * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
+   */
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null): void {
+      const streamed = !req.stream
+        ? null
+        : req.vendor === 'codex'
+          ? codexServerStarted(
+              req.sessionId,
+              p,
+              send,
+              codexStart,
+              (threadId) => send('agent:vendor-session', req.sessionId, threadId),
+              (rateLimits) => recordCodexRateLimits(rateLimits),
+              (message) => {
+                codexFailures.set(req.sessionId, message)
+                p.kill()
+              },
+            )
+          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId))
       ptys.set(req.sessionId, p)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
@@ -1050,6 +1148,11 @@ function registerIpc(): void {
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       p.onData((data, again) => {
+        // A stream-mode session's lines go to its reader (not what it printed lately, read already).
+        if (streamed) {
+          if (!again) streamed(data)
+          return
+        }
         // The agent's shell says it has ended: kept here until the agent is started again.
         if (!again && req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
           const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
@@ -1069,7 +1172,11 @@ function registerIpc(): void {
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
       })
-      p.onExit(({ exitCode }) => {
+      p.onExit(({ exitCode, error: printed }) => {
+        const error = printed ?? codexFailures.get(req.sessionId)
+        codexFailures.delete(req.sessionId)
+        if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
+        else if (streamed) streamEnded(req.sessionId, p)
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
@@ -1085,7 +1192,7 @@ function registerIpc(): void {
         releaseSession(req.sessionId)
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
-        send('pty:exit', req.sessionId, exitCode)
+        send('pty:exit', req.sessionId, exitCode, error)
         sessionEndedForKeepAwake()
       })
   }
@@ -1102,7 +1209,26 @@ function registerIpc(): void {
     w.chats = ids
     chatsShownChanged()
   })
-  ipcMain.on('pty:write', (_e, sessionId: string, data: string) => ptys.get(sessionId)?.write(data))
+  ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
+    // A stream-mode session takes lines only from the app itself, never keys from the page.
+    if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId)) ptys.get(sessionId)?.write(data)
+  })
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
+    if (typeof sessionId !== 'string' || typeof text !== 'string') return false
+    const files = Array.isArray(attachments)
+      ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
+      : []
+    const clean = files.map((a) => ({ path: a.path, image: a.image === true }))
+    return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+  })
+  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
+  ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
+    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
+    const c = change as { model?: unknown; permission?: unknown }
+    const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
+    const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
+    return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
+  })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
@@ -1584,8 +1710,16 @@ function keepState(state: unknown): void {
 
 function writeStateSoon(): void {
   if (stateTimer) return
-  stateTimer = setTimeout(() => void writeStateInTime(), STATE_WRITE_MS)
+  stateTimer = setTimeout(() => {
+    const writing = writeStateInTime().finally(() => {
+      if (stateWriting === writing) stateWriting = null
+    })
+    stateWriting = writing
+  }, STATE_WRITE_MS)
 }
+
+/** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
+let stateWriting: Promise<void> | null = null
 
 /** Each write's number: a write that a later one has overtaken does not put its file in place. */
 let stateWrites = 0
@@ -1842,7 +1976,7 @@ app.whenReady().then(async () => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
-      if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId)
+      if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
       send('agent:event', event)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
@@ -1854,7 +1988,7 @@ app.whenReady().then(async () => {
       // Codex shows its own prompt only once the hook has answered, so it is held only while
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
-      return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone)
+      return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone, { viaStream: isStreamSession(sessionId) })
     },
     statusLine: onStatusLine,
     cli: (payload, caller) =>
@@ -2030,6 +2164,16 @@ app.on('before-quit', (e) => {
   if (!quitAgreed) {
     e.preventDefault()
     askToQuit()
+    return
+  }
+  // A write of the state still on its way finishes first, so the one made as the app quits is
+  // the last (an earlier one put in place after it would undo what came since). What is not
+  // written yet is written then.
+  if (stateWriting) {
+    e.preventDefault()
+    if (stateTimer) clearTimeout(stateTimer)
+    stateTimer = null
+    void stateWriting.then(() => app.quit())
     return
   }
   // Left running for the next start (only in tests for now): its terminals, and their settings

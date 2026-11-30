@@ -1,0 +1,251 @@
+// Codex driven through `codex app-server`, the JSON-RPC interface OpenAI offers for building Codex
+// into other products: a chat with no terminal.
+//
+// As for Claude Code's stream mode (claudeStream.ts), the chat keeps reading the conversation file
+// Codex writes (`~/.codex/sessions/…/rollout-…-<id>.jsonl`, codexChat.ts), which app-server writes
+// as the CLI does (checked with codex-cli 0.172.0). What the protocol adds is read here: the reply
+// as it is written, the start and end of a turn (the session's status), what Codex asks the user
+// (a command or a file change to allow, a question), the context used and the plan's limits.
+//
+// Messages are JSON-RPC, one per line, without the "jsonrpc" field: requests carry an `id` and a
+// `method`, their answers the same `id` and a `result` or an `error`; notifications only a
+// `method`. Codex asks the app too: an approval is a request from the server, answered by `id`.
+//
+// The format is Codex's own and changes between versions, so everything here is defensive: a line
+// that cannot be understood is skipped, never fatal.
+
+import type { AskQuestion, AskSelection } from './agentPrompts.ts'
+import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion } from './approval.ts'
+import type { AgentHookEvent } from './status.ts'
+import type { LaunchOptions } from './launch.ts'
+import { codexToolSummary } from './codexChat.ts'
+
+type RpcId = number | string
+
+/** What one line from `codex app-server` says, as far as the app needs. */
+export type CodexServerEvent =
+  | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
+  | { kind: 'turn-start'; threadId: string; turnId: string }
+  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string }
+  | { kind: 'text-delta'; itemId: string; text: string }
+  /** A command or a file change to allow. */
+  | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string }
+  /** Questions to answer (request_user_input). */
+  | { kind: 'question'; rpcId: RpcId; itemId: string; questions: CodexQuestion[] }
+  /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
+  | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
+  | { kind: 'context'; usedTokens: number; contextWindow?: number }
+  | { kind: 'rate-limits'; rateLimits: unknown }
+  | { kind: 'error'; message: string }
+
+export interface CodexQuestion {
+  id: string
+  header: string
+  question: string
+  options: { label: string; description?: string }[]
+  /** An answer of the user's own words is taken. */
+  isOther: boolean
+}
+
+const MAX_LINE = 4_000_000
+const DETAIL_LIMIT = 4000
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
+
+const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
+
+/** Reads one line from `codex app-server`. Lines the app has no use for give nothing. */
+export function parseCodexServerLine(line: string): CodexServerEvent[] {
+  if (!line || line.length > MAX_LINE) return []
+  let o: unknown
+  try {
+    o = JSON.parse(line)
+  } catch {
+    return []
+  }
+  if (!isRecord(o)) return []
+  const method = str(o.method)
+  const id = rpcId(o.id)
+  if (!method) {
+    if (id === undefined) return []
+    const error = isRecord(o.error) ? (str(o.error.message) ?? 'Failed') : undefined
+    return [error ? { kind: 'response', id, error } : { kind: 'response', id, result: o.result }]
+  }
+  const p = isRecord(o.params) ? o.params : {}
+  // A request from the server: it waits for the app's answer.
+  if (id !== undefined) {
+    if (APPROVALS.has(method)) return approval(id, method, p)
+    if (method === 'item/tool/requestUserInput') {
+      const questions = codexQuestions(p.questions)
+      if (questions.length) return [{ kind: 'question', rpcId: id, itemId: str(p.itemId) ?? '', questions }]
+    }
+    return [{ kind: 'unsupported-request', rpcId: id, method }]
+  }
+  switch (method) {
+    case 'turn/started': {
+      const turnId = isRecord(p.turn) ? str(p.turn.id) : undefined
+      const threadId = str(p.threadId)
+      return turnId && threadId ? [{ kind: 'turn-start', threadId, turnId }] : []
+    }
+    case 'turn/completed': {
+      const turn = isRecord(p.turn) ? p.turn : null
+      const turnId = turn ? str(turn.id) : undefined
+      const threadId = str(p.threadId)
+      const status = turn ? str(turn.status) : undefined
+      if (!turnId || !threadId || (status !== 'completed' && status !== 'interrupted' && status !== 'failed')) return []
+      const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
+      return [{ kind: 'turn-end', threadId, turnId, status, ...(error ? { error } : {}) }]
+    }
+    case 'item/agentMessage/delta': {
+      const itemId = str(p.itemId)
+      const text = str(p.delta)
+      return itemId && text ? [{ kind: 'text-delta', itemId, text }] : []
+    }
+    case 'thread/tokenUsage/updated': {
+      const usage = isRecord(p.tokenUsage) ? p.tokenUsage : null
+      const last = usage && isRecord(usage.last) ? usage.last : null
+      const used = last ? num(last.inputTokens) : undefined
+      if (used === undefined) return []
+      const window = usage ? num(usage.modelContextWindow) : undefined
+      return [window ? { kind: 'context', usedTokens: used, contextWindow: window } : { kind: 'context', usedTokens: used }]
+    }
+    case 'account/rateLimits/updated':
+      return isRecord(p.rateLimits) ? [{ kind: 'rate-limits', rateLimits: p.rateLimits }] : []
+    case 'error': {
+      const message = isRecord(p.error) ? str(p.error.message) : undefined
+      return message ? [{ kind: 'error', message }] : []
+    }
+    default:
+      return []
+  }
+}
+
+function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexServerEvent[] {
+  const itemId = str(p.itemId) ?? str(p.callId) ?? ''
+  const edit = method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval'
+  if (edit) {
+    const reason = str(p.reason)
+    const root = str(p.grantRoot)
+    const detail = [reason, root ? `Write access to ${root}` : undefined].filter(Boolean).join('\n') || 'Apply the changes it made'
+    return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Edit', summary: root ?? 'File changes', detail: clip(detail) }]
+  }
+  const raw = p.command
+  const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
+  const shown = command ? codexToolSummary('shell', JSON.stringify({ command })).summary || command : 'A command'
+  const reason = str(p.reason)
+  return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Shell', summary: shown, detail: clip([command, reason].filter(Boolean).join('\n\n') || shown) }]
+}
+
+const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
+
+function codexQuestions(raw: unknown): CodexQuestion[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isRecord).flatMap((q) => {
+    const id = str(q.id)
+    const question = str(q.question)
+    if (!id || !question || q.isSecret === true) return []
+    const options = (Array.isArray(q.options) ? q.options : [])
+      .filter(isRecord)
+      .flatMap((o) => (str(o.label) ? [{ label: str(o.label)!, ...(str(o.description) ? { description: str(o.description)! } : {}) }] : []))
+    return [{ id, header: str(q.header) ?? '', question, options, isOther: q.isOther === true }]
+  })
+}
+
+/** The status event a protocol event stands for, in the shape the hooks report (see claudeStream.ts). */
+export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent | null {
+  if (event.kind === 'turn-start') return { name: 'UserPromptSubmit' }
+  if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop' }
+  if (event.kind === 'approval') return { name: 'Notification', notificationType: 'permission_prompt' }
+  if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
+  return null
+}
+
+// --- Asked of the user, answered from the chat ---
+
+const ALLOW_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask again this session", update: { codexDecision: 'acceptForSession' } }
+
+export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'question' }>
+
+/** The chat's approval for what Codex asks (see claudeStreamApproval). */
+export function codexServerApproval(id: string, sessionId: string, ask: CodexServerAsk): ApprovalRequest {
+  if (ask.kind === 'question') {
+    const questions: AskQuestion[] = ask.questions.map((q) => ({
+      question: q.question,
+      ...(q.header ? { header: q.header } : {}),
+      options: q.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })),
+      multiSelect: false,
+    }))
+    return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
+  }
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions: [ALLOW_FOR_SESSION], answerInTerminal: false, viaStream: true }
+}
+
+/** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */
+export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswer | null): string {
+  if (ask.kind === 'question') {
+    const answers: Record<string, { answers: string[] }> = {}
+    if (answer?.behavior === 'answer') {
+      ask.questions.forEach((q, i) => {
+        const s: AskSelection | undefined = answer.selections[i]
+        if (!s) return
+        const chosen = s.indices.map((n) => q.options[n]?.label).filter((l): l is string => !!l)
+        if (s.other?.trim()) chosen.push(s.other.trim())
+        if (chosen.length) answers[q.id] = { answers: chosen }
+      })
+    }
+    return JSON.stringify({ id: ask.rpcId, result: { answers } })
+  }
+  const legacy = ask.method === 'execCommandApproval' || ask.method === 'applyPatchApproval'
+  const decision = answer?.behavior === 'allow' ? (answer.suggestion === 0 ? 'acceptForSession' : 'accept') : 'decline'
+  // The older requests take the older words.
+  const legacyDecision = { accept: 'approved', acceptForSession: 'approved_for_session', decline: 'denied' }[decision]
+  return JSON.stringify({ id: ask.rpcId, result: { decision: legacy ? legacyDecision : decision } })
+}
+
+/** Declines a request the app does not answer. */
+export function codexServerDeclineLine(id: RpcId, method: string): string {
+  return JSON.stringify({ id, error: { code: -32601, message: `Oyakata does not answer ${method}` } })
+}
+
+/** Whether a session runs Codex through its app-server: a Codex session started as a chat with no terminal. */
+export function usesCodexAppServer(session: { vendor: string; chatOnly?: true }): boolean {
+  return session.vendor === 'codex' && session.chatOnly === true
+}
+
+// --- What the app sends ---
+
+/** How the app asks: an ID for each request, to match its answer. */
+export function codexRequestLine(id: number, method: string, params: Record<string, unknown>): string {
+  return JSON.stringify({ id, method, params })
+}
+
+/** The first two lines: who the app is, then that it is ready. */
+export function codexInitializeLines(id: number, version: string): string[] {
+  return [codexRequestLine(id, 'initialize', { clientInfo: { name: 'oyakata', title: 'Oyakata', version } }), JSON.stringify({ method: 'initialized' })]
+}
+
+/** Codex's sandbox and approval policy for each of the app's permission presets (see launch.ts). */
+const PRESETS: Record<string, { sandbox: string; approvalPolicy: string }> = {
+  'read-only': { sandbox: 'read-only', approvalPolicy: 'on-request' },
+  'workspace-write': { sandbox: 'workspace-write', approvalPolicy: 'on-request' },
+  'full-access': { sandbox: 'danger-full-access', approvalPolicy: 'never' },
+}
+
+/** What a thread starts with, from the session's options; unset parts are Codex's own defaults. */
+export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined): Record<string, unknown> {
+  const params: Record<string, unknown> = { cwd }
+  if (options?.model) params.model = options.model
+  if (options?.effort) params.config = { model_reasoning_effort: options.effort }
+  const preset = options?.permission ? PRESETS[options.permission] : undefined
+  if (preset) Object.assign(params, preset)
+  return params
+}
+
+/** A message from the user, with images by their paths, as Codex takes them. */
+export function codexUserInput(text: string, imagePaths: readonly string[] = []): Record<string, unknown>[] {
+  const input: Record<string, unknown>[] = imagePaths.map((path) => ({ type: 'localImage', path }))
+  if (text) input.push({ type: 'text', text, text_elements: [] })
+  return input
+}

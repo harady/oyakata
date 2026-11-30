@@ -213,7 +213,8 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
       }
       if (payload.role === 'assistant') {
         const text = content.filter((c) => c.type === 'output_text').map((c) => str(c.text)).join('\n\n')
-        return text.trim() ? [{ kind: 'text', id, text }] : []
+        // Its ID is the reply's, which the app-server's deltas name too (see codexAppServer.ts).
+        return text.trim() ? [{ kind: 'text', id, text, ...(str(payload.id) ? { messageId: str(payload.id) } : {}) }] : []
       }
       return []
     }

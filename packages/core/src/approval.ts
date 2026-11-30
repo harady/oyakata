@@ -8,7 +8,7 @@
 // answers in the terminal instead, the app later replies `{}` (no decision),
 // which Claude Code ignores because the prompt is already settled.
 
-import type { AskQuestion } from './agentPrompts.ts'
+import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import { parseAskQuestions } from './agentPrompts.ts'
 import { toolSummary } from './chat.ts'
 
@@ -40,11 +40,21 @@ export interface ApprovalRequest {
    * it go (no decision) whenever the session is not shown as a chat.
    */
   waitsForChat?: true
+  /**
+   * Asked by an agent in its stream mode, which has no terminal: everything is answered from the
+   * chat, its questions and plan too (see claudeStream.ts).
+   */
+  viaStream?: true
 }
 
 export type ApprovalAnswer =
   | { behavior: 'allow'; suggestion?: number }
   | { behavior: 'deny' }
+  /** A question's answers, for a request asked in the stream mode. */
+  | { behavior: 'answer'; selections: AskSelection[] }
+  /** A plan approved (in a permission mode) or sent back with what should change, the same way. */
+  | { behavior: 'plan'; approve: true; mode?: string }
+  | { behavior: 'plan'; approve: false; feedback: string }
 
 /** Tools whose prompt asks for more than a yes or no. */
 const TERMINAL_ONLY_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
@@ -123,7 +133,7 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
  * prompt. A declined request tells the agent the user said no.
  */
 export function permissionReply(request: ApprovalRequest, answer: ApprovalAnswer | null): string {
-  if (!answer || request.answerInTerminal) return '{}'
+  if (!answer || request.answerInTerminal || answer.behavior === 'answer' || answer.behavior === 'plan') return '{}'
   if (answer.behavior === 'deny') {
     return JSON.stringify({
       hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'The user declined this in Oyakata.' } },
