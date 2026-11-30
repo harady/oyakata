@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { foldFinishedTurns, groupToolRuns, summarizeToolRun, toolsIn, type ChatItem, type ChatTool } from './index.ts'
+import { foldFinishedTurns, groupToolRuns, reduceChat, shownConversation, summarizeToolRun, toolsIn, type ChatEntry, type ChatItem, type ChatTool, type ShownCache } from './index.ts'
 
 const tool = (id: string, name: string, extra: Partial<ChatTool> = {}): ChatTool => ({ kind: 'tool', id, name, summary: '', result: 'ok', ...extra })
 
@@ -112,4 +112,41 @@ test('a finished turn that changed files says which after its answer; failed edi
   assert.deepEqual(changes.files.map((f) => [f.path, f.added, f.removed]), [['/a.ts', 4, 2]])
   // The turn still going shows none yet.
   assert.equal(foldFinishedTurns(blocks, true).some((b) => b.kind === 'turn-changes'), false)
+})
+
+test('a conversation growing line by line is shown as when worked out whole, its earlier turns worked out once', () => {
+  // Three turns as a session writes them, a line at a time: a result can come for an older call too.
+  const entries: ChatEntry[] = [
+    { kind: 'notice', id: 'n0', text: 'Before any turn' },
+    { kind: 'user', id: 'u1', text: 'Fix it', images: [] },
+    { kind: 'tool', id: 't1', name: 'Read', summary: 'a.ts' },
+    { kind: 'tool', id: 't2', name: 'Edit', summary: 'a.ts', edits: [{ path: '/a.ts', added: 1, removed: 0, lines: [] }] },
+    { kind: 'tool-result', toolId: 't1', text: 'read', isError: false },
+    { kind: 'tool-result', toolId: 't2', text: 'edited', isError: false },
+    { kind: 'text', id: 'a1', text: 'Done.' },
+    { kind: 'user', id: 'u2', text: 'And the tests', images: [] },
+    { kind: 'tool', id: 't3', name: 'Bash', summary: 'pnpm test' },
+    { kind: 'text', id: 'a2', text: 'Running.' },
+    { kind: 'notice', id: 'bg', text: 'A background task finished', startsTurn: true },
+    { kind: 'tool-result', toolId: 't3', text: 'ok', isError: false },
+    { kind: 'text', id: 'a3', text: 'All pass.' },
+  ]
+  const cache: ShownCache = { items: [], shown: [] }
+  let items: ChatItem[] = []
+  for (const [n, e] of entries.entries()) {
+    items = reduceChat(items, [e])
+    for (const busy of [true, false]) {
+      for (const keep of [false, true]) {
+        assert.deepEqual(shownConversation(items, busy, cache, keep), foldFinishedTurns(groupToolRuns(items), busy, keep), `after ${n + 1} lines, ${busy ? 'busy' : 'idle'}${keep ? ', the last turn kept open' : ''}`)
+      }
+    }
+  }
+  // As read in one go, the same conversation.
+  assert.deepEqual(items, reduceChat([], entries))
+  // A line read again is not shown twice, and an older conversation given again is worked out anew.
+  const before = items
+  items = reduceChat(items, [entries[1]!, { kind: 'text', id: 'a4', text: 'More.' }])
+  assert.equal(items.length, before.length + 1)
+  assert.equal(reduceChat(before, [{ kind: 'text', id: 'a4', text: 'More.' }]).length, before.length + 1)
+  assert.equal(reduceChat(before, [entries[1]!]).length, before.length)
 })
