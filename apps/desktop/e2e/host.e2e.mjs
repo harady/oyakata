@@ -137,8 +137,11 @@ try {
   check('when the host stops, its sessions show as ended', await waitForText(/process exited/), (await terminalText()).slice(-200))
   check('and their processes do not run on', shell > 0 && (await until(() => !alive(shell), 10_000)), String(shell))
 
-  // The next session starts a new host.
+  // The next session started starts a new host. The tab behind ran in the host too (every tab runs
+  // from when the app opens), so it ended with it: started again, it starts the new host.
   await page.locator('.pane .tab', { hasText: 'Two' }).click()
+  check('the tab behind ran in the host too, and ended with it', await waitForText(/process exited/), (await terminalText()).slice(-200))
+  await page.getByRole('button', { name: 'Restart', exact: true }).click()
   check('the next session starts a new host', await until(() => hostInfo()?.pid > 0 && hostInfo().pid !== firstHost), String(hostInfo()?.pid))
   secondHost = hostInfo()?.pid
   await waitForText(/\S/)
