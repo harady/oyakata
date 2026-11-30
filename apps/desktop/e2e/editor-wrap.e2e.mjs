@@ -19,7 +19,7 @@ const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
 const work = join(userData, 'work')
 mkdirSync(work)
 // One line far longer than the pane is wide.
-writeFileSync(join(work, 'long.txt'), `${'word '.repeat(400)}end\n`)
+writeFileSync(join(work, 'long.txt'), `${'word '.repeat(400)}end`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
