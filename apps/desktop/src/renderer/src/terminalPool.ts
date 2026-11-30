@@ -18,6 +18,8 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  osc52Text,
+  terminalClipboardWrites,
   terminalDropPastes,
   type AgentInfo,
   type VendorId,
@@ -384,6 +386,14 @@ function ensure(session: Session): Entry {
     }),
   )
   term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done) })
+  // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
+  // 52, unless that is turned off in the settings. It is never let read the clipboard back.
+  term.parser.registerOscHandler(52, (data) => {
+    if (!terminalClipboardWrites(settingsSource())) return true
+    const text = osc52Text(data)
+    if (text !== null) window.oyakata.copyText(text)
+    return true
+  })
   host.addEventListener('contextmenu', (ev) => {
     if (hovered?.sessionId !== session.id) return
     ev.preventDefault()
