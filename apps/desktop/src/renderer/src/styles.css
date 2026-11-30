@@ -692,6 +692,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .own-title-bar .topbar { padding-right: 146px; }
 /* macOS draws its three window buttons over the left end instead (about 70 px from the edge). */
 .own-title-bar.mac .topbar { padding-left: 78px; padding-right: 10px; }
+/* Linux: the page draws them in the same place, as Windows draws them. */
+.own-title-bar.linux .topbar { position: relative; }
+.topbar .window-buttons { position: absolute; top: 0; right: 0; height: 100%; display: flex; }
+.topbar .window-buttons button { width: 46px; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: default; }
+.topbar .window-buttons button:hover { background: var(--off-soft); }
+.topbar .window-buttons button.close:hover { background: #c42b1c; color: #fff; }
 
 /* The ☰ menu: groups, each opening to the side */
 .app-menu { position: relative; display: flex; }

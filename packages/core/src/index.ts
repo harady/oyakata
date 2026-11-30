@@ -163,6 +163,7 @@ export * from './pipeCommand.ts'
 export * from './codexAppServer.ts'
 export * from './acp.ts'
 export * from './acpAgents.ts'
+export * from './acpChat.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './resume.ts'
@@ -201,6 +202,7 @@ import { cleanName } from './names.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import { parseSettings, type AppSettings } from './settings.ts'
 import {
@@ -489,9 +491,10 @@ export function startDraft(
         next.worktree = worktree
       }
       if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code and Codex started as a chat run as one, with no terminal (Claude Code's stream
-      // mode, Codex's app-server: see claudeStream.ts, codexAppServer.ts).
-      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex')) next.chatOnly = true
+      // Claude Code, Codex and the agents run over ACP, started as a chat, run as one with no
+      // terminal (Claude Code's stream mode, Codex's app-server, ACP: see claudeStream.ts,
+      // codexAppServer.ts, acp.ts).
+      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex' || acpAgentArgs(s.vendor))) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
@@ -663,7 +666,7 @@ export function parseState(raw: unknown): AppState | null {
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
-    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex')) out.chatOnly = true
+    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex' || acpAgentArgs(out.vendor))) out.chatOnly = true
     if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
     return out
   })

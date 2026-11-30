@@ -1024,7 +1024,7 @@ export function App() {
   } satisfies Partial<Record<ShortcutId, () => void>>)
 
   return (
-    <div className={`app ${drag ? 'dragging' : ''} ${window.oyakata.platform === 'win32' ? 'own-title-bar' : window.oyakata.platform === 'darwin' ? 'own-title-bar mac' : ''}`}>
+    <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
       <TopBar
         state={state}
         update={update}
@@ -1397,7 +1397,46 @@ function TopBar(props: {
         ⚙ {t('Settings')}
       </button>
       {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
+      {window.oyakata.platform === 'linux' && <WindowButtons />}
     </header>
+  )
+}
+
+/**
+ * Linux, where the window has no frame: its buttons at the top bar's right end, where and as
+ * Windows draws them over it.
+ */
+function WindowButtons() {
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    void window.oyakata.windowMaximized().then(setMaximized)
+    return window.oyakata.onWindowMaximized(setMaximized)
+  }, [])
+  return (
+    <div className="window-buttons">
+      <button aria-label={t('Minimize')} title={t('Minimize')} onClick={() => window.oyakata.menuAction('minimize')}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <rect x="0" y="4.5" width="10" height="1" fill="currentColor" />
+        </svg>
+      </button>
+      <button aria-label={maximized ? t('Restore') : t('Maximize')} title={maximized ? t('Restore') : t('Maximize')} onClick={() => window.oyakata.menuAction('maximize')}>
+        {maximized ? (
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor">
+            <rect x="0.5" y="2.5" width="7" height="7" />
+            <path d="M2.5 2.5V0.5h7v7h-2" />
+          </svg>
+        ) : (
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor">
+            <rect x="0.5" y="0.5" width="9" height="9" />
+          </svg>
+        )}
+      </button>
+      <button className="close" aria-label={t('Close')} title={t('Close')} onClick={() => window.oyakata.menuAction('close')}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor">
+          <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
+        </svg>
+      </button>
+    </div>
   )
 }
 
