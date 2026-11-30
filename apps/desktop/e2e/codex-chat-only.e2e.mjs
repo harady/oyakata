@@ -187,10 +187,34 @@ try {
   await box.fill('slow')
   await box.press('Enter')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
+  // A permission mode chosen in the middle of the turn: the turn goes on (the session is not
+  // started again, which would end it with nothing to say so); the next turn takes it.
+  const appServers = () => readFileSync(argsLog, 'utf8').trim().split('\n').filter((l) => l.includes('"app-server"')).length
+  const serversBefore = appServers()
+  await page.locator('.pane .permission-chip').click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
+  await page.waitForTimeout(1500)
+  check('a permission chosen mid-turn does not start it again', appServers() === serversBefore, String(appServers()))
+  check('nor stop the turn', !sent().some((m) => m.method === 'turn/interrupt') && (await page.locator('.composer .stop').count()) === 1)
+  check('the chip shows it', (await page.locator('.pane .permission-chip').innerText()) === 'Full access', await page.locator('.pane .permission-chip').innerText())
   await page.locator('.composer .stop').click()
   check('Stop interrupts the turn', await until(() => sent().some((m) => m.method === 'turn/interrupt' && m.params.threadId === THREAD)))
   check('and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('its status is done again', await until(async () => (await page.locator('.composer .stop').count()) === 0))
+  await box.fill('after')
+  await box.press('Enter')
+  const afterTurn = () => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after'))
+  check(
+    'the next turn takes the permission chosen',
+    await until(() => afterTurn()?.params.approvalPolicy === 'never' && afterTurn()?.params.sandboxPolicy?.type === 'dangerFullAccess'),
+    JSON.stringify(afterTurn()?.params),
+  )
+  await settled(page)
+  await box.fill('later')
+  await box.press('Enter')
+  const laterTurn = () => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'later'))
+  check('and only that one carries it (Codex keeps it for the turns after)', await until(() => laterTurn() && !('approvalPolicy' in laterTurn().params)), JSON.stringify(laterTurn()?.params))
+  await settled(page)
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
 
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.

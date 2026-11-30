@@ -243,6 +243,55 @@ export function codexThreadOptions(cwd: string, options: LaunchOptions | undefin
   return params
 }
 
+/** The sandbox of each preset as a turn takes it (`turn/start`'s `sandboxPolicy`). */
+const TURN_SANDBOX: Record<string, { type: string }> = {
+  'read-only': { type: 'readOnly' },
+  'workspace-write': { type: 'workspaceWrite' },
+  'danger-full-access': { type: 'dangerFullAccess' },
+}
+
+/**
+ * What of a change to a session's options its next turn can take (`turn/start` takes a model, an
+ * effort, an approval policy and a sandbox "for this turn and subsequent turns"), so the session
+ * is not started again: starting it again ends the turn under way with nothing to say so. Null
+ * when the change goes back to Codex's own default (a turn cannot ask for that), which only a
+ * new start gives. An empty object: nothing Codex takes changed.
+ */
+export function codexTurnOverrides(before: LaunchOptions | undefined, after: LaunchOptions | undefined): Record<string, unknown> | null {
+  const a = before ?? {}
+  const b = after ?? {}
+  const out: Record<string, unknown> = {}
+  if ((a.model ?? '') !== (b.model ?? '')) {
+    if (!b.model) return null
+    out.model = b.model
+  }
+  if ((a.effort ?? '') !== (b.effort ?? '')) {
+    if (!b.effort) return null
+    out.effort = b.effort
+  }
+  if ((a.permission ?? '') !== (b.permission ?? '')) {
+    const preset = b.permission ? PRESETS[b.permission] : undefined
+    const sandbox = preset ? TURN_SANDBOX[preset.sandbox] : undefined
+    if (!preset || !sandbox) return null
+    out.approvalPolicy = preset.approvalPolicy
+    out.sandboxPolicy = sandbox
+  }
+  return out
+}
+
+/** Keeps only what `turn/start` takes of what a change asks for (see codexTurnOverrides). */
+export function cleanCodexTurnOverrides(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object') return {}
+  const r = raw as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  if (typeof r.model === 'string' && r.model) out.model = r.model
+  if (typeof r.effort === 'string' && /^[a-z]{1,20}$/.test(r.effort)) out.effort = r.effort
+  if (typeof r.approvalPolicy === 'string' && Object.values(PRESETS).some((p) => p.approvalPolicy === r.approvalPolicy)) out.approvalPolicy = r.approvalPolicy
+  const sandbox = (r.sandboxPolicy as { type?: unknown } | undefined)?.type
+  if (typeof sandbox === 'string' && Object.values(TURN_SANDBOX).some((s) => s.type === sandbox)) out.sandboxPolicy = { type: sandbox }
+  return out
+}
+
 /** A message from the user, with images by their paths, as Codex takes them. */
 export function codexUserInput(text: string, imagePaths: readonly string[] = []): Record<string, unknown>[] {
   const input: Record<string, unknown>[] = imagePaths.map((path) => ({ type: 'localImage', path }))

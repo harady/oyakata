@@ -45,6 +45,11 @@ interface CodexSession {
   queued: string[]
   /** The reply being written, so a new one starts the page's afresh. */
   replyItem: string | null
+  /**
+   * A model, effort or permission chosen while it runs (see codexTurnOverrides), for the next turn
+   * it starts: Codex takes them with a turn, and keeps them for the turns after.
+   */
+  nextTurn: Record<string, unknown>
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -76,7 +81,7 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
 ): (data: string) => void {
-  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), threadId: start?.resume ?? null, turnId: null, queued: [], replyItem: null }
+  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), threadId: start?.resume ?? null, turnId: null, queued: [], replyItem: null, nextTurn: {} }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
@@ -174,11 +179,25 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   if (!body && !images.length) return false
   const input = codexUserInput(body, images)
   const id = s.nextId++
-  const params = s.turnId ? { threadId: s.threadId, input, expectedTurnId: s.turnId } : { threadId: s.threadId, input }
+  // A message joining the turn under way cannot change it; the options chosen go with the next.
+  const params = s.turnId ? { threadId: s.threadId, input, expectedTurnId: s.turnId } : { ...s.nextTurn, threadId: s.threadId, input }
+  if (!s.turnId) s.nextTurn = {}
   const line = codexRequestLine(id, s.turnId ? 'turn/steer' : 'turn/start', params)
   // Before the conversation is open, the message waits for it.
   if (s.threadId) s.p.write(line + '\n')
   else s.queued.push(line)
+  return true
+}
+
+/**
+ * A model, effort or permission chosen while the session runs: it goes with the next turn, and
+ * the turn under way goes on as it was (starting the session again would end it with nothing to
+ * say so). False when the session does not run.
+ */
+export function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): boolean {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  s.nextTurn = { ...s.nextTurn, ...overrides }
   return true
 }
 

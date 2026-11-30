@@ -410,6 +410,8 @@ export interface OyakataApi {
   streamInterrupt(sessionId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
+  /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
+  codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
