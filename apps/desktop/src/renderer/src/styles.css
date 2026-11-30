@@ -862,3 +862,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 @media (prefers-reduced-motion: reduce) {
   .pane.pane-new, .side-section .sessions, .workbench-list { animation: none; }
 }
+/* Settings → Phone: each step's control with its note under it; the pairing QR code; the phones paired. */
+.mobile-step { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.setting-note.warn { color: var(--ask); }
+.mobile-url { font-size: 12px; overflow-wrap: anywhere; }
+.mobile-pairing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.mobile-qr { width: 200px; height: 200px; border: 1px solid var(--line); border-radius: 6px; }
+.mobile-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mobile-devices li { display: flex; align-items: baseline; gap: 8px; }
+.md-when { font-size: 12px; }

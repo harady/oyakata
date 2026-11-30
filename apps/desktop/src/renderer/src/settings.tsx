@@ -40,6 +40,7 @@ import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { KeepAwakeSetting } from './keepAwake'
+import { PhoneGroup } from './mobileSettings'
 import * as terminals from './terminalPool'
 
 type Update = (fn: (s: AppState) => AppState) => void
@@ -48,6 +49,7 @@ const GROUPS = [
   { id: 'general', label: () => t('General') },
   { id: 'new-sessions', label: () => t('New sessions') },
   { id: 'agents', label: () => t('Agents') },
+  { id: 'phone', label: () => t('Phone') },
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
@@ -95,6 +97,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
             {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
             {group === 'new-sessions' && <NewSessionsGroup settings={settings} update={props.update} />}
             {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
+            {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
           </div>
         </div>
       </section>

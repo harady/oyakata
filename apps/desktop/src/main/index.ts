@@ -11,6 +11,10 @@ import {
   isStatePatch,
   type StatePatch,
   type WindowPlace,
+  parseState,
+  MOBILE_PORT,
+  mobileSnapshot,
+  type MobileSnapshot,
   claudeHookSettings,
   VENDORS,
   type SessionStatus,
@@ -62,7 +66,7 @@ import {
   type AboutFacts,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
+import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -81,6 +85,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
+import { initMobile, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { registerFileIpc } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -204,6 +209,31 @@ const closesToTray = process.platform === 'win32' || process.platform === 'darwi
 /** Notifications shown lately, kept so they can be clicked (on screen or in the notification center). */
 const shownNotifications = new Set<Notification>()
 const KEPT_NOTIFICATIONS = 50
+
+/** The phone page's port: fixed, so Tailscale keeps serving it; a development build takes the next one, and a test any it is given. */
+function mobilePort(): number {
+  const forTest = process.env.OYAKATA_MOBILE_PORT
+  if (forTest !== undefined && /^\d+$/.test(forTest)) return Number(forTest)
+  return MOBILE_PORT + (isDevBuild ? 1 : 0)
+}
+
+/** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
+function testTailscaleState(): TailscaleState {
+  try {
+    const given = JSON.parse(process.env.OYAKATA_TEST_TAILSCALE ?? '') as TailscaleState
+    if (given && typeof given === 'object' && typeof given.installed === 'boolean') return given
+  } catch {
+    // None given.
+  }
+  return { installed: false }
+}
+
+/** What a phone is shown: the sessions as the state has them, with their status here. */
+function phoneSnapshot(): MobileSnapshot {
+  const state = parseState(appState())
+  if (!state) return { sessions: [], language: uiLanguage }
+  return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', uiLanguage)
+}
 
 function statePath(): string {
   return join(app.getPath('userData'), 'state.json')
@@ -679,6 +709,16 @@ function registerIpc(): void {
     if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId)
   })
   ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
+  // The phone's page (see mobile.ts): opened only when asked, on this computer only.
+  ipcMain.handle('mobile:open', (_e, open: unknown) => (open === true ? startMobile(mobilePort()) : (stopMobile(), mobileStatus())))
+  ipcMain.handle('mobile:status', () => mobileStatus())
+  ipcMain.handle('mobile:tailscale', () => tailscaleState())
+  ipcMain.handle('mobile:serve', (_e, on: unknown) => tailscaleServe(on === true))
+  ipcMain.handle('mobile:pair', () => newPairing())
+  ipcMain.handle('mobile:devices', () => mobileDevices())
+  ipcMain.handle('mobile:remove-device', (_e, id: unknown) => {
+    if (typeof id === 'string') removeMobileDevice(id)
+  })
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
@@ -1021,6 +1061,7 @@ function registerIpc(): void {
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         statuses.set(req.sessionId, status)
         send('agent:status', req.sessionId, status.status, status.source)
+        mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
       })
@@ -1532,6 +1573,7 @@ function keepState(state: unknown): void {
   noteWorkingState(state)
   stateNow = withAttention(state)
   writeStateSoon()
+  mobileChanged()
 }
 
 function writeStateSoon(): void {
@@ -1864,6 +1906,15 @@ app.whenReady().then(async () => {
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
+  initMobile({
+    userData: app.getPath('userData'),
+    pageDir: join(__dirname, '../renderer'),
+    onDevices: () => send('mobile:devices-changed'),
+    snapshot: phoneSnapshot,
+    // A test run never asks the real Tailscale, nor changes it: it has the one it is given (or none).
+    ...(hiddenWindow ? { testTailscale: testTailscaleState() } : {}),
+  })
+  if (savedSettings().mobile) void startMobile(mobilePort())
   registerIpc()
   // The windows open when the app last went, each where it was, showing its workbench.
   for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
@@ -2018,6 +2069,7 @@ app.on('before-quit', (e) => {
   stopUpdater()
   stopKeepAwake()
   stopAsks()
+  stopMobile()
   removeQuietly(hooksDir())
 })
 

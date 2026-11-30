@@ -48,6 +48,18 @@ const api: OyakataApi = {
   openWindow: (workbenchId) => ipcRenderer.send('window:open', workbenchId),
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
+  mobileStatus: () => ipcRenderer.invoke('mobile:status'),
+  tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
+  tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),
+  mobilePair: () => ipcRenderer.invoke('mobile:pair'),
+  mobileDevices: () => ipcRenderer.invoke('mobile:devices'),
+  removeMobileDevice: (id) => ipcRenderer.invoke('mobile:remove-device', id),
+  onMobileDevices: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('mobile:devices-changed', handler)
+    return () => ipcRenderer.removeListener('mobile:devices-changed', handler)
+  },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('window:elsewhere', handler)
