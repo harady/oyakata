@@ -1683,6 +1683,19 @@ function draftText(sessionId: string): string {
   return typeof text === 'string' ? text : ''
 }
 
+/** A message put in a session's chat draft from elsewhere: its box shows it (see addToChatDraft). */
+const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
+
+/**
+ * Adds a message to the end of a session's chat draft, without sending it (a person reads it over
+ * and sends it): its box shows it at once, or when it is next shown.
+ */
+export function addToChatDraft(sessionId: string, text: string): void {
+  const now = draftText(sessionId)
+  saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
+  window.dispatchEvent(new CustomEvent(CHAT_DRAFT_EVENT, { detail: sessionId }))
+}
+
 function saveDraftText(sessionId: string, text: string): void {
   try {
     const drafts = readDrafts()
@@ -1729,6 +1742,23 @@ function Composer(props: {
   const approval = approvals.useApproval(session.id)
   approvals.useChatShown(session.id)
   const picker = usePicker(session, text, setText, ref)
+  // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
+  useEffect(() => {
+    const put = (e: Event) => {
+      if ((e as CustomEvent).detail !== session.id) return
+      const value = draftText(session.id)
+      setTextState(value)
+      requestAnimationFrame(() => {
+        const box = ref.current
+        if (!box || box.value !== value) return
+        box.focus()
+        box.setSelectionRange(value.length, value.length)
+        box.scrollTop = box.scrollHeight
+      })
+    }
+    window.addEventListener(CHAT_DRAFT_EVENT, put)
+    return () => window.removeEventListener(CHAT_DRAFT_EVENT, put)
+  }, [session.id])
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
     props.addQuote.current = (quote: string) => {

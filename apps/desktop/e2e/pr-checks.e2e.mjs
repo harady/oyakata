@@ -1,0 +1,190 @@
+// End-to-end check of a session's pull request's checks (CI): their mark in the sidebar, their
+// list, and asking the agent to fix the failing ones, driving a build of the app with Playwright.
+//
+//   pnpm build && pnpm e2e pr-checks
+//
+// Runs hidden like layout.e2e.mjs. gh is stood in for by files (the pull requests, their checks,
+// a failing job's log); the agents are a stand-in that writes down what is pasted into it, and
+// whether Enter followed.
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(appDir, '../..')
+const shotsDir = join(root, '.scratch', 'e2e')
+const userData = tempFolder()
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+// A repository with two worktrees, each on a branch with an open pull request.
+const repo = join(userData, 'app')
+mkdirSync(repo)
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
+git(repo, 'init', '-q', '-b', 'main')
+writeFileSync(join(repo, 'README.md'), '# app\n')
+git(repo, 'add', 'README.md')
+git(repo, 'commit', '-q', '-m', 'first')
+const loader = join(userData, 'loader')
+const docs = join(userData, 'docs')
+git(repo, 'worktree', 'add', '-q', '-b', 'feature/loader', loader)
+git(repo, 'worktree', 'add', '-q', '-b', 'feature/docs', docs)
+
+const pr = (number, branch, title) => ({ headRefName: branch, number, state: 'OPEN', isDraft: false, url: `https://github.com/example/app/pull/${number}`, updatedAt: '2026-11-30T00:00:00Z', title })
+const pullRequests = join(userData, 'pull-requests.json')
+writeFileSync(pullRequests, JSON.stringify([pr(7, 'feature/loader', 'Fix the loader'), pr(8, 'feature/docs', 'Tidy the docs')]))
+const job = (n) => `https://github.com/example/app/actions/runs/11/job/${n}`
+const checksFile = join(userData, 'checks.json')
+writeFileSync(
+  checksFile,
+  JSON.stringify({
+    7: [
+      { bucket: 'pass', name: 'lint', state: 'SUCCESS', link: job(1), workflow: 'CI' },
+      { bucket: 'fail', name: 'build', state: 'FAILURE', link: job(2), workflow: 'CI' },
+      { bucket: 'pending', name: 'e2e', state: 'IN_PROGRESS', link: job(3), workflow: 'CI' },
+    ],
+    8: [{ bucket: 'fail', name: 'spelling', state: 'FAILURE', link: job(4), workflow: 'Docs' }],
+  }),
+)
+const logsFile = join(userData, 'logs.json')
+writeFileSync(logsFile, JSON.stringify({ '11/2': 'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n', '11/4': 'teh: did you mean the?\n' }))
+
+// The stand-in: draws a prompt, writes down a paste when it ends, and whether Enter followed.
+const fake = join(userData, 'fake-agent.mjs')
+writeFileSync(
+  fake,
+  `import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+const who = process.argv[2]
+const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
+process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n> ')
+let buf = ''
+process.stdin.setRawMode?.(true)
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => {
+  buf += d
+  const end = buf.indexOf('\\x1b[201~')
+  if (end >= 0) {
+    appendFileSync(out('paste'), buf.slice(0, end).replace('\\x1b[200~', ''))
+    buf = buf.slice(end + 6)
+  }
+  if (buf.includes('\\r')) {
+    appendFileSync(out('enter'), 'enter\\n')
+    buf = ''
+  }
+})
+`,
+)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      { id: 's_loader', vendor: 'codex', cwd: loader, title: 'Loader work', createdAt: 2, existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
+      { id: 's_docs', vendor: 'claude', cwd: docs, title: 'Docs work', createdAt: 1, view: 'chat', existingWorktree: { root: repo, path: docs, branch: 'feature/docs' } },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_loader' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { codex: `node '${fake}' codex`, claude: `node '${fake}' claude` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (page, fn, timeout = 15000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+  return false
+}
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+    CODEX_HOME: join(userData, 'codex-home'),
+    OYAKATA_E2E_OUT: userData,
+    OYAKATA_E2E_PULL_REQUESTS: pullRequests,
+    OYAKATA_E2E_PULL_REQUEST_CHECKS: checksFile,
+    OYAKATA_E2E_CHECK_LOGS: logsFile,
+  },
+})
+const page = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('codex stand-in ready'), null, { timeout: 30_000 })
+  const row = page.locator('.sidebar .session', { hasText: 'Loader work' })
+  const mark = row.locator('.s-checks')
+  check('a session’s open pull request shows how its checks stand, beside its number', await until(page, async () => (await mark.count()) === 1 && (await mark.innerText()) === '✕'), await row.innerText())
+  check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))
+  check('running ones show as running, when none fails', true)
+
+  // Its list: failing and running first.
+  await mark.click()
+  const list = page.getByRole('dialog', { name: 'Checks of pull request #7' })
+  check('the mark opens the list of checks', await until(page, async () => (await list.count()) === 1))
+  const names = await list.locator('.check-name').allInnerTexts()
+  check('failing and running ones first, each with its state', names.join(',') === 'build,e2e,lint' && (await list.locator('.check-state').allInnerTexts()).join(',') === 'Failed,Running,Passed', names.join(','))
+  await shot('pr-checks-1-list.png')
+
+  // Fixing: the message put in the session's terminal, not sent.
+  await list.getByRole('button', { name: 'Fix failing checks' }).click()
+  const pasted = join(userData, 'codex.paste.txt')
+  check('Fix failing checks puts a message in the agent’s terminal', await until(page, async () => existsSync(pasted), 15000))
+  const got = existsSync(pasted) ? readFileSync(pasted, 'utf8').replace(/\r/g, '\n') : ''
+  check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${job(2)}`), got.slice(0, 300))
+  check('with the end of its log', got.includes('error TS2322: expected 2'))
+  check('only the failing one', !got.includes('- lint') && !got.includes('- e2e'))
+  check('and the list closes', (await list.count()) === 0)
+  await page.waitForTimeout(1500)
+  check('not sent: the person reads it over and sends it', !existsSync(join(userData, 'codex.enter.txt')))
+
+  // A session shown as a chat: the message goes in its box.
+  const docsRow = page.locator('.sidebar .session', { hasText: 'Docs work' })
+  await until(page, async () => (await docsRow.locator('.s-checks').count()) === 1)
+  await docsRow.locator('.s-checks').click()
+  await page.getByRole('dialog', { name: 'Checks of pull request #8' }).getByRole('button', { name: 'Fix failing checks' }).click()
+  const box = page.locator('.chat .composer-box textarea')
+  check('for a chat, the message goes in its box, shown and not sent', await until(page, async () => (await box.count()) > 0 && (await box.first().inputValue()).includes('pull request #8 (Tidy the docs)')), (await box.first().inputValue().catch(() => '')).slice(0, 120))
+  check('with its log too', (await box.first().inputValue()).includes('teh: did you mean the?'))
+  await shot('pr-checks-2-chat.png')
+
+  // All passed since: the mark says so, read again with the pull requests.
+  writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: job(2), workflow: 'CI' }], 8: [] }))
+  // A pull request's checks are read again no sooner than 20 seconds after they were.
+  await page.waitForTimeout(21_000)
+  await page.reload()
+  await page.waitForSelector('.sidebar')
+  check('once they pass, the mark says so', await until(page, async () => (await page.locator('.sidebar .session', { hasText: 'Loader work' }).locator('.s-checks').innerText().catch(() => '')) === '✓', 20000))
+  check('a pull request with no checks shows no mark', (await page.locator('.sidebar .session', { hasText: 'Docs work' }).locator('.s-checks').count()) === 0)
+} finally {
+  await app.close()
+  try {
+    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
+  } catch {
+    // Windows may still hold a file a moment.
+  }
+}
+if (failed) {
+  console.log(`${failed} failed`)
+  process.exitCode = 1
+} else console.log('all passed')

@@ -732,6 +732,18 @@ const COMMAND = /^\/[\w:-]+(\s|$)/
 const inputFreeAt = new Map<string, number>()
 
 /**
+ * Puts text in a session's terminal as a paste, without pressing Enter: a person reads it over and
+ * sends it. False when its terminal is not running here.
+ */
+export function pasteWithoutSending(sessionId: string, text: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened || e.stream || e.status === 'not-started' || e.status === 'exited') return false
+  e.term.paste(text)
+  e.term.focus()
+  return true
+}
+
+/**
  * Sends a message from the chat view's message box to the agent, exactly as
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running.
