@@ -84,6 +84,7 @@ import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { guardWebviews } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
+import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -866,6 +867,12 @@ function registerIpc(): void {
     // A test run must not replace what the user has on the clipboard (text, an image, files).
     if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
     else clipboard.writeText(text)
+  })
+  // A file itself, to paste in the file manager (a test run leaves the clipboard as it is).
+  ipcMain.handle('clipboard:file', async (_e, path: unknown) => {
+    const r = await copyFileToClipboard(path, hiddenWindow)
+    if (r.ok) return ''
+    return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))

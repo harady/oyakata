@@ -143,6 +143,8 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
           <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
         )}
         {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {/* The file itself, to paste in the file manager; beside it, its path as text. */}
+        {!isUrl && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
         <MenuItem label={isUrl ? t('Copy link') : t('Copy path')} onPick={pick(() => window.oyakata.copyText(link.target))} />
       </MenuList>
     </div>
