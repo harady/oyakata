@@ -355,6 +355,12 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - So with the window closed (to the notification area), or its page gone, sessions still notify, turn unread and keep the computer awake.
 - `e2e/attention.e2e.mjs` checks the session the closed window showed notifying when it needs the person, and a crashed page: a session still notifying and kept unread, shown unread by the page loaded again. `e2e/keep-awake.e2e.mjs` now drives a stand-in agent's hooks, and checks a reload keeping the hold.
 
+## Done (the app's state kept by the main process)
+
+- The app's state (its sessions, workbenches and settings) is the main process's: read from its file once, kept there, and given to each page as it loads, so a page loaded again (or after its window was folded) finds it as it is, though it may not be written yet. A page sends each change at once (a burst of changes once), and the main process writes it a moment later (and as the app quits); a change from one page goes to any other, which takes it as it is. The settings the main process reads itself (the theme a page loads with, the updates' folder) come from the state it keeps.
+- This is what windows of their own (one workbench in each) stand on: each shows the one state, and a change made in one shows in the others.
+- `e2e/settings.e2e.mjs` checks a change reloaded at once kept, and a change from elsewhere shown.
+
 ## Done (a window closed a while is folded)
 
 - A window closed to its icon for ten minutes is **folded**: its page is let go, and with it the memory of the page and of drawing it. The app, its sessions and its session host run on, and so do the notifications, the unread marks and keeping the computer awake (decided in the main process). Opened again sooner, the window is only shown; opened after (from the icon, a notification, or starting the app again), it is made anew and its page loads as it was: the panes and tabs from the app's state, each chat read where it was and its rows open or closed as they were (the page gives them to the main process as it is folded, and takes them back as it loads), and what each message box held (kept by the page's own storage already). A notification clicked meanwhile shows its session once the page is up.

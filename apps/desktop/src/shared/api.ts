@@ -148,6 +148,8 @@ export interface OyakataApi {
   onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
+  /** The state as changed elsewhere (another window), from the main process, which keeps it. */
+  onStateChanged(listener: (state: unknown) => void): () => void
   pickFolder(): Promise<string | null>
   /** Asks for files to attach; empty when none were chosen. */
   pickFiles(): Promise<string[]>

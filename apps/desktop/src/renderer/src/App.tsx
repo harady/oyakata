@@ -205,6 +205,9 @@ function fileList(files: readonly string[]): string {
 
 /** How often the worktrees of sessions are looked for, to notice one taken away outside the app. */
 const WORKTREE_LOOK_MS = 5000
+/** How long a change to the state waits before it goes to the main process, so a burst goes once. */
+const STATE_SEND_MS = 50
+
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
 const PULL_REQUEST_LOOK_MS = 2 * 60_000
 
@@ -259,9 +262,23 @@ export function App() {
       setState(read ?? createInitialState())
     })
   }, [])
+  // The state is the main process's: each change goes to it at once (a burst of changes once), and
+  // it writes it. A change made elsewhere (another window) comes from it, taken as it is and not
+  // sent back.
+  const fromElsewhere = useRef<AppState | null>(null)
+  useEffect(
+    () =>
+      window.oyakata.onStateChanged((raw) => {
+        const read = parseState(raw)
+        if (!read) return
+        fromElsewhere.current = read
+        setState(read)
+      }),
+    [],
+  )
   useEffect(() => {
-    if (!state) return
-    const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), 300)
+    if (!state || state === fromElsewhere.current) return
+    const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), STATE_SEND_MS)
     return () => clearTimeout(timer)
   }, [state])
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
