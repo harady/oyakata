@@ -51,8 +51,8 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
-  /** The ID of a review request waiting for its reply. */
-  reviewRequest?: number
+  /** The review request waiting for its reply, which may arrive after turn notifications. */
+  reviewRequest?: { id: number; endedTurnId?: string }
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -126,6 +126,7 @@ export function codexServerStarted(
             break
           case 'turn-end': {
             if (s.turnId === event.turnId) s.turnId = null
+            if (s.reviewRequest) s.reviewRequest.endedTurnId = event.turnId
             s.replyItem = null
             if (event.signInFailed) page('stream:event', sessionId, { kind: 'sign-in-failed' } satisfies ClaudeStreamEvent)
             const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status }
@@ -168,7 +169,7 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
   sessions.delete(sessionId)
-  if (s.reviewRequest !== undefined) s.answers.get(s.reviewRequest)?.(undefined)
+  if (s.reviewRequest) s.answers.get(s.reviewRequest.id)?.(undefined)
   releaseSession(sessionId)
 }
 
@@ -216,6 +217,7 @@ export async function codexServerReview(sessionId: string, branch: string | null
   if (s.nextTurn.approvalPolicy !== undefined || s.nextTurn.sandboxPolicy !== undefined) return 'permissions-pending'
   const target = branch === null ? { type: 'uncommittedChanges' } : { type: 'baseBranch', branch }
   const id = s.nextId++
+  const pending: NonNullable<CodexSession['reviewRequest']> = { id }
   const line = codexRequestLine(id, 'review/start', { threadId: s.threadId, target, delivery: 'inline' })
   return new Promise((resolve) => {
     const finish = (result: CodexReviewResult) => {
@@ -225,10 +227,12 @@ export async function codexServerReview(sessionId: string, branch: string | null
       resolve(result)
     }
     const timeout = setTimeout(() => finish('failed'), 15_000)
-    s.reviewRequest = id
+    s.reviewRequest = pending
     s.answers.set(id, (result) => {
       const turnId = (result as { turn?: { id?: unknown } } | undefined)?.turn?.id
       if (typeof turnId !== 'string' || !turnId) return finish('failed')
+      // The reply can arrive before the start notification. Reserve the turn as soon as known.
+      if (pending.endedTurnId !== turnId) s.turnId ??= turnId
       finish('started')
     })
     s.p.write(line + '\n')

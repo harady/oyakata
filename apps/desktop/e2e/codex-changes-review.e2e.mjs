@@ -15,6 +15,7 @@ const codexHome = join(userData, 'codex-home')
 const shotsDir = resolve(appDir, '../../.scratch/e2e')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const requests = join(userData, 'reviews.jsonl')
+const mayStreamReview = join(userData, 'may-stream-review')
 const fake = join(userData, 'fake-codex.mjs')
 const thread = '0a0b0c0d-1111-7222-8333-944455566677'
 mkdirSync(work, { recursive: true })
@@ -30,7 +31,7 @@ writeFileSync(join(work, 'sample.txt'), 'edited\n')
 const status = git('status', '--porcelain')
 
 writeFileSync(fake, `
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 const threadId = '${thread}'
@@ -50,6 +51,11 @@ for await (const input of createInterface({ input: process.stdin })) {
   }
   const turn = { id: 'review-' + m.id, status: 'inProgress' }
   send({ id: m.id, result: { turn, reviewThreadId: threadId } })
+  if (m.params.target.type === 'uncommittedChanges') {
+    while (!existsSync(${JSON.stringify(mayStreamReview)})) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+  }
   send({ method: 'item/started', params: { threadId, turnId: turn.id, item: { type: 'enteredReviewMode', id: turn.id + '-enter', review: 'changes' } } })
   await new Promise((resolve) => setTimeout(resolve, 800))
   const text = m.params.target.type === 'baseBranch' ? 'Base branch review findings' : 'Uncommitted review findings'
@@ -94,6 +100,10 @@ try {
   })
   writeFileSync(join(shotsDir, 'codex-changes-review.png'), Buffer.from(png, 'base64'))
   await start.click()
+  await review.waitFor()
+  assert.equal(await page.evaluate(() => window.oyakata.codexReview('s_review', null)), 'busy')
+  assert.equal(readFileSync(requests, 'utf8').trim().split('\n').length, 1)
+  writeFileSync(mayStreamReview, '')
   await page.locator('.composer .stop').waitFor()
   await page.waitForFunction(() => document.querySelector('.changes-review button')?.disabled === true)
   await page.getByText('Uncommitted review findings', { exact: true }).waitFor()
