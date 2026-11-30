@@ -19,17 +19,9 @@ files:
 npmRebuild: false
 asarUnpack:
   - node_modules/node-pty/**
-# The session host's own runtime, Node with its licence (scripts/host-runtime.cjs, run before
-# packing). The app copies it out of the installation folder to run it (src/main/hostFiles.ts).
-# Only Windows has one: elsewhere a running program's files can be replaced, so the host runs on
-# the app's own runtime.
-beforePack: scripts/host-runtime.cjs
 win:
   target: nsis
   artifactName: Oyakata-Setup-${version}.${ext}
-  extraResources:
-    - from: host-runtime
-      to: host-runtime
 nsis:
   # Installs for the current user only, so updates never ask for administrator rights.
   oneClick: true
