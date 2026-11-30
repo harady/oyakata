@@ -19,6 +19,7 @@
     "dist:linux": "electron-vite build && electron-builder --linux --publish never",
     "release:linux": "electron-vite build && electron-builder --linux --publish always",
     "perf": "node e2e/perf.mjs",
+    "icons": "electron scripts/icons.cjs",
     "e2e": "node e2e/run-all.mjs"
   },
   "dependencies": {
