@@ -3,6 +3,7 @@ import {
   activeWorkbench,
   canHandOffFrom,
   handOffSession,
+  signInSession,
   continueInChat,
   continueInTerminal,
   claudeStreamLiveChange,
@@ -174,6 +175,7 @@ import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
+import { SignInBar } from './signIn'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -1039,6 +1041,19 @@ export function App() {
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
       terminals.sendWhenReady(id, text)
     },
+    // In its own terminal where it has one; else in a shell beside its chat.
+    onSignIn: (session: Session) => {
+      if (!runsChatOnly(session)) {
+        update((s) => setSessionView(s, session.id, 'terminal'))
+        terminals.signInHere(session)
+        setTimeout(() => terminals.focusSession(session.id), 0)
+        return
+      }
+      const id = newId('s')
+      const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
+      update((s) => signInSession(s, session.id, title, id)?.state ?? s)
+      terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
+    },
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
@@ -1377,6 +1392,8 @@ type PaneProps = {
   onClose: (paneId: string) => void
   onResize: (splitId: string, index: number, delta: number) => void
   onStartFresh: (session: Session) => void
+  /** Starts the sign-in of the agent of a session, when it no longer works. */
+  onSignIn: (session: Session) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -1455,6 +1472,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onNewHere={() => props.onNewHere(node.id)}
         draft={props}
         onStartFresh={props.onStartFresh}
+        onSignIn={props.onSignIn}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
@@ -2721,6 +2739,8 @@ function Pane(props: {
   onNewHere: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
+  /** Starts the sign-in of the agent of a session, when it no longer works. */
+  onSignIn: (session: Session) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -3194,6 +3214,9 @@ function Pane(props: {
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+          )}
+          {!isDraft && !gone && (
+            <SignInBar key={session.id} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (

@@ -36,6 +36,9 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  signInCommand,
+  signInNews,
+  signedInShown,
   claudeInputEmpty,
   vendorCommand,
   vendorEnv,
@@ -48,6 +51,7 @@ import {
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
+import { noteSignIn, signInStateOf } from './signIn'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
@@ -174,6 +178,12 @@ function wireIpc(): void {
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
   })
+  // A chat with no terminal says it as it prints.
+  window.oyakata.onStreamEvent((id, event) => {
+    const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
+    const session = news ? sessionsSource().find((s) => s.id === id) : undefined
+    if (news && session) noteSignIn(id, session.vendor, news)
+  })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
     // session, Grok Build's shared one, is matched by the conversation ID in its body: a body
@@ -193,6 +203,8 @@ function wireIpc(): void {
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
+    const news = signInNews(event)
+    if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
     // The conversation ID, once a prompt has created it (and again after /clear).
@@ -847,6 +859,44 @@ export function sendWhenReady(
   firstMessages.set(sessionId, m)
   // Shown in the chat at once, waiting for the agent.
   firstMessageWaiting(sessionId, { text, files: files.attachments.length })
+}
+
+/** How long a sign-in is waited for, its screen looked at, before it is let be. */
+const SIGN_IN_WATCH_MS = 10 * 60_000
+
+/** Waits for a terminal to say the sign-in went through, for a session that needs it. */
+function watchSignIn(session: Session, terminalId: string): void {
+  noteSignIn(session.id, session.vendor, 'signing-in')
+  const shown = () => signedInShown(screenLines(terminalId))
+  const before = shown()
+  const until = Date.now() + SIGN_IN_WATCH_MS
+  const timer = setInterval(() => {
+    if (signInStateOf(session.id) !== 'signing-in' || Date.now() > until) return clearInterval(timer)
+    if (shown() <= before) return
+    clearInterval(timer)
+    noteSignIn(session.id, session.vendor, 'signed-in')
+  }, 1000)
+}
+
+/** Starts the agent's sign-in in its own terminal, with its own command. */
+export function signInHere(session: Session): void {
+  watchSignIn(session, session.id)
+  // A screen already open there (the sign-in's own, say) would take the command's Enter as its answer.
+  if (!selectorOpen(screenLines(session.id))) sendCommand(session.id, '/login')
+}
+
+/** Starts the agent's sign-in in a shell beside it (for a chat with no terminal). */
+export function signInBeside(session: Session, shellId: string, command: string): void {
+  const signIn = signInCommand(session.vendor, command)
+  if (!signIn) return
+  watchSignIn(session, shellId)
+  sendWhenReady(shellId, signIn)
+}
+
+/** Asks a session whose turn failed on the sign-in to go on. */
+export function continueAfterSignIn(session: Session): void {
+  noteSignIn(session.id, session.vendor, 'tried-again')
+  sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)
 }
 
 /**
