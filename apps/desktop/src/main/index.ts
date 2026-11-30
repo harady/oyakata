@@ -100,6 +100,7 @@ import {
   sessionHostOfOtherCode,
   sessionHostOutlivesUpdate,
   sessionHostRunning,
+  onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
   spawnTerminal,
@@ -1965,6 +1966,16 @@ app.whenReady().then(async () => {
       ),
   }
   setHostHookHandlers(hookHandlers)
+  // A session the host left running runs on before any window takes it up (a tab behind another,
+  // a workbench not shown): its status is known as it is, and marks it as a running one's does.
+  onFoundStatus((id, status) => {
+    if (ptys.has(id)) return
+    const before = statuses.get(id)?.status ?? 'not-started'
+    statuses.set(id, status)
+    send('agent:status', id, status.status, status.source)
+    noteWorking(id, status.status)
+    noteStatus(id, before, status.status)
+  })
   try {
     cliBinDir = installCli(app.getPath('userData'), process.platform)
   } catch (err) {

@@ -87,6 +87,18 @@ export interface HookHandlers {
 
 let hookHandlers: HookHandlers | null = null
 
+/**
+ * Told the status of a terminal the host runs that the app has not taken up yet (one a host left
+ * running ran before the app came): when the app finds it, and as it changes. 'exited' when it
+ * ends. Taken up, its status comes from its terminal instead.
+ */
+let foundStatusListener: ((id: string, status: TrackedStatus) => void) | null = null
+
+/** Where the statuses of the terminals not taken up yet go (see foundStatusListener). */
+export function onFoundStatus(listener: (id: string, status: TrackedStatus) => void): void {
+  foundStatusListener = listener
+}
+
 /** Where what comes to the host's hooks' endpoint goes. */
 export function setHostHookHandlers(handlers: HookHandlers): void {
   hookHandlers = handlers
@@ -261,6 +273,10 @@ class HostConnection {
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
+    // Told once the app has its listener on (it connects before it asks for anything).
+    queueMicrotask(() => {
+      for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source })
+    })
     socket.setEncoding('utf8')
     socket.on('data', (piece: string) => {
       const read = readMessages(this.rest, piece)
@@ -329,13 +345,25 @@ class HostConnection {
         const key = `${m.id}\n${m.pid}`
         const terminal = this.running.get(key)
         this.running.delete(key)
-        this.found.delete(m.id)
+        const untaken = this.found.get(m.id)?.pid === m.pid
+        if (untaken) this.found.delete(m.id)
+        if (untaken && !terminal) foundStatusListener?.(m.id, { status: 'exited', source: 'none' })
         terminal?.end(m.exitCode, typeof m.error === 'string' ? m.error.slice(0, 4096) : undefined)
         return
       }
-      case 'status':
-        if (typeof m.status === 'string' && typeof m.source === 'string') this.running.get(`${m.id}\n${m.pid}`)?.setStatus({ status: m.status, source: m.source })
+      case 'status': {
+        if (typeof m.status !== 'string' || typeof m.source !== 'string') return
+        const status: TrackedStatus = { status: m.status, source: m.source }
+        const terminal = this.running.get(`${m.id}\n${m.pid}`)
+        if (terminal) return terminal.setStatus(status)
+        // Not taken up yet: kept with it, for when it is, and told on.
+        const t = this.found.get(m.id)
+        if (t?.pid !== m.pid) return
+        t.status = status.status
+        t.source = status.source
+        foundStatusListener?.(m.id, status)
         return
+      }
       case 'hook-event':
         if (m.event && typeof m.event === 'object') hookHandlers?.event(m.event)
         return

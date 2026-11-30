@@ -239,7 +239,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   }
   const pid = p.pid
   // Told to the client, unless it has not taken the terminal up yet: it is told then (see attach).
-  const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && !notTakenUp.has(id) && send({ t: 'status', id, pid, ...s }))
+  const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && send({ t: 'status', id, pid, ...s }))
   const r: Running = { p: { pid, write: (d) => p.write(d), resize: (c, w) => p.resize(c, w), kill: () => p.kill() }, kind: 'terminal', cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
   // A new process: what the last one reported is not its.
   lastEvents.delete(id)
@@ -302,7 +302,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
       send({ t: 'spawned', rid, ok: false, error: `Could not start ${spawn.file}` })
       return
     }
-    const status = new StatusTracker(spawn.statusSource ?? 'hooks', (s) => keepsStatus && !notTakenUp.has(id) && send({ t: 'status', id, pid, ...s }))
+    const status = new StatusTracker(spawn.statusSource ?? 'hooks', (s) => keepsStatus && send({ t: 'status', id, pid, ...s }))
     const proc: Proc = {
       pid,
       write: (d) => {
