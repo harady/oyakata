@@ -2,8 +2,8 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
@@ -120,6 +120,7 @@ import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOpt
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
@@ -1898,28 +1899,6 @@ async function writeStateInTime(): Promise<void> {
   }
 }
 
-/**
- * Puts a written file in place. On Windows that fails while another program has the file open
- * for a moment (a virus scanner, a backup, anything reading it): tried again a few times, a
- * little later each time, while `stillWanted` (a newer write puts its own file in place).
- * Without this, a change made just then stayed unwritten until the next one.
- */
-async function renameInTime(from: string, to: string, stillWanted: () => boolean): Promise<void> {
-  for (let tries = 0; ; tries++) {
-    try {
-      await rename(from, to)
-      return
-    } catch (err) {
-      const busy = ['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')
-      if (!busy || tries >= RENAME_TRIES) throw err
-      await new Promise((r) => setTimeout(r, 20 * 2 ** tries))
-      if (!stillWanted()) return unlink(from)
-    }
-  }
-}
-/** How many times a busy file is tried again: the waits add up to about 2.5 seconds. */
-const RENAME_TRIES = 7
-
 /** Writes the state at once, as the app quits with a change not written yet. */
 function writeStateNow(): void {
   if (stateTimer) clearTimeout(stateTimer)
@@ -1931,7 +1910,8 @@ function writeStateNow(): void {
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
     writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    renameSync(tmp, file)
+    // No later write comes after this one: a busy file is waited for.
+    renameSyncInTime(tmp, file)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
   }
