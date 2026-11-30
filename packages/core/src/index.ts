@@ -223,6 +223,11 @@ export interface Workbench {
   id: string
   name: string
   layout: LayoutNode
+  /**
+   * Put to sleep: its sessions' processes are stopped (their conversations kept, to go on), and they
+   * do not start when the app opens. Opening the workbench wakes it.
+   */
+  asleep?: boolean
 }
 
 export interface AppState {
@@ -280,6 +285,29 @@ export function removeWorkbench(state: AppState, id: string): AppState {
 export function setActiveWorkbench(state: AppState, id: string): AppState {
   if (!state.workbenches.some((w) => w.id === id)) return state
   return { ...state, activeWorkbenchId: id }
+}
+
+/** Puts a workbench to sleep (see Workbench.asleep). Its sessions are stopped by the app. */
+export function sleepWorkbench(state: AppState, id: string): AppState {
+  if (!state.workbenches.some((w) => w.id === id && !w.asleep)) return state
+  return mapWorkbench(state, id, (w) => ({ ...w, asleep: true }))
+}
+
+/**
+ * The sessions to stop when a workbench is put to sleep: those it holds that no workbench awake
+ * holds too (one shown in another workbench runs on).
+ */
+export function sessionsToSleep(state: AppState, id: string): string[] {
+  const w = state.workbenches.find((x) => x.id === id)
+  if (!w) return []
+  const awake = new Set(state.workbenches.filter((x) => x.id !== id && !x.asleep).flatMap((x) => sessionsInLayout(x.layout)))
+  return sessionsInLayout(w.layout).filter((s) => !awake.has(s))
+}
+
+/** Wakes a workbench put to sleep. Its sessions are started again by the app. */
+export function wakeWorkbench(state: AppState, id: string): AppState {
+  if (!state.workbenches.some((w) => w.id === id && w.asleep)) return state
+  return mapWorkbench(state, id, ({ asleep: _, ...w }) => w)
 }
 
 export function addSession(
@@ -656,9 +684,9 @@ export function parseState(raw: unknown): AppState | null {
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown }[]).map((w) => {
+  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown }[]).map((w): Workbench => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
-    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids) }
+    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids), ...(w.asleep === true ? { asleep: true } : {}) }
   })
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)

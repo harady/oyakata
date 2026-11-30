@@ -984,6 +984,15 @@ export function dispose(sessionId: string): void {
   for (const l of statusListeners) l(sessionId, 'not-started')
 }
 
+/**
+ * Puts sessions to sleep (their workbench's): each one's process is stopped, wherever it runs (in a
+ * window, or in the session host unshown), and its terminal let go of, to free memory and CPU. Its
+ * conversation is kept: woken, it is continued.
+ */
+export function sleepSessions(sessionIds: readonly string[]): void {
+  for (const id of sessionIds) dispose(id)
+}
+
 /** As dispose, once its process has ended: its folder is no longer in use (to delete it). */
 export async function disposeWhenStopped(sessionId: string): Promise<void> {
   await window.oyakata.stopProcess(sessionId)

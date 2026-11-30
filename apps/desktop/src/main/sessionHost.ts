@@ -781,6 +781,19 @@ export async function adoptTerminal(id: string, source: StatusSource): Promise<{
   return c?.adopt(id, source) ?? null
 }
 
+/**
+ * Ends a session's terminal a host left running runs, not taken up yet (a tab no window has
+ * drawn): one of a workbench put to sleep, say. Nothing when there is none.
+ */
+export function endFound(id: string): void {
+  const c = connection && !connection.closed ? connection : null
+  if (!c?.found.has(id)) return
+  c.found.delete(id)
+  c.send({ t: 'kill', id })
+  // Its exit, which comes later, is no longer matched to it: said here.
+  foundStatusListener?.(id, { status: 'exited', source: 'none' })
+}
+
 /** Told once: a page loaded again (or another window) does not end anything more. */
 let keptOnly = false
 
