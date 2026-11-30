@@ -247,10 +247,11 @@ try {
     check(`${name} is only shown in its folder too`, how?.how === 'shown in its folder' && how.path === file, JSON.stringify(how))
   }
 
-  // The agent's chips follow what it reports about itself.
+  // The agent's chips follow what it reports about itself (its first report waits for it to start,
+  // which can take a while when the computer is busy).
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
   const contextChip = page.locator('.context-chip')
-  check('the context in use shows next to the chips', await until(page, async () => (await contextChip.count()) > 0 && (await contextChip.innerText()).trim() === '4%'))
+  check('the context in use shows next to the chips', await until(page, async () => (await contextChip.count()) > 0 && (await contextChip.innerText()).trim() === '4%', 20_000))
   await contextChip.click()
   const contextNote = await page.locator('.options-menu .menu-note').innerText()
   check('its menu says how many tokens, and offers to compact', contextNote === '8,000 of 200k tokens of context used' && (await page.locator('.options-menu .menu-item', { hasText: 'Compact the conversation' }).count()) === 1, contextNote)

@@ -3,7 +3,7 @@ import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
@@ -182,7 +182,7 @@ function statePath(): string {
 /** The update settings as saved, read before the window loads so the first check uses them. */
 function savedSettings(): AppSettings {
   try {
-    return parseSettings(JSON.parse(readFileSync(statePath(), 'utf8'))?.settings)
+    return parseSettings((appState() as { settings?: unknown } | null)?.settings)
   } catch {
     return {}
   }
@@ -521,28 +521,14 @@ function registerIpc(): void {
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
 
-  // The sessions' folders, the only ones whose changes are read (see changes.ts).
-  const noteSessionFolders = (state: unknown) => {
-    const sessions = (state as { sessions?: unknown } | null)?.sessions
-    if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
-  }
-  ipcMain.handle('state:load', () => {
-    try {
-      const state = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
-      noteSessionFolders(state)
-      noteState(state)
-      noteWorkingState(state)
-      return withAttention(state)
-    } catch {
-      return null
-    }
-  })
-
-  ipcMain.handle('state:save', (_e, state: unknown) => {
-    noteSessionFolders(state)
-    noteState(state)
-    noteWorkingState(state)
-    writeState(state)
+  // The app's state is the main process's: read from its file once, kept here, and given to each
+  // page as it loads (a page loaded again, or after its window was folded, gets it as it is now,
+  // though it may not be written yet).
+  ipcMain.handle('state:load', () => appState())
+  // A page changed it: kept, written a moment later, and given to any other page.
+  ipcMain.handle('state:save', (e, state: unknown) => {
+    keepState(state)
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents !== e.sender) w.webContents.send('state:changed', stateNow)
   })
 
   ipcMain.handle('dialog:pickFolder', async () => {
@@ -1365,28 +1351,97 @@ function windowInFront(): boolean {
   return !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
 }
 
-/** The state written to its file, with the marks the main process keeps (see attention.ts). */
-function writeState(state: unknown): void {
-  const file = statePath()
-  mkdirSync(dirname(file), { recursive: true })
-  const tmp = `${file}.tmp`
-  writeFileSync(tmp, JSON.stringify(withAttention(state), null, 2), 'utf8')
-  renameSync(tmp, file)
+/** The sessions' folders, the only ones whose changes are read (see changes.ts). */
+function noteSessionFolders(state: unknown): void {
+  const sessions = (state as { sessions?: unknown } | null)?.sessions
+  if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
 }
 
-/** The marks changed: written to the state file a moment later (the page may save it first), and told to the page. */
-let marksTimer: ReturnType<typeof setTimeout> | null = null
-function attentionChanged(): void {
-  send('attention:changed', attentionMarks())
-  if (marksTimer) return
-  marksTimer = setTimeout(() => {
-    marksTimer = null
+/**
+ * The app's state as the main process keeps it (as saved: see core's savedState), with the marks
+ * it keeps (see attention.ts); undefined until it is first read from its file.
+ */
+let stateNow: unknown = undefined
+/** How long a change waits before it is written, so a burst of changes is written once. */
+const STATE_WRITE_MS = 300
+let stateTimer: ReturnType<typeof setTimeout> | null = null
+
+/** The state, read from its file the first time. */
+function appState(): unknown {
+  if (stateNow === undefined) {
+    let read: unknown = null
     try {
-      if (existsSync(statePath())) writeState(JSON.parse(readFileSync(statePath(), 'utf8')))
-    } catch (err) {
-      console.warn('Oyakata could not write the unread marks:', err)
+      read = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+    } catch {
+      // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }
-  }, 1000)
+    noteSessionFolders(read)
+    noteState(read)
+    noteWorkingState(read)
+    stateNow = withAttention(read)
+  }
+  return stateNow
+}
+
+/** A change to the state: kept with the marks, written a moment later. */
+function keepState(state: unknown): void {
+  noteSessionFolders(state)
+  noteState(state)
+  noteWorkingState(state)
+  stateNow = withAttention(state)
+  writeStateSoon()
+}
+
+function writeStateSoon(): void {
+  if (stateTimer) return
+  stateTimer = setTimeout(() => void writeStateInTime(), STATE_WRITE_MS)
+}
+
+/** Each write's number: a write that a later one has overtaken does not put its file in place. */
+let stateWrites = 0
+
+/** Writes the state as it is now, without holding up the main process. */
+async function writeStateInTime(): Promise<void> {
+  stateTimer = null
+  if (stateNow === undefined || stateNow === null) return
+  const n = ++stateWrites
+  const file = statePath()
+  const tmp = `${file}.${n}.tmp`
+  try {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
+    if (n === stateWrites) await rename(tmp, file)
+    else await unlink(tmp)
+  } catch (err) {
+    console.warn('Oyakata could not write its state:', err)
+    await unlink(tmp).catch(() => {})
+  }
+}
+
+/** Writes the state at once, as the app quits with a change not written yet. */
+function writeStateNow(): void {
+  if (stateTimer) clearTimeout(stateTimer)
+  stateTimer = null
+  if (stateNow === undefined || stateNow === null) return
+  stateWrites++
+  try {
+    const file = statePath()
+    mkdirSync(dirname(file), { recursive: true })
+    const tmp = `${file}.tmp`
+    writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
+    renameSync(tmp, file)
+  } catch (err) {
+    console.warn('Oyakata could not write its state:', err)
+  }
+}
+
+/** The marks changed: kept in the state, written a moment later, and told to the pages. */
+function attentionChanged(): void {
+  if (stateNow !== undefined) {
+    stateNow = withAttention(stateNow)
+    writeStateSoon()
+  }
+  send('attention:changed', attentionMarks())
 }
 
 /** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
@@ -1767,6 +1822,7 @@ app.on('before-quit', (e) => {
   }
   if (hostLeft) {
     // The host's endpoint stays with it: the Grok relay's note of it too.
+    writeStateNow()
     stopTray()
     ptys.clear()
     releaseAll()
@@ -1786,6 +1842,7 @@ app.on('before-quit', (e) => {
     void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
     return
   }
+  writeStateNow()
   stopTray()
   for (const p of ptys.values()) p.kill()
   ptys.clear()
