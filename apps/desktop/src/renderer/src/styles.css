@@ -812,12 +812,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 
 /* The message box's pickers (/ commands and skills, @ files) and its + menu. */
 .composer-box { position: relative; }
-.picker { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; list-style: none; margin: 0; padding: 4px; max-height: 280px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
-.picker li { display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-radius: 6px; cursor: pointer; min-width: 0; }
+.picker { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; list-style: none; margin: 0; padding: 4px; max-height: 320px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
+.picker li { display: flex; flex-direction: column; padding: 4px 8px; border-radius: 6px; cursor: pointer; min-width: 0; scroll-margin-top: 26px; }
+.picker li.picker-heading { padding: 6px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); cursor: default; }
 .picker li.on { background: var(--off-soft); }
 .picker-label { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); }
 .picker-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
-.picker-kind { margin-left: auto; flex-shrink: 0; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
 .plus { position: relative; align-self: flex-end; }
 .plus-button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 18px; line-height: 26px; cursor: pointer; }
 .plus-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }

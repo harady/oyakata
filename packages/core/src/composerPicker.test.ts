@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, groupCommands, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
 
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
@@ -8,6 +8,23 @@ test('a command that opens the agent’s own screen is known, offered in the pic
   assert.equal(opensOwnScreen('codex', 'login'), true)
   assert.equal(opensOwnScreen('claude', 'compact'), false)
   assert.equal(opensOwnScreen('shell', 'login'), false)
+})
+
+test('the picker lists commands, then skills, and highlights the best match of all', () => {
+  const items = [
+    { name: 'voice-check', description: 'Check the voice', kind: 'skill' as const },
+    { name: 'compact', description: 'Free up context', kind: 'command' as const },
+    { name: 'review', description: 'Review the changes, checking the voice too', kind: 'command' as const },
+  ]
+  const names = (query: string) => {
+    const grouped = groupCommands(items, query)
+    return [grouped.items.map((c) => c.name).join(' '), grouped.items[grouped.preferred]?.name]
+  }
+  assert.deepEqual(names(''), ['compact review voice-check', 'compact'])
+  // The skill's name matches; the command only mentions it.
+  assert.deepEqual(names('voice'), ['review voice-check', 'voice-check'])
+  assert.deepEqual(names('co'), ['compact', 'compact'])
+  assert.deepEqual(names('nothing'), ['', undefined])
 })
 
 test('a slash at the start, or after a space, opens the command picker; an @ opens the file picker', () => {

@@ -3,8 +3,8 @@
 // Enter or Tab picks, Esc closes. The ＋ menu attaches files or starts either
 // picker. The lists come from the main process and are kept while the box is shown.
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { applyPick, builtInCommands, enterPicksCommand, opensOwnScreen, pickerTrigger, groupCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 
 /** A folder's file list is read again when the picker opens after this long. */
@@ -30,7 +30,8 @@ export interface Picker {
 
 export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>): Picker {
   const [caret, setCaret] = useState(text.length)
-  const [index, setIndex] = useState(0)
+  // Null until one is moved to: the list's preferred one is highlighted.
+  const [index, setIndex] = useState<number | null>(null)
   // Whether a candidate was chosen with the arrows or the mouse since the query last changed.
   const [chosen, setChosen] = useState(false)
   const [dismissed, setDismissed] = useState<string | null>(null)
@@ -52,15 +53,21 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   }, [trigger?.kind, commands, files, session.vendor, session.cwd])
 
   let items: Item[] = []
+  let preferred = 0
   if (trigger?.kind === 'command') {
     const seen = new Set<string>()
     // A chat with no terminal offers no command that opens the agent's own screen (its model,
     // its settings…): the chips change what they would, and there is no screen to answer in.
     const chatOnly = runsChatOnly(session)
-    const all = [...builtInCommands(session.vendor), ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
+    // The app describes the built-in commands, in the user's language; the user's own commands
+    // and skills say what they do in their authors' words.
+    const builtIn = builtInCommands(session.vendor).map((c) => (c.description ? { ...c, description: t(c.description) } : c))
+    const all = [...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
     // After a space, `/` is for a skill; a command only works at the start of a message.
     const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
-    items = rankCommands(allowed, trigger.query).map((c) => ({
+    const grouped = groupCommands(allowed, trigger.query)
+    preferred = grouped.preferred
+    items = grouped.items.map((c) => ({
       key: `${c.kind}:${c.name}`,
       token: `/${c.name}`,
       label: `/${c.name}`,
@@ -72,11 +79,11 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     items = rankFiles(files ?? [], trigger.query).map((path) => ({ key: `file:${path}`, token: `@${path}`, label: path, kind: 'file' }))
   }
   const open = trigger !== null && items.length > 0
-  const at = Math.min(index, Math.max(0, items.length - 1))
+  const at = Math.min(index ?? preferred, Math.max(0, items.length - 1))
 
-  // A new query starts at the top of the list.
+  // A new query starts at its preferred candidate.
   useEffect(() => {
-    setIndex(0)
+    setIndex(null)
     setChosen(false)
   }, [trigger?.kind, trigger?.query])
 
@@ -154,22 +161,27 @@ export function PickerList(props: { picker: Picker }) {
   return (
     <ul className="picker" role="listbox" ref={list} aria-label={picker.trigger.kind === 'file' ? t('Files') : t('Commands and skills')}>
       {picker.items.map((item, i) => (
-        <li
-          key={item.key}
-          role="option"
-          aria-selected={i === picker.index}
-          className={i === picker.index ? 'on' : ''}
-          onMouseEnter={() => picker.setIndex(i)}
-          // Keep the box focused, so the pick lands where the caret is.
-          onMouseDown={(e) => {
-            e.preventDefault()
-            picker.pick(item)
-          }}
-        >
-          <span className="picker-label">{item.label}</span>
-          {item.detail && <span className="picker-detail">{item.detail}</span>}
-          {item.kind === 'skill' && <span className="picker-kind">{t('Skill')}</span>}
-        </li>
+        <Fragment key={item.key}>
+          {item.kind !== 'file' && item.kind !== picker.items[i - 1]?.kind && (
+            <li className="picker-heading" role="presentation">
+              {item.kind === 'skill' ? t('Skills') : t('Commands')}
+            </li>
+          )}
+          <li
+            role="option"
+            aria-selected={i === picker.index}
+            className={i === picker.index ? 'on' : ''}
+            onMouseEnter={() => picker.setIndex(i)}
+            // Keep the box focused, so the pick lands where the caret is.
+            onMouseDown={(e) => {
+              e.preventDefault()
+              picker.pick(item)
+            }}
+          >
+            <span className="picker-label">{item.label}</span>
+            {item.detail && <span className="picker-detail">{item.detail}</span>}
+          </li>
+        </Fragment>
       ))}
     </ul>
   )
