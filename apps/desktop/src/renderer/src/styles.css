@@ -458,6 +458,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-tool.done .tool-icon { color: var(--done); }
 .chat-tool.error .tool-icon { color: var(--ask); }
 .chat-tool.running .tool-icon { color: var(--work); }
+.tool-loading { margin: 4px 0 4px 18px; color: var(--muted); font-size: var(--chat-code, 12px); }
 /* A question put to the user: the question and its answer on the row. */
 .chat-ask .ask-question { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .chat-ask .ask-more { flex-shrink: 0; }

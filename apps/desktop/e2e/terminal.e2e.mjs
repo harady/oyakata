@@ -170,8 +170,16 @@ try {
   check('Esc closes it', (await search.count()) === 0)
   check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
 
+  // The terminal says what it is to the programs in it.
+  // (This terminal runs cmd on Windows.)
+  await page.keyboard.type(process.platform === 'win32' ? 'echo ENV=%TERM_PROGRAM%/%FORCE_HYPERLINK%/%COLORTERM%=END\r' : 'echo "ENV=$TERM_PROGRAM/$FORCE_HYPERLINK/$COLORTERM=END"\r')
+  const envSaid = async () => /ENV=Oyakata\/1\/truecolor=END/.test(await page.evaluate(() => document.querySelector('.pane .pane-body:not(.hidden) .xterm-rows')?.textContent ?? ''))
+  let saidEnv = false
+  for (let i = 0; i < 50 && !(saidEnv = await envSaid()); i++) await page.waitForTimeout(200)
+  check('the terminal names itself to the programs in it (TERM_PROGRAM, FORCE_HYPERLINK, COLORTERM)', saidEnv)
+
   // Links in the output: a file that is there, and a web address. Right-click offers a copy.
-  const echoedLine = 'apps/desktop/package.json https://example.com/docs'
+  const echoedLine ='apps/desktop/package.json https://example.com/docs'
   await page.keyboard.type(`echo ${echoedLine}\r`)
   // Where a piece of the echoed line is drawn on the screen.
   const pointAt = (needle, line = echoedLine) =>

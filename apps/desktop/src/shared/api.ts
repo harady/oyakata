@@ -344,6 +344,8 @@ export interface OyakataApi {
   unwatchChat(sessionId: string): void
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
+  /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */
+  readToolDetail(vendor: VendorId, vendorSessionId: string, toolIds: string[]): Promise<ChatEntry[]>
   /** New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file. */
   onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */

@@ -107,6 +107,11 @@ export interface AppSettings {
   terminalCursorBlink?: false
   /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
   terminalScrollback?: number
+  /**
+   * Whether a program in a terminal (an editor, tmux, an agent's copy command) may put text on the
+   * clipboard (OSC 52). On unless turned off; only `false` is stored.
+   */
+  terminalClipboardWrites?: false
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -231,6 +236,11 @@ function cleanLineHeight(value: unknown): number | undefined {
   return Math.round(Math.min(TERMINAL_LINE_HEIGHT.max, Math.max(TERMINAL_LINE_HEIGHT.min, value)) * 10) / 10
 }
 
+/** Whether a program in a terminal may put text on the clipboard (see AppSettings.terminalClipboardWrites). */
+export function terminalClipboardWrites(settings: AppSettings | undefined): boolean {
+  return settings?.terminalClipboardWrites !== false
+}
+
 export function terminalFontSize(settings: AppSettings | undefined): number {
   return cleanFontSize(settings?.terminalFontSize) ?? TERMINAL_FONT_SIZE.default
 }
@@ -263,6 +273,7 @@ export function updateSettings(
     terminalCursorBlink?: boolean
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean
+    terminalClipboardWrites?: boolean
     notifyNeedsYou?: boolean
     mobile?: boolean
     language?: LanguageSetting
@@ -326,7 +337,7 @@ export function updateSettings(
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
     else delete next.keepAwake
   }
-  for (const key of ['notifyFinished', 'notifyNeedsYou'] as const) {
+  for (const key of ['notifyFinished', 'notifyNeedsYou', 'terminalClipboardWrites'] as const) {
     if (!(key in patch)) continue
     if (patch[key] === false) next[key] = false
     else delete next[key]
@@ -515,6 +526,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false) settings.notifyFinished = false
+  if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false
   if (r.mobile === true) settings.mobile = true
 
