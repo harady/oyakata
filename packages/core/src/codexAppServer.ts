@@ -34,6 +34,8 @@ export type CodexServerEvent =
   | { kind: 'question'; rpcId: RpcId; itemId: string; questions: CodexQuestion[] }
   /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
+  /** It began or finished compacting the conversation. */
+  | { kind: 'compacting'; on: boolean }
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
@@ -98,6 +100,11 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
       const signInFailed = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'unauthorized'
       return [{ kind: 'turn-end', threadId, turnId, status, ...(error ? { error } : {}), ...(signInFailed ? { signInFailed: true as const } : {}) }]
+    }
+    case 'item/started':
+    case 'item/completed': {
+      const item = isRecord(p.item) ? str(p.item.type) : undefined
+      return item === 'contextCompaction' ? [{ kind: 'compacting', on: method === 'item/started' }] : []
     }
     case 'item/agentMessage/delta': {
       const itemId = str(p.itemId)

@@ -36,6 +36,7 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  compactionNews,
   signInCommand,
   signInNews,
   signedInShown,
@@ -52,6 +53,7 @@ import {
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
+import { noteCompacting } from './compacting'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
@@ -161,6 +163,7 @@ function wireIpc(): void {
     if (first) first.lastOutputAt = Date.now()
   })
   window.oyakata.onExit((id, code, error) => {
+    noteCompacting(id, false)
     const e = entries.get(id)
     if (!e) {
       if (drawnElsewhere.has(id)) setStatusElsewhere(id, 'exited')
@@ -180,6 +183,7 @@ function wireIpc(): void {
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
+    if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
     if (news && session) noteSignIn(id, session.vendor, news)
@@ -203,6 +207,8 @@ function wireIpc(): void {
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
+    const compaction = compactionNews(event)
+    if (compaction !== null) noteCompacting(id, compaction)
     const news = signInNews(event)
     if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
