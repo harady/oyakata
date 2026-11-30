@@ -38,7 +38,7 @@ export function parseShellEnv(output: string): Record<string, string> | null {
 }
 
 /** The person's shell's environment, or null (it did not answer in time, or could not start). */
-export function readShellEnv(shell: string, execPath: string): Promise<Record<string, string> | null> {
+export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_ENV_TIMEOUT_MS): Promise<Record<string, string> | null> {
   // The app's own program, run as Node, prints the environment it was given: no other program is needed.
   const print = `'${execPath.replace(/'/g, `'\\''`)}' -e 'process.stdout.write(${JSON.stringify(MARK)} + JSON.stringify(process.env) + ${JSON.stringify(MARK)})'`
   return new Promise((resolve) => {
@@ -68,7 +68,7 @@ export function readShellEnv(shell: string, execPath: string): Promise<Record<st
         child.kill('SIGKILL')
       }
       finish(null)
-    }, SHELL_ENV_TIMEOUT_MS)
+    }, timeoutMs)
     child.stdout?.on('data', (d: Buffer) => (output += d.toString()))
     child.on('error', () => finish(null))
     child.on('close', () => finish(parseShellEnv(output)))

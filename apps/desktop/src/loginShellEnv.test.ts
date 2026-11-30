@@ -23,7 +23,9 @@ test('a shell is asked for its environment', { skip: !bash && 'no bash here' }, 
   const before = process.env.OYAKATA_FROM_SHELL
   process.env.OYAKATA_FROM_SHELL = 'yes'
   try {
-    const env = await readShellEnv('bash', process.execPath)
+    // Given a minute: a login shell on a busy computer (many checks at once) can take more than
+    // the app's own wait, and what is checked here is what it answers, not how fast.
+    const env = await readShellEnv('bash', process.execPath, 60_000)
     assert.ok(env, 'the shell answered')
     assert.equal(env.OYAKATA_FROM_SHELL, 'yes')
     assert.ok(env.PATH)
