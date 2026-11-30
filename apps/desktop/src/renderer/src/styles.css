@@ -426,6 +426,25 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-tool.done .tool-icon { color: var(--done); }
 .chat-tool.error .tool-icon { color: var(--ask); }
 .chat-tool.running .tool-icon { color: var(--work); }
+/* A question put to the user: the question and its answer on the row. */
+.chat-ask .ask-question { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chat-ask .ask-more { flex-shrink: 0; }
+.chat-ask .ask-answer { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; }
+.chat-ask .ask-answer::before { content: '→ '; color: var(--muted); font-weight: 400; }
+.chat-ask .ask-answer.none, .ask-item-answer.none { font-weight: 400; color: var(--muted); }
+.ask-list { margin: 2px 0 4px 18px; display: flex; flex-direction: column; gap: 6px; }
+.ask-item-question { color: var(--muted); }
+.ask-item-answer { color: var(--ink); font-weight: 700; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The plan the agent asked to go ahead with, in view. */
+.chat-plan { font-size: var(--chat-text, 13px); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
+.chat-plan-head { display: flex; gap: 6px; align-items: baseline; color: var(--muted); }
+.chat-plan-head .tool-name { font-weight: 700; color: var(--ink); }
+.chat-plan.done .tool-icon { color: var(--done); }
+.chat-plan.error .tool-icon { color: var(--ask); }
+.chat-plan.running .tool-icon { color: var(--work); }
+.chat-plan-more { align-self: flex-start; }
+.chat-plan .tool-result { margin-left: 0; }
+.chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer { padding: 6px 12px 2px; display: flex; flex-direction: column; gap: 4px; }
 .composer > * { max-width: 760px; width: 100%; margin: 0 auto; }
