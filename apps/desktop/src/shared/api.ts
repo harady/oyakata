@@ -280,6 +280,8 @@ export interface OyakataApi {
   createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
+  /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
+  onBrowserOpen(cb: (url: string) => void): () => void
   worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>

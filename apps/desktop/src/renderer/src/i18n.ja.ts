@@ -773,4 +773,13 @@ export const ja: Readonly<Record<string, string>> = {
   'Delete all notes': 'メモをすべて消す',
   '1 note': 'メモ 1 件',
   '{n} notes': 'メモ {n} 件',
+  Browser: 'ブラウザ',
+  Forward: '進む',
+  Address: 'アドレス',
+  'Type an address (localhost:3000, example.com)': 'アドレスを入れる（localhost:3000、example.com）',
+  'Only web addresses (http, https) and files open here': 'ここで開けるのは Web のアドレス（http・https）とファイルだけです',
+  'Open in your browser': 'いつものブラウザで開く',
+  'New tab': '新しいタブ',
+  'New browser tab': '新しいブラウザのタブ',
+  'Open in Oyakata': '親方で開く',
 }

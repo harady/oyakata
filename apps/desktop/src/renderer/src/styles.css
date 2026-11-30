@@ -958,3 +958,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .mobile-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .mobile-devices li { display: flex; align-items: baseline; gap: 8px; }
 .md-when { font-size: 12px; }
+
+/* The app's browser: its pages are laid over their panes' places (below the resizers, drop
+   targets, menus and dialogs, which stay above them) */
+.web-layer { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+.web-frame { position: fixed; display: flex; pointer-events: auto; background: #fff; }
+.web-frame.hidden { left: -10000px; top: 0; width: 1024px; height: 768px; visibility: hidden; pointer-events: none; }
+.web-view { flex: 1; width: 100%; height: 100%; border: 0; }
+.web-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.web-slot { flex: 1; min-height: 0; }
+.web-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--head); }
+.web-bar .mini { min-width: 24px; height: 22px; }
+.web-address { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; font-size: 12px; background: var(--field); color: inherit; }
+.web-address:focus { outline: none; border-color: var(--focus); }
+.web-address.refused { border-color: var(--ask); }
