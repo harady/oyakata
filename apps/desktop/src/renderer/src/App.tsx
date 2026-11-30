@@ -3,7 +3,11 @@ import {
   activeWorkbench,
   canHandOffFrom,
   handOffSession,
-  signInSession,
+  shellBeside,
+  worktreeSetup,
+  setupLaunch,
+  shellLaunch,
+  removeTaskShell,
   continueInChat,
   continueInTerminal,
   claudeStreamLiveChange,
@@ -149,6 +153,7 @@ import {
   type Session,
   type Workbench,
   type MobileAct,
+  type SessionMailAct,
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
@@ -178,6 +183,7 @@ import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSid
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
+import { WorktreeSetupBar } from './worktreeSetupBar'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -391,6 +397,25 @@ export function App() {
   }, [loaded])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // A new worktree's setup command, when its project has one: run in a shell beside the session
+  // that works there (see terminals.runSetup).
+  const setUpWorktree = (sessionId: string, folders: readonly string[], branch: string) => {
+    const settings = stateRef.current?.settings
+    const setup = worktreeSetup(settings, folders, window.oyakata.platform)
+    if (!setup) return
+    const shellId = newId('s')
+    terminals.runSetup(sessionId, shellId, setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings)), setup.wait === true)
+    update((s) => shellBeside(s, sessionId, t('Setup: {branch}', { branch }), shellId)?.state ?? s)
+  }
+  // Succeeded: its shell has nothing more to show.
+  useEffect(
+    () =>
+      terminals.onSetupDone((shellId) => {
+        terminals.dispose(shellId)
+        update((s) => removeTaskShell(s, shellId))
+      }),
+    [update],
+  )
   // Sessions' folders that are not there: a worktree taken away outside the app (`git worktree
   // remove`), a folder moved or renamed, a drive not connected. Looked for at the start,
   // whenever the window comes back to the front, and every few seconds.
@@ -627,6 +652,7 @@ export function App() {
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     window.oyakata.setUnread(session.id, true)
+    if (task.worktree && worktree) setUpWorktree(session.id, [worktree.root, task.cwd], worktree.branch)
     terminals.startHidden(session)
     terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
     if (!document.hasFocus()) {
@@ -665,7 +691,7 @@ export function App() {
     void take()
     return window.oyakata.onPhoneActsWaiting(() => void take())
   }, [])
-  const doPhoneAct = async (sessionId: string, act: MobileAct): Promise<boolean> => {
+  const doPhoneAct = async (sessionId: string, act: MobileAct | SessionMailAct): Promise<boolean> => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
@@ -678,6 +704,8 @@ export function App() {
       return true
     }
     if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
+    // A message from another session (`oyakata session send`): only if the agent is at rest now.
+    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor)
     return terminals.sendMessage(sessionId, act.text, session.vendor)
   }
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
@@ -769,6 +797,7 @@ export function App() {
     update((s) => addStartedSession(s, callerId, input).state)
     // Unread until it is looked at: the main process keeps the mark.
     window.oyakata.setUnread(session.id, true)
+    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, [worktree.root, request.cwd ?? caller.cwd], worktree.branch)
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
@@ -1020,6 +1049,8 @@ export function App() {
         if (found) worktree = { ...found, cwd: session.cwd }
       }
       update((s) => startDraft(s, session.id, { message, view, worktree }))
+      // Before the pane draws the session, so one that waits for it does not start first.
+      if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
       if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
@@ -1035,6 +1066,7 @@ export function App() {
       if (!tree) return null
       const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
       if (!made.ok) return made.error
+      setUpWorktree(session.id, [tree.root], tree.branch)
       // Its folder is back: the session starts again, as for any folder that comes back.
       setGoneFolders((before) => {
         const next = new Set(before)
@@ -1090,6 +1122,8 @@ export function App() {
       terminals.sendWhenReady(id, text)
     },
     // In its own terminal where it has one; else in a shell beside its chat.
+    onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
+    onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
     onSignIn: (session: Session) => {
       if (!runsChatOnly(session)) {
         update((s) => setSessionView(s, session.id, 'terminal'))
@@ -1099,7 +1133,7 @@ export function App() {
       }
       const id = newId('s')
       const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
-      update((s) => signInSession(s, session.id, title, id)?.state ?? s)
+      update((s) => shellBeside(s, session.id, title, id)?.state ?? s)
       terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
     },
     onStartFresh: (session: Session) => {
@@ -1463,6 +1497,9 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
+  /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
+  onSetupRetry: (sessionId: string) => void
+  onSetupSkip: (sessionId: string) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -1542,6 +1579,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         draft={props}
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
+        onSetupRetry={props.onSetupRetry}
+        onSetupSkip={props.onSetupSkip}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
@@ -2819,6 +2858,9 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
+  /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
+  onSetupRetry: (sessionId: string) => void
+  onSetupSkip: (sessionId: string) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -3292,6 +3334,15 @@ function Pane(props: {
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+          )}
+          {!isDraft && !gone && (
+            <WorktreeSetupBar
+              key={`setup:${session.id}`}
+              sessionId={session.id}
+              onRetry={() => props.onSetupRetry(session.id)}
+              onStartAnyway={() => props.onSetupSkip(session.id)}
+              onDismiss={() => props.onSetupSkip(session.id)}
+            />
           )}
           {!isDraft && !gone && (
             <SignInBar key={session.id} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />

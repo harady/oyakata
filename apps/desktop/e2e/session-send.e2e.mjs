@@ -1,0 +1,270 @@
+// End-to-end check of `oyakata session list` and `oyakata session send`: a message typed into
+// another session's agent once it is at rest, held while it works, answered from a Codex session,
+// and its sender told when the one it was held for stopped. Drives a build of the app with Playwright.
+//
+//   pnpm build && pnpm e2e session-send
+//
+// Runs hidden like layout.e2e.mjs. Three sessions side by side: a shell the test types into, a
+// stand-in for Claude Code (its input box drawn as Claude Code draws it, its turns told through
+// the app's real hooks) and a stand-in for Codex, which answers a message asking for one with the
+// command itself. Each stand-in writes down what is pasted into it, and whether Enter followed.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder('send-')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const out = (who, what) => join(userData, `${who}.${what}.txt`)
+// A paste reaches the agent with its line breaks as carriage returns, as a terminal sends them.
+const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
+
+// The stand-in. As Claude Code ('claude'): draws its input box, tells its turns through the hooks
+// the app passes with --settings, and works on until told to stop when a file says so. As Codex
+// ('codex'): asked for an answer, it sends one with the oyakata command.
+const standIn = join(userData, 'stand-in.mjs')
+writeFileSync(
+  standIn,
+  `import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { exec } from 'node:child_process'
+import { join } from 'node:path'
+const [who, ...args] = process.argv.slice(2)
+const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
+const settingsAt = args.indexOf('--settings')
+const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
+const hook = (name) => {
+  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in-' + who }) }).catch(() => {}) : Promise.resolve()
+}
+const box = () => {
+  const width = process.stdout.columns || 80
+  const rule = '\\u2500'.repeat(width)
+  process.stdout.write('\\r\\n' + rule + '\\u276f ' + '\\x1b[2mTry "fix typecheck errors"\\x1b[22m' + '\\r\\n' + rule + '  [model]\\r\\n')
+}
+process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
+if (who === 'claude') box()
+else process.stdout.write('> ')
+let buf = ''
+let working = false
+// What was pasted since the last Enter: an Enter on an empty input (the app presses it again
+// when nothing seems to have happened) does nothing, as in the real agents.
+let pasted = ''
+process.stdin.setRawMode?.(true)
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => {
+  buf += d
+  const end = buf.indexOf('\\x1b[201~')
+  if (end >= 0) {
+    pasted = buf.slice(0, end).replace(/^[\\s\\S]*\\x1b\\[200~/, '')
+    appendFileSync(out('paste'), pasted + '\\n----\\n')
+    buf = buf.slice(end + 6)
+  }
+  if (!buf.includes('\\r')) return
+  buf = ''
+  if (!pasted) return
+  const last = pasted
+  pasted = ''
+  appendFileSync(out('enter'), 'enter\\n')
+  process.stdout.write('\\r\\n(got ' + last.length + ' characters)\\r\\n')
+  if (who === 'claude') {
+    // A turn: it starts, and ends at once unless it was told to work on.
+    void hook('UserPromptSubmit').then(() => {
+      if (!working) setTimeout(() => void hook('Stop').then(box), 300)
+    })
+  } else {
+    if (last.includes('answer please')) {
+      exec('oyakata session send --to "Lead" --message "codex says hi"', (err, stdout, stderr) => appendFileSync(out('sent'), (stdout || '') + (stderr || '') + '\\n'))
+    }
+    process.stdout.write('> ')
+  }
+})
+// Told by the test through a file: 'work' starts a long turn, 'stop' ends it, 'exit' ends the agent.
+setInterval(() => {
+  const cue = out('cue')
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  if (what === 'work') {
+    working = true
+    process.stdout.write('\\r\\nworking...\\r\\n')
+    void hook('UserPromptSubmit')
+  }
+  if (what === 'stop') {
+    working = false
+    void hook('Stop').then(box)
+  }
+  if (what === 'exit') process.exit(0)
+}, 100)
+`,
+)
+const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
+
+// Lead's conversation so far, as Claude Code keeps it: three turns, the last answer long.
+const LEAD_CONVERSATION = '7a7a7a7a-1111-4222-8333-444455556666'
+const turnLine = (role, text) => JSON.stringify({ type: role, uuid: `${role}-${text.length}`, message: { role, content: [{ type: 'text', text }] } })
+mkdirSync(join(userData, 'claude-home', 'projects', 'app'), { recursive: true })
+writeFileSync(
+  join(userData, 'claude-home', 'projects', 'app', `${LEAD_CONVERSATION}.jsonl`),
+  [turnLine('user', 'Fix the loader'), turnLine('assistant', 'Fixed: the loader reads both formats.'), turnLine('user', 'Now the docs'), turnLine('assistant', `The docs say so now. ${'More. '.repeat(400)}The end.`)].join('\n') + '\n',
+)
+
+const pane = (id, sessionId) => ({ kind: 'pane', id, sessionId })
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [
+      { id: 's_console', vendor: 'shell', cwd: userData, title: 'Console', createdAt: 3 },
+      // Both chosen by a person to run without asking, as the lanes are.
+      // With a conversation of its own to read (written below, where Claude Code keeps them).
+      { id: 's_lead', vendor: 'claude', cwd: userData, title: 'Lead', createdAt: 2, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions', vendorSessionId: LEAD_CONVERSATION },
+      { id: 's_codex', vendor: 'codex', cwd: userData, title: 'Codex lane', createdAt: 1, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
+      // In no workbench, so never started.
+      { id: 's_idle', vendor: 'codex', cwd: userData, title: 'Not started', createdAt: 0 },
+    ],
+    workbenches: [
+      {
+        id: 'wb_main',
+        name: 'Main',
+        layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1], children: [pane('p_1', 's_console'), pane('p_2', 's_lead'), pane('p_3', 's_codex')] },
+      },
+    ],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${standIn}' claude`, codex: `node '${standIn}' codex` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 15_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
+  return false
+}
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
+})
+const page = await app.firstWindow()
+const consoleText = () => page.evaluate(() => document.querySelectorAll('.pane .xterm-rows')[0]?.textContent ?? '')
+const waitForConsole = (pattern, timeout = 20_000) =>
+  page
+    .waitForFunction((source) => new RegExp(source).test(document.querySelectorAll('.pane .xterm-rows')[0]?.textContent ?? ''), pattern.source, { timeout })
+    .then(() => true, () => false)
+const run = async (command) => {
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(command)
+  await page.keyboard.press('Enter')
+}
+/** A session's status as its row in the sidebar says it (Working, Done, Idle…). */
+const statusOf = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
+
+try {
+  await page.waitForFunction(() => [...document.querySelectorAll('.pane .xterm-rows')].map((r) => r.textContent).join('|').includes('codex stand-in ready'), null, { timeout: 30_000 })
+  await waitForConsole(/>\s*$|\$\s*$/)
+  // Typed as a person (or an agent) would: the list names each session, with its status.
+  await run('oyakata session list')
+  check('session list names the sessions, with their agents and statuses', await waitForConsole(/"Codex lane"\s+Codex/), (await consoleText()).slice(-600))
+  const listed = await consoleText()
+  check('this session is marked, a shell says it cannot be sent to, one never started says so', /\* "Console"\s+Shell/.test(listed) && /this session; a shell: cannot be sent to/.test(listed) && /"Not started"\s+Codex\s+Not started/.test(listed), listed.slice(-600))
+
+  // The rest asks the console's own address directly, as the command does.
+  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await waitForConsole(/URL=http\S+=END/)
+  const cliUrl = /URL=(http\S+?)=END/.exec(await consoleText())?.[1] ?? ''
+  const command = (...args) =>
+    fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
+  const send = (...args) => command('session', 'send', ...args)
+
+  // Reading another session's conversation: its latest turns, the oldest first.
+  const lead = await command('session', 'read', 'Lead', '--last', '3')
+  check(
+    'session read prints the latest turns of a session’s conversation, the oldest first',
+    lead.ok &&
+      lead.message.startsWith('"Lead" (Claude), Idle: its latest 3 turns, the oldest first.') &&
+      lead.message.includes('--- answered ---\nFixed: the loader reads both formats.\n\n--- asked ---\nNow the docs\n\n--- answered ---\nThe docs say so now.') &&
+      !lead.message.includes('Fix the loader'),
+    JSON.stringify(lead).slice(0, 400),
+  )
+  check('a long answer is printed whole up to 4000 characters', lead.ok && lead.message.endsWith('The end.'), lead.message?.slice(-80))
+  const noConversation = await command('session', 'read', 'Codex lane')
+  check('one with no conversation yet says so', !noConversation.ok && /"Codex lane" has no conversation yet/.test(noConversation.message), JSON.stringify(noConversation))
+  const shell = await command('session', 'read', 'Console')
+  check('a shell has none to read', !shell.ok && /cannot be read; only those of Claude Code and Codex can/.test(shell.message), JSON.stringify(shell))
+
+  // To an agent at rest: typed in and sent at once, saying where it came from.
+  const sent = await send('--to', 'Codex lane', 'Hello codex\nsecond line')
+  check('a message to an agent at rest is sent at once', sent.ok && sent.message === 'Sent to "Codex lane"', JSON.stringify(sent))
+  check('typed into its input, as one paste', await until(() => read('codex', 'paste').includes('Hello codex\nsecond line')), read('codex', 'paste').slice(0, 300))
+  check('saying which session it came from', read('codex', 'paste').startsWith('[Oyakata: a message sent with oyakata session send from the shell session "Console".]\n\nHello codex'), read('codex', 'paste').slice(0, 200))
+  check('and sent with Enter', await until(() => read('codex', 'enter').length > 0))
+
+  // Refused: who is not there, not running, itself, a shell.
+  const nobody = await send('--to', 'Nobody', 'hi')
+  check('a session not there is refused', !nobody.ok && /no session is named "Nobody"/.test(nobody.message), JSON.stringify(nobody))
+  const idle = await send('--to', 'Not started', 'hi')
+  check('a session not running is refused', !idle.ok && /"Not started" is not running; start it first/.test(idle.message), JSON.stringify(idle))
+  const itself = await send('--to', 'Console', 'hi')
+  check('a session cannot send to itself', !itself.ok && /itself/.test(itself.message), JSON.stringify(itself))
+
+  // While the agent works, the message is held, and typed in once its turn is over.
+  cue('claude', 'work')
+  check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
+  const held = await send('--to', 'Lead', '--message', 'Wait for me')
+  check('a message to an agent at work is held, saying so', held.ok && held.message.startsWith('Held for "Lead": typed in once its turn is over'), JSON.stringify(held))
+  await page.waitForTimeout(2500)
+  check('nothing is typed while it works', !read('claude', 'paste').includes('Wait for me'))
+  cue('claude', 'stop')
+  check('once its turn is over, it is typed in and sent', await until(() => read('claude', 'paste').includes('Wait for me') && read('claude', 'enter').length > 0), read('claude', 'paste').slice(0, 300))
+
+  // An agent answers with the command: Codex to the Claude stand-in, as from the Codex session.
+  const asks = await send('--to', 'Codex lane', 'answer please')
+  check('a third message goes', asks.ok, JSON.stringify(asks))
+  // The stand-in tells the app nothing of its turns, so the app gives it 20 seconds to start on
+  // the message before it types the next.
+  check('Codex sends its answer with the command', await until(() => /Sent to "Lead"/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
+  check(
+    'it reaches the Claude stand-in, saying it came from the Codex session and how to answer it',
+    await until(() => read('claude', 'paste').includes('codex says hi')) &&
+      read('claude', 'paste').includes('[Oyakata: a message from the session "Codex lane" (Codex), another agent, not the person you work for.') &&
+      read('claude', 'paste').includes('If it asks for an answer, send one with: oyakata session send --to "Codex lane" --message "..."]'),
+    read('claude', 'paste').slice(-400),
+  )
+  const fourth = await send('--to', 'Codex lane', 'one too many')
+  check('a session sends at most 3 messages a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
+
+  // Held for one that stops first: not delivered, and its sender (an agent) is told so.
+  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
+  cue('claude', 'work')
+  await until(async () => (await statusOf('Lead')) === 'Working')
+  // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
+  // answer to Lead, at work, is held.
+  await page.waitForTimeout(61_000)
+  const again = await send('--to', 'Codex lane', 'answer please')
+  check('after a minute, messages go again', again.ok, JSON.stringify(again))
+  check('the answer is held while Lead works', await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000), read('codex', 'sent'))
+  cue('claude', 'exit')
+  check(
+    'Lead stops first: its sender is told the message was not delivered',
+    await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
+    read('codex', 'paste').slice(-300),
+  )
+  check('and Lead never got it', (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 1)
+} finally {
+  await app.close()
+  try {
+    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
+  } catch {
+    // Windows may still hold a file a moment.
+  }
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
