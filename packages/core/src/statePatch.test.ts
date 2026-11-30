@@ -1,0 +1,168 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { applyStatePatch, diffState, isStatePatch, StateFollower, type StatePatch } from './statePatch.ts'
+
+interface S {
+  version: 2
+  sessions: { id: string; title: string; vendorSessionId?: string }[]
+  workbenches: { id: string; name: string }[]
+  activeWorkbenchId: string
+  settings?: { theme?: string }
+}
+
+const base: S = {
+  version: 2,
+  sessions: [
+    { id: 's1', title: 'One' },
+    { id: 's2', title: 'Two' },
+  ],
+  workbenches: [{ id: 'wb1', name: 'Main' }],
+  activeWorkbenchId: 'wb1',
+}
+
+const rename = (s: S, id: string, title: string): S => ({ ...s, sessions: s.sessions.map((x) => (x.id === id ? { ...x, title } : x)) })
+
+test('nothing changed, no patch', () => {
+  assert.equal(diffState(base, base), null)
+  assert.equal(diffState(base, JSON.parse(JSON.stringify(base))), null)
+})
+
+test('a changed field of one item is all a patch holds', () => {
+  const patch = diffState(base, rename(base, 's2', 'Second'))
+  assert.deepEqual(patch, { sessions: { change: [{ id: 's2', set: { title: 'Second' } }] } })
+})
+
+test('items added at the end, taken away, and a field taken away', () => {
+  const next: S = { ...base, sessions: [{ id: 's1', title: 'One' }, { id: 's3', title: 'Three' }] }
+  assert.deepEqual(diffState(base, next), { sessions: { remove: ['s2'], add: [{ id: 's3', title: 'Three' }] } })
+  const withId: S = { ...base, sessions: [{ id: 's1', title: 'One', vendorSessionId: 'v' }, base.sessions[1]!] }
+  assert.deepEqual(diffState(withId, base), { sessions: { change: [{ id: 's1', unset: ['vendorSessionId'] }] } })
+})
+
+test('a new order is told; adding at the end is not one', () => {
+  const swapped: S = { ...base, sessions: [base.sessions[1]!, base.sessions[0]!] }
+  assert.deepEqual(diffState(base, swapped), { sessions: { order: ['s2', 's1'] } })
+  const first: S = { ...base, sessions: [{ id: 's0', title: 'Zero' }, ...base.sessions] }
+  assert.deepEqual(diffState(base, first)?.sessions?.order, ['s0', 's1', 's2'])
+})
+
+test('fields of the state are set whole', () => {
+  const next: S = { ...base, activeWorkbenchId: 'wb2', settings: { theme: 'dark' } }
+  assert.deepEqual(diffState(base, next), { set: { activeWorkbenchId: 'wb2', settings: { theme: 'dark' } } })
+  assert.deepEqual(diffState(next, base), { set: { activeWorkbenchId: 'wb1' }, unset: ['settings'] })
+})
+
+test('applying a patch gives the state it was made from, and keeps what it does not change', () => {
+  const cases: S[] = [
+    rename(base, 's1', 'Renamed'),
+    { ...base, sessions: [base.sessions[1]!, { id: 's9', title: 'Nine' }, base.sessions[0]!] },
+    { ...base, sessions: [], workbenches: [...base.workbenches, { id: 'wb2', name: 'Docs' }], settings: { theme: 'light' } },
+  ]
+  for (const next of cases) {
+    const applied = applyStatePatch(base, diffState(base, next)!)
+    assert.deepEqual(applied, next)
+  }
+  const applied = applyStatePatch(base, diffState(base, rename(base, 's2', 'B'))!)
+  assert.equal(applied.sessions[0], base.sessions[0])
+  assert.equal(applied.workbenches, base.workbenches)
+})
+
+test('patches from two windows on different items both stand, in either order', () => {
+  const a = diffState(base, rename(base, 's1', 'From A'))!
+  const b = diffState(base, rename(base, 's2', 'From B'))!
+  const ab = applyStatePatch(applyStatePatch(base, a), b)
+  const ba = applyStatePatch(applyStatePatch(base, b), a)
+  assert.deepEqual(ab, ba)
+  assert.deepEqual(ab.sessions.map((s) => s.title), ['From A', 'From B'])
+})
+
+test('a change to an item another window took away does not bring it back', () => {
+  const change = diffState(base, rename(base, 's2', 'Late'))!
+  const without: S = { ...base, sessions: [base.sessions[0]!] }
+  assert.deepEqual(applyStatePatch(without, change).sessions.map((s) => s.id), ['s1'])
+})
+
+test('a patch applied twice is as once', () => {
+  const next: S = { ...base, sessions: [...base.sessions, { id: 's3', title: 'Three' }] }
+  const patch = diffState(base, next)!
+  assert.deepEqual(applyStatePatch(applyStatePatch(base, patch), patch), next)
+})
+
+test('patches are checked before they are applied', () => {
+  assert.equal(isStatePatch(diffState(base, rename(base, 's1', 'x'))), true)
+  assert.equal(isStatePatch({ sessions: { add: [{ title: 'no id' }] } }), false)
+  assert.equal(isStatePatch({ set: [] }), false)
+  assert.equal(isStatePatch({ sessions: { change: [{ id: 's1', unset: [1] }] } }), false)
+  assert.equal(isStatePatch(null), false)
+})
+
+/** The main process: applies patches in the order they come, and tells each window. */
+class Main {
+  state: S
+  windows: { follower: StateFollower<S>; shown: S; got: { n: number }; inbox: (() => void)[] }[] = []
+  constructor(state: S) {
+    this.state = state
+  }
+  open() {
+    const w = { follower: new StateFollower(this.state), shown: this.state, got: { n: 0 }, inbox: [] as (() => void)[] }
+    this.windows.push(w)
+    return w
+  }
+  take(from: (typeof this.windows)[number], sent: { n: number; patch: StatePatch }) {
+    this.state = applyStatePatch(this.state, sent.patch)
+    from.got.n = sent.n
+    for (const w of this.windows) {
+      if (w === from) {
+        const n = sent.n
+        w.inbox.push(() => w.follower.applied(n))
+      } else {
+        const n = w.got.n
+        w.inbox.push(() => {
+          w.shown = w.follower.received(sent.patch, n, w.shown)
+        })
+      }
+    }
+  }
+}
+
+test('two windows changing at once end up showing the same state as the main process', () => {
+  const main = new Main(base)
+  const a = main.open()
+  const b = main.open()
+  // Both change before either hears of the other's change.
+  a.shown = rename(a.shown, 's1', 'A was here')
+  b.shown = rename(b.shown, 's2', 'B was here')
+  const fromA = a.follower.sending(a.shown)!
+  const fromB = b.follower.sending(b.shown)!
+  main.take(b, fromB)
+  main.take(a, fromA)
+  // A changes again before what the main process sent reaches it.
+  a.shown = { ...a.shown, settings: { theme: 'dark' } }
+  for (const w of [a, b]) for (const deliver of w.inbox.splice(0)) deliver()
+  const again = a.follower.sending(a.shown)!
+  assert.deepEqual(again.patch, { set: { settings: { theme: 'dark' } } })
+  main.take(a, again)
+  for (const w of [a, b]) for (const deliver of w.inbox.splice(0)) deliver()
+  assert.deepEqual(a.shown, main.state)
+  assert.deepEqual(b.shown, main.state)
+  assert.deepEqual(main.state.sessions.map((s) => s.title), ['A was here', 'B was here'])
+})
+
+test('the same field changed by two windows: both show what the main process applied last', () => {
+  const main = new Main(base)
+  const a = main.open()
+  const b = main.open()
+  a.shown = rename(a.shown, 's1', 'A')
+  b.shown = rename(b.shown, 's1', 'B')
+  const fromA = a.follower.sending(a.shown)!
+  const fromB = b.follower.sending(b.shown)!
+  main.take(a, fromA)
+  main.take(b, fromB)
+  for (const w of [a, b]) for (const deliver of w.inbox.splice(0)) deliver()
+  assert.equal(main.state.sessions[0]!.title, 'B')
+  assert.deepEqual(a.shown, main.state)
+  assert.deepEqual(b.shown, main.state)
+  // Nothing is left to send by either.
+  assert.equal(a.follower.sending(a.shown), null)
+  assert.equal(b.follower.sending(b.shown), null)
+})

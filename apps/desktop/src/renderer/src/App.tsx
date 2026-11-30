@@ -70,6 +70,7 @@ import {
   removeSession,
   moveSession,
   savedState,
+  StateFollower,
   worktreeToDelete,
   removeWorkbench,
   renameWorkbench,
@@ -100,6 +101,7 @@ import {
   STATUS_SHORT_LABEL,
   vendorById,
   workbenchAttention,
+  sessionsInLayout,
   workbenchesShowing,
   type AppState,
   type DropSide,
@@ -107,11 +109,14 @@ import {
   type ChatAttachment,
   type PullRequest,
   type Session,
+  type Workbench,
+  type MobileAct,
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
+import { setChatTerminal } from './chatTerminal'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
@@ -130,6 +135,9 @@ import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { FileEditor } from './fileEditor'
+
+// The chat view talks to the terminals drawn in this window.
+setChatTerminal(terminals)
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {
@@ -214,6 +222,9 @@ function fileList(files: readonly string[]): string {
 
 /** How often the worktrees of sessions are looked for, to notice one taken away outside the app. */
 const WORKTREE_LOOK_MS = 5000
+/** How long a change to the state waits before it goes to the main process, so a burst goes once. */
+const STATE_SEND_MS = 50
+
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
 const PULL_REQUEST_LOOK_MS = 2 * 60_000
 /** Archived sessions' worktrees are looked at this long after the start, then this often (see the sweep below). */
@@ -259,8 +270,17 @@ export function App() {
   const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
   useAppShortcuts(shortcutActions)
 
-  // Load once, then save every change (debounced). A page loaded after one was folded (its window
-  // closed to its icon a while) first takes back where each chat was being read.
+  // The state is the main process's, and each window shows it: loaded once, then each change
+  // made here goes to it as a patch at once (a burst of changes once), and the changes other
+  // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
+  // window closed to its icon a while) first takes back where each chat was being read.
+  const follower = useRef<StateFollower<unknown> | null>(null)
+  // The workbenches other windows show: choosing one brings that window to the front.
+  const [elsewhere, setElsewhere] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    void window.oyakata.workbenchesElsewhere().then((ids) => setElsewhere(new Set(ids)))
+    return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
+  }, [])
   useEffect(() => {
     const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
     void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
@@ -268,12 +288,35 @@ export function App() {
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
+      follower.current = new StateFollower<unknown>(read ? raw : null)
       setState(read ?? createInitialState())
     })
   }, [])
   useEffect(() => {
+    const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
+    const offPatched = window.oyakata.onStatePatched((patch, n) => {
+      // Worked out once, though React may ask again for the same state.
+      let done: { from: AppState; to: AppState } | null = null
+      setState((s) => {
+        const f = follower.current
+        if (!s || !f) return s
+        if (done?.from === s) return done.to
+        const to = parseState(f.received(patch, n, savedState(s))) ?? s
+        done = { from: s, to }
+        return to
+      })
+    })
+    return () => {
+      offApplied()
+      offPatched()
+    }
+  }, [])
+  useEffect(() => {
     if (!state) return
-    const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), 300)
+    const timer = setTimeout(() => {
+      const out = follower.current?.sending(savedState(state))
+      if (out) window.oyakata.sendStatePatch(out.n, out.patch)
+    }, STATE_SEND_MS)
     return () => clearTimeout(timer)
   }, [state])
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
@@ -329,7 +372,7 @@ export function App() {
     wasGone.current = goneFolders
     if (!state) return
     for (const s of state.sessions) {
-      if (!s.draft && !s.archived && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id)) terminals.restart(s)
+      if (!s.draft && !s.archived && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id) && terminals.looksAfter(s.id)) terminals.restart(s)
     }
     // Only when the folders found missing change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -435,6 +478,41 @@ export function App() {
       }),
     [update],
   )
+  // What a phone asked this window to do in a session's terminal: send a message, type keys, or
+  // stop (Esc), as the chat here does. A session not drawn here is taken up first, unseen.
+  useEffect(() => {
+    let taking = false
+    const take = async () => {
+      if (taking) return
+      taking = true
+      try {
+        for (;;) {
+          const acts = await window.oyakata.phoneActs()
+          if (!acts.length) break
+          for (const a of acts) window.oyakata.phoneActDone(a.n, await doPhoneAct(a.sessionId, a.act).catch(() => false))
+        }
+      } finally {
+        taking = false
+      }
+    }
+    void take()
+    return window.oyakata.onPhoneActsWaiting(() => void take())
+  }, [])
+  const doPhoneAct = async (sessionId: string, act: MobileAct): Promise<boolean> => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
+    const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
+    if (!session) return false
+    // Drawn here or not, it may only now be taking the terminal up (a window just made again).
+    if (!terminals.drawsHere(sessionId)) terminals.startHidden(session)
+    for (let i = 0; i < 100 && terminals.statusOf(sessionId) === 'not-started'; i++) await wait(100)
+    if (act.kind === 'escape') {
+      terminals.sendEscape(sessionId)
+      return true
+    }
+    if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
+    return terminals.sendMessage(sessionId, act.text, session.vendor)
+  }
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -869,9 +947,12 @@ export function App() {
   }
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
-  const jumpTo = (item: JumpItem) => {
-    const id = item.session.id
-    const target = state.workbenches.find((w) => w.id === item.workbenchId) ?? wb
+  const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
+  const goTo = (id: string, workbenchId: string | null) => {
+    const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
+    // Its workbench is in another window: that window comes to the front, and shows it.
+    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id)
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
     setFocusedPaneId(holder ? holder.id : focusedId)
@@ -951,6 +1032,8 @@ export function App() {
         <Sidebar
           state={state}
           statuses={statuses}
+          elsewhere={elsewhere}
+          onGoTo={goTo}
           onNew={(cwd) => openNew({ cwd })}
           onShow={(id) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
@@ -1241,12 +1324,9 @@ function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number)
 function Brand() {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [update, setUpdate] = useState<UpdateStatus>({ kind: 'none' })
-  // The session host found running is an earlier version's: the sessions run on there, until renewed.
-  const [hostOfOtherCode, setHostOfOtherCode] = useState(false)
   useEffect(() => {
     void window.oyakata.appInfo().then(setInfo)
     void window.oyakata.updateStatus().then(setUpdate)
-    void window.oyakata.hostOfOtherCode().then(setHostOfOtherCode)
     return window.oyakata.onUpdateStatus(setUpdate)
   }, [])
   return (
@@ -1269,19 +1349,6 @@ function Brand() {
           onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
-        </button>
-      )}
-      {hostOfOtherCode && (
-        <button
-          className="host-other-code"
-          title={t('The program running behind Oyakata (the part that runs your sessions) is from an earlier version. Click to update it: every session restarts once, and work in progress goes on where it left off.')}
-          onClick={() => {
-            if (!terminals.agreeToStopWork('renew')) return
-            setHostOfOtherCode(false)
-            void terminals.renewHost()
-          }}
-        >
-          {t('Update background service')}
         </button>
       )}
     </>
@@ -1393,6 +1460,10 @@ function Sidebar(props: {
   update: (fn: (s: AppState) => AppState) => void
   /** A workbench was switched or added; the focused pane is forgotten. */
   onSwitch: () => void
+  /** The workbenches other windows show. */
+  elsewhere: ReadonlySet<string>
+  /** Shows a session in a workbench holding it (its window, when another window shows it). */
+  onGoTo: (sessionId: string, workbenchId: string) => void
 }) {
   // The subagents running under each session: listed under it.
   useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
@@ -1409,6 +1480,12 @@ function Sidebar(props: {
       return next
     })
   const [editingWb, setEditingWb] = useState<string | null>(null)
+  const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
+  const closeWbMenu = useCallback(() => setWbMenu(null), [])
+  const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
+  const removeWb = (w: Workbench) => {
+    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.update((s) => removeWorkbench(s, w.id))
+  }
   const [listView, setListView] = useState<ListView>(loadListView)
   const changeListView = (view: ListView) => {
     setListView(view)
@@ -1457,8 +1534,23 @@ function Sidebar(props: {
         </div>
         {!isFolded('section:workbenches') && (
           <ul className="workbench-list">
-            {props.state.workbenches.map((w) => (
-              <li key={w.id} className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+            {props.state.workbenches.map((w) => {
+              // Folded, as it is at first: how many sessions it holds and how they are; opened, the sessions.
+              const open = isFolded(`open:wb:${w.id}`)
+              const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
+              return (
+              <Fragment key={w.id}>
+              <li className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+                <button
+                  className="wb-twisty chevron"
+                  aria-expanded={open}
+                  aria-label={open ? t('Hide its sessions') : t('Show its sessions')}
+                  title={open ? t('Hide its sessions') : t('Show its sessions')}
+                  disabled={!inIt.length}
+                  onClick={() => toggleFolded(`open:wb:${w.id}`)}
+                >
+                  {inIt.length ? (open ? '⌄' : '›') : ''}
+                </button>
                 {editingWb === w.id ? (
                   <input
                     className="wb-edit"
@@ -1480,14 +1572,26 @@ function Sidebar(props: {
                   <button
                     className="workbench"
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
-                    title={t('Click to switch. Double-click to rename.')}
+                    title={props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')}
                     onClick={() => {
+                      // Shown in another window: that window comes to the front.
+                      if (props.elsewhere.has(w.id)) return window.oyakata.openWindow(w.id)
                       props.update((s) => setActiveWorkbench(s, w.id))
                       props.onSwitch()
                     }}
                     onDoubleClick={() => setEditingWb(w.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      setWbMenu({ workbenchId: w.id, x: e.clientX, y: e.clientY })
+                    }}
                   >
                     <span className="wb-name">{w.name}</span>
+                    {props.elsewhere.has(w.id) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
+                    {!open && inIt.length > 0 && (
+                      <span className="wb-count" title={t('{n} sessions', { n: inIt.length })}>
+                        {inIt.length}
+                      </span>
+                    )}
                     <AttentionBadge summary={workbenchAttention(w, statusOf)} />
                   </button>
                 )}
@@ -1496,17 +1600,39 @@ function Sidebar(props: {
                     className="row-action"
                     aria-label={t('Remove workbench {name}', { name: w.name })}
                     title={t('Remove this workbench (its sessions keep running)')}
-                    onClick={() => {
-                      if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) {
-                        props.update((s) => removeWorkbench(s, w.id))
-                      }
-                    }}
+                    onClick={() => removeWb(w)}
                   >
                     ×
                   </button>
                 )}
               </li>
-            ))}
+              {open && inIt.length > 0 && (
+                <li className="wb-sessions">
+                  <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
+                    {inIt.map((s) => (
+                      <li key={s.id}>
+                        <button
+                          className={`session ${s.unread ? 'unread' : ''}`}
+                          data-vendor={s.vendor}
+                          title={`${s.title}\n${t('Click to show it in this workbench')}`}
+                          onClick={() => props.onGoTo(s.id, w.id)}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                          }}
+                        >
+                          <span className="s-mark" aria-hidden="true" />
+                          <span className="s-title">{s.title}</span>
+                          <StatusBadge status={statusOf(s.id)} short />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              )}
+              </Fragment>
+              )
+            })}
           </ul>
         )}
       </section>
@@ -1693,6 +1819,18 @@ function Sidebar(props: {
           </>
         )}
       </section>
+      {wbMenu && menuWorkbench && (
+        <WorkbenchRowMenu
+          at={wbMenu}
+          here={menuWorkbench.id === props.state.activeWorkbenchId}
+          elsewhere={props.elsewhere.has(menuWorkbench.id)}
+          canRemove={props.state.workbenches.length > 1}
+          onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
+          onRename={() => setEditingWb(menuWorkbench.id)}
+          onRemove={() => removeWb(menuWorkbench)}
+          onClose={closeWbMenu}
+        />
+      )}
       {rowMenu && menuSession && (
         <SessionRowMenu
           at={rowMenu}
@@ -1732,6 +1870,82 @@ function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => vo
   )
 }
 
+/** A window, for a workbench shown in another one. */
+function WindowIcon(props: { className?: string; label: string }) {
+  return (
+    <svg className={props.className} viewBox="0 0 16 16" width="12" height="12" role="img" aria-label={props.label}>
+      <title>{props.label}</title>
+      <rect x="1.5" y="4.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" />
+      <path d="M5.5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v7" fill="none" stroke="currentColor" />
+    </svg>
+  )
+}
+
+/** Closes a menu on Esc (taken first: it must not reach a terminal, where it would stop the agent) or a click outside it. */
+function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [ref, onClose])
+}
+
+/** A workbench's menu in the sidebar (right-click on its row). */
+function WorkbenchRowMenu(props: {
+  at: { x: number; y: number }
+  /** The one this window shows. */
+  here: boolean
+  /** Shown in another window. */
+  elsewhere: boolean
+  canRemove: boolean
+  onOpen: () => void
+  onRename: () => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMenuDismiss(ref, props.onClose)
+  const pick = (fn: () => void) => () => {
+    props.onClose()
+    fn()
+  }
+  return (
+    <div
+      ref={ref}
+      className="options-menu tab-menu workbench-menu"
+      role="menu"
+      aria-label={t('Workbench')}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 140) }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <MenuList>
+        {props.elsewhere ? (
+          <MenuItem label={t('Go to its window')} onPick={pick(props.onOpen)} />
+        ) : (
+          !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
+        )}
+        <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        {props.canRemove && (
+          <>
+            <hr />
+            <MenuItem label={t('Remove…')} detail={t('Its sessions keep running')} onPick={pick(props.onRemove)} />
+          </>
+        )}
+      </MenuList>
+    </div>
+  )
+}
+
 /** A session's menu in the sidebar (right-click on its row). */
 function SessionRowMenu(props: {
   at: { x: number; y: number }
@@ -1746,22 +1960,7 @@ function SessionRowMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
-  useEffect(() => {
-    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose])
+  useMenuDismiss(ref, onClose)
   const pick = (fn: () => void) => () => {
     onClose()
     fn()

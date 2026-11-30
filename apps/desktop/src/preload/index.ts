@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, ClaudeStreamEvent, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -34,9 +34,52 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('awake:status', handler)
   },
   loadState: () => ipcRenderer.invoke('state:load'),
-  saveState: (state) => ipcRenderer.invoke('state:save', state),
+  sendStatePatch: (n, patch) => ipcRenderer.send('state:patch', n, patch),
+  onStateApplied: (listener) => {
+    const handler = (_e: IpcRendererEvent, n: number) => listener(n)
+    ipcRenderer.on('state:applied', handler)
+    return () => ipcRenderer.removeListener('state:applied', handler)
+  },
+  onStatePatched: (listener) => {
+    const handler = (_e: IpcRendererEvent, patch: StatePatch, n: number) => listener(patch, n)
+    ipcRenderer.on('state:patched', handler)
+    return () => ipcRenderer.removeListener('state:patched', handler)
+  },
+  openWindow: (workbenchId) => ipcRenderer.send('window:open', workbenchId),
+  workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
+  agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
+  phoneActs: () => ipcRenderer.invoke('phone:acts'),
+  phoneActDone: (n, ok) => ipcRenderer.send('phone:act-done', n, ok),
+  onPhoneActsWaiting: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('phone:acts-waiting', handler)
+    return () => ipcRenderer.removeListener('phone:acts-waiting', handler)
+  },
+  mobileStatus: () => ipcRenderer.invoke('mobile:status'),
+  tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
+  tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),
+  mobilePair: () => ipcRenderer.invoke('mobile:pair'),
+  mobileDevices: () => ipcRenderer.invoke('mobile:devices'),
+  removeMobileDevice: (id) => ipcRenderer.invoke('mobile:remove-device', id),
+  onMobileDevices: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('mobile:devices-changed', handler)
+    return () => ipcRenderer.removeListener('mobile:devices-changed', handler)
+  },
+  onWorkbenchesElsewhere: (listener) => {
+    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
+    ipcRenderer.on('window:elsewhere', handler)
+    return () => ipcRenderer.removeListener('window:elsewhere', handler)
+  },
+  showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
+  onOwnedTerminals: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
+    ipcRenderer.on('pty:owns', handler)
+    return () => ipcRenderer.removeListener('pty:owns', handler)
+  },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
-  checkAgent: (vendor, command, force, cwd) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd),
+  checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {
@@ -125,8 +168,6 @@ const api: OyakataApi = {
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
-  hostOfOtherCode: () => ipcRenderer.invoke('host:other-code'),
-  renewHost: () => ipcRenderer.invoke('host:renew'),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),

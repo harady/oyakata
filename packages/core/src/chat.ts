@@ -516,11 +516,39 @@ export function latestTodos(items: readonly ChatItem[]): ChatTodo[] | null {
   return null
 }
 
+/**
+ * What reduceChat knows of the conversation it made last: the items it holds (by kind and ID)
+ * and where each tool call is. Handed on to the conversation it makes next, so a few entries
+ * added to a long conversation cost a few lookups, not a pass over all of it. Kept for the
+ * newest conversation only: given an older one, it is worked out again.
+ */
+interface ChatIndex {
+  seen: Set<string>
+  tools: Map<string, number>
+}
+const chatIndexes = new WeakMap<readonly ChatItem[], ChatIndex>()
+
+function indexOf(items: readonly ChatItem[]): ChatIndex {
+  const known = chatIndexes.get(items)
+  if (known) {
+    // Handed on: an older conversation given again works it out anew.
+    chatIndexes.delete(items)
+    return known
+  }
+  const seen = new Set<string>()
+  const tools = new Map<string, number>()
+  items.forEach((i, at) => {
+    seen.add(`${i.kind}:${i.id}`)
+    if (i.kind === 'tool') tools.set(i.id, at)
+  })
+  return { seen, tools }
+}
+
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */
 export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[]): ChatItem[] {
   if (!entries.length) return items as ChatItem[]
   const next = [...items]
-  const seen = new Set(next.map((i) => `${i.kind}:${i.id}`))
+  const { seen, tools } = indexOf(items)
   for (const e of entries) {
     if (e.kind === 'revision') {
       const key = `${e.item.kind}:${e.item.id}`
@@ -533,7 +561,7 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
       continue
     }
     if (e.kind === 'tool-result') {
-      const at = next.findLastIndex((i) => i.kind === 'tool' && i.id === e.toolId)
+      const at = tools.get(e.toolId) ?? -1
       if (at >= 0) {
         const tool = next[at] as ChatTool
         // A single edit is shown with its line numbers once its result says where it went.
@@ -554,8 +582,10 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
         continue
       }
     }
+    if (e.kind === 'tool') tools.set(e.id, next.length)
     next.push(e)
   }
+  chatIndexes.set(next, { seen, tools })
   return next
 }
 
