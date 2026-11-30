@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -103,6 +103,15 @@ setInterval(() => {
 )
 const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
 
+// Lead's conversation so far, as Claude Code keeps it: three turns, the last answer long.
+const LEAD_CONVERSATION = '7a7a7a7a-1111-4222-8333-444455556666'
+const turnLine = (role, text) => JSON.stringify({ type: role, uuid: `${role}-${text.length}`, message: { role, content: [{ type: 'text', text }] } })
+mkdirSync(join(userData, 'claude-home', 'projects', 'app'), { recursive: true })
+writeFileSync(
+  join(userData, 'claude-home', 'projects', 'app', `${LEAD_CONVERSATION}.jsonl`),
+  [turnLine('user', 'Fix the loader'), turnLine('assistant', 'Fixed: the loader reads both formats.'), turnLine('user', 'Now the docs'), turnLine('assistant', `The docs say so now. ${'More. '.repeat(400)}The end.`)].join('\n') + '\n',
+)
+
 const pane = (id, sessionId) => ({ kind: 'pane', id, sessionId })
 writeFileSync(
   join(userData, 'state.json'),
@@ -111,7 +120,8 @@ writeFileSync(
     sessions: [
       { id: 's_console', vendor: 'shell', cwd: userData, title: 'Console', createdAt: 3 },
       // Both chosen by a person to run without asking, as the lanes are.
-      { id: 's_lead', vendor: 'claude', cwd: userData, title: 'Lead', createdAt: 2, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' },
+      // With a conversation of its own to read (written below, where Claude Code keeps them).
+      { id: 's_lead', vendor: 'claude', cwd: userData, title: 'Lead', createdAt: 2, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions', vendorSessionId: LEAD_CONVERSATION },
       { id: 's_codex', vendor: 'codex', cwd: userData, title: 'Codex lane', createdAt: 1, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
       // In no workbench, so never started.
       { id: 's_idle', vendor: 'codex', cwd: userData, title: 'Not started', createdAt: 0 },
@@ -169,8 +179,25 @@ try {
   await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
   await waitForConsole(/URL=http\S+=END/)
   const cliUrl = /URL=(http\S+?)=END/.exec(await consoleText())?.[1] ?? ''
-  const send = (...args) =>
-    fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args: ['session', 'send', ...args] }) }).then((r) => r.json())
+  const command = (...args) =>
+    fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
+  const send = (...args) => command('session', 'send', ...args)
+
+  // Reading another session's conversation: its latest turns, the oldest first.
+  const lead = await command('session', 'read', 'Lead', '--last', '3')
+  check(
+    'session read prints the latest turns of a session’s conversation, the oldest first',
+    lead.ok &&
+      lead.message.startsWith('"Lead" (Claude), Idle: its latest 3 turns, the oldest first.') &&
+      lead.message.includes('--- answered ---\nFixed: the loader reads both formats.\n\n--- asked ---\nNow the docs\n\n--- answered ---\nThe docs say so now.') &&
+      !lead.message.includes('Fix the loader'),
+    JSON.stringify(lead).slice(0, 400),
+  )
+  check('a long answer is printed whole up to 4000 characters', lead.ok && lead.message.endsWith('The end.'), lead.message?.slice(-80))
+  const noConversation = await command('session', 'read', 'Codex lane')
+  check('one with no conversation yet says so', !noConversation.ok && /"Codex lane" has no conversation yet/.test(noConversation.message), JSON.stringify(noConversation))
+  const shell = await command('session', 'read', 'Console')
+  check('a shell has none to read', !shell.ok && /cannot be read; only those of Claude Code and Codex can/.test(shell.message), JSON.stringify(shell))
 
   // To an agent at rest: typed in and sent at once, saying where it came from.
   const sent = await send('--to', 'Codex lane', 'Hello codex\nsecond line')

@@ -1,5 +1,5 @@
-// `oyakata session list` and `oyakata session send`, answered here (see sessionSend.ts in
-// @oyakata/core). A message is typed into the other session's agent, through the window that
+// `oyakata session list`, `send` and `read`, answered here (see sessionSend.ts in @oyakata/core;
+// reading is sessionRead.ts). A message is typed into the other session's agent, through the window that
 // draws its terminal (one made again, unseen, if the window was folded), only while that agent is
 // at rest. Until then it is held here, in order, one session's after another's: a message held is
 // typed once the agent's turn ends, and the next once the turn that one started has ended too.
@@ -12,6 +12,7 @@ import {
   sessionListText,
   sessionMailLostText,
   sessionMailText,
+  sessionReadRefusal,
   sessionSendPermission,
   sessionSendRateRefusal,
   sessionSendRefusal,
@@ -19,9 +20,11 @@ import {
   type CliReply,
   type Session,
   type SessionListRequest,
+  type SessionReadRequest,
   type SessionSendRequest,
   type SessionStatus,
 } from '@oyakata/core'
+import { readSession } from './sessionRead'
 
 export interface MailParts {
   /** The app's state, as the main process keeps it. */
@@ -70,12 +73,18 @@ function listSessions(callerId: string): CliReply {
   return { ok: true, message: sessionListText(state, callerId, (id) => parts?.status(id)) }
 }
 
-/** Answers `oyakata session list` and `oyakata session send` (with its message read already). */
-export async function sessionsCommand(callerId: string, request: SessionListRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
+/** Answers `oyakata session list`, `send` (with its message read already) and `read`. */
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
   if (request.kind === 'session-list') return listSessions(callerId)
   const p = parts
   const state = p?.state()
   if (!p || !state) return { ok: false, message: 'oyakata: the app is still loading' }
+  if (request.kind === 'session-read') {
+    const found = findSession(state, request.name)
+    if ('error' in found) return { ok: false, message: found.error }
+    const refusal = sessionReadRefusal(found.session)
+    return refusal ? { ok: false, message: refusal } : readSession(found.session, p.status(found.session.id), request.last)
+  }
   const caller = state.sessions.find((s) => s.id === callerId)
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
   const found = findSession(state, request.to)
