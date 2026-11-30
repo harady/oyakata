@@ -356,11 +356,19 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - So with the window closed (to the notification area), or its page gone, sessions still notify, turn unread and keep the computer awake.
 - `e2e/attention.e2e.mjs` checks the session the closed window showed notifying when it needs the person, and a crashed page: a session still notifying and kept unread, shown unread by the page loaded again. `e2e/keep-awake.e2e.mjs` now drives a stand-in agent's hooks, and checks a reload keeping the hold.
 
+## Done (any number of windows, underneath)
+
+- The main process keeps any number of windows, each showing a workbench of its own; nothing in it assumes a single window any more. A workbench opens in a window of its own with `openWindow(workbenchId)`; one shown in a window already brings that window to the front, so no workbench is shown in two. (The way to ask for it in the app comes next.)
+- **The state, in patches.** A window sends what it changed, not the whole state: a patch made by comparing the state before and after (`packages/core/src/statePatch.ts`, unit tested), the sessions and the workbenches item by item and field by field. The main process applies the patches in the order they come and passes each on to the other windows, telling each how many of its own came first; a window puts what it has not heard applied on top of what comes (`StateFollower`). Two windows changing the state at once both keep what they changed (unless they changed the very same field: the later one stands). A single window sends far less than the whole state it sent before. The workbench a window shows is its own: kept as the state's (the one the app opens with next) but not passed on.
+- **Terminals in several windows.** What a terminal prints goes to the pages drawing it; a page that draws it anew (loaded again, or a window opened on it) gets what it printed lately, from the session host, alone, while the others go on with what it prints. The window in front sets a terminal's size when windows show it at different sizes.
+- **Done once.** The `oyakata` command's requests go to the first window still open. What is done to a terminal unasked (typing a name into the agent, starting it again once its folder is back, telling a shared hook's event) is done by one window: the first to draw it. Notifications, the unread marks and keeping the computer awake were the main process's already. Quitting with several windows open asks from the main process, which knows every session's status. Closing a window when others are open closes it, and its sessions run on; the last one is closed to the notification area as before.
+- `e2e/windows.e2e.mjs` opens a workbench in a second window and checks: each window shows its own workbench (after a reload too); a change made in one shows in the other, and two made at once both stand; a session drawn in both windows prints to both, and what it printed lately reached only the window drawing it anew; closing the second window leaves its sessions running, and opening it again draws them anew.
+
 ## Done (the app's state kept by the main process)
 
 - The app's state (its sessions, workbenches and settings) is the main process's: read from its file once, kept there, and given to each page as it loads, so a page loaded again (or after its window was folded) finds it as it is, though it may not be written yet. A page sends each change at once (a burst of changes once), and the main process writes it a moment later (and as the app quits); a change from one page goes to any other, which takes it as it is. The settings the main process reads itself (the theme a page loads with, the updates' folder) come from the state it keeps.
 - This is what windows of their own (one workbench in each) stand on: each shows the one state, and a change made in one shows in the others.
-- `e2e/settings.e2e.mjs` checks a change reloaded at once kept, and a change from elsewhere shown.
+- `e2e/settings.e2e.mjs` checks a change reloaded at once kept (and `e2e/windows.e2e.mjs`, a change from another window shown).
 
 ## Done (a window closed a while is folded)
 

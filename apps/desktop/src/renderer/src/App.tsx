@@ -70,6 +70,7 @@ import {
   removeSession,
   moveSession,
   savedState,
+  StateFollower,
   worktreeToDelete,
   removeWorkbench,
   renameWorkbench,
@@ -262,8 +263,11 @@ export function App() {
   const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
   useAppShortcuts(shortcutActions)
 
-  // Load once, then save every change (debounced). A page loaded after one was folded (its window
-  // closed to its icon a while) first takes back where each chat was being read.
+  // The state is the main process's, and each window shows it: loaded once, then each change
+  // made here goes to it as a patch at once (a burst of changes once), and the changes other
+  // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
+  // window closed to its icon a while) first takes back where each chat was being read.
+  const follower = useRef<StateFollower<unknown> | null>(null)
   useEffect(() => {
     const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
     void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
@@ -271,26 +275,35 @@ export function App() {
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
+      follower.current = new StateFollower<unknown>(read ? raw : null)
       setState(read ?? createInitialState())
     })
   }, [])
-  // The state is the main process's: each change goes to it at once (a burst of changes once), and
-  // it writes it. A change made elsewhere (another window) comes from it, taken as it is and not
-  // sent back.
-  const fromElsewhere = useRef<AppState | null>(null)
-  useEffect(
-    () =>
-      window.oyakata.onStateChanged((raw) => {
-        const read = parseState(raw)
-        if (!read) return
-        fromElsewhere.current = read
-        setState(read)
-      }),
-    [],
-  )
   useEffect(() => {
-    if (!state || state === fromElsewhere.current) return
-    const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), STATE_SEND_MS)
+    const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
+    const offPatched = window.oyakata.onStatePatched((patch, n) => {
+      // Worked out once, though React may ask again for the same state.
+      let done: { from: AppState; to: AppState } | null = null
+      setState((s) => {
+        const f = follower.current
+        if (!s || !f) return s
+        if (done?.from === s) return done.to
+        const to = parseState(f.received(patch, n, savedState(s))) ?? s
+        done = { from: s, to }
+        return to
+      })
+    })
+    return () => {
+      offApplied()
+      offPatched()
+    }
+  }, [])
+  useEffect(() => {
+    if (!state) return
+    const timer = setTimeout(() => {
+      const out = follower.current?.sending(savedState(state))
+      if (out) window.oyakata.sendStatePatch(out.n, out.patch)
+    }, STATE_SEND_MS)
     return () => clearTimeout(timer)
   }, [state])
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
@@ -346,7 +359,7 @@ export function App() {
     wasGone.current = goneFolders
     if (!state) return
     for (const s of state.sessions) {
-      if (!s.draft && !s.archived && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id)) terminals.restart(s)
+      if (!s.draft && !s.archived && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id) && terminals.looksAfter(s.id)) terminals.restart(s)
     }
     // Only when the folders found missing change.
     // eslint-disable-next-line react-hooks/exhaustive-deps

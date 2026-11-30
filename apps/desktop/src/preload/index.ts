@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, ClaudeStreamEvent, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -34,11 +34,22 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('awake:status', handler)
   },
   loadState: () => ipcRenderer.invoke('state:load'),
-  saveState: (state) => ipcRenderer.invoke('state:save', state),
-  onStateChanged: (listener) => {
-    const handler = (_e: IpcRendererEvent, state: unknown) => listener(state)
-    ipcRenderer.on('state:changed', handler)
-    return () => ipcRenderer.removeListener('state:changed', handler)
+  sendStatePatch: (n, patch) => ipcRenderer.send('state:patch', n, patch),
+  onStateApplied: (listener) => {
+    const handler = (_e: IpcRendererEvent, n: number) => listener(n)
+    ipcRenderer.on('state:applied', handler)
+    return () => ipcRenderer.removeListener('state:applied', handler)
+  },
+  onStatePatched: (listener) => {
+    const handler = (_e: IpcRendererEvent, patch: StatePatch, n: number) => listener(patch, n)
+    ipcRenderer.on('state:patched', handler)
+    return () => ipcRenderer.removeListener('state:patched', handler)
+  },
+  openWindow: (workbenchId) => ipcRenderer.send('window:open', workbenchId),
+  onOwnedTerminals: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
+    ipcRenderer.on('pty:owns', handler)
+    return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
