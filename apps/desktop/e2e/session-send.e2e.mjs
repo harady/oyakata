@@ -20,7 +20,8 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder('send-')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const out = (who, what) => join(userData, `${who}.${what}.txt`)
-const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8') : '')
+// A paste reaches the agent with its line breaks as carriage returns, as a terminal sends them.
+const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
 
 // The stand-in. As Claude Code ('claude'): draws its input box, tells its turns through the hooks
 // the app passes with --settings, and works on until told to stop when a file says so. As Codex
@@ -49,12 +50,14 @@ if (who === 'claude') box()
 else process.stdout.write('> ')
 let buf = ''
 let working = false
+// What was pasted since the last Enter: an Enter on an empty input (the app presses it again
+// when nothing seems to have happened) does nothing, as in the real agents.
+let pasted = ''
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
   buf += d
   const end = buf.indexOf('\\x1b[201~')
-  let pasted = ''
   if (end >= 0) {
     pasted = buf.slice(0, end).replace(/^[\\s\\S]*\\x1b\\[200~/, '')
     appendFileSync(out('paste'), pasted + '\\n----\\n')
@@ -62,8 +65,10 @@ process.stdin.on('data', (d) => {
   }
   if (!buf.includes('\\r')) return
   buf = ''
+  if (!pasted) return
+  const last = pasted
+  pasted = ''
   appendFileSync(out('enter'), 'enter\\n')
-  const last = readFileSync(out('paste'), 'utf8').split('\\n----\\n').filter(Boolean).pop() ?? ''
   process.stdout.write('\\r\\n(got ' + last.length + ' characters)\\r\\n')
   if (who === 'claude') {
     // A turn: it starts, and ends at once unless it was told to work on.
@@ -195,12 +200,14 @@ try {
   // An agent answers with the command: Codex to the Claude stand-in, as from the Codex session.
   const asks = await send('--to', 'Codex lane', 'answer please')
   check('a third message goes', asks.ok, JSON.stringify(asks))
-  check('Codex sends its answer with the command', await until(() => /Sent to "Lead"/.test(read('codex', 'sent')), 20_000), read('codex', 'sent'))
+  // The stand-in tells the app nothing of its turns, so the app gives it 20 seconds to start on
+  // the message before it types the next.
+  check('Codex sends its answer with the command', await until(() => /Sent to "Lead"/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
   check(
     'it reaches the Claude stand-in, saying it came from the Codex session and how to answer it',
     await until(() => read('claude', 'paste').includes('codex says hi')) &&
       read('claude', 'paste').includes('[Oyakata: a message from the session "Codex lane" (Codex), another agent, not the person you work for.') &&
-      read('claude', 'paste').includes('To answer: oyakata session send --to "Codex lane" --message "..."]'),
+      read('claude', 'paste').includes('If it asks for an answer, send one with: oyakata session send --to "Codex lane" --message "..."]'),
     read('claude', 'paste').slice(-400),
   )
   const fourth = await send('--to', 'Codex lane', 'one too many')
@@ -219,7 +226,7 @@ try {
   cue('claude', 'exit')
   check(
     'Lead stops first: its sender is told the message was not delivered',
-    await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 20_000),
+    await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
     read('codex', 'paste').slice(-300),
   )
   check('and Lead never got it', (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 1)

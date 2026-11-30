@@ -38,10 +38,14 @@ interface Held {
   /** The session it came from; unset for the app's own word (a message that could not be delivered). */
   from?: { id: string; title: string }
   text: string
+  /** Called once it is typed in. */
+  typed?: () => void
 }
 
 /** How long to wait before trying again, when the agent was at rest but could not take it yet (someone typing there, its screen still drawing). */
 const AGAIN_MS = 2000
+/** How long the command waits for its message to be typed into an agent at rest, before it answers that it is held. */
+const ANSWER_WITHIN_MS = 7000
 /** How long after a message is typed the agent has to start on it (its status leaves rest) before the next may follow. */
 const TURN_START_MS = 20_000
 
@@ -86,18 +90,26 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
   const queue = held.get(target.id) ?? []
   const ahead = queue.length
-  queue.push({ from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message) })
+  let typed = false
+  let answer: () => void = () => {}
+  const typedSoon = new Promise<void>((resolve) => (answer = resolve))
+  queue.push({ from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), typed: () => ((typed = true), answer()) })
   held.set(target.id, queue)
-  // Typed now when it may be, so the answer says what happened.
-  const typed = ahead === 0 ? await deliver(target.id) : false
+  // To an agent at rest it is typed at once, or after a moment (its screen still drawing, say):
+  // waited for a while, so the answer says what happened.
+  void deliver(target.id)
+  if (ahead === 0 && atRest(p.status(target.id)) && !started.has(target.id)) {
+    await Promise.race([typedSoon, new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS))])
+  }
   if (typed) return { ok: true, message: `Sent to "${target.title}"` }
-  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id))
+  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), started.has(target.id))
   return { ok: true, message: `Held for "${target.title}": typed in ${why} (held messages are lost if the app quits)` }
 }
 
-function waitingFor(status: SessionStatus | undefined): string {
+function waitingFor(status: SessionStatus | undefined, justTyped: boolean): string {
   if (status === 'working') return 'once its turn is over'
   if (status === 'needs-approval') return 'once its question is answered and its turn is over'
+  if (justTyped) return 'once it has taken the message typed in before'
   return 'once it is ready'
 }
 
@@ -132,6 +144,7 @@ async function deliver(sessionId: string): Promise<boolean> {
     queue.shift()
     if (!queue.length) held.delete(sessionId)
     started.set(sessionId, { at: Date.now(), left: false })
+    next.typed?.()
   }
   if (held.has(sessionId)) later(sessionId, typed ? TURN_START_MS : AGAIN_MS)
   return typed
