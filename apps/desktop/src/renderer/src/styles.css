@@ -452,6 +452,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .row-image canvas { display: block; max-width: 80px; object-fit: cover; }
 .row-images-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
 .chat-notice { color: var(--muted); font-size: 12px; text-align: center; margin: 0; }
+/* Where the conversation was compacted: one grey line where the agent's words go. */
+.chat-compaction { color: var(--muted); margin-top: 0; margin-bottom: 0; }
 /* What a command such as /rename printed: a small fixed-width line, not a reply. */
 .chat-command-output { margin-top: 0; margin-bottom: 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-command-output.error { color: var(--ask); }

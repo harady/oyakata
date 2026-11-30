@@ -10,6 +10,7 @@ import {
   isImageFile,
   createInitialState,
   parseClaudeTranscriptLine,
+  isCompactCommand,
   parseState,
   reduceChat,
   foldFinishedTurns,
@@ -528,4 +529,26 @@ test('a plan the agent asks to go ahead with is kept with its call', () => {
   assert.ok(other && other.kind === 'tool')
   assert.equal(other.plan, undefined)
   assert.equal(other.asks, undefined)
+})
+
+test('where Claude Code compacted the conversation, one notice says so, with the tokens it held before', () => {
+  const boundary = JSON.stringify({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'b1', timestamp: '2026-11-30T14:36:00Z', compactMetadata: { trigger: 'manual', preTokens: 107_800 } })
+  assert.deepEqual(parseClaudeTranscriptLine(boundary), [{ kind: 'notice', id: 'b1', text: 'Session compacted', compaction: { fromTokens: 107_800 } }])
+  // One that does not say how many: the notice alone.
+  const bare = JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'b2' })
+  assert.deepEqual(parseClaudeTranscriptLine(bare), [{ kind: 'notice', id: 'b2', text: 'Session compacted', compaction: { fromTokens: 0 } }])
+  // The summary written after it is the agent's, not the user's words.
+  const summary = JSON.stringify({ type: 'user', isCompactSummary: true, uuid: 's1', message: { role: 'user', content: 'This session is being continued from a previous conversation.' } })
+  assert.deepEqual(parseClaudeTranscriptLine(summary), [])
+  // /compact as the user sent it shows as theirs.
+  const sent = JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>' } })
+  const shown = parseClaudeTranscriptLine(sent)[0]
+  assert.ok(shown && shown.kind === 'user' && isCompactCommand(shown.text))
+})
+
+test('/compact is told from other messages, with or without words for the summary', () => {
+  assert.equal(isCompactCommand('/compact'), true)
+  assert.equal(isCompactCommand(' /compact keep the plan '), true)
+  assert.equal(isCompactCommand('/compactor'), false)
+  assert.equal(isCompactCommand('please /compact'), false)
 })

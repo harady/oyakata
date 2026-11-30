@@ -148,3 +148,10 @@ test('Codex questions to the user are answered by the call output, by question I
     { question: 'Keep the old names?', id: 'names' },
   ])
 })
+
+test('where Codex compacted the conversation, one notice says so, and the history it kept is not shown again', () => {
+  const compacted = JSON.stringify({ timestamp: '2026-05-25T10:52:59Z', type: 'compacted', payload: { message: '', replacement_history: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'an earlier message' }] }] } })
+  assert.deepEqual(parseCodexRolloutLine(compacted, 'line-9'), [{ kind: 'notice', id: 'line-9', text: 'Session compacted', compaction: { fromTokens: 0 } }])
+  // Its event says the same: not shown twice.
+  assert.deepEqual(parseCodexRolloutLine(JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } })), [])
+})
