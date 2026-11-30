@@ -13,7 +13,7 @@ import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type L
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
-import { SESSION_SEND_HELP, parseSessionSend, type SessionListRequest, type SessionSendRequest } from './sessionSend.ts'
+import { SESSION_SEND_HELP, parseSessionRead, parseSessionSend, type SessionListRequest, type SessionReadRequest, type SessionSendRequest } from './sessionSend.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -60,10 +60,17 @@ export interface SessionNewRequest {
   callerEnded?: true
 }
 
-export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest | AskRequest | SessionListRequest | SessionSendRequest
+export type CliRequest =
+  | { kind: 'session-rename'; name: string }
+  | { kind: 'workbench-rename'; name: string }
+  | SessionNewRequest
+  | AskRequest
+  | SessionListRequest
+  | SessionSendRequest
+  | SessionReadRequest
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest
+export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -107,6 +114,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
   if (target === 'session' && action === 'send') return parseSessionSend(rest)
+  if (target === 'session' && action === 'read') return parseSessionRead(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
