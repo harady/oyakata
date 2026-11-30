@@ -146,6 +146,19 @@ function inputBoxShown(bottom: readonly string[]): boolean {
 const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back|exit|select|confirm|save|continue)\b/i
 
 /**
+ * A screen that waits with no list to pick from, and takes in what is typed: "Press Enter to
+ * continue" alone on its line (after a short sentence, as once signed in), or the sign-in
+ * code's prompt. The whole line, so that an answer that mentions the keys does not count.
+ */
+const WAITS_ON_LINE = /^\W*(?:[\w' ]{0,60}[.!]\s+)?press\s+(?:enter|return)\s+to\s+(?:continue|retry)\s*(?:…|\.{1,3})?\s*$|^\s*paste\s+code\s+here\s+if\s+prompted\s*>/i
+
+/**
+ * The last line of a dialog that names no other key, as Claude Code's choice of how to sign
+ * in ("Esc to cancel" on its own).
+ */
+const ONLY_ESC = /^\s*esc\s+to\s+cancel\s*$/i
+
+/**
  * Whether the agent is waiting for the user to pick from a selector of its own in the
  * terminal (a command's menu such as /model or /chrome, a dialog such as trusting a
  * folder): something the chat cannot show, and that would take in a message sent meanwhile.
@@ -156,6 +169,8 @@ const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back
  */
 export function selectorOpen(lines: readonly string[]): boolean {
   const bottom = lines.filter((l) => l.trim()).slice(-8)
+  // A screen that ends so has no input box under it, whatever rules it draws above.
+  if (ONLY_ESC.test(bottom.at(-1) ?? '') || bottom.slice(-2).some((l) => WAITS_ON_LINE.test(l))) return true
   if (bottom.some((l) => INPUT_RULE.test(l)) || inputBoxShown(apartFromRules(bottom))) return false
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }

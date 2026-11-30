@@ -2,9 +2,11 @@
 // again (with what git says of the files) when something in the folder changes: the main process
 // watches it while the tree is shown, so an agent's edits show at once. Nothing is looked at
 // every so often. A file opens as a file the chat names does (openFile); right-click gives the
-// same menu as a file a terminal names.
+// same menu as a file a terminal names. Files and folders dropped from the file manager are
+// copied in: on a folder, into it; on a file, beside it; elsewhere, into the top. Nothing is
+// written over (see copyIntoFolder).
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { markFor, parseFileMarks, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
 import { t } from './i18n'
@@ -59,6 +61,9 @@ function oneAtATime(read: () => Promise<void>): () => void {
 
 const joinPath = (folder: string, path: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${path.replace(/\//g, folder.includes('\\') ? '\\' : '/')}`
 
+/** Why a file or folder dropped in was not copied, in words. */
+const SKIPPED = { link: 'a link, or holds one', inside: 'a folder into itself', failed: 'could not be copied' } as const
+
 /** Images the app shows in its own viewer rather than as text. */
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
@@ -69,6 +74,8 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => openedIn.get(folder) ?? new Set())
   const [marks, setMarks] = useState<FileMarks | null>(null)
   const [focused, setFocused] = useState('')
+  // The folder ('' for the top) files dragged from the file manager would be copied into.
+  const [dropAt, setDropAt] = useState<string | null>(null)
   const openedRef = useRef(opened)
   openedRef.current = opened
   const list = useRef<HTMLUListElement>(null)
@@ -147,6 +154,36 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     else props.onOpen(path, keep)
   }
 
+  /** Where a drop on this row (or, with none, on the tree around the rows) copies to. */
+  const dropTarget = (row?: Row) => (!row ? '' : row.folder ? row.path : row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/')) : '')
+  const onDragOver = (e: DragEvent, row?: Row) => {
+    // Only files from the file manager (or another app), not text or the app's own tabs.
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'copy'
+    setDropAt(dropTarget(row))
+  }
+  const onDragLeave = (e: DragEvent) => {
+    if (!list.current?.contains(e.relatedTarget as Node | null)) setDropAt(null)
+  }
+  const onDrop = (e: DragEvent, row?: Row) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.stopPropagation()
+    setDropAt(null)
+    const sources = Array.from(e.dataTransfer.files, (f) => window.oyakata.pathForFile(f)).filter(Boolean)
+    if (!sources.length) return
+    const into = dropTarget(row)
+    void window.oyakata.copyIntoFolder(folder, into, sources).then((done) => {
+      if (!done) return alert(t('The files could not be copied here.'))
+      // The folder copied into is opened, to show what came.
+      if (into && !openedRef.current.has(into)) toggle(into)
+      else void readFolder(into)
+      if (done.skipped.length) alert(t('Not copied: {names}', { names: done.skipped.map((s) => `${s.name} (${t(SKIPPED[s.why])})`).join(', ') }))
+    })
+  }
+
   const menu = (e: MouseEvent, row: Row) => {
     if (row.more) return
     e.preventDefault()
@@ -185,7 +222,16 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   if (!rows.length) return <p className="changes-none">{t('No files')}</p>
   const tabbable = rows.some((r) => r.path === focused) ? focused : rows[0]!.path
   return (
-    <ul className="file-tree" role="tree" aria-label={t('Files')} ref={list} onKeyDown={onKey}>
+    <ul
+      className={`file-tree${dropAt === '' ? ' drop-into' : ''}`}
+      role="tree"
+      aria-label={t('Files')}
+      ref={list}
+      onKeyDown={onKey}
+      onDragOver={(e) => onDragOver(e)}
+      onDragLeave={onDragLeave}
+      onDrop={(e) => onDrop(e)}
+    >
       {rows.map((row) => {
         const letter = row.mark && !row.folder ? LETTER[row.mark] : undefined
         return (
@@ -196,13 +242,15 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             aria-level={row.depth + 1}
             aria-expanded={row.folder ? opened.has(row.path) : undefined}
             tabIndex={row.path === tabbable ? 0 : -1}
-            className={`file-row${row.mark ? ` mark-${row.mark}` : ''}${row.more ? ' more' : ''}`}
+            className={`file-row${row.mark ? ` mark-${row.mark}` : ''}${row.more ? ' more' : ''}${row.folder && dropAt === row.path ? ' drop-into' : ''}`}
             style={{ paddingLeft: 6 + row.depth * 12 }}
             title={row.more ? undefined : row.path}
             onFocus={() => setFocused(row.path)}
             onClick={() => choose(row)}
             onDoubleClick={() => choose(row, true)}
             onContextMenu={(e) => menu(e, row)}
+            onDragOver={(e) => onDragOver(e, row)}
+            onDrop={(e) => onDrop(e, row)}
           >
             <span className="file-twist" aria-hidden="true">
               {row.folder ? (opened.has(row.path) ? '▾' : '▸') : ''}
