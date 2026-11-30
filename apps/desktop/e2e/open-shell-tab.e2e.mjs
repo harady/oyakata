@@ -61,7 +61,7 @@ try {
   const pane = page.locator('.pane').filter({ has: source })
   assert.equal(await source.getAttribute('aria-selected'), 'false')
   await source.click({ button: 'right' })
-  const open = page.getByRole('menuitem', { name: 'Open terminal here' })
+  const open = page.getByRole('menuitemradio', { name: 'Open terminal here', exact: true })
   await open.waitFor()
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
