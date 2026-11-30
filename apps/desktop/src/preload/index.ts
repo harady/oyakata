@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AskRequest, AttentionMarks, ChatEntry, ClaudeNames, CliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -161,9 +161,17 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
   onExit: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, code: number) => listener(id, code)
+    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string) => listener(id, code, typeof error === 'string' ? error : undefined)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
+  },
+  streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
+  streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  onStreamEvent: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
+    ipcRenderer.on('stream:event', handler)
+    return () => ipcRenderer.removeListener('stream:event', handler)
   },
   onAgentStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource) => listener(sessionId, status, source)

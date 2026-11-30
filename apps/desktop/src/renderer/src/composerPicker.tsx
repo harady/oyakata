@@ -4,7 +4,7 @@
 // picker. The lists come from the main process and are kept while the box is shown.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, pickerTrigger, rankCommands, rankFiles, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { applyPick, builtInCommands, enterPicksCommand, pickerTrigger, rankCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 
 /** A folder's file list is read again when the picker opens after this long. */
@@ -54,7 +54,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   let items: Item[] = []
   if (trigger?.kind === 'command') {
     const seen = new Set<string>()
-    const all = [...builtInCommands(session.vendor), ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name))
+    // A chat with no terminal offers no command that opens the agent's own screen (its model,
+    // its settings…): the chips change what they would, and there is no screen to answer in.
+    const chatOnly = runsChatOnly(session)
+    const all = [...builtInCommands(session.vendor), ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
     // After a space, `/` is for a skill; a command only works at the start of a message.
     const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
     items = rankCommands(allowed, trigger.query).map((c) => ({
@@ -133,6 +136,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       return false
     },
     opensInTerminal: (value) => {
+      if (runsChatOnly(session)) return false
       const name = /^\/(\S+)$/.exec(value.trim())?.[1]
       return Boolean(name && builtInCommands(session.vendor).some((c) => c.name === name && c.opensInTerminal))
     },

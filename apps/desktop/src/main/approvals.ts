@@ -21,7 +21,8 @@ export const HOLD_MS = 9 * 60_000
 
 interface Pending {
   request: ApprovalRequest
-  reply: (body: string) => void
+  /** Gives the answer to the agent: the hook's reply, or a line to its stream. No answer: none given. */
+  answer: (answer: ApprovalAnswer | null) => void
   timer: ReturnType<typeof setTimeout>
 }
 
@@ -50,7 +51,7 @@ function finish(id: string, answer: ApprovalAnswer | null): boolean {
   if (!p) return false
   pending.delete(id)
   clearTimeout(p.timer)
-  p.reply(permissionReply(p.request, answer))
+  p.answer(answer)
   notify?.cleared(id, p.request.sessionId)
   return true
 }
@@ -64,21 +65,41 @@ export function holdApproval(
   body: unknown,
   reply: (body: string) => void,
   gone: (cb: () => void) => void,
-  options: { waitsForChat?: boolean } = {},
+  options: { waitsForChat?: boolean; viaStream?: boolean } = {},
 ): boolean {
   if (!sessionId || !notify) return false
   const parsed = parsePermissionRequest(randomBytes(8).toString('hex'), sessionId, body)
   if (!parsed) return false
   // Held only where a chat shows it; otherwise the agent's own prompt must appear in its terminal.
   if (options.waitsForChat && (parsed.answerInTerminal || !chatsShown.has(sessionId))) return false
+  // In the stream mode everything the user answers is asked in the stream too, at the same time
+  // (checked with Claude Code 2.1.332), and only the stream takes a question's answers: the hook
+  // is let go at once, and the stream's request is the one shown (see claudeStreamSessions.ts).
+  if (options.viaStream) return false
   const request: ApprovalRequest = options.waitsForChat ? { ...parsed, waitsForChat: true } : parsed
   // A session asks one thing at a time; an older question is settled by now.
   releaseSession(sessionId)
   const timer = setTimeout(() => finish(request.id, null), HOLD_MS)
-  pending.set(request.id, { request, reply, timer })
+  pending.set(request.id, { request, answer: (a) => reply(permissionReply(request, a)), timer })
   gone(() => dropApproval(request.id))
   notify.request(request)
   return true
+}
+
+/**
+ * Takes something an agent's stream asks (see claudeStreamApproval): shown like a hook's request,
+ * answered through `answer`. Unanswered (the session moved on or stopped, or too long), it is
+ * answered with no answer, which declines it, so the agent never waits on the app.
+ */
+export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void): void {
+  if (!notify) {
+    answer(null)
+    return
+  }
+  releaseSession(request.sessionId)
+  const timer = setTimeout(() => finish(request.id, null), HOLD_MS)
+  pending.set(request.id, { request, answer, timer })
+  notify.request(request)
 }
 
 /** The user clicked in the chat. False when the question was already settled. */
@@ -95,9 +116,13 @@ export function dropApproval(id: string): void {
   notify?.cleared(id, p.request.sessionId)
 }
 
-/** The session moved on or stopped: its questions were answered elsewhere. */
-export function releaseSession(sessionId: string): void {
-  for (const [id, p] of pending) if (p.request.sessionId === sessionId) finish(id, null)
+/**
+ * The session moved on or stopped: its questions were answered elsewhere. `hooksOnly`: what its
+ * stream asked stays. A hook says the session moved on, but it may come after the stream asked
+ * (they arrive apart): what the stream asked goes only when its turn or its process ends.
+ */
+export function releaseSession(sessionId: string, options: { hooksOnly?: boolean } = {}): void {
+  for (const [id, p] of pending) if (p.request.sessionId === sessionId && !(options.hooksOnly && p.request.viaStream)) finish(id, null)
 }
 
 export function releaseAll(): void {
