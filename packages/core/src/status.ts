@@ -87,6 +87,8 @@ export interface AgentHookEvent {
   notificationType?: string
   /** Claude Code `SessionEnd` events carry a reason such as `clear` or `exit`. */
   reason?: string
+  /** Claude Code `StopFailure` events name why the turn failed, such as `authentication_failed`. */
+  error?: string
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
   permissionMode?: string
   /** Claude Code's `SubagentStart` and `SubagentStop` name the subagent and its kind. */

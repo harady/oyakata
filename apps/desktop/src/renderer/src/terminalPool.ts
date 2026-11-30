@@ -36,6 +36,9 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  signInCommand,
+  signInNews,
+  signedInShown,
   claudeInputEmpty,
   vendorCommand,
   vendorEnv,
@@ -48,6 +51,7 @@ import {
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
+import { noteSignIn, signInStateOf } from './signIn'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
@@ -174,6 +178,12 @@ function wireIpc(): void {
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
   })
+  // A chat with no terminal says it as it prints.
+  window.oyakata.onStreamEvent((id, event) => {
+    const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
+    const session = news ? sessionsSource().find((s) => s.id === id) : undefined
+    if (news && session) noteSignIn(id, session.vendor, news)
+  })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
     // session, Grok Build's shared one, is matched by the conversation ID in its body: a body
@@ -193,6 +203,8 @@ function wireIpc(): void {
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
+    const news = signInNews(event)
+    if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
     // The conversation ID, once a prompt has created it (and again after /clear).
@@ -647,6 +659,24 @@ const SUBMIT_AFTER_MS = 120
 /** More time before Enter after a paste of several lines. */
 const MULTILINE_EXTRA_MS = 800
 
+/** A message that is one of the agent's commands (`/login`, `/code-review high`), not a path. */
+const COMMAND = /^\/[\w:-]+(\s|$)/
+
+/** When each session's input is free for the next message: the one before has had its Enter. */
+const inputFreeAt = new Map<string, number>()
+
+/**
+ * Puts text in a session's terminal as a paste, without pressing Enter: a person reads it over and
+ * sends it. False when its terminal is not running here.
+ */
+export function pasteWithoutSending(sessionId: string, text: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || !e.opened || e.stream || e.status === 'not-started' || e.status === 'exited') return false
+  e.term.paste(text)
+  e.term.focus()
+  return true
+}
+
 /**
  * Sends a message from the chat view's message box to the agent, exactly as
  * if it were pasted into the terminal and Enter pressed. Returns false when
@@ -662,8 +692,10 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const pastes = chatPastes(vendor, text, attachments)
   if (!e || !e.opened || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
   // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
-  // taken in as an image before the next paste begins.
-  let at = 0
+  // taken in as an image before the next paste begins. A message sent while the one before
+  // still waits for its Enter starts after it, so the two do not run into one.
+  const now = Date.now()
+  let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   for (const paste of pastes) {
     setTimeout(() => e.term.paste(paste), at)
     at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
@@ -672,9 +704,13 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
   // treats an Enter that comes right after many lines as one more line of the paste.
   const wait = at + SUBMIT_AFTER_MS + (last.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(last.length / 40))
+  const freeAt = now + wait + SUBMIT_AFTER_MS
+  inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
     e.term.input('\r', true)
-    confirmSubmitted(sessionId, 2)
+    // A command is never entered again: it may start no turn, and Enter would then answer the
+    // screen it opened (as the choice of how to sign in).
+    if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
   }, wait)
   return true
 }
@@ -719,9 +755,10 @@ const SUBMIT_CHECK_MS = 3000
  * A freshly started agent can take the paste but miss the Enter after it
  * (Codex does, while it is still starting up), leaving the message in its
  * input box. With hooks, the prompt being taken changes the status; when
- * nothing at all has changed by then, Enter is pressed again.
+ * nothing at all has changed by then, Enter is pressed again, unless something else has been
+ * sent since (`freeAt` marks this message): that Enter would then go to what the later one opened.
  */
-function confirmSubmitted(sessionId: string, tries: number): void {
+function confirmSubmitted(sessionId: string, tries: number, freeAt: number): void {
   const e = entries.get(sessionId)
   // Only where hooks report the prompt: a missed Enter is then the one case where nothing
   // changes at all. Anything else (working, an approval prompt, a quick answer) ends the check,
@@ -731,8 +768,11 @@ function confirmSubmitted(sessionId: string, tries: number): void {
   setTimeout(() => {
     const now = entries.get(sessionId)
     if (!now || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    if (inputFreeAt.get(sessionId) !== freeAt) return
+    // A screen of the agent's own has opened since: Enter would answer it.
+    if (selectorOpen(screenLines(sessionId))) return
     now.term.input('\r', true)
-    confirmSubmitted(sessionId, tries - 1)
+    confirmSubmitted(sessionId, tries - 1, freeAt)
   }, SUBMIT_CHECK_MS)
 }
 
@@ -833,6 +873,44 @@ export function sendWhenReady(
   firstMessageWaiting(sessionId, { text, files: files.attachments.length })
 }
 
+/** How long a sign-in is waited for, its screen looked at, before it is let be. */
+const SIGN_IN_WATCH_MS = 10 * 60_000
+
+/** Waits for a terminal to say the sign-in went through, for a session that needs it. */
+function watchSignIn(session: Session, terminalId: string): void {
+  noteSignIn(session.id, session.vendor, 'signing-in')
+  const shown = () => signedInShown(screenLines(terminalId))
+  const before = shown()
+  const until = Date.now() + SIGN_IN_WATCH_MS
+  const timer = setInterval(() => {
+    if (signInStateOf(session.id) !== 'signing-in' || Date.now() > until) return clearInterval(timer)
+    if (shown() <= before) return
+    clearInterval(timer)
+    noteSignIn(session.id, session.vendor, 'signed-in')
+  }, 1000)
+}
+
+/** Starts the agent's sign-in in its own terminal, with its own command. */
+export function signInHere(session: Session): void {
+  watchSignIn(session, session.id)
+  // A screen already open there (the sign-in's own, say) would take the command's Enter as its answer.
+  if (!selectorOpen(screenLines(session.id))) sendCommand(session.id, '/login')
+}
+
+/** Starts the agent's sign-in in a shell beside it (for a chat with no terminal). */
+export function signInBeside(session: Session, shellId: string, command: string): void {
+  const signIn = signInCommand(session.vendor, command)
+  if (!signIn) return
+  watchSignIn(session, shellId)
+  sendWhenReady(shellId, signIn)
+}
+
+/** Asks a session whose turn failed on the sign-in to go on. */
+export function continueAfterSignIn(session: Session): void {
+  noteSignIn(session.id, session.vendor, 'tried-again')
+  sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)
+}
+
 /**
  * Types one of the agent's own commands (such as `/rename …`): one paste and one Enter,
  * never pressed again. A command that runs in the agent starts no turn, so the status
@@ -843,6 +921,7 @@ export function sendCommand(sessionId: string, command: string, stillOk?: () => 
   if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
   e.term.paste(command)
   const pastedAt = Date.now()
+  inputFreeAt.set(sessionId, pastedAt + 2 * SUBMIT_AFTER_MS)
   setTimeout(() => {
     // Looked at again before Enter (when asked): someone may have started typing meanwhile,
     // and Enter would send their words with the command. The command is then left in the box.

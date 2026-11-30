@@ -15,9 +15,14 @@
 // On Windows, a console window that shows while a check runs fails it (see consoleWindows.mjs;
 // OYAKATA_E2E_WINDOWS=0 does not watch). A window the person opens meanwhile is counted too: run
 // that check again.
+//
+// An error nothing caught in the app's main process fails the check that caused it, with the
+// error shown: a test run writes it to the file named by OYAKATA_E2E_UNCAUGHT instead of showing
+// the system's error box (see main/index.ts), and the check itself might not notice.
 
 import { spawnSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
@@ -45,7 +50,9 @@ const started = Date.now()
 for (const [i, name] of chosen.entries()) {
   console.log(`\n=== ${name} (${i + 1} of ${chosen.length})`)
   const t0 = Date.now()
-  const run = spawnSync(process.execPath, [join(here, name)], { stdio: 'inherit', cwd: join(here, '..') })
+  const uncaughtFile = join(tmpdir(), `oyakata-e2e-uncaught-${process.pid}-${i}.log`)
+  rmSync(uncaughtFile, { force: true })
+  const run = spawnSync(process.execPath, [join(here, name)], { stdio: 'inherit', cwd: join(here, '..'), env: { ...process.env, OYAKATA_E2E_UNCAUGHT: uncaughtFile } })
   const seconds = Math.round((Date.now() - t0) / 1000)
   // A check ended by a signal (as by a timeout) could not end what it started.
   endLeftovers()
@@ -53,7 +60,10 @@ for (const [i, name] of chosen.entries()) {
   if (windows) await new Promise((r) => setTimeout(r, 300))
   const shown = windows?.take() ?? []
   for (const w of shown) console.log(`FAIL a console window showed: ${w}`)
-  const ok = run.status === 0 && !shown.length
+  const uncaught = existsSync(uncaughtFile) ? readFileSync(uncaughtFile, 'utf8').trim() : ''
+  rmSync(uncaughtFile, { force: true })
+  if (uncaught) console.log(`FAIL the app had an error nothing caught:\n${uncaught.length > 6000 ? `${uncaught.slice(0, 6000)}\n…` : uncaught}`)
+  const ok = run.status === 0 && !shown.length && !uncaught
   if (!ok) failed.push(name)
   console.log(`=== ${name}: ${ok ? 'passed' : `failed (exit ${run.status ?? run.signal})`} in ${seconds}s`)
 }

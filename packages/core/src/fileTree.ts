@@ -105,3 +105,24 @@ export function sortEntries(entries: FolderEntry[]): FolderEntry[] {
   const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
   return [...entries].sort((a, b) => (a.folder === b.folder ? byName.compare(a.name, b.name) : a.folder ? -1 : 1))
 }
+
+/**
+ * The name a file or folder copied in takes when its own is taken: the nth copy is
+ * `name copy.ext`, then `name copy 2.ext`, as file managers name copies. A name that starts with
+ * its only dot (`.env`) keeps it whole.
+ */
+export function copyName(name: string, n: number): string {
+  if (n < 1) return name
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
+  return n === 1 ? `${stem} copy${ext}` : `${stem} copy ${n}${ext}`
+}
+
+/** What dropping files and folders into a session's folder did. */
+export interface CopiedIn {
+  /** Each one copied in, by the name it took there. */
+  copied: { name: string; renamed: boolean }[]
+  /** Those not copied: a link (or a folder with one in it), a folder dropped into itself, or one that could not be copied. */
+  skipped: { name: string; why: 'link' | 'inside' | 'failed' }[]
+}
