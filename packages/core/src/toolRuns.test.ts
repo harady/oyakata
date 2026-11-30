@@ -92,9 +92,26 @@ test('a notification the agent answers starts a turn, so the answer before it is
     shown.map((b) => (b.kind === 'turn-steps' ? `steps(${toolsIn(b.blocks).map((x) => x.id).join(',')})` : b.id)),
     ['q', 'steps(t1)', 'A', 'n', 'steps(t2)', 'B'],
   )
-  // A notice that starts no turn (an interruption) stays inside its turn.
+  // A notice that starts no turn (an interruption) stays inside its turn, in view.
   const interrupted = foldFinishedTurns(groupToolRuns([{ kind: 'user', id: 'q', text: 'Go', images: [] }, tool('t1', 'Read'), { kind: 'notice', id: 'i', text: 'Interrupted' }, { kind: 'text', id: 'A', text: 'Stopped.' }]), false)
-  assert.deepEqual(interrupted.map((b) => b.kind), ['user', 'turn-steps', 'text'])
+  assert.deepEqual(interrupted.map((b) => b.kind), ['user', 'turn-steps', 'notice', 'text'])
+})
+
+test('only what is folded away in the usual agent apps folds; the rest of a turn stays in view', () => {
+  const user = (id: string): ChatItem => ({ kind: 'user', id, text: 'Go', images: [] })
+  const text = (id: string): ChatItem => ({ kind: 'text', id, text: id })
+  const shown = (items: ChatItem[]) =>
+    foldFinishedTurns(groupToolRuns(items), false).map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.flatMap((x) => (x.kind === 'tool-run' ? x.tools.map((t) => t.id) : [x.id])).join(',')})` : b.id))
+  // Words followed by more words, not work: the first stays; the second, followed by work, folds.
+  assert.deepEqual(shown([user('u'), text('a'), text('b'), tool('t1', 'Read'), text('answer')]), ['u', 'a', 'steps(b,t1)', 'answer'])
+  // The words leading into a question, and the question; the work on either side folds on its own.
+  assert.deepEqual(shown([user('u'), tool('t1', 'Read'), text('which?'), tool('q', 'AskUserQuestion'), tool('t2', 'Edit'), text('answer')]), ['u', 'steps(t1)', 'which?', 'q', 'steps(t2)', 'answer'])
+  // A plan, and the words before it.
+  assert.deepEqual(shown([user('u'), tool('t1', 'Read'), text('the plan'), tool('p', 'ExitPlanMode'), text('answer')]), ['u', 'steps(t1)', 'the plan', 'p', 'answer'])
+  // A subagent's work stays in view, and splits a run of calls around it.
+  assert.deepEqual(shown([user('u'), tool('t1', 'Read'), tool('s', 'Agent'), tool('t2', 'Grep'), text('answer')]), ['u', 'steps(t1)', 's', 'steps(t2)', 'answer'])
+  // A command's output stays; notes followed by work still fold.
+  assert.deepEqual(shown([user('u'), text('note'), tool('t1', 'Bash'), { kind: 'command-output', id: 'o', text: 'out', isError: false }, tool('t2', 'Read'), text('answer')]), ['u', 'steps(note,t1)', 'o', 'steps(t2)', 'answer'])
 })
 
 test('a finished turn that changed files says which after its answer; failed edits changed nothing', () => {
