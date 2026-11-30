@@ -1,0 +1,317 @@
+// Past conversations, read from the files the agents' own CLIs keep, so one begun anywhere (in the
+// app or out of it) can be found and resumed: Claude Code's `<config>/projects/<folder>/<id>.jsonl`
+// and Codex's `<home>/sessions/YYYY/MM/DD/rollout-*.jsonl`.
+//
+// These files run to gigabytes, so only a piece of each is read: its head (the conversation's ID,
+// the folder it was begun in, the first thing asked) and its tail (the latest title, branch and
+// question). The files are only added to, so what the head says stays: when a file grows, only its
+// tail needs reading again. Claude Code writes a conversation's title (its own, or one given with
+// /rename) again and again as it goes, so the tail has the latest one; Codex keeps the names of
+// its conversations in a file of their own (`session_index.jsonl`).
+
+import { parseClaudeTranscriptLine, type ChatEntry } from './chat.ts'
+import { parseCodexRolloutLine } from './codexChat.ts'
+import type { AppState, Session } from './index.ts'
+import { newId } from './ids.ts'
+import { isValidVendorSessionId } from './resume.ts'
+import { unarchiveSession } from './sessionFlags.ts'
+import { isFolderIn, type SessionWorktree } from './worktrees.ts'
+
+export type HistoryVendor = 'claude' | 'codex'
+
+/** A past conversation, as its file says. */
+export interface PastConversation {
+  vendor: HistoryVendor
+  /** The vendor's own ID for it: what resuming it takes. */
+  id: string
+  /** Its file (read again, more of it, for its details). */
+  file: string
+  /** The folder it was begun in, where resuming it runs. */
+  cwd: string
+  /** The branch it was on last. */
+  branch?: string
+  title: string
+  /** The first thing asked and the latest (cut short): what a search looks in, beside the title. */
+  firstPrompt: string
+  lastPrompt?: string
+  createdAt: number
+  /** When its file last changed. */
+  updatedAt: number
+}
+
+/** What the head of a conversation's file says. `done`: all of it was found (else more of the head may tell). */
+export interface PastHead {
+  id: string
+  cwd: string
+  branch: string
+  createdAt: number
+  first: string
+  done: boolean
+  /** No one had this conversation: a tool ran the agent (`codex exec`), or the agent one of its own. */
+  noOnes?: true
+}
+
+// Codex runs no person talks with: `codex exec` (run by tools and scripts, most of them told what to
+// do by another program), its subagents, and the threads it runs for itself.
+const CODEX_UNTALKED_SOURCES = new Set(['exec', 'subagent', 'internal'])
+const CODEX_UNTALKED_THREADS = new Set(['subagent', 'guardian_review', 'memory_consolidation'])
+function codexUntalked(meta: Obj): boolean {
+  const source = meta.source
+  const tag = typeof source === 'string' ? source : source && typeof source === 'object' ? (Object.keys(source)[0] ?? '') : ''
+  return CODEX_UNTALKED_SOURCES.has(tag) || CODEX_UNTALKED_THREADS.has(str(meta.thread_source))
+}
+
+/** What the tail of a conversation's file says. */
+export interface PastTail {
+  id: string
+  title: string
+  branch: string
+  last: string
+}
+
+/** How much of a prompt is kept with a conversation, for its row and for searching. */
+export const HISTORY_PREVIEW_CHARS = 240
+const TITLE_CHARS = 96
+
+/**
+ * The whole lines of a piece of a file: of its head, all but a last line cut off; of its tail,
+ * all but a first one. `whole`: the piece is the whole file.
+ */
+export function wholeLines(text: string, from: 'head' | 'tail', whole = false): string[] {
+  const lines = text.split(/\r?\n/)
+  if (!whole) {
+    if (from === 'head') lines.pop()
+    else lines.shift()
+  }
+  return lines.filter((l) => l.trim() !== '')
+}
+
+type Obj = Record<string, unknown>
+const parse = (line: string): Obj | null => {
+  try {
+    const o = JSON.parse(line) as unknown
+    return o && typeof o === 'object' && !Array.isArray(o) ? (o as Obj) : null
+  } catch {
+    return null
+  }
+}
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const timeOf = (v: unknown): number => (typeof v === 'string' ? Date.parse(v) || 0 : 0)
+/** Text cut short to one line of at most `n` characters. */
+const oneLine = (text: string, n: number): string => {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat
+}
+/** What the person asked, in the entries of a line, if it is a prompt of theirs. */
+const promptIn = (entries: readonly ChatEntry[]): string => {
+  for (const e of entries) {
+    if (e.kind !== 'user') continue
+    const text = e.text.trim()
+    if (text) return text
+    if (e.images.length) return '[image]'
+  }
+  return ''
+}
+// Most lines are tool calls and their results, some of them large: a line is only parsed when its
+// start says it may be one looked for (its kind comes first, or near it).
+const looksLike = (line: string, ...marks: string[]) => {
+  const start = line.slice(0, 400)
+  return marks.some((m) => start.includes(m))
+}
+const CLAUDE_PROMPT = ['"type":"user"', '"type":"attachment"']
+const CODEX_PROMPT = ['"role":"user"']
+const promptOf = (vendor: HistoryVendor, line: string): string =>
+  looksLike(line, ...(vendor === 'claude' ? CLAUDE_PROMPT : CODEX_PROMPT)) ? promptIn(vendor === 'claude' ? parseClaudeTranscriptLine(line) : parseCodexRolloutLine(line)) : ''
+
+/** What the head of a conversation's file says. */
+export function pastHead(vendor: HistoryVendor, head: string, whole: boolean): PastHead {
+  const out: PastHead = { id: '', cwd: '', branch: '', createdAt: 0, first: '', done: false }
+  for (const line of wholeLines(head, 'head', whole)) {
+    if (vendor === 'codex' && !out.id) {
+      if (!looksLike(line, '"type":"session_meta"')) continue
+      const o = parse(line)
+      const meta = o?.payload && typeof o.payload === 'object' ? (o.payload as Obj) : {}
+      out.id = [meta.id, meta.session_id].find(isValidVendorSessionId) ?? ''
+      out.cwd = str(meta.cwd)
+      out.createdAt = timeOf(meta.timestamp) || timeOf(o?.timestamp)
+      out.branch = meta.git && typeof meta.git === 'object' ? str((meta.git as Obj).branch) : ''
+      if (codexUntalked(meta)) return { ...out, done: true, noOnes: true }
+      continue
+    }
+    if (vendor === 'claude' && !(out.id && out.cwd && out.createdAt)) {
+      const o = parse(line)
+      if (o && o.isSidechain !== true) {
+        if (!out.id && isValidVendorSessionId(o.sessionId)) out.id = o.sessionId as string
+        if (!out.cwd) out.cwd = str(o.cwd)
+        if (!out.createdAt) out.createdAt = timeOf(o.timestamp)
+        if (!out.branch && str(o.gitBranch) !== 'HEAD') out.branch = str(o.gitBranch)
+      }
+    }
+    if (!out.first) out.first = promptOf(vendor, line)
+    if (out.id && out.cwd && out.first) break
+  }
+  out.done = Boolean(out.id && out.cwd && out.first) || whole
+  return out
+}
+
+/** What the tail of a conversation's file says: the latest of each, from its end. */
+export function pastTail(vendor: HistoryVendor, tail: string, whole: boolean): PastTail {
+  const out: PastTail = { id: '', title: '', branch: '', last: '' }
+  const lines = wholeLines(tail, 'tail', whole)
+  if (vendor === 'codex') {
+    for (let i = lines.length - 1; i >= 0 && !out.last; i--) out.last = promptOf('codex', lines[i]!)
+    return out
+  }
+  let ai = ''
+  for (let i = lines.length - 1; i >= 0 && !(out.title && out.branch && out.last); i--) {
+    const line = lines[i]!
+    if (looksLike(line, '"type":"custom-title"', '"type":"ai-title"')) {
+      const o = parse(line)
+      if (!out.title && o?.type === 'custom-title') out.title = str(o.customTitle).trim()
+      if (!ai && o?.type === 'ai-title') ai = str(o.aiTitle).trim()
+      continue
+    }
+    if (!out.branch || !out.id) {
+      const branch = /"gitBranch":"([^"]+)"/.exec(line)?.[1] ?? ''
+      if (!out.branch && branch && branch !== 'HEAD') out.branch = branch
+      const id = /"sessionId":"([0-9a-f-]{36})"/i.exec(line)?.[1] ?? ''
+      if (!out.id && isValidVendorSessionId(id)) out.id = id
+    }
+    if (!out.last) out.last = promptOf('claude', line)
+  }
+  out.title ||= ai
+  return out
+}
+
+/** A conversation from what its file's head and tail say; null when none was had in it. */
+export function pastConversation(
+  vendor: HistoryVendor,
+  file: string,
+  head: PastHead,
+  tail: PastTail,
+  updatedAt: number,
+  names: ReadonlyMap<string, string> = new Map(),
+): PastConversation | null {
+  const id = head.id || tail.id
+  const title = (vendor === 'codex' ? names.get(id) : tail.title) ?? ''
+  if (head.noOnes || !isValidVendorSessionId(id) || !head.cwd || !(head.first || title)) return null
+  const firstPrompt = oneLine(head.first, HISTORY_PREVIEW_CHARS)
+  const lastPrompt = tail.last && tail.last !== head.first ? oneLine(tail.last, HISTORY_PREVIEW_CHARS) : ''
+  const branch = tail.branch || head.branch
+  return {
+    vendor,
+    id,
+    file,
+    cwd: head.cwd,
+    ...(branch ? { branch } : {}),
+    // Untitled, it is called by what was asked first.
+    title: oneLine(title, TITLE_CHARS) || oneLine(head.first, TITLE_CHARS),
+    firstPrompt,
+    ...(lastPrompt ? { lastPrompt } : {}),
+    createdAt: head.createdAt || updatedAt,
+    updatedAt,
+  }
+}
+
+/** A conversation of Claude Code from the head and the tail of its file. */
+export function pastClaudeConversation(file: string, head: string, tail: string, whole: boolean, updatedAt: number): PastConversation | null {
+  return pastConversation('claude', file, pastHead('claude', head, whole), pastTail('claude', whole ? head : tail, whole), updatedAt)
+}
+
+/** A conversation of Codex from the head and the tail of its file, named as Codex names it. */
+export function pastCodexConversation(file: string, head: string, tail: string, whole: boolean, updatedAt: number, names: ReadonlyMap<string, string> = new Map()): PastConversation | null {
+  return pastConversation('codex', file, pastHead('codex', head, whole), pastTail('codex', whole ? head : tail, whole), updatedAt, names)
+}
+
+/** The names Codex keeps for its conversations (`session_index.jsonl`): the latest of each. */
+export function codexThreadNames(text: string): Map<string, string> {
+  const names = new Map<string, { name: string; at: number }>()
+  for (const line of wholeLines(text, 'head', true)) {
+    const o = parse(line)
+    const id = str(o?.id)
+    const name = str(o?.thread_name).trim()
+    if (!id || !name) continue
+    const at = timeOf(o?.updated_at)
+    const had = names.get(id)
+    if (!had || at >= had.at) names.set(id, { name, at })
+  }
+  return new Map([...names].map(([id, v]) => [id, v.name]))
+}
+
+/** A turn of a past conversation, for its details. */
+export interface PastTurn {
+  who: 'user' | 'agent'
+  text: string
+}
+const TURN_CHARS = 1200
+
+/** The first thing asked, in full (up to `limit` characters), from the head of a conversation's file. */
+export function firstPromptOf(vendor: HistoryVendor, head: string, whole: boolean, limit = 20_000): string {
+  for (const line of wholeLines(head, 'head', whole)) {
+    if (!looksLike(line, ...(vendor === 'claude' ? CLAUDE_PROMPT : CODEX_PROMPT))) continue
+    const text = promptIn(vendor === 'claude' ? parseClaudeTranscriptLine(line) : parseCodexRolloutLine(line))
+    if (text) return text.length > limit ? `${text.slice(0, limit)}…` : text
+  }
+  return ''
+}
+
+/** The latest turns of a conversation (at most `count`, the oldest first), from the tail of its file. */
+export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolean, count = 6): PastTurn[] {
+  const turns: PastTurn[] = []
+  const lines = wholeLines(tail, 'tail', whole)
+  for (let i = lines.length - 1; i >= 0 && turns.length < count; i--) {
+    const entries = vendor === 'claude' ? parseClaudeTranscriptLine(lines[i]!) : parseCodexRolloutLine(lines[i]!)
+    for (let j = entries.length - 1; j >= 0 && turns.length < count; j--) {
+      const e = entries[j]!
+      const text = e.kind === 'user' || e.kind === 'text' ? e.text.trim() : ''
+      if (!text) continue
+      turns.push({ who: e.kind === 'user' ? 'user' : 'agent', text: text.length > TURN_CHARS ? `${text.slice(0, TURN_CHARS)}…` : text })
+    }
+  }
+  return turns.reverse()
+}
+
+/** Whether a conversation is found by what was typed: its title, folder, branch, or what was asked. */
+export function pastConversationMatches(c: PastConversation, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return true
+  const text = [c.title, c.cwd, c.branch ?? '', c.firstPrompt, c.lastPrompt ?? '', c.vendor].join('\n').toLowerCase()
+  return words.every((w) => text.includes(w))
+}
+
+/** Whether a conversation was had in one of the folders (or in a folder in one); null is everywhere. */
+export function pastConversationIn(c: PastConversation, folders: readonly string[] | null): boolean {
+  return folders === null || folders.some((f) => isFolderIn(c.cwd, f))
+}
+
+/** The session in the app that holds a conversation already, if any. */
+export function sessionOfConversation(state: AppState, vendor: HistoryVendor, id: string): Session | undefined {
+  return state.sessions.find((s) => !s.draft && s.vendor === vendor && s.vendorSessionId === id)
+}
+
+/**
+ * A past conversation, resumed: the session that holds it already (brought back when archived), or
+ * a new one that resumes it where it was had. The caller shows it.
+ */
+export function resumePastConversation(
+  state: AppState,
+  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & { worktree?: SessionWorktree },
+  id: string = newId('s'),
+): { state: AppState; session: Session; existing: boolean } | null {
+  if (!isValidVendorSessionId(c.id) || !c.cwd) return null
+  const had = sessionOfConversation(state, c.vendor, c.id)
+  if (had) {
+    const back = had.archived ? unarchiveSession(state, had.id) : state
+    return { state: back, session: back.sessions.find((s) => s.id === had.id) ?? had, existing: true }
+  }
+  const session: Session = {
+    id,
+    vendor: c.vendor,
+    cwd: c.cwd,
+    title: c.title.trim() || c.id.slice(0, 8),
+    createdAt: Date.now(),
+    vendorSessionId: c.id,
+    ...(c.worktree ? { worktree: c.worktree } : {}),
+  }
+  return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
+}

@@ -9,6 +9,10 @@ import {
   runsChatOnly,
   usesClaudeStream,
   newId,
+  projectFolder,
+  resumePastConversation,
+  sessionOfConversation,
+  type PastConversation,
   canResume,
   addWorkbench,
   closePane,
@@ -956,6 +960,35 @@ export function App() {
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  /**
+   * A past conversation (from the History tab or the jump palette): shown where a session holds
+   * it already (brought back when archived), else resumed in a new session, as a tab of the pane
+   * in use.
+   */
+  const resumeConversation = async (c: PastConversation) => {
+    const had = sessionOfConversation(state, c.vendor, c.id)
+    if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
+    // In a folder of a worktree there: the session keeps which repository and branch it is (it never deletes that worktree).
+    const tree = had ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
+    const id = had?.id ?? newId('s')
+    update((s) => {
+      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id)
+      return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
+    })
+    setFocusedPaneId(focusedId)
+    focusView(id)
+  }
+  // The History tab: the projects of the workbench shown, the project of the pane in use, and the conversations sessions hold.
+  const shownProjects = [...new Set(sessionsInLayout(wb.layout).flatMap((id) => {
+    const s = sessionsById.get(id)
+    return s && !s.draft ? [projectFolder(s)] : []
+  }))]
+  const historyProps = {
+    workbenchFolders: shownProjects,
+    projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
+    inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    onResume: (c: PastConversation) => void resumeConversation(c),
+  }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
   const goTo = (id: string, workbenchId: string | null) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
@@ -1072,14 +1105,22 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
-        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} />}
+        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} history={historyProps} />}
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu {...linkMenu} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
-        <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
+        <JumpPalette
+          state={state}
+          statusOf={paneProps.statusOf}
+          currentSessionId={shownHere}
+          onJump={jumpTo}
+          inApp={historyProps.inApp}
+          onResume={historyProps.onResume}
+          onClose={() => setOverlay(null)}
+        />
       )}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
     </div>
