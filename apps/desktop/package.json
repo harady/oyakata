@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.48",
+  "version": "0.0.49",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
@@ -8,7 +8,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build && node scripts/host-runtime.cjs",
+    "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "dist": "electron-vite build && electron-builder --win --publish never",

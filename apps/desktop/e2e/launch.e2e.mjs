@@ -10,15 +10,15 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -188,6 +188,7 @@ try {
   await draft.getByRole('button', { name: /Start in the terminal/ }).click()
   await page.waitForSelector('.pane-foot .model-chip')
   check('the page is gone once started', (await page.locator('.new-page').count()) === 0)
+  check('Windows draws the window buttons itself: the page draws none', process.platform !== 'win32' || (await page.locator('.window-buttons').count()) === 0)
   const modelChip = page.locator('.pane-foot .model-chip')
   const permChip = page.locator('.pane-foot .permission-chip')
   await page.waitForFunction(() => document.querySelector('.pane-foot .model-chip')?.textContent === 'Opus 5.5 · high', null, { timeout: 30_000 }).catch(() => {})

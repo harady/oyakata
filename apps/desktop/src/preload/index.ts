@@ -15,6 +15,12 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('update:status', handler)
   },
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  windowMaximized: () => ipcRenderer.invoke('window:maximized'),
+  onWindowMaximized: (listener) => {
+    const handler = (_e: IpcRendererEvent, maximized: boolean) => listener(maximized)
+    ipcRenderer.on('window:maximized', handler)
+    return () => ipcRenderer.removeListener('window:maximized', handler)
+  },
   updateKeepsSessions: () => ipcRenderer.invoke('update:keepsSessions'),
   onQuitAsked: (listener) => {
     const handler = () => listener()
@@ -115,6 +121,7 @@ const api: OyakataApi = {
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
+  worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh) => ipcRenderer.invoke('history:list', limit, fresh),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),

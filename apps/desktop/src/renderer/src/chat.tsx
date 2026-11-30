@@ -41,6 +41,7 @@ import {
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
+  type ChatAsk,
   type ChatTool,
   type SentMessage,
   type Session,
@@ -564,7 +565,92 @@ function ChatImage(props: { src: string; name: string }) {
 /** An image of the chat: a pasted one as its data, or one a tool gave as the app's address for it. */
 const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex)\/)/
 
+/** A tool row's state and the mark it shows. */
+function toolState(tool: ChatTool): { state: 'running' | 'error' | 'done'; icon: string; label: string } {
+  const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
+  return { state, icon: state === 'running' ? '◐' : state === 'error' ? '✕' : '✓', label: state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done') }
+}
+
+/**
+ * Questions put to the user: the first question and its answer on the row, in view; opened, every
+ * question with its answer.
+ */
+function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
+  const { tool, asks } = props
+  const { state, icon, label } = toolState(tool)
+  const remembered = useRememberedOpen(`tool:${tool.id}`)
+  const first = asks[0]!
+  const unanswered = tool.result === undefined ? t('Waiting for an answer') : t('Not answered')
+  return (
+    <details className={`chat-tool chat-ask ${state}`} {...remembered}>
+      <summary>
+        <span className="tool-icon" aria-label={label}>
+          {icon}
+        </span>
+        <span className="ask-question">{first.question}</span>
+        {asks.length > 1 && <span className="ask-more">{t('and {n} more', { n: asks.length - 1 })}</span>}
+        {first.answer !== undefined ? <span className="ask-answer">{first.answer}</span> : tool.result !== undefined && <span className="ask-answer none">{unanswered}</span>}
+      </summary>
+      <div className="ask-list">
+        {asks.map((a, i) => (
+          <div key={i} className="ask-item">
+            <div className="ask-item-question">{a.question}</div>
+            <div className={`ask-item-answer${a.answer === undefined ? ' none' : ''}`}>{a.answer ?? unanswered}</div>
+          </div>
+        ))}
+        {tool.isError && tool.result && <pre className="tool-result">{tool.result}</pre>}
+      </div>
+    </details>
+  )
+}
+
+/** A plan longer than this (in characters or lines) shows its first lines until it is opened. */
+const PLAN_LONG_CHARS = 900
+const PLAN_LONG_LINES = 20
+const PLAN_PREVIEW_LINES = 10
+
+/** The plan the agent asked to go ahead with, in view, and whether it was approved. */
+function PlanRow(props: { tool: ChatTool; plan: string }) {
+  const { tool, plan } = props
+  const { state, icon, label } = toolState(tool)
+  const lines = plan.split('\n')
+  const long = plan.length > PLAN_LONG_CHARS || lines.length > PLAN_LONG_LINES
+  const [open, setOpen] = useState(false)
+  const verdict = tool.result === undefined ? null : tool.isError ? t('Not approved') : t('Approved')
+  const feedback = tool.isError ? planFeedback(tool.result) : ''
+  return (
+    <div className={`chat-plan ${state}`}>
+      <div className="chat-plan-head">
+        <span className="tool-icon" aria-label={label}>
+          {icon}
+        </span>
+        <span className="tool-name">{t('Plan')}</span>
+        {verdict && <span className="chat-plan-verdict">{verdict}</span>}
+      </div>
+      <MessageText text={long && !open ? lines.slice(0, PLAN_PREVIEW_LINES).join('\n') : plan} />
+      {long && (
+        <button className="mini chat-plan-more" onClick={() => setOpen(!open)}>
+          {open ? t('Show less') : t('Show more')}
+        </button>
+      )}
+      {feedback ? <div className="chat-plan-feedback">{t('What to change: {words}', { words: feedback })}</div> : tool.isError && tool.result && <pre className="tool-result">{tool.result}</pre>}
+    </div>
+  )
+}
+
+/** What the user asked to change in a plan, from the words its refusal sent the agent. */
+function planFeedback(result: string | undefined): string {
+  return /the user said:\s*([\s\S]+)$/i.exec(result ?? '')?.[1]?.trim() ?? ''
+}
+
 function ToolRow(props: { tool: ChatTool }) {
+  const { tool } = props
+  if (tool.asks?.length) return <AskRow tool={tool} asks={tool.asks} />
+  if (tool.plan) return <PlanRow tool={tool} plan={tool.plan} />
+  return <PlainToolRow tool={tool} />
+}
+
+function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const folder = useContext(ChatFolder)
   const file = toolFile(tool)

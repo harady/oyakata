@@ -15,7 +15,8 @@ import { spawn as spawnChild } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { EventEmitter } from 'node:events'
-import { statSync } from 'node:fs'
+import { accessSync, constants, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 export interface HiddenRun {
@@ -42,12 +43,13 @@ export function isTestRun(): boolean {
 }
 
 /**
- * Whether the program a command line starts with is here, looked for as Windows' shell looks for
- * it: as written (a path), or in each folder of PATH with each of PATHEXT's endings. Elsewhere the
- * shell says so itself (exit code 127), so it is taken to be here.
+ * Whether the program a command line starts with is here, looked for as the shell looks for it: as
+ * written (a path), or in each folder of PATH; on Windows with each of PATHEXT's endings, elsewhere
+ * as a file that may be run. (Elsewhere the PATH is the person's shell's: see loginShellEnv.ts. A
+ * name only the shell's startup files define, an alias or a function, is not found.)
  */
-export function canStart(commandLine: string): boolean {
-  if (process.platform !== 'win32') return true
+export function canStart(commandLine: string, platform: NodeJS.Platform = process.platform, path = process.env.PATH): boolean {
+  if (platform !== 'win32') return canStartElsewhere(commandLine, path)
   const quoted = /^"([^"]+)"/.exec(commandLine.trim())
   const name = quoted ? quoted[1]! : (commandLine.trim().split(/\s+/)[0] ?? '')
   if (!name) return false
@@ -60,8 +62,25 @@ export function canStart(commandLine: string): boolean {
     }
   }
   if (/[\\/]/.test(name)) return endings.some((e) => isFile(name + e))
-  const folders = (process.env.PATH || '').split(';').filter(Boolean)
+  const folders = (path || '').split(';').filter(Boolean)
   return folders.some((folder) => endings.some((e) => isFile(join(folder.replace(/^"|"$/g, ''), name + e))))
+}
+
+function canStartElsewhere(commandLine: string, path: string | undefined): boolean {
+  const quoted = /^(["'])(.+?)\1/.exec(commandLine.trim())
+  const name = quoted ? quoted[2]! : (commandLine.trim().split(/\s+/)[0] ?? '')
+  if (!name) return false
+  const runnable = (file: string) => {
+    try {
+      if (!statSync(file).isFile()) return false
+      accessSync(file, constants.X_OK)
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (name.includes('/')) return runnable(name.replace(/^~(?=\/)/, homedir()))
+  return (path || '').split(':').some((folder) => !!folder && runnable(join(folder, name)))
 }
 
 
