@@ -115,6 +115,7 @@ import {
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
+import { setChatTerminal } from './chatTerminal'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
@@ -133,6 +134,9 @@ import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { FileEditor } from './fileEditor'
+
+// The chat view talks to the terminals drawn in this window.
+setChatTerminal(terminals)
 
 /** Whether the system is in dark mode, kept current. */
 function useSystemDark(): boolean {

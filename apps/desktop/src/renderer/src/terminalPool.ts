@@ -10,6 +10,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
+import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import {
   chatPastes,
   claudePermissionOnScreen,
@@ -1126,17 +1127,8 @@ export function onSearchResults(sessionId: string, listener: (index: number, cou
 
 // --- Links ----------------------------------------------------------------------
 
-export interface TerminalLink {
-  kind: 'url' | 'file'
-  /** The web address, or the file's path as written. */
-  target: string
-  sessionId: string
-  /** For a file: the session's folder, which a relative path is taken from. */
-  cwd?: string
-}
-
-/** A right-click on a link: the app offers to open or copy it (`{ link, x, y }`). */
-export const LINK_MENU_EVENT = 'oyakata:terminal-link-menu'
+// A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
+export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null

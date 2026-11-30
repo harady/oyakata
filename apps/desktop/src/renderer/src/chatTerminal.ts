@@ -14,8 +14,10 @@ export interface ChatTerminal {
   typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean
   /** The lines its screen shows now; none where the screen is not drawn here. */
   screenLines(sessionId: string): string[]
-  /** A permission prompt was answered from the chat. */
-  approvalAnswered(id: string): void
+  /** A permission prompt of the session was answered from the chat. */
+  approvalAnswered(sessionId: string): void
+  /** Why a session with no terminal (a stream) ended, when it said. */
+  exitError(sessionId: string): string | undefined
 }
 
 let current: ChatTerminal | null = null
