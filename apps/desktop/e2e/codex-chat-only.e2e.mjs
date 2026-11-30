@@ -223,6 +223,8 @@ try {
   check('the command is not sent as text', !sent().some((m) => m.params?.input?.some((x) => x.text === '/compact')))
   check('it is not left waiting to appear in the conversation', (await page.locator('.chat-sent-text').filter({ hasText: '/compact' }).count()) === 0)
   check('progress clears when the compaction ends', await until(async () => !(await compacting.isVisible())))
+  const completed = page.locator('.chat-list .chat-compaction')
+  check('the completed compaction is shown once', await until(async () => (await completed.count()) === 1 && (await completed.innerText()) === 'Session compacted'))
 
   await openCompact()
   check('the context ring requests the same operation', await until(() => compactRequests().length === 2))
@@ -232,6 +234,16 @@ try {
   await openCompact()
   check('an accepted but failed compaction shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction failed during the turn.')))
   check('a failed turn clears progress too', !(await compacting.isVisible()))
+
+  const ordinary = '/compact is a command I want to learn about'
+  await box.fill(ordinary)
+  await box.press('Enter')
+  check('a prompt starting with /compact and more words is still a message', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((item) => item.text === ordinary))))
+  const working = page.locator('.chat-list .chat-working')
+  check('after reading that prompt from history, the chat shows normal progress', await until(async () => {
+    return (await page.getByText(ordinary, { exact: true }).isVisible()) && (await working.innerText()).includes('Thinking')
+  }))
+  await settled(page)
 
   await box.fill('run')
   await box.press('Enter')

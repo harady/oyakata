@@ -766,6 +766,8 @@ export function App() {
   const startFromCli = async (request: SessionNewRequest, caller: Session, current: AppState): Promise<CliReply> => {
     const callerId = caller.id
     const vendor = request.agent
+    // A report is typed into the caller: in a shell, it would run as a command.
+    if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
     const defaults = newSessionDefaults(current.settings, vendor)
     const permission = sessionNewPermission(caller, request, defaults)
     if ('error' in permission) return { ok: false, message: permission.error }
@@ -808,7 +810,8 @@ export function App() {
     const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
     const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
     const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}` }
+    const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}${reports}`, started: session.id }
   }
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
   const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })

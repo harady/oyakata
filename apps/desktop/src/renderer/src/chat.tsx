@@ -8,6 +8,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
+  isCompactCommand,
   pathPieces,
   fileLinkTarget,
   isDrivePath,
@@ -56,7 +57,7 @@ import { useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
-import { t } from './i18n'
+import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
@@ -502,7 +503,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compactingSince?: number }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compactingSince?: number; compactFromHistory: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -546,6 +547,8 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
     }
   }, [])
   const last = props.items[props.items.length - 1]
+  // Codex chat-only compaction is an operation. A prompt can start with the same words.
+  const compacting = props.compactingSince !== undefined || (props.compactFromHistory && last?.kind === 'user' && isCompactCommand(last.text))
   const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
   return (
@@ -554,7 +557,7 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
       <span className="chat-working-mark" aria-hidden="true">
         {STILL}
       </span>
-      {props.compactingSince !== undefined ? (
+      {compacting ? (
         <>
           <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
         </>
@@ -563,6 +566,11 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
       )}
     </p>
   )
+}
+
+/** A count in the language's short form, to three figures: 108K, or 10.8万 in Japanese. */
+function compactNumber(n: number): string {
+  return new Intl.NumberFormat(currentLanguage(), { notation: 'compact', maximumSignificantDigits: 3 }).format(n)
 }
 
 /** 7s, 1m 05s, 1h 02m: short, as the turn's time is shown while it runs. */
@@ -1227,6 +1235,11 @@ function ChatMessage(props: { item: ChatItem }) {
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':
+      // Where the conversation was compacted: one grey line, with how much it held before.
+      if (item.compaction) {
+        const from = item.compaction.fromTokens
+        return <p className="chat-compaction">{from ? t('Session compacted · compacted from {tokens} tokens', { tokens: compactNumber(from) }) : t(item.text)}</p>
+      }
       return <p className="chat-notice">— {t(item.text, item.from ? { name: item.from } : undefined)} —</p>
     case 'command-output':
       // A report written in Markdown (what /context reports, with tables) is drawn as such.
@@ -1634,7 +1647,12 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(streaming.compactionError) })}</p>
         )}
         {(busy || streaming.compactingSince !== undefined) && (
-          <WorkingRow items={items} asking={status === 'needs-approval'} compactingSince={streaming.compactingSince} />
+          <WorkingRow
+            items={items}
+            asking={status === 'needs-approval'}
+            compactingSince={streaming.compactingSince}
+            compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+          />
         )}
       </div>
       {!atEnd && (
