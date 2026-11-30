@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parsePullRequests } from './index.ts'
+import { parsePullRequests, parsePullRequestView, pullRequestAsked } from './index.ts'
 
 const pr = (o: Record<string, unknown>) => ({ headRefName: 'feature/a', number: 1, state: 'OPEN', isDraft: false, url: 'https://github.com/o/r/pull/1', updatedAt: '2026-01-01T00:00:00Z', ...o })
 
@@ -36,4 +36,28 @@ test('what cannot be read, or is not a web page, is left out', () => {
   assert.deepEqual(parsePullRequests('{}'), {})
   const list = [pr({ url: 'file:///C:/x' }), pr({ headRefName: 'b', url: 'javascript:alert(1)' }), pr({ headRefName: 'c', state: 'WEIRD' }), pr({ headRefName: 'd', number: -1 }), pr({ headRefName: '' })]
   assert.deepEqual(parsePullRequests(JSON.stringify(list)), {})
+})
+
+test('a pull request is named by its number, its page, or the command that checks it out', () => {
+  assert.deepEqual(pullRequestAsked('#42'), { number: 42 })
+  assert.deepEqual(pullRequestAsked(' 42 '), { number: 42 })
+  assert.deepEqual(pullRequestAsked('gh pr checkout 42'), { number: 42 })
+  assert.deepEqual(pullRequestAsked('https://github.com/Owner/App/pull/42'), { number: 42, repo: 'owner/app' })
+  assert.deepEqual(pullRequestAsked('https://github.com/owner/app/pull/42/files#diff'), { number: 42, repo: 'owner/app' })
+  // Nothing else.
+  for (const other of ['', 'fix-login', '#0', '#12345678', 'https://gitlab.com/o/r/-/merge_requests/4', 'http://github.com/o/r/pull/4', 'gh pr checkout 4; rm -rf /', 'https://github.com/o/r/issues/4', 42]) {
+    assert.equal(pullRequestAsked(other), null, String(other))
+  }
+})
+
+test('a pull request to work on is read from gh pr view: its branch, and whether it is from a fork', () => {
+  const view = { number: 42, title: 'Fix the login\n', state: 'OPEN', isDraft: false, url: 'https://github.com/Owner/App/pull/42', headRefName: 'feature/login', isCrossRepository: false }
+  assert.deepEqual(parsePullRequestView(JSON.stringify(view)), { number: 42, title: 'Fix the login', state: 'open', url: view.url, branch: 'feature/login', fork: false, repo: 'owner/app' })
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, isCrossRepository: true, isDraft: true }))?.fork, true)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, isDraft: true }))?.state, 'draft')
+  // What cannot be used is not read.
+  assert.equal(parsePullRequestView('nope'), null)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefName: '../../x' })), null)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, url: 'https://example.com/pull/42' })), null)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, state: 'WEIRD' })), null)
 })

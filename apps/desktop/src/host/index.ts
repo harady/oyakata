@@ -194,7 +194,9 @@ function send(message: FromHost): void {
 function endTrees(pids: number[]): void {
   if (!pids.length) return
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', windowsHide: true, timeout: 10_000 })
+    // Given time to finish: cut short, it would leave an agent running with no app (a busy
+    // computer can take long to end a whole tree). The host is ending anyway.
+    spawnSync('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', windowsHide: true, timeout: 30_000 })
     return
   }
   for (const pid of pids) {

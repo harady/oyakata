@@ -253,7 +253,8 @@ try {
   else process.kill(crashMain, 'SIGKILL')
   check(
     'when the app’s main process is killed outright, its host and the agent in it go too, with what it started',
-    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 10_000)),
+    // Ending a whole tree of processes takes a while on a busy computer.
+    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
     `main ${crashMain} host ${crashHost} (${alive(crashHost)}) agent and its child ${crashAgent} (${crashAgent?.map(alive)})`,
   )
 } finally {
