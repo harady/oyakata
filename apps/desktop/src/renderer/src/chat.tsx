@@ -1996,6 +1996,9 @@ function TaskPanel(props: { todos: readonly ChatTodo[] }) {
  * the terminal's selector. The selector stays in the terminal; whichever is answered first
  * counts, and the card goes once the agent moves on.
  */
+/** How long a picked answer shows as chosen before the card goes on: long enough to see, short enough to read as one motion. */
+const PICK_SHOWN_MS = 200
+
 function QuestionCard(props: {
   sessionId: string
   questions: readonly AskQuestion[]
@@ -2043,15 +2046,30 @@ function QuestionCard(props: {
     if (open === -1) submit(sel)
     else setIndex(open)
   }
-  // An answer to pick, not marks to make: picking it goes on, with no button to press after.
+  // An answer to pick, not marks to make: picking it shows it chosen, then goes on, with no button
+  // to press after. Picked again meanwhile, it is taken back.
+  const goingOn = useRef<{ timer: ReturnType<typeof setTimeout>; qi: number; oi: number } | null>(null)
+  const stopGoingOn = () => {
+    if (goingOn.current) clearTimeout(goingOn.current.timer)
+    goingOn.current = null
+  }
+  useEffect(() => stopGoingOn, [])
   const pick = (qi: number, oi: number) => {
     if (questions[qi]?.multiSelect) return choose(qi, oi)
-    const next = selections.map((s, i) => (i === qi ? { ...s, indices: [oi] } : s))
+    const takenBack = goingOn.current?.qi === qi && goingOn.current.oi === oi
+    stopGoingOn()
+    const next = selections.map((s, i) => (i === qi ? { ...s, indices: takenBack ? [] : [oi] } : s))
     setSelections(next)
-    goOn(next)
+    if (takenBack) return
+    const timer = setTimeout(() => {
+      goingOn.current = null
+      goOn(next)
+    }, PICK_SHOWN_MS)
+    goingOn.current = { timer, qi, oi }
   }
   // The question set aside, as Esc does in the terminal.
   const dismiss = () => {
+    stopGoingOn()
     followLatest()
     setSent(true)
     if (props.streamApproval) void approvals.answer(props.streamApproval, { behavior: 'deny' }).then((ok) => !ok && setSent(false))

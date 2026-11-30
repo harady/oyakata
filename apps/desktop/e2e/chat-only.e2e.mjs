@@ -249,6 +249,13 @@ try {
   check('a question asked in the stream shows as a card', await until(async () => (await card.count()) === 1))
   check('with no terminal to show', (await card.getByText('Show terminal').count()) === 0)
   check('its choices are numbered, with nothing to press after picking one', (await card.locator('.question-badge').allInnerTexts()).join(',') === '1,2' && (await card.getByRole('button', { name: 'Submit' }).count()) === 0)
+  // Picked again at once (before the card goes on), a pick is taken back.
+  await card.getByRole('button', { name: /Red/ }).evaluate((b) => {
+    b.click()
+    b.click()
+  })
+  await page.waitForTimeout(600)
+  check('a pick picked again at once is taken back, nothing sent', (await card.count()) === 1 && (await card.locator('.question-option.on').count()) === 0)
   await card.getByRole('button', { name: /Blue/ }).click()
   check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
