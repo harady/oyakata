@@ -42,10 +42,12 @@ writeFileSync(
     sessions: [
       { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
       { id: 's_two', vendor: 'shell', cwd: work, title: 'Two', createdAt: 2 },
+      { id: 's_three', vendor: 'shell', cwd: work, title: 'Three', createdAt: 3 },
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } },
       { id: 'wb_docs', name: 'Docs', layout: { kind: 'pane', id: 'p_2', sessionId: 's_two' } },
+      { id: 'wb_notes', name: 'Notes', layout: { kind: 'pane', id: 'p_3', sessionId: 's_three' } },
     ],
     activeWorkbenchId: 'wb_main',
     settings: { shell: `"${process.execPath}" "${shell}"` },
@@ -94,9 +96,49 @@ try {
   check('which shows that workbench’s session', await until(async () => (await termText(second)).includes('shell-ready s_two')))
   check('while the first shows its own still', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && (await second.locator('.pane .tab-title').first().innerText()) === 'Two')
   await shot(second, 'windows-1-second-window.png')
+  const rowText = async (page, title) => (await page.locator('.sidebar .session', { hasText: title }).first().innerText()).replace(/\s+/g, ' ')
+  check('a session another window draws shows as running in this window’s sidebar too', await until(async () => (await rowText(first, 'Two')).includes('Idle')), await rowText(first, 'Two'))
   await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
   await first.waitForTimeout(800)
   check('opening the same workbench again makes no other window', app.windows().length === 2, String(app.windows().length))
+
+  // The sidebar marks the workbench another window shows; choosing it goes there, not here.
+  const wbRow = (page, name) => page.locator('.workbench-list li', { hasText: name })
+  check('the sidebar marks the workbench another window shows', await until(async () => (await wbRow(first, 'Docs').locator('.wb-elsewhere').count()) === 1 && (await wbRow(second, 'Main').locator('.wb-elsewhere').count()) === 1))
+  check('and only that one', (await first.locator('.workbench-list .wb-elsewhere').count()) === 1 && (await second.locator('.workbench-list .wb-elsewhere').count()) === 1)
+  await shot(first, 'windows-3-marked.png')
+  await wbRow(first, 'Docs').locator('.workbench').click()
+  await first.waitForTimeout(600)
+  check('choosing it leaves this window as it was (that window comes to the front)', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && app.windows().length === 2)
+  // From the jump palette too: a session in the workbench another window shows is shown there.
+  await first.locator('.pane .xterm').first().click()
+  await first.keyboard.press('Control+Shift+KeyJ')
+  await first.locator('.jump-palette input').fill('Two')
+  await first.keyboard.press('Enter')
+  await first.waitForTimeout(600)
+  check('a session found in the jump palette, in the workbench another window shows, is shown there and not here', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && (await second.locator('.pane .tab-title').first().innerText()) === 'Two' && saved().activeWorkbenchId === 'wb_main', saved().activeWorkbenchId)
+  // Right-click: a workbench no window shows opens in a new one; this window's own cannot.
+  await wbRow(first, 'Main').locator('.workbench').click({ button: 'right' })
+  const wbMenu = first.locator('.workbench-menu')
+  check('this window’s workbench offers no new window', (await wbMenu.locator('.mi-label').allInnerTexts()).join(',') === 'Rename…,Remove…', (await wbMenu.locator('.mi-label').allInnerTexts()).join(','))
+  await first.keyboard.press('Escape')
+  await wbRow(first, 'Docs').locator('.workbench').click({ button: 'right' })
+  check('one another window shows goes to it', (await wbMenu.locator('.mi-label').allInnerTexts())[0] === 'Go to its window')
+  await first.keyboard.press('Escape')
+  await wbRow(first, 'Notes').locator('.workbench').click({ button: 'right' })
+  await shot(first, 'windows-4-menu.png')
+  const notesOpened = app.waitForEvent('window')
+  await wbMenu.locator('.menu-item', { hasText: 'Open in new window' }).click()
+  const notes = await notesOpened
+  await notes.waitForSelector('.sidebar')
+  check('one no window shows opens in a new window', app.windows().length === 3 && (await until(async () => (await termText(notes)).includes('shell-ready s_three'))))
+  check('and every window marks the others’ workbenches', await until(async () => (await first.locator('.workbench-list .wb-elsewhere').count()) === 2 && (await notes.locator('.workbench-list .wb-elsewhere').count()) === 2))
+  // Its workbench removed (from another window), the window has none left to show: it closes, and its session runs on.
+  first.once('dialog', (d) => void d.accept())
+  await wbRow(first, 'Notes').hover()
+  await wbRow(first, 'Notes').getByRole('button', { name: 'Remove workbench Notes' }).click()
+  check('a window whose workbench is removed elsewhere, with none free, closes', await until(async () => app.windows().length === 2))
+  check('and its session runs on', await first.evaluate(() => window.oyakata.adoptable('s_three')))
 
   // A change made in one window shows in the other.
   const tabTitle = second.locator('.pane .tab-title').first()
@@ -117,7 +159,7 @@ try {
     return text.includes('Renamed in the first') && text.includes('Both at once')
   }
   check('two changes made at once in two windows both stand, in each window', await until(async () => (await both(first)) && (await both(second))))
-  check('and in the state written', await until(async () => saved().sessions.map((s) => s.title).sort().join('|') === 'Both at once|Renamed in the first'), saved().sessions.map((s) => s.title).join('|'))
+  check('and in the state written', await until(async () => saved().sessions.map((s) => s.title).sort().join('|') === 'Both at once|Renamed in the first|Three'), saved().sessions.map((s) => s.title).join('|'))
   check('each window keeps its own workbench', saved().activeWorkbenchId === 'wb_main' && (await second.locator('.pane .tab-title').first().innerText()) === 'Both at once')
 
   // A session drawn in both windows: what it prints goes to both, what it printed lately only to the one drawing it anew.

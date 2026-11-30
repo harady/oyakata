@@ -162,6 +162,13 @@ export interface OyakataApi {
   onStatePatched(listener: (patch: StatePatch, n: number) => void): () => void
   /** Shows a workbench in a window of its own (the window showing it already, if one does). */
   openWindow(workbenchId: string): void
+  /** The workbenches other windows show (each window shows one, and no two the same). */
+  workbenchesElsewhere(): Promise<string[]>
+  /** Every running session's status (each told as it changes with onAgentStatus). */
+  agentStatuses(): Promise<[string, SessionStatus][]>
+  onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
+  /** Shows a session in the window that shows the workbench, bringing that window to the front. */
+  showSessionInWindow(workbenchId: string, sessionId: string): void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
    * terminal unasked is done by one window only. Told when it changes.
