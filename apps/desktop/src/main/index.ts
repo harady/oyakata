@@ -94,7 +94,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli } from './cli'
-import { mailSessionStopped, mailStatusChanged, sessionsCommand, startSessionMail } from './sessionMail'
+import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -114,6 +114,8 @@ import {
   prepareSessionHost,
   sessionHostOutlivesUpdate,
   sessionHostRunning,
+  endFound,
+  onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
   spawnTerminal,
@@ -1504,6 +1506,8 @@ function killSession(sessionId: string): void {
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
   ptys.delete(sessionId)
+  // One a host left running runs, that no window took up: ended there.
+  endFound(sessionId)
   statusSources.delete(sessionId)
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
@@ -2257,6 +2261,7 @@ app.whenReady().then(async () => {
         (id) => endedAgents.has(id),
         (id) => sessionFolders.get(id),
         sessionsCommand,
+        reportTo,
       ),
   }
   startSessionMail({
@@ -2267,6 +2272,16 @@ app.whenReady().then(async () => {
     type: (id, text) => phoneAct(id, { kind: 'mail', text }),
   })
   setHostHookHandlers(hookHandlers)
+  // A session the host left running runs on before any window takes it up (a tab behind another,
+  // a workbench not shown): its status is known as it is, and marks it as a running one's does.
+  onFoundStatus((id, status) => {
+    if (ptys.has(id)) return
+    const before = statuses.get(id)?.status ?? 'not-started'
+    statuses.set(id, status)
+    send('agent:status', id, status.status, status.source)
+    noteWorking(id, status.status)
+    noteStatus(id, before, status.status)
+  })
   grokHook = hookHandlers.event
   removeOldGrokHooks()
   try {

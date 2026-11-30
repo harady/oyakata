@@ -325,6 +325,20 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Read from the file the agent keeps its conversation in (Claude Code's transcript, Codex's rollout), as the History tab reads past ones: only its last megabyte. The session need not be running, and reading never starts it. Grok Build, Antigravity and other agents, a shell, and a session with no conversation yet say why there is nothing to read.
 - `e2e/session-send.e2e.mjs` checks it on a conversation written where Claude Code keeps them: the latest turns in order, a long answer whole, and one with no conversation and a shell refused.
 
+## Done (a started session reports back: `oyakata session new --report`)
+
+- `oyakata session new … --report` asks the new agent's session to tell the one that started it each time it finishes a turn, with its answer (up to 1500 characters; the rest with `oyakata session read`), and each time it waits for a person (a permission prompt or a question, answered in that session). So an agent that hands work to another hears when it is done, without asking or watching. The report is typed in as a message from the app, the same way and only while the starter is at rest; one for a starter no longer running is dropped.
+- Not for a shell either way: a shell has no turns, and a report typed into one would run as a command, so a shell cannot ask for reports. Who reports to whom is kept while the app runs.
+- `oyakata session watch <name>` does the same once for a session the caller did not start (one a person started, say): the next time it finishes its turn, with its answer, or waits for a person, the caller is told, and the watch ends. A session watches at most 5 at once (20 among all). A session watched that stops first tells its watchers so. A shell neither watches nor is watched.
+- `e2e/session-send.e2e.mjs` checks it with the Codex stand-in starting a Claude Code stand-in that reports: the command says it will, and once the new session's turn ends, the Codex session is told so with its answer, read from its conversation; and a shell asking for reports is refused. And with the Codex stand-in watching the Claude Code stand-in before writing to it: told once when the turn it started is over, not on the next, and a shell's watch refused.
+
+## Done (what a session is doing now: `oyakata session note`)
+
+- `oyakata session note <text>`, run inside a session, says what it is doing now ("reproduced the bug; trying a fix"), in a few lines (3 at most, 300 characters); `--clear` takes it away. So a person, or another agent, sees where each session is without reading it.
+- Its row in the sidebar shows a small note mark, and the note at the top of the row's tooltip; `oyakata session list` shows it under the session. Kept with the session, through a restart.
+- Named a note, not a status: a session's status is already Working, Done or Needs you, which the app reads by itself.
+- `e2e/session-send.e2e.mjs` checks it typed in a shell: the answer, the mark and the tooltip, the list, the saved state, and `--clear`.
+
 ## Done (what fills the context, in the chat)
 
 - **See what fills it**, in the context chip's menu, sends Claude Code's `/context` and leaves the session as it is shown: it no longer switches to the terminal on its own. In the chat, the report shows in the conversation: Claude Code writes it there in Markdown, with tables, after what it prints for the terminal, and the chat shows it as a report with its tables, in place of the printed lines (or the printed lines, without the terminal's colors, where no report follows).

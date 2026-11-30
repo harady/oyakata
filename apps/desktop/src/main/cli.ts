@@ -20,6 +20,7 @@ import {
   type CliReply,
   type SessionListRequest,
   type SessionReadRequest,
+  type SessionWatchRequest,
   type SessionSendRequest,
   type WindowCliRequest,
 } from '@oyakata/core'
@@ -62,7 +63,9 @@ export function handleCli(
   /** The folder the session was started in (see `oyakata ask`). */
   folderOf: (sessionId: string) => string | undefined = () => undefined,
   /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
-  sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** A session started with `oyakata session new --report`, to report to the one that started it (see sessionMail.ts). */
+  reportTo: (startedId: string, callerId: string) => void = () => {},
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -86,7 +89,7 @@ export function handleCli(
           : { ok: false, message: `oyakata: ask only in this session's folder (${home}) or a folder inside it` },
     )
   }
-  if (read.kind === 'session-list' || read.kind === 'session-read') return sessions(sessionId, read)
+  if (read.kind === 'session-list' || read.kind === 'session-read' || read.kind === 'session-watch') return sessions(sessionId, read)
   if (read.kind === 'session-send') {
     if (read.message !== undefined) return sessions(sessionId, { ...read, message: read.message })
     // A file named as it is typed in a shell: from where the command runs.
@@ -98,6 +101,12 @@ export function handleCli(
   }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
   const parsed: WindowCliRequest = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
+  // The window's answer; a session started with --report then reports to this one.
+  const fromWindow = (request: WindowCliRequest): Promise<CliReply> =>
+    askWindow(request, sessionId, ask).then((reply) => {
+      if (request.kind === 'session-new' && request.report && reply.ok && reply.started) reportTo(reply.started, sessionId)
+      return { ok: reply.ok, message: reply.message }
+    })
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
@@ -105,11 +114,9 @@ export function handleCli(
     const folder = isAbsolute(parsed.cwd) ? resolve(parsed.cwd) : resolve(from!, parsed.cwd)
     // Never looked for across the network (a share that does not answer would hold the command).
     if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: --cwd cannot be a folder on the network' })
-    return isFolder(folder).then((there) =>
-      there ? askWindow({ ...parsed, cwd: folder }, sessionId, ask) : { ok: false, message: `oyakata: the folder is not there: ${folder}` },
-    )
+    return isFolder(folder).then((there) => (there ? fromWindow({ ...parsed, cwd: folder }) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
   }
-  return askWindow(parsed, sessionId, ask)
+  return fromWindow(parsed)
 }
 
 /**
@@ -167,5 +174,5 @@ function askWindow(request: WindowCliRequest, sessionId: string, ask: (id: strin
 export function cliAnswered(id: unknown, reply: unknown): void {
   const finish = typeof id === 'string' ? waiting.get(id) : undefined
   const r = reply as Partial<CliReply> | null
-  if (finish) finish({ ok: r?.ok === true, message: typeof r?.message === 'string' ? r.message : 'oyakata: no answer' })
+  if (finish) finish({ ok: r?.ok === true, message: typeof r?.message === 'string' ? r.message : 'oyakata: no answer', ...(typeof r?.started === 'string' ? { started: r.started } : {}) })
 }
