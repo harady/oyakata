@@ -450,3 +450,34 @@ test('what /context reports is shown in the chat, as its tables, in place of wha
   // Other lines Claude Code writes for itself stay out.
   assert.deepEqual(parseClaudeTranscriptLine(JSON.stringify({ type: 'user', uuid: 'm', isMeta: true, message: { content: 'Caveat: the messages below…' } })), [])
 })
+
+test('a question put to the user keeps its questions, answered by its result', () => {
+  const items = read(
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Tabs or one page?', header: 'Layout', options: [{ label: 'Tabs' }, { label: 'One page' }] }, { question: 'Keep the old names?', header: 'Names', options: [] }] } }] } },
+    { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'User has answered your questions: "Tabs or one page?"="Tabs", "Keep the old names?"="No, rename them". You can now continue with the user\'s answers in mind.' }] } },
+  )
+  const tool = items[0]
+  assert.ok(tool && tool.kind === 'tool')
+  assert.deepEqual(tool.asks, [
+    { question: 'Tabs or one page?', answer: 'Tabs' },
+    { question: 'Keep the old names?', answer: 'No, rename them' },
+  ])
+  // Declined: no answers.
+  const declined = read(
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Tabs?' }] } }] } },
+    { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', is_error: true, content: 'The user doesn\'t want to proceed with this tool use.' }] } },
+  )[0]
+  assert.ok(declined && declined.kind === 'tool')
+  assert.deepEqual(declined.asks, [{ question: 'Tabs?' }])
+})
+
+test('a plan the agent asks to go ahead with is kept with its call', () => {
+  const tool = read({ type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'p1', name: 'ExitPlanMode', input: { plan: '## Plan\n1. Split the settings into tabs\n2. Rename the fields' } }] } })[0]
+  assert.ok(tool && tool.kind === 'tool')
+  assert.equal(tool.plan, '## Plan\n1. Split the settings into tabs\n2. Rename the fields')
+  // Other calls have none.
+  const other = read({ type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } }] } })[0]
+  assert.ok(other && other.kind === 'tool')
+  assert.equal(other.plan, undefined)
+  assert.equal(other.asks, undefined)
+})
