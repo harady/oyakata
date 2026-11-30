@@ -6,14 +6,14 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import { defaultTitle, renameSession, renameWorkbench, updateLayout, type AppState, type Session, type VendorId, type Workbench } from './index.ts'
-import { cleanName, NAME_MAX } from './names.ts'
+import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type VendorId, type Workbench } from './index.ts'
+import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
 import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
-import { SESSION_SEND_HELP, parseSessionSend, type SessionListRequest, type SessionSendRequest } from './sessionSend.ts'
+import { SESSION_SEND_HELP, parseSessionRead, parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -53,6 +53,8 @@ export interface SessionNewRequest {
   worktree?: string
   /** One of the agent's permission choices, never looser than the caller's (see sessionNewPermission). */
   permission?: string
+  /** Tell the caller each time the new session finishes a turn or waits for a person (see sessionReportText). */
+  report?: true
   /**
    * Run where the caller's agent has ended (its shell, left open; or the session read as exited).
    * Set by the app (see AGENT_ENDED_MARK), never from the request; it only lowers what the caller may.
@@ -60,10 +62,20 @@ export interface SessionNewRequest {
   callerEnded?: true
 }
 
-export type CliRequest = { kind: 'session-rename'; name: string } | { kind: 'workbench-rename'; name: string } | SessionNewRequest | AskRequest | SessionListRequest | SessionSendRequest
+export type CliRequest =
+  | { kind: 'session-rename'; name: string }
+  | { kind: 'workbench-rename'; name: string }
+  /** `oyakata session note`: what this session is doing now; empty takes it away. */
+  | { kind: 'session-note'; note: string }
+  | SessionNewRequest
+  | AskRequest
+  | SessionListRequest
+  | SessionSendRequest
+  | SessionReadRequest
+  | SessionWatchRequest
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest
+export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -74,6 +86,8 @@ export const SESSION_NEW_MESSAGE_MAX = 20000
 export interface CliReply {
   ok: boolean
   message: string
+  /** The session `oyakata session new` started (from the window to the main process; not printed). */
+  started?: string
 }
 
 export const CLI_HELP = [
@@ -81,6 +95,9 @@ export const CLI_HELP = [
   '',
   'Commands:',
   '  session rename <name>     Rename the session this command runs in',
+  '  session note <text>       Say what this session is doing now, shown with it in the',
+  `                            list of sessions (a few lines, up to ${NOTE_MAX} characters;`,
+  '                            --clear takes it away)',
   '  workbench rename <name>   Rename the workbench that shows this session',
   '                            (the one on screen, if it shows the session)',
   '  session new --agent <claude|codex|grok|shell> [options]',
@@ -90,6 +107,8 @@ export const CLI_HELP = [
   '      --message <text>      Its first message (for a shell, a command it runs)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
+  '      --report              Tell this session each time it finishes a turn (with its',
+  '                            answer) or waits for a person',
   ...SESSION_SEND_HELP,
   ...ASK_HELP,
   '  help                      Show this help',
@@ -107,6 +126,9 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
   if (target === 'session' && action === 'send') return parseSessionSend(rest)
+  if (target === 'session' && action === 'read') return parseSessionRead(rest)
+  if (target === 'session' && action === 'watch') return parseSessionWatch(rest)
+  if (target === 'session' && action === 'note') return parseSessionNote(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
@@ -120,14 +142,34 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
 }
 
+/** `oyakata session note <text>` (or `--clear`). */
+function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
+  const usage = 'as in: oyakata session note "Reproduced the bug; trying a fix"'
+  if (rest.length === 1 && rest[0] === '--clear') return { kind: 'session-note', note: '' }
+  if (rest.includes('--clear')) return { ok: false, message: 'oyakata: give --clear alone, to take the note away' }
+  const words = rest[0] === '--' ? rest.slice(1) : rest
+  const flag = words.find((w) => w.startsWith('--'))
+  if (flag && rest[0] !== '--') return { ok: false, message: `oyakata: unknown option "${flag}" for session note; ${usage}` }
+  const note = cleanNote(words.join(' '))
+  if (!note) return { ok: false, message: `oyakata: give the note (or --clear), ${usage}` }
+  return { kind: 'session-note', note }
+}
+
 const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'worktree', 'permission'] as const
 
-/** `oyakata session new --agent … [--cwd …] [--name …] [--message …] [--worktree …] [--permission …]`. */
+/** `oyakata session new --agent … [--cwd …] [--name …] [--message …] [--worktree …] [--permission …] [--report]`. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
   const usage = 'as in: oyakata session new --agent claude --cwd ../docs --name "Docs"'
   const given: Partial<Record<(typeof SESSION_NEW_FLAGS)[number], string>> = {}
+  let report = false
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!
+    // The one option without a value.
+    if (word === '--report') {
+      if (report) return { ok: false, message: 'oyakata: give --report once' }
+      report = true
+      continue
+    }
     if (!word.startsWith('--')) return { ok: false, message: `oyakata: unexpected "${word}"; give each option after its flag, ${usage}` }
     const eq = word.indexOf('=')
     const flag = (eq >= 0 ? word.slice(2, eq) : word.slice(2)) as (typeof SESSION_NEW_FLAGS)[number]
@@ -140,6 +182,10 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
   const agent = given.agent as SessionNewAgent | undefined
   if (!agent || !SESSION_NEW_AGENTS.includes(agent)) return { ok: false, message: `oyakata: give the agent with --agent (${SESSION_NEW_AGENTS.join(', ')}), ${usage}` }
   const request: SessionNewRequest = { kind: 'session-new', agent }
+  if (report) {
+    if (agent === 'shell') return { ok: false, message: 'oyakata: --report is for an agent; a shell has no turns to report' }
+    request.report = true
+  }
   if (given.cwd !== undefined) {
     if (!given.cwd.trim() || /[\0\r\n]/.test(given.cwd)) return { ok: false, message: 'oyakata: --cwd needs a folder' }
     request.cwd = given.cwd
@@ -330,6 +376,9 @@ export function applyCliRequest(state: AppState, sessionId: string, request: Exc
   if (request.kind === 'session-rename') {
     // Stamped now: later than any earlier `/rename`, so this name stays until the next one.
     return { state: renameSession(state, sessionId, request.name, now), reply: { ok: true, message: `Renamed the session to "${request.name}"` } }
+  }
+  if (request.kind === 'session-note') {
+    return { state: setSessionNote(state, sessionId, request.note), reply: { ok: true, message: request.note ? `Noted on "${session.title}": ${request.note}` : `Took the note away from "${session.title}"` } }
   }
   const wb = workbenchForSession(state, sessionId)
   if (!wb) return { state, reply: { ok: false, message: 'oyakata: no workbench shows this session' } }
