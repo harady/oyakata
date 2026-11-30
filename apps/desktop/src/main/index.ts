@@ -1576,8 +1576,16 @@ function keepState(state: unknown): void {
 
 function writeStateSoon(): void {
   if (stateTimer) return
-  stateTimer = setTimeout(() => void writeStateInTime(), STATE_WRITE_MS)
+  stateTimer = setTimeout(() => {
+    const writing = writeStateInTime().finally(() => {
+      if (stateWriting === writing) stateWriting = null
+    })
+    stateWriting = writing
+  }, STATE_WRITE_MS)
 }
+
+/** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
+let stateWriting: Promise<void> | null = null
 
 /** Each write's number: a write that a later one has overtaken does not put its file in place. */
 let stateWrites = 0
@@ -2010,6 +2018,16 @@ app.on('before-quit', (e) => {
   if (!quitAgreed) {
     e.preventDefault()
     askToQuit()
+    return
+  }
+  // A write of the state still on its way finishes first, so the one made as the app quits is
+  // the last (an earlier one put in place after it would undo what came since). What is not
+  // written yet is written then.
+  if (stateWriting) {
+    e.preventDefault()
+    if (stateTimer) clearTimeout(stateTimer)
+    stateTimer = null
+    void stateWriting.then(() => app.quit())
     return
   }
   // Left running for the next start (only in tests for now): its terminals, and their settings
