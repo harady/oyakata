@@ -4,7 +4,7 @@
 // host's files by it (see hostFiles.ts).
 
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 /** Files a built script loads next to it (`require("./chunks/…")`), by their paths. */
@@ -53,11 +53,31 @@ export function hostFingerprint(script: string, ptyVersion: string, runtime: str
   return hash.digest('hex').slice(0, 16)
 }
 
-/** The terminal library's version, from its package file next to the script that loads it. */
+/**
+ * The terminal library as the host's mark names it: its version, from its package file next to the
+ * script that loads it, and a mark of its scripts (lib/, as the host's copy holds them: see
+ * hostFiles.ts). Its version alone would stay the same under a patch applied at install, and a
+ * host left running would go on with the unpatched scripts.
+ */
 export function ptyVersion(): string {
   try {
-    return (JSON.parse(readFileSync(require.resolve('node-pty/package.json'), 'utf8')) as { version?: string }).version ?? ''
+    const pkg = require.resolve('node-pty/package.json')
+    const version = (JSON.parse(readFileSync(pkg, 'utf8')) as { version?: string }).version ?? ''
+    return `${version} ${ptyScriptsMark(join(dirname(pkg), 'lib'))}`
   } catch {
     return ''
   }
+}
+
+/** A mark of the scripts in a folder and the folders in it, by their paths there and their text. */
+export function ptyScriptsMark(lib: string): string {
+  const hash = createHash('sha256')
+  const walk = (dir: string, at: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      if (e.isDirectory()) walk(join(dir, e.name), `${at}${e.name}/`)
+      else if (e.name.endsWith('.js') && !e.name.endsWith('.test.js')) hash.update(`${at}${e.name}\n${readFileSync(join(dir, e.name), 'utf8')}\n`)
+    }
+  }
+  walk(lib, '')
+  return hash.digest('hex').slice(0, 16)
 }
