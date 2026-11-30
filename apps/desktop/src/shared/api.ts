@@ -159,7 +159,9 @@ export interface OyakataApi {
    * Opens a file (relative paths from the folder given), or, as asked, shows it in its folder
    * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
    */
-  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor'): Promise<string>
+  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
+  editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
   openChatImage(address: string): Promise<string>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
@@ -195,7 +197,8 @@ export interface OyakataApi {
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
-  createWorktree(folder: string): Promise<CreateWorktreeResult>
+  /** `options`: where it goes and what its branch starts with (the settings). */
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string }): Promise<CreateWorktreeResult>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
