@@ -29,9 +29,9 @@ See [docs/requirements.md](docs/requirements.md) for the full list.
 
 ## How agents are run
 
-Oyakata runs each vendor's **official CLI**, signed in with your own account. It does not resell tokens or proxy any vendor's API.
+Your agents, your subscriptions. Oyakata starts the official CLIs you installed and signed in to (Claude Code, Codex and others), as they are. Your sign-in stays with each CLI, and Oyakata never asks for an API key.
 
-For Claude Code in particular, Oyakata starts the official `claude` CLI. It does not pass a claude.ai subscription login through the Claude Agent SDK, because Anthropic does not allow third-party products to offer claude.ai login or rate limits without prior approval.
+Claude Code and Codex can run in a terminal or as a chat, and either can continue in the other.
 
 ### Status hooks
 
