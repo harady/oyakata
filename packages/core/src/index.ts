@@ -122,6 +122,8 @@ export interface Session {
   unread?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
+  /** When it was archived (ms since 1970): its worktree is taken away a month after that (see archivedWorktreesToRemove). */
+  archivedAt?: number
   /** The session that started it with `oyakata session new`, by its name then. */
   startedBy?: string
   /**
@@ -561,7 +563,7 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, startedBy, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, launch, view, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, archivedAt, startedBy, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
     }
     const out: Session = rest
@@ -569,8 +571,10 @@ export function parseState(raw: unknown): AppState | null {
     const cleanTree = cleanWorktree(worktree) ?? cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined)
     if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
-    if (archived === true) out.archived = true
-    else {
+    if (archived === true) {
+      out.archived = true
+      if (typeof archivedAt === 'number' && Number.isFinite(archivedAt) && archivedAt > 0) out.archivedAt = archivedAt
+    } else {
       if (pinned === true) out.pinned = true
       if (unread === true) out.unread = true
     }
