@@ -117,7 +117,8 @@ try {
   // It runs on the app's own Node, unchanged (still signed) with its licence beside it, from its copy
   // (the installed app's is outside its installation folder), and holds none of the app's files: an
   // update can replace them.
-  check('the build has the host’s own runtime (pnpm build makes it)', shipped)
+  // Only on Windows: elsewhere the host runs from the app's files, with no copy to make or remove.
+  if (process.platform === 'win32') check('the build has the host’s own runtime (pnpm build makes it)', shipped)
   if (shipped && process.platform === 'win32') {
     const exe = programOf(firstHost)
     check('the host runs on its own runtime, from its copy', lower(exe).startsWith(lower(hostHome)) && /[\\/]runtime-[^\\/]+[\\/]oyakata-host\.exe$/i.test(exe), exe)
@@ -129,7 +130,7 @@ try {
     check('and nothing it loaded is the app’s', !loaded.some((m) => lower(m).startsWith(lower(appDir))), loaded.filter((m) => lower(m).startsWith(lower(appDir))).join(' | '))
     check('restarting to update would leave the sessions running', (await page.evaluate(() => window.oyakata.updateKeepsSessions())) === true)
   }
-  check('copies of the host no host uses are removed', await until(() => stale.every((dir) => !existsSync(dir))), stale.filter((dir) => existsSync(dir)).join(' | '))
+  if (process.platform === 'win32') check('copies of the host no host uses are removed', await until(() => stale.every((dir) => !existsSync(dir))), stale.filter((dir) => existsSync(dir)).join(' | '))
 
   // The host stops: its terminals end, and say so.
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(firstHost), '/F'], { stdio: 'ignore' })
