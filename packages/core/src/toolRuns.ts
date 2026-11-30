@@ -44,6 +44,38 @@ export interface ChatTurnSteps {
   id: string
   blocks: ChatBlock[]
 }
+/**
+ * The conversation as shown (see foldFinishedTurns), worked out again only for its last turn
+ * when the turns before it are as they were: a long conversation grows at its end, and folding
+ * all of it on every line added would cost a pass over thousands of items each time. `cache`
+ * holds the turns before the last, as last worked out; pass the same object each time.
+ */
+export function shownConversation(items: readonly ChatItem[], lastTurnActive: boolean, cache: ShownCache, keepLastOpen = false): ChatShown[] {
+  let last = items.length
+  while (last > 0 && !startsTurnItem(items[last - 1]!)) last--
+  // The last turn starts at `last - 1` (its user message), or there is only one turn.
+  const split = Math.max(0, last - 1)
+  // The turns worked out last time, as they were: those finished since are worked out and added.
+  const kept = cache.items.length <= split && cache.items.every((item, i) => item === items[i])
+  if (!kept) {
+    cache.items = items.slice(0, split)
+    cache.shown = foldFinishedTurns(groupToolRuns(cache.items), false)
+  } else if (cache.items.length < split) {
+    const added = items.slice(cache.items.length, split)
+    cache.items = items.slice(0, split)
+    cache.shown = [...cache.shown, ...foldFinishedTurns(groupToolRuns(added), false)]
+  }
+  return [...cache.shown, ...foldFinishedTurns(groupToolRuns(items.slice(split)), lastTurnActive, keepLastOpen)]
+}
+export interface ShownCache {
+  items: ChatItem[]
+  shown: ChatShown[]
+}
+
+function startsTurnItem(item: ChatItem): boolean {
+  return item.kind === 'user' || (item.kind === 'notice' && item.startsTurn === true)
+}
+
 /** The files a finished turn changed, shown after its answer. */
 export interface ChatTurnChanges {
   kind: 'turn-changes'
@@ -55,10 +87,16 @@ export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
 /**
  * The conversation as shown, with each finished turn folded to its answer:
  * between the user's message and the agent's last reply, the agent's notes
- * and tool calls become one row. The turn still going (`lastTurnActive`) is
- * left open, as is a turn that has no reply at its end or nothing before it.
+ * and tool calls fold into rows that open to show them. Only what is folded
+ * away in the usual agent apps folds: some steps stay in view (see
+ * `staysInView`), and the work on either side of one folds on its own. The
+ * turn still going (`lastTurnActive`) is left open, as is a turn that has no
+ * reply at its end or no tool call before it. `keepLastOpen` leaves the last
+ * turn open once it has ended too (the files it changed still listed after its
+ * answer): it may be being read, and folding it then would take away what the
+ * reader is on.
  */
-export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean): ChatShown[] {
+export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean, keepLastOpen = false): ChatShown[] {
   const out: ChatShown[] = []
   // Turns start at each user message, or at a notification the agent answers (a background
   // task's report, a scheduled run); anything before the first one is a turn of its own.
@@ -69,16 +107,52 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     else turns[turns.length - 1]!.push(block)
   }
   turns.forEach((turn, i) => {
-    const active = lastTurnActive && i === turns.length - 1
+    const isLast = i === turns.length - 1
+    const active = lastTurnActive && isLast
     const head = startsTurn(turn[0]) ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
-    if (active || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
-    else out.push(...turn.slice(0, head), { kind: 'turn-steps', id: work[0]!.id, blocks: work }, last)
+    if (active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
+    else out.push(...turn.slice(0, head), ...foldWork(work, last), last)
     // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
     const edits = active ? [] : toolsIn(turn).flatMap((t) => (t.edits && t.result !== undefined && !t.isError ? t.edits : []))
     if (edits.length) out.push({ kind: 'turn-changes', id: `changes:${turn[0]!.id}`, files: changedFiles(edits) })
   })
+  return out
+}
+
+/** Tools whose rows stay in view: a question put to the user, a plan, and a subagent's work (which may outlive the turn). */
+const TOOLS_IN_VIEW = new Set(['AskUserQuestion', 'ExitPlanMode', 'Agent', 'Task'])
+
+/**
+ * Whether a step of a finished turn's work stays in view, given the step after it (the answer,
+ * after the last): notes followed by more words rather than work, the words that lead into a
+ * question, a plan or an interruption, and those rows themselves; what is not the agent's notes
+ * or tool calls (a notice, a command's output).
+ */
+function staysInView(step: ChatItem, next: ChatItem): boolean {
+  if (step.kind === 'tool') return TOOLS_IN_VIEW.has(step.name)
+  if (step.kind !== 'text') return true
+  if (next.kind === 'text' || next.kind === 'notice') return true
+  return next.kind === 'tool' && (next.name === 'AskUserQuestion' || next.name === 'ExitPlanMode')
+}
+
+/** A finished turn's work, the steps that stay in view among rows for the rest. */
+function foldWork(work: readonly ChatBlock[], answer: ChatItem): ChatShown[] {
+  const steps: ChatItem[] = work.flatMap((b) => (b.kind === 'tool-run' ? b.tools : [b]))
+  const out: ChatShown[] = []
+  let folded: ChatItem[] = []
+  const flush = () => {
+    if (folded.length) out.push({ kind: 'turn-steps', id: folded[0]!.id, blocks: groupToolRuns(folded) })
+    folded = []
+  }
+  steps.forEach((step, i) => {
+    if (staysInView(step, steps[i + 1] ?? answer)) {
+      flush()
+      out.push(step)
+    } else folded.push(step)
+  })
+  flush()
   return out
 }
 
