@@ -56,6 +56,7 @@ import {
   terminalFontSize,
   themeSetting,
   vendorCommand,
+  worktreeOptions,
   type LaunchOptions,
   panesOf,
   parseState,
@@ -110,9 +111,10 @@ import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
+import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { ChatView } from './chat'
+import { ChatView, keptChatViews, restoreChatViews } from './chat'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -222,6 +224,8 @@ export function App() {
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
+  // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
+  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
@@ -245,9 +249,11 @@ export function App() {
   const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
   useAppShortcuts(shortcutActions)
 
-  // Load once, then save every change (debounced).
+  // Load once, then save every change (debounced). A page loaded after one was folded (its window
+  // closed to its icon a while) first takes back where each chat was being read.
   useEffect(() => {
-    void window.oyakata.loadState().then((raw) => {
+    const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
+    void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
       const read = parseState(raw)
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
@@ -264,6 +270,10 @@ export function App() {
   const loaded = state !== null
   useEffect(() => {
     if (loaded) panesShown = true
+  }, [loaded])
+  // A notification clicked while the window was folded: its session is shown once the page is up.
+  useEffect(() => {
+    if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && showSessionRef.current(id))
   }, [loaded])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
@@ -452,7 +462,7 @@ export function App() {
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
     let worktree: SessionWorktree | undefined
     if (request.worktree === 'new') {
-      const made = await window.oyakata.createWorktree(cwd)
+      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
       if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
       worktree = { root: made.root, path: made.path, branch: made.branch }
       cwd = made.cwd
@@ -643,7 +653,7 @@ export function App() {
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
       if (useWorktree) {
-        const made = await window.oyakata.createWorktree(session.cwd)
+        const made = await window.oyakata.createWorktree(session.cwd, worktreeOptions(stateRef.current?.settings))
         if (!made.ok) return made.error
         // Closed while it was being made: nothing of it is left behind.
         if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
@@ -1207,14 +1217,14 @@ function Brand() {
       {hostOfOtherCode && (
         <button
           className="host-other-code"
-          title={t('The sessions run on in the session host of an earlier version. Renewing starts them again on the new one, resuming their conversations.')}
+          title={t('The service that runs your sessions in the background is from an earlier version. Updating it puts in the new one: every session starts again once, and work in progress goes on where it was.')}
           onClick={() => {
-            if (!terminals.agreeToStopWork(true)) return
+            if (!terminals.agreeToStopWork('renew')) return
             setHostOfOtherCode(false)
             void terminals.renewHost()
           }}
         >
-          {t('Session host from an earlier version · Renew')}
+          {t('Update terminal service')}
         </button>
       )}
     </>
@@ -1645,6 +1655,26 @@ function Sidebar(props: {
   )
 }
 
+/**
+ * Opens a session's folder (its worktree's, for one in a worktree) in an editor installed here or
+ * in the system's file manager. Any session has them; failing (the folder has gone), it says why.
+ */
+function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => void }) {
+  const editors = useEditors()
+  const say = (why: string) => why && alert(t(why))
+  return (
+    <>
+      <hr />
+      <p className="menu-note">{t('Open in')}</p>
+      {editors.map((e) => (
+        <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
+      ))}
+      <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
+      <hr />
+    </>
+  )
+}
+
 /** A session's menu in the sidebar (right-click on its row). */
 function SessionRowMenu(props: {
   at: { x: number; y: number }
@@ -1693,6 +1723,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.pullRequest && session.worktree && (
           <MenuItem
             label={t('Open pull request #{number}', { number: String(props.pullRequest.number) })}
@@ -1889,6 +1920,7 @@ function TabMenu(props: {
             <hr />
           </>
         )}
+        {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}

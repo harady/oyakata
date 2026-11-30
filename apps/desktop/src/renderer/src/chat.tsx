@@ -48,6 +48,7 @@ import {
 } from '@oyakata/core'
 import * as approvals from './approvals'
 import * as terminals from './terminalPool'
+import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
@@ -626,10 +627,39 @@ const CHAT_WINDOW = 80
 
 /**
  * Where each session's chat was, for when it is shown again (another workbench, another tab,
- * and back): following its end, or the block at the top of the view (by its place on the page,
- * the page starting at `from`) and how far down it started.
+ * and back): following its end, or the block at the top of the view (which block, `key`, and
+ * its place on the page, the page starting at `from`) and how far down it started.
  */
-const chatViews = new Map<string, { atEnd: boolean; from: number | null; index: number; top: number }>()
+const chatViews = new Map<string, { atEnd: boolean; from: number | null; index: number; top: number; key?: string }>()
+
+/**
+ * Where each chat was being read, and which rows were opened or closed, for a page that is folded
+ * (the window closed to its icon a while): the main process keeps it, and gives it to the page that
+ * loads after (restoreChatViews). What each message box holds is kept by the page's own storage.
+ */
+/** A block's key on the page, which stays as other blocks come and go. */
+function blockKey(block: { kind: string; id: string }): string {
+  return `${block.kind}:${block.id}`
+}
+
+export function keptChatViews(): unknown {
+  return { views: [...chatViews], open: [...openRows] }
+}
+
+export function restoreChatViews(kept: unknown): void {
+  const k = kept as { views?: unknown; open?: unknown } | null
+  if (!k || typeof k !== 'object') return
+  if (Array.isArray(k.open)) for (const e of k.open) if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'boolean' && !openRows.has(e[0])) openRows.set(e[0], e[1])
+  if (!Array.isArray(k.views)) return
+  for (const entry of k.views) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue
+    const v = entry[1] as Record<string, unknown> | null
+    if (!v || typeof v.atEnd !== 'boolean' || typeof v.index !== 'number' || typeof v.top !== 'number') continue
+    if (v.from !== null && typeof v.from !== 'number') continue
+    const key = typeof v.key === 'string' ? v.key : undefined
+    if (!chatViews.has(entry[0])) chatViews.set(entry[0], { atEnd: v.atEnd, from: v.from as number | null, index: v.index, top: v.top, ...(key ? { key } : {}) })
+  }
+}
 
 /** A path as short as it can be: from the session's folder when it is inside it. */
 function shortPath(path: string, folder: string): string {
@@ -1181,15 +1211,23 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   useEffect(() => {
     if (waiting.length !== sent.length) setSent(waiting)
   }, [waiting, sent])
+  // The first message of a session just started waits for its agent to be ready (see
+  // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
+  // has it.
+  const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
   // A message the agent will not take in (it was cleared, or the agent stopped) is not held
-  // forever: once the agent is no longer busy for a few seconds, the waiting cards go.
+  // forever: once the agent is no longer busy for a few seconds, the waiting cards go. Not while
+  // the first message still waits for the agent to start.
   const busy = status === 'working' || status === 'needs-approval'
   useEffect(() => {
-    if (busy || !sent.length) return
+    if (busy || firstWaiting || !sent.length) return
     const timer = setTimeout(() => setSent([]), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, sent.length])
-  useEffect(() => setSent([]), [session.id])
+  }, [busy, firstWaiting, sent.length])
+  useEffect(() => {
+    const first = waitingFirstMessage(session.id)
+    setSent(first ? [{ id: nextSent.current++, text: first.text, files: first.files, before: [] }] : [])
+  }, [session.id])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -1227,7 +1265,10 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     const el = listRef.current
     const was = chatViews.get(session.id)
     if (!el || !was || was.atEnd) return
-    const block = el.children[was.index] as HTMLElement | undefined
+    // The block itself where it is on the page (the blocks before it may have changed: a page
+    // loaded anew shows the rows of its turns as they were folded then), else by its place.
+    const found = was.key ? onPage.findIndex((b) => blockKey(b) === was.key) : -1
+    const block = el.children[found >= 0 ? found : was.index] as HTMLElement | undefined
     if (block) el.scrollTop = block.offsetTop - was.top
     noteReading(el)
     // Only once the conversation is on the page.
@@ -1245,7 +1286,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const rememberView = (el: HTMLElement) => {
     const top = reading.current[0]
     const index = top ? Array.prototype.indexOf.call(el.children, top.el) : -1
-    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: top?.top ?? 0 })
+    const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
+    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: top?.top ?? 0, ...(key ? { key } : {}) })
   }
   const noteReading = (el: HTMLElement) => {
     const seen: { el: HTMLElement; top: number }[] = []
@@ -1301,9 +1343,12 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         }}
       >
         {items.length === 0 ? (
-          <p className="chat-empty">{loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}</p>
+          // The first message on its way: the agent is starting, not waiting to be written to.
+          <p className="chat-empty">
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
+          </p>
         ) : (
-          onPage.map((block) => <ShownBlock key={`${block.kind}:${block.id}`} block={block} />)
+          onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)
         )}
         {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
       </div>

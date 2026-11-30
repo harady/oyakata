@@ -409,7 +409,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name and its changes on right-click', menuItems.join(',') === 'Chat,Terminal,Rename…,Copy message name,Show changes,Close tab', menuItems.join(','))
+  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name, its changes and Open in on right-click', /^Chat,Terminal,Rename…,Copy message name,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -1390,7 +1390,15 @@ try {
   await draftThumbs.nth(1).getByRole('button').click()
   check('× takes one out', await soon(async () => (await draftThumbs.count()) === 1))
   await draft.getByRole('textbox').fill('Look at this')
+  const startedAt = Date.now()
   await draft.getByRole('button', { name: /Start chat/ }).click()
+  // The message shows the moment it is sent, waiting for the agent to start: not an empty chat.
+  const firstCard = page.locator('.pane .chat-sent-card', { hasText: 'Look at this' })
+  check('the first message shows the moment the chat starts, waiting to be sent', await firstCard.waitFor({ timeout: 1_000 }).then(() => true, () => false), `${Date.now() - startedAt}ms`)
+  check('with its file counted', (await firstCard.textContent().catch(() => '')).includes('1 attached'), await firstCard.textContent().catch(() => ''))
+  const emptyLine = (await page.locator('.pane .chat-empty').textContent().catch(() => '')) ?? ''
+  check('and the chat says the agent is starting, not that there are no messages', !emptyLine.includes('No messages yet'), emptyLine)
+  await shot('chat-24-first-message-waiting.png')
   // The stand-in agent prints what it got; a new session's chat waits for the agent to name its
   // conversation, which the stand-in does not, so its terminal is read.
   await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
