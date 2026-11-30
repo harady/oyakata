@@ -1,0 +1,44 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mergePath, parseShellEnv, readShellEnv } from './main/loginShellEnv.ts'
+
+const MARK = '_OYAKATA_SHELL_ENV_'
+
+test('the environment is read from between the marks, whatever the startup files printed around it', () => {
+  const env = { PATH: '/opt/homebrew/bin:/usr/bin', HOME: '/Users/a', SHLVL: '2', _: '/usr/bin/env', ELECTRON_RUN_AS_NODE: '1' }
+  const out = parseShellEnv(`Welcome!\n${MARK}${JSON.stringify(env)}${MARK}\nbye`)
+  assert.deepEqual(out, { PATH: '/opt/homebrew/bin:/usr/bin', HOME: '/Users/a' })
+  // Nothing usable: none at all, no marks, broken, or with no PATH.
+  assert.equal(parseShellEnv(''), null)
+  assert.equal(parseShellEnv(JSON.stringify(env)), null)
+  assert.equal(parseShellEnv(`${MARK}{not json${MARK}`), null)
+  assert.equal(parseShellEnv(`${MARK}${JSON.stringify({ HOME: '/h' })}${MARK}`), null)
+  assert.equal(parseShellEnv(`${MARK}[1]${MARK}`), null)
+})
+
+// A real shell, where there is one: what it exports reaches the app.
+const bash = spawnSync('bash', ['-c', 'echo ok'], { encoding: 'utf8' }).stdout?.trim() === 'ok'
+test('a shell is asked for its environment', { skip: !bash && 'no bash here' }, async () => {
+  const before = process.env.OYAKATA_FROM_SHELL
+  process.env.OYAKATA_FROM_SHELL = 'yes'
+  try {
+    const env = await readShellEnv('bash', process.execPath)
+    assert.ok(env, 'the shell answered')
+    assert.equal(env.OYAKATA_FROM_SHELL, 'yes')
+    assert.ok(env.PATH)
+    assert.equal(env.ELECTRON_RUN_AS_NODE, undefined)
+  } finally {
+    if (before === undefined) delete process.env.OYAKATA_FROM_SHELL
+    else process.env.OYAKATA_FROM_SHELL = before
+  }
+})
+
+test('a shell that cannot start gives nothing', async () => {
+  assert.equal(await readShellEnv('/no/such/shell', process.execPath), null)
+})
+
+test('the shell’s folders come first, then the others, each once', () => {
+  assert.equal(mergePath('/opt/homebrew/bin:/usr/bin:/bin', '/usr/bin:/bin:/usr/sbin:/sbin'), '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin')
+  assert.equal(mergePath('/a::/b', undefined), '/a:/b')
+})

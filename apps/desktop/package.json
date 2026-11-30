@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.49",
+  "version": "0.0.50",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
@@ -11,6 +11,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
+    "test": "node --experimental-strip-types --no-warnings --test src/*.test.ts",
     "dist": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish always",
     "dist:mac": "electron-vite build && electron-builder --mac --publish never",
@@ -18,6 +19,7 @@
     "dist:linux": "electron-vite build && electron-builder --linux --publish never",
     "release:linux": "electron-vite build && electron-builder --linux --publish always",
     "perf": "node e2e/perf.mjs",
+    "icons": "electron scripts/icons.cjs",
     "e2e": "node e2e/run-all.mjs"
   },
   "dependencies": {
