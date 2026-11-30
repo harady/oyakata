@@ -136,24 +136,40 @@ export function applyPick(text: string, caret: number, trigger: PickerTrigger, t
   return { text: head + text.slice(end), caret: head.length }
 }
 
+/** How well a command matches what was typed, the lower the better; undefined when it does not. */
+function commandScore(item: CommandItem, query: string): number | undefined {
+  const q = query.toLowerCase()
+  const name = item.name.toLowerCase()
+  if (!q) return 1
+  // The very name typed comes first, ahead of longer names that start with it.
+  if (name === q) return -0.5
+  if (name.startsWith(q)) return 0
+  if (name.includes(q)) return 1
+  return (item.description ?? '').toLowerCase().includes(q) ? 2 : undefined
+}
+
 /** Commands and skills matching what was typed: names that start with it first, then names that contain it. */
 export function rankCommands(items: readonly CommandItem[], query: string, limit = 50): CommandItem[] {
-  const q = query.toLowerCase()
-  const score = (item: CommandItem) => {
-    const name = item.name.toLowerCase()
-    if (!q) return 1
-    // The very name typed comes first, ahead of longer names that start with it.
-    if (name === q) return -0.5
-    if (name.startsWith(q)) return 0
-    if (name.includes(q)) return 1
-    return (item.description ?? '').toLowerCase().includes(q) ? 2 : -1
-  }
   return items
-    .map((item) => ({ item, s: score(item) }))
-    .filter((x) => x.s !== -1)
+    .flatMap((item) => {
+      const s = commandScore(item, query)
+      return s === undefined ? [] : [{ item, s }]
+    })
     .sort((a, b) => a.s - b.s || a.item.name.localeCompare(b.item.name))
     .slice(0, limit)
     .map((x) => x.item)
+}
+
+/**
+ * The `/` picker's list: the matching commands, then the matching skills, each best match
+ * first, and the one to highlight: the best match of all, a command before a skill that
+ * matches as well.
+ */
+export function groupCommands(items: readonly CommandItem[], query: string): { items: CommandItem[]; preferred: number } {
+  const commands = rankCommands(items.filter((c) => c.kind === 'command'), query)
+  const skills = rankCommands(items.filter((c) => c.kind === 'skill'), query)
+  const best = (list: CommandItem[]) => (list[0] ? (commandScore(list[0], query) as number) : Infinity)
+  return { items: [...commands, ...skills], preferred: best(skills) < best(commands) ? commands.length : 0 }
 }
 
 /**
