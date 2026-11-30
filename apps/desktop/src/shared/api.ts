@@ -186,8 +186,8 @@ export interface OyakataApi {
   onFolderChanged(listener: (folder: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
-  /** Saves it, only when it is as it was read (`mtimeMs`; null overwrites all the same). */
-  writeTextFile(path: string, text: string, mtimeMs: number | null, bom: boolean): Promise<SavedFile>
+  /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
+  writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
@@ -319,4 +319,4 @@ export interface OyakataApi {
 export type MenuAction =
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
   | 'zoomIn' | 'zoomOut' | 'resetZoom' | 'fullScreen' | 'reload' | 'devTools'
-  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about'
+  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about' | 'logs' | 'reportProblem'

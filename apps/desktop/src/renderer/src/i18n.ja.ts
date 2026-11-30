@@ -388,6 +388,8 @@ export const ja: Readonly<Record<string, string>> = {
   Help: 'ヘルプ',
   'Check for updates…': '更新を確認…',
   'About Oyakata': 'Oyakata について',
+  'Report a problem…': '問題を報告…',
+  'Open logs folder': 'ログのフォルダを開く',
   Menu: 'メニュー',
 
   // Chat view

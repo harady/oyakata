@@ -30,6 +30,7 @@ import type { AgentEvent, StatusSource } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
+import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import {
   HOST_INFO_FILE,
@@ -562,6 +563,9 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
 
 function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
   const hooks = hello.hooks && typeof hello.hooks.port === 'number' && typeof hello.hooks.secret === 'string' && typeof hello.hooks.sharedKey === 'string' ? hello.hooks : null
+  // The hooks' addresses are made from these: never in the log.
+  hideInLog(hooks?.secret)
+  hideInLog(hooks?.sharedKey)
   const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, () => {
     if (connection === c) connection = null
   })
@@ -583,6 +587,7 @@ async function findHost(): Promise<HostConnection | null> {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
+  if (typeof info.token === 'string') hideInLog(info.token)
   const answer =
     pid && alive(pid) && typeof info.pipe === 'string' && typeof info.token === 'string'
       ? await (async () => {
@@ -618,6 +623,7 @@ async function startHost(): Promise<HostConnection | null> {
   // The app began to quit meanwhile.
   if (hostUnavailable) return null
   const token = randomBytes(32).toString('hex')
+  hideInLog(token)
   const name = `oyakata-host-${randomBytes(8).toString('hex')}`
   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`)
   return new Promise((resolve) => {

@@ -24,6 +24,8 @@ import {
   listedSessions,
   setSessionPinned,
   unarchiveSession,
+  stampArchived,
+  archivedWorktreesToRemove,
   notifies,
   unreadCount,
   withAttentionMarks,
@@ -209,6 +211,9 @@ function fileList(files: readonly string[]): string {
 const WORKTREE_LOOK_MS = 5000
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
 const PULL_REQUEST_LOOK_MS = 2 * 60_000
+/** Archived sessions' worktrees are looked at this long after the start, then this often (see the sweep below). */
+const SWEEP_FIRST_MS = 15_000
+const SWEEP_EVERY_MS = 6 * 60 * 60_000
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
@@ -370,6 +375,34 @@ export function App() {
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
+
+  // Archived sessions' own worktrees, a month on (see archivedWorktreesToRemove): taken away only
+  // when nothing would be lost (no changes, no ignored file differing, no commit only it has; not
+  // knowing counts as something). Looked at a little after the start, then every few hours.
+  useEffect(() => {
+    let stopped = false
+    const sweep = async () => {
+      if (stopped || !stateRef.current) return
+      const now = Date.now()
+      update((s) => stampArchived(s, now))
+      const due = archivedWorktreesToRemove(stateRef.current, now)
+      if (!due.length) return
+      const gone = new Set(await window.oyakata.missingFolders(due.map((w) => w.path)))
+      for (const w of due) {
+        if (stopped || gone.has(w.path)) continue
+        const kept = await window.oyakata.worktreeState(w.root, w.path, w.branch)
+        if (kept.changes.length || kept.ignored.length || kept.unmerged !== false) continue
+        await window.oyakata.removeWorktree(w.root, w.path, w.branch, {})
+      }
+    }
+    const first = setTimeout(() => void sweep(), SWEEP_FIRST_MS)
+    const every = setInterval(() => void sweep(), SWEEP_EVERY_MS)
+    return () => {
+      stopped = true
+      clearTimeout(first)
+      clearInterval(every)
+    }
+  }, [update])
   useEffect(() => {
     terminals.setVendorSessionIdSource(() =>
       (stateRef.current?.sessions ?? []).flatMap((s) =>
