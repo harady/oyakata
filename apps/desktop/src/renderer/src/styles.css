@@ -975,3 +975,26 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .web-address { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; font-size: 12px; background: var(--field); color: inherit; }
 .web-address:focus { outline: none; border-color: var(--focus); }
 .web-address.refused { border-color: var(--ask); }
+
+/* A pull request's checks (CI), beside its number in the sidebar, and their list */
+.s-checks { flex-shrink: 0; margin-left: 2px; padding: 0 3px; border: 0; border-radius: 4px; background: none; font-size: 10.5px; font-weight: 700; line-height: 1.4; cursor: pointer; }
+.s-checks:hover { background: var(--off-soft); }
+.s-checks.checks-pass { color: var(--done); }
+.s-checks.checks-fail { color: var(--ask); }
+.s-checks.checks-pending { color: var(--warn); }
+.options-menu.checks-list { width: 330px; max-height: 60vh; display: flex; flex-direction: column; }
+.checks-rows { list-style: none; margin: 0; padding: 0 2px; overflow: auto; }
+.check-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 6px; align-items: baseline; padding: 3px 6px; font-size: 12px; }
+.check-icon { font-weight: 700; }
+.check-pass .check-icon { color: var(--done); }
+.check-fail .check-icon, .check-cancelled .check-icon { color: var(--ask); }
+.check-pending .check-icon { color: var(--warn); }
+.check-skipped { color: var(--muted); }
+.check-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.check-name { cursor: pointer; }
+button.check-name:hover { text-decoration: underline; }
+.check-workflow { grid-column: 2; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-state { grid-column: 3; grid-row: 1; color: var(--muted); font-size: 11px; }
+.checks-why { color: var(--warn); }
+.checks-actions { display: flex; gap: 6px; align-items: center; padding: 6px 6px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
+.checks-actions .primary { padding: 4px 10px; font-size: 12px; }
