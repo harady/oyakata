@@ -647,6 +647,9 @@ const SUBMIT_AFTER_MS = 120
 /** More time before Enter after a paste of several lines. */
 const MULTILINE_EXTRA_MS = 800
 
+/** When each session's input is free for the next message: the one before has had its Enter. */
+const inputFreeAt = new Map<string, number>()
+
 /**
  * Sends a message from the chat view's message box to the agent, exactly as
  * if it were pasted into the terminal and Enter pressed. Returns false when
@@ -662,8 +665,10 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const pastes = chatPastes(vendor, text, attachments)
   if (!e || !e.opened || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
   // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
-  // taken in as an image before the next paste begins.
-  let at = 0
+  // taken in as an image before the next paste begins. A message sent while the one before
+  // still waits for its Enter starts after it, so the two do not run into one.
+  const now = Date.now()
+  let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   for (const paste of pastes) {
     setTimeout(() => e.term.paste(paste), at)
     at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
@@ -672,6 +677,7 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
   // treats an Enter that comes right after many lines as one more line of the paste.
   const wait = at + SUBMIT_AFTER_MS + (last.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(last.length / 40))
+  inputFreeAt.set(sessionId, now + wait + SUBMIT_AFTER_MS)
   setTimeout(() => {
     e.term.input('\r', true)
     confirmSubmitted(sessionId, 2)
@@ -731,6 +737,8 @@ function confirmSubmitted(sessionId: string, tries: number): void {
   setTimeout(() => {
     const now = entries.get(sessionId)
     if (!now || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    // A screen of the agent's own has opened since: Enter would answer it.
+    if (selectorOpen(screenLines(sessionId))) return
     now.term.input('\r', true)
     confirmSubmitted(sessionId, tries - 1)
   }, SUBMIT_CHECK_MS)

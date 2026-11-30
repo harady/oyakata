@@ -1,6 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
+
+test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
+  assert.equal(opensOwnScreen('claude', 'model'), true)
+  assert.equal(opensOwnScreen('claude', 'login'), true)
+  assert.equal(opensOwnScreen('codex', 'login'), true)
+  assert.equal(opensOwnScreen('claude', 'compact'), false)
+  assert.equal(opensOwnScreen('shell', 'login'), false)
+})
 
 test('a slash at the start, or after a space, opens the command picker; an @ opens the file picker', () => {
   assert.deepEqual(pickerTrigger('/'), { kind: 'command', query: '', start: 0 })

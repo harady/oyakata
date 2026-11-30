@@ -4,7 +4,7 @@
 // picker. The lists come from the main process and are kept while the box is shown.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, pickerTrigger, rankCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { applyPick, builtInCommands, enterPicksCommand, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 
 /** A folder's file list is read again when the picker opens after this long. */
@@ -138,7 +138,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     opensInTerminal: (value) => {
       if (runsChatOnly(session)) return false
       const name = /^\/(\S+)$/.exec(value.trim())?.[1]
-      return Boolean(name && builtInCommands(session.vendor).some((c) => c.name === name && c.opensInTerminal))
+      return Boolean(name && opensOwnScreen(session.vendor, name))
     },
   }
 }

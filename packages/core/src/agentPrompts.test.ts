@@ -163,6 +163,16 @@ test('a selector the agent opened in its terminal is found on real screens', () 
   assert.equal(selectorOpen([]), false)
 })
 
+test('a screen that only waits to be passed, with no list, counts too', () => {
+  // As after signing in: what is sent meanwhile would be lost in it.
+  assert.equal(selectorOpen(['  Logged in as someone@example.com', '  Login successful. Press Enter to continue…']), true)
+  assert.equal(selectorOpen(['  Press Enter to retry.']), true)
+  assert.equal(selectorOpen(['  Browser didn’t open? Use the url below to sign in:', '  https://example.com/oauth', '  Paste code here if prompted >']), true)
+  // Words about the key, in an answer or above the input box, do not.
+  assert.equal(selectorOpen(['● The installer says: press Enter to continue, then wait.']), false)
+  assert.equal(selectorOpen(['  Login successful. Press Enter to continue…', '', ...inputBox()]), false)
+})
+
 test('the conversation above the input box never counts as a selector', () => {
   // Claude Code draws the user's own messages as "❯ text"; the answers can name keys.
   const conversation = (...lines: string[]) => [...lines, '', ...inputBox()]

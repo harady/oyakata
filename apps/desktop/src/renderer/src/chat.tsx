@@ -35,6 +35,7 @@ import {
   reduceChat,
   shedToolDetail,
   steeredIn,
+  undelivered,
   unshownMessages,
   vendorById,
   type ApprovalRequest,
@@ -1383,8 +1384,10 @@ function QuoteOffer(props: { listRef: RefObject<HTMLDivElement | null>; chatRef:
 }
 
 const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
-/** How long a sent message may stay unshown once the agent is no longer busy. */
-const SENT_SETTLE_MS = 5000
+/** How long a sent message may stay unshown, the agent no longer busy, before it counts as not delivered. */
+const SENT_SETTLE_MS = 8000
+/** Each session's messages not shown yet, kept while its chat is not on the page. */
+const sentCards = new Map<string, SentMessage[]>()
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
@@ -1424,8 +1427,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const label = vendorById(session.vendor).label
 
   // Messages sent from the box that the conversation does not show yet.
-  const [sent, setSent] = useState<SentMessage[]>([])
-  const nextSent = useRef(1)
+  const [sent, setSent] = useState<SentMessage[]>(() => {
+    const first = waitingFirstMessage(session.id)
+    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : (sentCards.get(session.id) ?? [])
+  })
+  useEffect(() => {
+    if (sent.length) sentCards.set(session.id, sent)
+    else sentCards.delete(session.id)
+  }, [session.id, sent])
+  const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
   const followLatest = () => {
     stick.current = true
     reading.current = []
@@ -1449,19 +1459,16 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
   const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
-  // A message the agent will not take in (it was cleared, or the agent stopped) is not held
-  // forever: once the agent is no longer busy for a few seconds, the waiting cards go. Not while
-  // the first message still waits for the agent to start.
+  // Once the agent has not been busy for a few seconds, a message still not in the conversation
+  // is not waiting any more. One that seems not to have arrived stays, said so, to be put back in
+  // the box; the others (a command that records nothing) go. Not while the first message still
+  // waits for the agent to start.
   const busy = status === 'working' || status === 'needs-approval'
   useEffect(() => {
-    if (busy || firstWaiting || !sent.length) return
-    const timer = setTimeout(() => setSent([]), SENT_SETTLE_MS)
+    if (busy || firstWaiting || !loaded || sent.every((m) => m.lost)) return
+    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, items) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, sent.length])
-  useEffect(() => {
-    const first = waitingFirstMessage(session.id)
-    setSent(first ? [{ id: nextSent.current++, text: first.text, files: first.files, before: [] }] : [])
-  }, [session.id])
+  }, [busy, firstWaiting, loaded, sent, items])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -1632,6 +1639,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         status={status}
         sent={waiting}
         onSent={onSent}
+        onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}
@@ -1687,6 +1695,8 @@ function Composer(props: {
   status: SessionStatus
   sent: readonly SentMessage[]
   onSent: (text: string, files: number) => void
+  /** Takes a message off the list of those not shown yet. */
+  onDropSent: (id: number) => void
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
@@ -1732,7 +1742,7 @@ function Composer(props: {
 
   // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
   // whatever is sent, so nothing is sent until it is answered there.
-  const choosing = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
+  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
@@ -1746,14 +1756,15 @@ function Composer(props: {
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading) return
     setSendQueued(false)
-    send(true)
+    send()
   })
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
    * seems to be waiting in the terminal, for when the screen was misread.
    */
   const send = (anyway = false): boolean => {
-    if (!hasMessage || (choosing && !anyway)) return false
+    // Looked at again now: a screen may have opened since the last look.
+    if (!hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -1808,7 +1819,7 @@ function Composer(props: {
     if (chord && e.shiftKey) {
       // Ctrl+Shift+Enter: the queued messages go now, whatever the box holds.
       e.preventDefault()
-      if (working && props.sent.length) steer()
+      if (working && props.sent.some((m) => !m.lost)) steer()
       return
     }
     if (e.shiftKey) return
@@ -1816,6 +1827,14 @@ function Composer(props: {
     // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
     if (send() && chord && working) steer()
   }
+
+  // A message that did not arrive goes back into the box, after anything typed since.
+  const putBack = (m: SentMessage) => {
+    setText(text.trim() ? `${text}\n${m.text}` : m.text)
+    props.onDropSent(m.id)
+    ref.current?.focus()
+  }
+  const firstQueued = props.sent.find((m) => !m.lost)
 
   return (
     <div className="composer">
@@ -1879,11 +1898,21 @@ function Composer(props: {
       {props.todos && props.todos.some((t) => t.status !== 'completed') && <TaskPanel todos={props.todos} />}
       {props.sent.length > 0 && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          {props.sent.map((m, i) => (
-            <li key={m.id} className="chat-sent-card">
-              <span className="chat-sent-state">{status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
+          {props.sent.map((m) => (
+            <li key={m.id} className={`chat-sent-card${m.lost ? ' lost' : ''}`}>
+              <span className="chat-sent-state">{m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
-              {i === 0 && working && (
+              {m.lost && (
+                <>
+                  <button type="button" className="mini" title={t('The conversation does not show this message. Puts it back in the box to send again.')} onClick={() => putBack(m)}>
+                    {t('Put back in the box')}
+                  </button>
+                  <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => props.onDropSent(m.id)}>
+                    ×
+                  </button>
+                </>
+              )}
+              {m === firstQueued && working && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
@@ -1954,9 +1983,10 @@ const SELECTOR_LOOK_MS = 600
 
 /**
  * Whether the agent is waiting on a selector of its own in the terminal, read off the
- * screen while `watching` (the agent runs, and no approval card is answering it).
+ * screen while `watching` (the agent runs, and no approval card is answering it), and a
+ * function that looks right now.
  */
-function useTerminalSelector(sessionId: string, watching: boolean): boolean {
+function useTerminalSelector(sessionId: string, watching: boolean): [boolean, () => boolean] {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!watching) {
@@ -1968,7 +1998,13 @@ function useTerminalSelector(sessionId: string, watching: boolean): boolean {
     const timer = setInterval(look, SELECTOR_LOOK_MS)
     return () => clearInterval(timer)
   }, [sessionId, watching])
-  return open
+  const lookNow = () => {
+    if (!watching) return false
+    const now = selectorOpen(chatTerminal().screenLines(sessionId))
+    setOpen(now)
+    return now
+  }
+  return [open, lookNow]
 }
 
 const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }

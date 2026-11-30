@@ -161,6 +161,14 @@ function closeSelector(words) {
   void post('PostToolUse', { tool_name: 'AskUserQuestion' }).then(() => post('Stop', {}))
 }
 process.stdin.on('data', (d) => {
+  // The screen after signing in, with nothing to pick from: Enter passes it.
+  if (selector === 'press') {
+    if (d.includes('\\r')) {
+      selector = null
+      process.stdout.write('\\x1b[3A\\r\\x1b[J' + 'signed in\\r\\n')
+    }
+    return
+  }
   // A command's own menu (as /model or /chrome open), waiting in the terminal; Esc closes it.
   if (selector === 'menu') {
     if (d === '\\x1b') {
@@ -286,6 +294,12 @@ process.stdin.on('data', (d) => {
       say('It fails at one.')
       continue
     }
+    if (text === '/login') {
+      selector = 'press'
+      process.stdout.write('\\r\\n Login successful. Press Enter to continue…\\r\\n')
+      continue
+    }
+    if (text === 'This one is lost') continue
     if (text === '/pick-color') {
       selector = 'menu'
       process.stdout.write('\\r\\n Pick a color\\r\\n\\r\\n ❯ 1. Red\\r\\n   2. Blue\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
@@ -760,6 +774,46 @@ try {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/menu closed/g) ?? []).length >= 2, null, { timeout: 15_000 })
   await showAs('Chat')
+
+  // /login, typed in all the same, opens the terminal for its screen; that screen has no list to
+  // pick from, and still takes nothing from the box.
+  await box.fill('/login')
+  await box.press('Enter')
+  check('/login shows the terminal, where its screen is', await soon(async () => (await page.locator('.chat').count()) === 0))
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Press Enter to continue'), null, { timeout: 15_000 })
+  await showAs('Chat')
+  await waitingNote.waitFor({ timeout: 5_000 }).catch(() => {})
+  await box.fill('Please')
+  await box.press('Enter')
+  await page.waitForTimeout(300)
+  check('a message is not sent into a screen waiting for Enter', (await box.inputValue()) === 'Please' && (await waitingNote.isVisible()))
+  await showAs('Terminal')
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('signed in'), null, { timeout: 15_000 })
+  await showAs('Chat')
+  await waitingNote.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {})
+  await box.press('Enter')
+  check('and goes once the screen has passed', await chat.getByText('Echo: Please').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+
+  // A message that never shows in the conversation is not dropped without a word.
+  await box.fill('This one is lost')
+  await box.press('Enter')
+  const lost = chat.locator('.chat-sent-card.lost', { hasText: 'This one is lost' })
+  check('a message that never arrives is said to be not delivered', await lost.waitFor({ timeout: 20_000 }).then(() => true, () => false))
+  await shot('chat-27-not-delivered.png')
+  await showAs('Terminal')
+  await showAs('Chat')
+  check('it stays across switching views', await soon(async () => (await lost.count()) === 1))
+  await box.fill('Typed since')
+  await lost.getByRole('button', { name: 'Put back in the box' }).click()
+  check('and goes back into the box, after what was typed since', (await box.inputValue()) === 'Typed since\nThis one is lost' && (await lost.count()) === 0, await box.inputValue())
+  await box.fill('')
+  // The one Send anyway put into the menu above never arrived either; it can be closed.
+  const swallowed = chat.locator('.chat-sent-card.lost', { hasText: 'Sent anyway' })
+  check('as is the one a menu took in', (await swallowed.count()) === 1)
+  await swallowed.getByRole('button', { name: 'Close' }).click()
+  check('which can be closed', (await chat.locator('.chat-sent-card').count()) === 0)
 
   // Pasted text shows as a card marked Pasted, never with its tags; a task's notification is not the user's.
   await box.fill('Why does this paste fail?')

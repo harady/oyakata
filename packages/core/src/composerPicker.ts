@@ -17,6 +17,20 @@ export interface CommandItem {
 }
 
 /**
+ * Commands not offered that, typed in all the same, open a screen of the agent's own: what is
+ * sent next would go into it, so the pane switches to the terminal.
+ */
+const NOT_OFFERED_SCREENS: Readonly<Record<string, readonly string[]>> = {
+  claude: ['login', 'logout', 'agents', 'bashes', 'ide', 'install-github-app', 'privacy-settings', 'upgrade', 'bug', 'feedback'],
+  codex: ['login', 'logout'],
+}
+
+/** Whether a command sent on its own opens a screen the chat cannot show. */
+export function opensOwnScreen(vendor: string, name: string): boolean {
+  return Boolean(NOT_OFFERED_SCREENS[vendor]?.includes(name) || builtInCommands(vendor).some((c) => c.name === name && c.opensInTerminal))
+}
+
+/**
  * Built-in commands worth offering. The agents publish no list of their commands; Claude
  * Code's are the ones its /help lists (version 2.1), less those that would confuse the app:
  * /cd (the session's folder is the app's to change), /exit (close the tab), /login and

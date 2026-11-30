@@ -146,6 +146,13 @@ function inputBoxShown(bottom: readonly string[]): boolean {
 const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back|exit|select|confirm|save|continue)\b/i
 
 /**
+ * A screen that waits with no list to pick from, and takes in what is typed: "Press Enter to
+ * continue" alone on its line (after a short sentence, as once signed in), or the sign-in
+ * code's prompt. The whole line, so that an answer that mentions the keys does not count.
+ */
+const WAITS_ON_LINE = /^\W*(?:[\w' ]{0,60}[.!]\s+)?press\s+(?:enter|return)\s+to\s+(?:continue|retry)\s*(?:…|\.{1,3})?\s*$|^\s*paste\s+code\s+here\s+if\s+prompted\s*>/i
+
+/**
  * Whether the agent is waiting for the user to pick from a selector of its own in the
  * terminal (a command's menu such as /model or /chrome, a dialog such as trusting a
  * folder): something the chat cannot show, and that would take in a message sent meanwhile.
@@ -157,7 +164,7 @@ const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back
 export function selectorOpen(lines: readonly string[]): boolean {
   const bottom = lines.filter((l) => l.trim()).slice(-8)
   if (bottom.some((l) => INPUT_RULE.test(l)) || inputBoxShown(apartFromRules(bottom))) return false
-  return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
+  return bottom.slice(-4).some((l) => (l.includes('·') && SELECTOR_KEY.test(l)) || WAITS_ON_LINE.test(l))
 }
 
 /**
