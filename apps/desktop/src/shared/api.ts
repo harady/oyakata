@@ -292,10 +292,6 @@ export interface OyakataApi {
   adoptable(sessionId: string): Promise<boolean>
   /** The sessions the app has: a terminal a session host left running for any other ends. */
   keepOnlySessions(sessionIds: string[]): void
-  /** Whether the session host found running runs an earlier version's code (see renewHost). */
-  hostOfOtherCode(): Promise<boolean>
-  /** Ends that host with its terminals, so the sessions can start again on a new one. */
-  renewHost(): Promise<void>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   kill(sessionId: string): void
