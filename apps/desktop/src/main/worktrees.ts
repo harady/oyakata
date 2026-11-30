@@ -248,11 +248,16 @@ async function startingPoint(root: string): Promise<string> {
  * the default one). Null when there is no such branch.
  */
 async function chosenStartingPoint(root: string, ref: string): Promise<string | null> {
+  // The page's word is checked again here: only a plain branch name, and only one of this repository's.
+  const clean = cleanStartingPoint(ref)
+  if (!clean || clean !== ref) return null
+  const listed = await startingPoints(root)
+  if (!listed?.branches.includes(ref)) return null
   const remote = /^([\w.-]+)\/(.+)$/.exec(ref)
-  if (remote && (await git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/${ref}`], 10_000)).ok) {
-    await git(root, ['fetch', '--quiet', remote[1]!, remote[2]!], 30_000)
+  if (remote && (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/remotes/${ref}`], 10_000)).ok) {
+    await git(root, ['fetch', '--quiet', '--end-of-options', remote[1]!, remote[2]!], 30_000)
   }
-  return (await git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], 10_000)).ok ? ref : null
+  return (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], 10_000)).ok ? ref : null
 }
 
 /**
@@ -433,7 +438,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   const base = options.from ? await chosenStartingPoint(root, options.from) : await startingPoint(root)
   if (!base) return { ok: false, error: `There is no branch ${options.from} to start from.` }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
-  const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, path, base], 120_000)
+  // What follows the options is never read as one: the starting point may be the user's choice.
+  const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, '--end-of-options', path, base], 120_000)
   if (!made.ok) {
     // Nothing half made is left behind; a branch that was there already (made meanwhile) is left alone.
     await discardNew(root, path, /already exists/i.test(made.err) ? null : branch)
