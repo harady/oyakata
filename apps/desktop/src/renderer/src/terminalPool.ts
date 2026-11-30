@@ -842,17 +842,18 @@ export function workingByHooks(): string[] {
  * (their host stays while the new version is installed). True to go on.
  */
 export async function agreeToRestartForUpdate(): Promise<boolean> {
-  return (await window.oyakata.updateKeepsSessions().catch(() => false)) || agreeToStopWork(true)
+  return (await window.oyakata.updateKeepsSessions().catch(() => false)) || agreeToStopWork('update')
 }
 
 /**
- * Before the app quits (or restarts to update), which stops every agent: asks once when some
- * are working. True to go on.
+ * Before the app quits (or restarts to update, or puts in a new terminal service), which stops
+ * every agent: asks once when some are working. True to go on.
  */
-export function agreeToStopWork(forUpdate = false): boolean {
+export function agreeToStopWork(why: 'quit' | 'update' | 'renew' = 'quit'): boolean {
   const n = workingByHooks().length
   if (!n) return true
-  if (forUpdate) return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
+  if (why === 'renew') return confirm(n === 1 ? t('1 session is working. Update the terminal service anyway? It stops now, and is asked to go on once it starts again.') : t('{n} sessions are working. Update the terminal service anyway? They stop now, and are asked to go on once they start again.', { n }))
+  if (why === 'update') return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
   return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
 }
 

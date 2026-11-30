@@ -11,7 +11,7 @@
 // the background (see backgroundWork.ts): looked at again every few seconds, until that work
 // ends and the agent carries on by itself.
 
-import { nextStatusState, type SessionStatus, type StatusEvent } from '@oyakata/core'
+import { nextStatusState, readAgentEndedMark, type SessionStatus, type StatusEvent } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from './api'
 import { TranscriptWork, type BackgroundWork } from './backgroundWork'
 
@@ -33,6 +33,8 @@ export class StatusTracker {
   private source: StatusSource
   private quietTimer: ReturnType<typeof setTimeout> | null = null
   private backgroundTimer: ReturnType<typeof setInterval> | null = null
+  /** The end of the last output, where the mark that the agent ended may have been cut in two. */
+  private markTail = ''
 
   /** `changed` hears each change, never the same status twice; the first once it is `started`. */
   constructor(
@@ -81,8 +83,17 @@ export class StatusTracker {
     }
   }
 
-  /** The terminal printed: for the activity estimate, the agent is still at it. */
-  output(): void {
+  /**
+   * The terminal printed: for the activity estimate, the agent is still at it. The shell an agent
+   * runs in says when the agent has ended (AGENT_ENDED_MARK), the shell staying open: the session
+   * has ended, as when the agent says so itself, also when it went without saying (it crashed).
+   */
+  output(data: string): void {
+    if (this.state.status !== 'exited') {
+      const read = readAgentEndedMark(this.markTail, data)
+      this.markTail = read.seen ? '' : read.tail
+      if (read.seen) return this.exited()
+    }
     if (this.source === 'activity' && this.state.status === 'working') this.armQuiet()
   }
 

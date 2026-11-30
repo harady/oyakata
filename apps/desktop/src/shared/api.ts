@@ -157,7 +157,9 @@ export interface OyakataApi {
    * Opens a file (relative paths from the folder given), or, as asked, shows it in its folder
    * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
    */
-  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor'): Promise<string>
+  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
+  editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
   openChatImage(address: string): Promise<string>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
@@ -193,7 +195,8 @@ export interface OyakataApi {
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
-  createWorktree(folder: string): Promise<CreateWorktreeResult>
+  /** `options`: where it goes and what its branch starts with (the settings). */
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string }): Promise<CreateWorktreeResult>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
@@ -291,6 +294,13 @@ export interface OyakataApi {
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */
   setBadge(count: number, overlay: string | null, description: string): void
   /** A notification was clicked: the window is in front; show its session. */
+  /** The window, closed to its icon a while, is about to be folded: the page says what it keeps of its view (`folded`). */
+  onFoldAsked(listener: () => void): () => void
+  folded(view: unknown): void
+  /** What the page folded last kept of its view, once, for the page loaded after it. */
+  foldedView(): Promise<unknown>
+  /** A notification clicked while the window was folded: its session, once. */
+  pendingNotificationClick(): Promise<string | null>
   onNotificationClick(listener: (sessionId: string) => void): () => void
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
