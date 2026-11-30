@@ -21,6 +21,7 @@ import {
   claudeInterruptLine,
   claudeStreamAnswerLine,
   claudeStreamApproval,
+  claudeStreamLiveChangeLines,
   claudeStreamStatusLine,
   claudeUserMessageLine,
   parseClaudeStreamLine,
@@ -122,6 +123,14 @@ export function streamSend(sessionId: string, text: string, attachments: readonl
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
   s.p.write(claudeUserMessageLine(body, shown) + '\n')
+  return true
+}
+
+/** Changes its model or permission mode as it runs (see claudeStreamLiveChange). False when it does not run. */
+export function streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): boolean {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  for (const line of claudeStreamLiveChangeLines(change, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
   return true
 }
 

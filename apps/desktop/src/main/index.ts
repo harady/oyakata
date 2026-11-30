@@ -8,6 +8,7 @@ import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   claudeHookSettings,
+  isValidOptionValue,
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
@@ -103,7 +104,7 @@ import {
   type Terminal,
 } from './sessionHost'
 import { shippedRuntime } from './hostFiles'
-import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamStarted } from './claudeStreamSessions'
+import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
 import type { TrackedStatus } from '../shared/statusTracker'
 
@@ -989,6 +990,13 @@ function registerIpc(): void {
     return streamSend(sessionId, text, files.map((a) => ({ path: a.path, image: a.image === true })))
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && streamInterrupt(sessionId))
+  ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
+    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
+    const c = change as { model?: unknown; permission?: unknown }
+    const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
+    const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
+    return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
+  })
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
     try {
       ptys.get(sessionId)?.resize(Math.max(cols, 2), Math.max(rows, 2))

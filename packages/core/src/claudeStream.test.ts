@@ -15,6 +15,8 @@ import {
   permissionReply,
   planLaunch,
   type AppState,
+  claudeStreamLiveChange,
+  claudeStreamLiveChangeLines,
   claudeStreamPlan,
   claudeStreamStatusLine,
   parseClaudeStatusLineInfo,
@@ -349,6 +351,22 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(JSON.parse(claudeStreamAnswerLine(bash, b, null)).response.response.behavior, 'deny')
   // The hook's reply says nothing for these: the stream gets the answer.
   assert.equal(permissionReply(q, { behavior: 'answer', selections: [] }), '{}')
+})
+
+test('a new model or permission mode goes to a running stream; an effort or fast mode needs a new start', () => {
+  assert.deepEqual(claudeStreamLiveChange({ model: 'haiku' }, { model: 'sonnet' }), { model: 'sonnet' })
+  assert.deepEqual(claudeStreamLiveChange({ model: 'haiku' }, {}), { model: null })
+  assert.deepEqual(claudeStreamLiveChange({}, { permission: 'acceptEdits' }), { permission: 'acceptEdits' })
+  assert.deepEqual(claudeStreamLiveChange({ permission: 'plan' }, undefined), { permission: 'default' })
+  assert.equal(claudeStreamLiveChange({ model: 'haiku' }, { model: 'haiku', effort: 'high' }), null)
+  assert.equal(claudeStreamLiveChange({}, { fast: true }), null)
+  let n = 0
+  const lines = claudeStreamLiveChangeLines({ model: null, permission: 'acceptEdits' }, () => `c${++n}`).map((l) => JSON.parse(l))
+  assert.deepEqual(lines, [
+    { type: 'control_request', request_id: 'c1', request: { subtype: 'set_model' } },
+    { type: 'control_request', request_id: 'c2', request: { subtype: 'set_permission_mode', mode: 'acceptEdits' } },
+  ])
+  assert.deepEqual(claudeStreamLiveChangeLines({ permission: 'bad mode!' }, () => 'x'), [])
 })
 
 test('a chat-only conversation continues in a terminal as a copy, and a terminal one in a chat', () => {

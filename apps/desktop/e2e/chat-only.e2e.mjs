@@ -87,6 +87,11 @@ if (!args.includes('-p')) {
     while ((i = rest.indexOf('\\n')) >= 0) {
       const m = JSON.parse(rest.slice(0, i))
       rest = rest.slice(i + 1)
+      if (m.type === 'control_request' && (m.request.subtype === 'set_model' || m.request.subtype === 'set_permission_mode')) {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        continue
+      }
       if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
         if (held) {
@@ -204,6 +209,19 @@ try {
   check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   check('the usage bar shows the limits', await until(async () => /5h\s*12%/.test(await claudeUsage.innerText()) && /Week\s*38%/.test(await claudeUsage.innerText())), await claudeUsage.innerText().catch(() => 'none'))
+
+  // A new model or permission mode goes to it as it runs: it is not started again.
+  const controls = () => (existsSync(join(userData, 'controls.log')) ? readFileSync(join(userData, 'controls.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  const started = launches().length
+  await page.locator('.pane .model-chip').click()
+  const modelMenu = page.locator('.options-menu').first()
+  await modelMenu.locator('.mi-label', { hasText: /^Sonnet/ }).first().click()
+  check('a model picked from its chip goes to it as it runs', await until(() => controls().some((c) => c.subtype === 'set_model' && c.model === 'sonnet')), JSON.stringify(controls()))
+  await page.locator('.pane .permission-chip').click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
+  check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
+  check('it is not started again', launches().length === started, JSON.stringify(launches()))
+  check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
 
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
