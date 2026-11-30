@@ -216,13 +216,36 @@ try {
   await app.firstWindow()
   check('the next launch opens them again', await until(async () => app.windows().length === 2, 20_000), String(app.windows().length))
   const shows = async () =>
-    (await Promise.all(app.windows().map(async (page) => (await page.waitForSelector('.workbench-list li.on').catch(() => null)) && (await page.locator('.workbench-list li.on').innerText()).trim()))).join(',')
+    (await Promise.all(app.windows().map(async (page) => (await page.waitForSelector('.workbench-list li.on .wb-name').catch(() => null)) && (await page.locator('.workbench-list li.on .wb-name').innerText()).trim()))).join(',')
   check('each showing its workbench', await until(async () => (await shows()).split(',').sort().join(',') === 'Docs,Main'), await shows())
   // One closed while another stays is not opened again.
   const docsWindow = app.windows()[(await shows()).split(',').indexOf('Docs')]
   await docsWindow.close()
   await until(async () => app.windows().length === 1)
   check('a window closed while another stays is not kept', await until(async () => JSON.stringify(kept()) === '["wb_main"]'), JSON.stringify(kept()))
+
+  // A workbench's row: folded, how many sessions it holds; opened, its sessions, each going to it there.
+  const main = app.windows()[0]
+  const docsRow = main.locator('.workbench-list li', { hasText: 'Docs' }).first()
+  check('a workbench’s row is folded at first, saying how many sessions it holds', (await docsRow.locator('.wb-count').innerText()) === '2' && (await main.locator('.wb-sessions').count()) === 0, await docsRow.locator('.wb-count').innerText().catch(() => ''))
+  await docsRow.locator('.wb-twisty').click()
+  const listed = main.locator('.wb-sessions .session')
+  check('opened, it lists its sessions with their status, as the projects do', await until(async () => (await listed.count()) === 2), (await listed.allInnerTexts()).join(' | '))
+  check('each with its status', (await listed.allInnerTexts()).every((text) => /Idle|Working|Waiting|Not started|Exited/.test(text)), (await listed.allInnerTexts()).join(' | '))
+  await shot(main, 'windows-5-workbench-sessions.png')
+  await listed.filter({ hasText: 'Both at once' }).click()
+  check('a session in it shows there: the window switches to that workbench and that session', await until(async () => (await main.locator('.workbench-list li.on .wb-name').first().innerText()) === 'Docs' && (await main.locator('.pane .tab.on, .pane .tab[aria-selected="true"]').first().innerText().catch(() => '')).includes('Both at once')), await main.locator('.workbench-list li.on .wb-name').first().innerText())
+  // In the workbench another window shows: that window shows it, and this one stays.
+  await main.waitForTimeout(300)
+  const mainOpened = app.waitForEvent('window')
+  await main.evaluate(() => window.oyakata.openWindow('wb_main'))
+  const other = await mainOpened
+  await other.waitForSelector('.sidebar')
+  const mainRow = main.locator('.workbench-list li', { hasText: 'Main' }).first()
+  await mainRow.locator('.wb-twisty').click()
+  await main.locator('.wb-sessions .session', { hasText: 'Renamed in the first' }).first().click()
+  await main.waitForTimeout(600)
+  check('one in a workbench another window shows goes to that window, and this one stays', (await main.locator('.workbench-list li.on .wb-name').first().innerText()) === 'Docs' && app.windows().length === 2)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })

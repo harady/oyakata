@@ -94,6 +94,7 @@ import {
   STATUS_SHORT_LABEL,
   vendorById,
   workbenchAttention,
+  sessionsInLayout,
   workbenchesShowing,
   type AppState,
   type DropSide,
@@ -851,9 +852,10 @@ export function App() {
   }
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
-  const jumpTo = (item: JumpItem) => {
-    const id = item.session.id
-    const target = state.workbenches.find((w) => w.id === item.workbenchId) ?? wb
+  const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
+  const goTo = (id: string, workbenchId: string | null) => {
+    const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
     if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id)
     const holder = paneHolding(target.layout, id)
@@ -931,6 +933,7 @@ export function App() {
           state={state}
           statuses={statuses}
           elsewhere={elsewhere}
+          onGoTo={goTo}
           onNew={(cwd) => openNew({ cwd })}
           onShow={(id) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
@@ -1369,6 +1372,8 @@ function Sidebar(props: {
   onSwitch: () => void
   /** The workbenches other windows show. */
   elsewhere: ReadonlySet<string>
+  /** Shows a session in a workbench holding it (its window, when another window shows it). */
+  onGoTo: (sessionId: string, workbenchId: string) => void
 }) {
   // The subagents running under each session: listed under it.
   useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
@@ -1439,8 +1444,23 @@ function Sidebar(props: {
         </div>
         {!isFolded('section:workbenches') && (
           <ul className="workbench-list">
-            {props.state.workbenches.map((w) => (
-              <li key={w.id} className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+            {props.state.workbenches.map((w) => {
+              // Folded, as it is at first: how many sessions it holds and how they are; opened, the sessions.
+              const open = isFolded(`open:wb:${w.id}`)
+              const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
+              return (
+              <Fragment key={w.id}>
+              <li className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+                <button
+                  className="wb-twisty chevron"
+                  aria-expanded={open}
+                  aria-label={open ? t('Hide its sessions') : t('Show its sessions')}
+                  title={open ? t('Hide its sessions') : t('Show its sessions')}
+                  disabled={!inIt.length}
+                  onClick={() => toggleFolded(`open:wb:${w.id}`)}
+                >
+                  {inIt.length ? (open ? '⌄' : '›') : ''}
+                </button>
                 {editingWb === w.id ? (
                   <input
                     className="wb-edit"
@@ -1477,6 +1497,11 @@ function Sidebar(props: {
                   >
                     <span className="wb-name">{w.name}</span>
                     {props.elsewhere.has(w.id) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
+                    {!open && inIt.length > 0 && (
+                      <span className="wb-count" title={t('{n} sessions', { n: inIt.length })}>
+                        {inIt.length}
+                      </span>
+                    )}
                     <AttentionBadge summary={workbenchAttention(w, statusOf)} />
                   </button>
                 )}
@@ -1491,7 +1516,33 @@ function Sidebar(props: {
                   </button>
                 )}
               </li>
-            ))}
+              {open && inIt.length > 0 && (
+                <li className="wb-sessions">
+                  <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
+                    {inIt.map((s) => (
+                      <li key={s.id}>
+                        <button
+                          className={`session ${s.unread ? 'unread' : ''}`}
+                          data-vendor={s.vendor}
+                          title={`${s.title}\n${t('Click to show it in this workbench')}`}
+                          onClick={() => props.onGoTo(s.id, w.id)}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                          }}
+                        >
+                          <span className="s-mark" aria-hidden="true" />
+                          <span className="s-title">{s.title}</span>
+                          <StatusBadge status={statusOf(s.id)} short />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              )}
+              </Fragment>
+              )
+            })}
           </ul>
         )}
       </section>
