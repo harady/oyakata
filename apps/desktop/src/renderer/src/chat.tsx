@@ -15,6 +15,8 @@ import {
   isNetworkPath,
   askAnswerKeys,
   foldFinishedTurns,
+  shownConversation,
+  type ShownCache,
   formatChatQuote,
   type ChangedFile,
   type DiffLine,
@@ -1238,7 +1240,10 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     else draftAttachments.delete(session.id)
   }, [session.id, attachments])
 
-  const blocks = useMemo(() => foldFinishedTurns(groupToolRuns(shownItems), busy), [shownItems, busy])
+  // The turns before the last one are worked out once, not on every line added (see shownConversation).
+  const shownCache = useRef<ShownCache>({ items: [], shown: [] })
+  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current), [shownItems, busy])
+  const todos = useMemo(() => latestTodos(items), [items])
   const end = Math.max(0, blocks.length - CHAT_WINDOW)
   const start = from === null ? end : Math.min(from, end)
   const onPage = start ? blocks.slice(start) : blocks
@@ -1374,7 +1379,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}
-        todos={latestTodos(items)}
+        todos={todos}
         onRemoveAttachment={remove}
         onClearAttachments={clear}
         attachmentsLoading={attachmentsLoading}

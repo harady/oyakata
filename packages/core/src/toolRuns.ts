@@ -44,6 +44,38 @@ export interface ChatTurnSteps {
   id: string
   blocks: ChatBlock[]
 }
+/**
+ * The conversation as shown (see foldFinishedTurns), worked out again only for its last turn
+ * when the turns before it are as they were: a long conversation grows at its end, and folding
+ * all of it on every line added would cost a pass over thousands of items each time. `cache`
+ * holds the turns before the last, as last worked out; pass the same object each time.
+ */
+export function shownConversation(items: readonly ChatItem[], lastTurnActive: boolean, cache: ShownCache): ChatShown[] {
+  let last = items.length
+  while (last > 0 && !startsTurnItem(items[last - 1]!)) last--
+  // The last turn starts at `last - 1` (its user message), or there is only one turn.
+  const split = Math.max(0, last - 1)
+  // The turns worked out last time, as they were: those finished since are worked out and added.
+  const kept = cache.items.length <= split && cache.items.every((item, i) => item === items[i])
+  if (!kept) {
+    cache.items = items.slice(0, split)
+    cache.shown = foldFinishedTurns(groupToolRuns(cache.items), false)
+  } else if (cache.items.length < split) {
+    const added = items.slice(cache.items.length, split)
+    cache.items = items.slice(0, split)
+    cache.shown = [...cache.shown, ...foldFinishedTurns(groupToolRuns(added), false)]
+  }
+  return [...cache.shown, ...foldFinishedTurns(groupToolRuns(items.slice(split)), lastTurnActive)]
+}
+export interface ShownCache {
+  items: ChatItem[]
+  shown: ChatShown[]
+}
+
+function startsTurnItem(item: ChatItem): boolean {
+  return item.kind === 'user' || (item.kind === 'notice' && item.startsTurn === true)
+}
+
 /** The files a finished turn changed, shown after its answer. */
 export interface ChatTurnChanges {
   kind: 'turn-changes'
