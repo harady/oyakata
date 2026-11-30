@@ -339,6 +339,12 @@ export const ja: Readonly<Record<string, string>> = {
   'No letters or digits: a name will be chosen': '英数字が無いので、名前は自動で付けます',
   'Create from': '作る元',
   'Search branches…': 'ブランチを探す…',
+  'Branch for this worktree': 'この作業ブランチで使うブランチ',
+  'New branch': '新しいブランチ',
+  'Existing branch': 'すでにあるブランチ',
+  Branch: 'ブランチ',
+  'New commits go on this branch. It stays when the session is removed.': '新しいコミットはこのブランチに入ります。セッションを消しても、ブランチは残ります。',
+  'Choose the branch to work on.': '使うブランチを選んでください。',
   'Search branches': 'ブランチを探す',
   '{ref} (default)': '{ref}（既定）',
   'No branches found.': 'ブランチが見つかりません。',
@@ -365,6 +371,8 @@ export const ja: Readonly<Record<string, string>> = {
   'The worktree could not be made: {error}': '作業ブランチを作れませんでした：{error}',
   'Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.':
     '「{title}」を止めて削除しますか？ 作業ブランチのフォルダと、ブランチ {branch} も消えます。',
+  'Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.':
+    '「{title}」を止めて削除しますか？ 作業ブランチのフォルダも消えます。ブランチ {branch} は残ります。',
   'Stop and remove "{title}"? Its worktree stays: another session works in it.': '「{title}」を止めて削除しますか？ 作業ブランチは、ほかのセッションが使っているので残します。',
   'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」の作業ブランチに、コミットしていない変更があります（{files}）。それも消しますか？',
   '{files} and {count} more': '{files} ほか {count} 件',
