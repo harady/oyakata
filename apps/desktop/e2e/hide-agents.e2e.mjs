@@ -59,6 +59,8 @@ try {
   check('the others and the shell still are', (await listed()).at(-1) === 'Shell' && (await listed()).includes('Claude'), (await listed()).join(','))
 
   await page.getByRole('button', { name: 'Settings' }).click()
+  await page.waitForSelector('.modal')
+  await page.locator('.settings-nav').getByRole('button', { name: 'Agents' }).click()
   const row = page.locator('.agent-row', { hasText: /codex/i }).first()
   const box = row.getByRole('checkbox', { name: 'In the new session list' })
   check('its row in Settings says it is left out', await until(async () => !(await box.isChecked())))

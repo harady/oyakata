@@ -530,7 +530,7 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
 /** Whether the agent is in the new session list: one found here and not used can be left out. */
 function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
   return (
-    <label className="check">
+    <label className="agent-shown">
       <input type="checkbox" checked={agentShown(props.settings, props.vendor)} onChange={(e) => props.update((s) => setAgentShown(s, props.vendor, e.target.checked))} />
       {t('In the new session list')}
     </label>
@@ -556,8 +556,8 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
       </label>
       <div className="agent-status">
         <span className="hint">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</span>
-        {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
       </div>
+      {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
   )
@@ -613,8 +613,8 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
         <button className="mini" onClick={recheck} disabled={!check}>
           {t('Check again')}
         </button>
-        <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
       </div>
+      <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
   )
