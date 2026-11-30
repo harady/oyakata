@@ -218,9 +218,10 @@ export interface OyakataApi {
   composerFiles(cwd: string): Promise<string[]>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
-   * settings are read again each time. `cwd` adds that folder's own settings.
+   * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
+   * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
-  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string): Promise<AgentCheck>
+  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /**
