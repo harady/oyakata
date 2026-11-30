@@ -90,7 +90,8 @@ const until = async (page, fn, timeout = 10000) => {
   return false
 }
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig } })
+// Closed, the window is folded soon (see the end).
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_FOLD_AFTER_MS: '1500' } })
 const page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -295,6 +296,38 @@ With a second paragraph about it.` }] } })
     last.style.paddingBottom = '400px'
   })
   check('a block growing at the end keeps the view at the end', await until(page, atEnd), String(await fromEnd()))
+
+  // Folded (the window closed a while, its page let go) and opened again: the chat is read where
+  // it was, and the message box holds what was typed.
+  await page.evaluate(() => {
+    document.querySelector('.chat-list').children[document.querySelector('.chat-list').children.length - 1].style.paddingBottom = ''
+  })
+  await scroll(-4000)
+  await page.waitForTimeout(400)
+  const beforeFold = await topBlock()
+  await box.fill('kept while folded')
+  await page.waitForTimeout(600)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+  let gone = false
+  for (let i = 0; i < 50 && !gone; i++) {
+    gone = (await windows()) === 0
+    if (!gone) await new Promise((r) => setTimeout(r, 200))
+  }
+  check('closed a while, the window is folded', gone)
+  const reopened = app.waitForEvent('window')
+  await app.evaluate(() => globalThis.oyakataTestTray.open())
+  const again = await reopened
+  await again.locator('.chat-list').getByText(beforeFold?.text ?? '').first().waitFor({ timeout: 30000 }).catch(() => {})
+  await again.waitForTimeout(800)
+  const afterFold = await again.evaluate(() => {
+    const el = document.querySelector('.chat-list')
+    if (!el) return null
+    for (const c of el.children) if (c.offsetTop + c.offsetHeight > el.scrollTop) return { text: c.textContent.slice(0, 40), top: Math.round(c.offsetTop - el.scrollTop) }
+    return null
+  })
+  check('opened again, the chat is read where it was', afterFold?.text === beforeFold?.text && Math.abs(afterFold.top - beforeFold.top) <= 2, `${JSON.stringify(beforeFold)} → ${JSON.stringify(afterFold)}`)
+  check('and the message box holds what was typed', (await again.locator('.chat').getByRole('textbox').inputValue()) === 'kept while folded')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

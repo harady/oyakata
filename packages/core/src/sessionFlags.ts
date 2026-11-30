@@ -40,15 +40,51 @@ export function setSessionUnread(state: AppState, id: string, unread: boolean): 
  * Puts a session away: it leaves the list and every workbench, and is neither pinned nor
  * unread. Its conversation is kept, so bringing it back resumes it.
  */
-export function archiveSession(state: AppState, id: string): AppState {
-  const next = updateSession(state, id, (s) => withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false))
+export function archiveSession(state: AppState, id: string, now = Date.now()): AppState {
+  const next = updateSession(state, id, (s) => {
+    const put = withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false)
+    return put === s ? s : { ...put, archivedAt: now }
+  })
   if (next === state) return state
   return { ...next, workbenches: next.workbenches.map((w) => ({ ...w, layout: clearSession(w.layout, id) })) }
 }
 
 /** Brings an archived session back to the list. */
 export function unarchiveSession(state: AppState, id: string): AppState {
-  return updateSession(state, id, (s) => withFlag(s, 'archived', false))
+  return updateSession(state, id, (s) => {
+    const back = withFlag(s, 'archived', false)
+    if (back === s) return s
+    const { archivedAt: _archivedAt, ...rest } = back
+    return rest
+  })
+}
+
+/** An archived session's own worktree is taken away this long after it was archived or last used. */
+export const ARCHIVED_WORKTREE_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Archived sessions without the time they were archived (archived before it was noted) are taken
+ * to have been archived now: their worktrees then go a month from now, never at once.
+ */
+export function stampArchived(state: AppState, now: number): AppState {
+  if (!state.sessions.some((s) => s.archived && s.archivedAt === undefined)) return state
+  return { ...state, sessions: state.sessions.map((s) => (s.archived && s.archivedAt === undefined ? { ...s, archivedAt: now } : s)) }
+}
+
+/**
+ * The worktrees of archived sessions to take away: the session's own (made for it, not one there
+ * already), archived and not used for ARCHIVED_WORKTREE_DAYS, and no other session working in it.
+ * Whether one has changes or commits it alone has is for the caller to find out: those stay.
+ */
+export function archivedWorktreesToRemove(state: AppState, now: number, days = ARCHIVED_WORKTREE_DAYS): { sessionId: string; root: string; path: string; branch: string }[] {
+  const due = (s: Session) =>
+    s.archived === true && !!s.worktree && !s.worktree.existing && s.archivedAt !== undefined && Math.max(s.archivedAt, s.lastActiveAt ?? 0) + days * DAY_MS <= now
+  const key = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
+  return state.sessions
+    .filter(due)
+    .filter((s) => !state.sessions.some((o) => o.id !== s.id && !due(o) && o.worktree && key(o.worktree.path) === key(s.worktree!.path)))
+    .map((s) => ({ sessionId: s.id, root: s.worktree!.root, path: s.worktree!.path, branch: s.worktree!.branch }))
 }
 
 /** Sessions the sidebar lists, and those put away (drafts are in neither). */

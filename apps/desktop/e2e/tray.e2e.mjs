@@ -140,5 +140,112 @@ try {
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
+// Folded: a window closed a while is let go, with its page; the app, its sessions and its host
+// run on, and opening it again makes the window anew, its terminal drawn again from what it
+// printed. Quitting completely meanwhile asks first when an agent works (the app itself asks, with
+// no page to).
+{
+  const foldData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const cues = join(foldData, 'cues')
+  for (const dir of [join(foldData, 'work'), cues, join(foldData, 'claude-home')]) mkdirSync(dir)
+  const standIn = join(foldData, 'stand-in.mjs')
+  writeFileSync(
+    standIn,
+    `import { existsSync, readFileSync, rmSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+const hook = (name) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in' }) }).catch(() => {})
+}
+const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
+process.stdout.write('stand-in agent ready\\r\\n')
+setInterval(() => {
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  if (what === 'work') void hook('UserPromptSubmit')
+  if (what === 'stop') void hook('Stop')
+}, 150)
+process.stdin.resume()
+`,
+  )
+  writeFileSync(
+    join(foldData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [
+        { id: 's_one', vendor: 'shell', cwd: join(foldData, 'work'), title: 'One', createdAt: 1 },
+        { id: 's_agent', vendor: 'claude', cwd: join(foldData, 'work'), title: 'Agent', createdAt: 2 },
+      ],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_agent', tabs: ['s_one', 's_agent'] } }],
+      activeWorkbenchId: 'wb_main',
+      settings: { commands: { claude: `node '${standIn}'` } },
+    }),
+  )
+  const cue = (what) => writeFileSync(join(cues, 's_agent'), what)
+  const foldApp = await electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...env, OYAKATA_USER_DATA: foldData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '2000', OYAKATA_E2E_CUE_DIR: cues.replace(/\\/g, '/'), CLAUDE_CONFIG_DIR: join(foldData, 'claude-home') },
+  })
+  const proc = foldApp.process()
+  try {
+    let page = await foldApp.firstWindow({ timeout: 20_000 })
+    const text = () => page.locator('.pane .xterm-rows').first().innerText()
+    const windows = () => foldApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    await until(async () => /stand-in agent ready/.test(await text()), 20_000)
+    await page.locator('.pane .tab', { hasText: 'One' }).click()
+    await until(async () => /\S/.test(await text()), 20_000)
+    await page.waitForTimeout(1500)
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type('echo BEFORE-FOLD')
+    await page.keyboard.press('Enter')
+    await until(async () => /BEFORE-FOLD\s/.test(await text()))
+
+    await foldApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    check('a window closed a while is folded: no window, and the app runs on', await until(async () => (await windows()) === 0, 15_000) && proc.exitCode === null)
+    check('with its session host', existsSync(join(foldData, 'session-host.json')))
+
+    // An agent working meanwhile: quitting completely asks first, the app itself, and a no keeps it.
+    cue('work')
+    await sleep(1500)
+    await foldApp.evaluate(() => {
+      globalThis.oyakataTestMainSayNo = true
+      globalThis.oyakataTestTray.quit()
+    })
+    const asked = () => foldApp.evaluate(() => globalThis.oyakataTestMainQuestions ?? [])
+    check('quitting completely while folded asks first, as an agent works', await until(async () => (await asked()).some((q) => q.startsWith('1 session is working. Quit anyway?'))), JSON.stringify(await asked()))
+    await sleep(1000)
+    check('and a no keeps it running, folded', (await windows()) === 0 && proc.exitCode === null)
+    cue('stop')
+    await foldApp.evaluate(() => {
+      globalThis.oyakataTestMainSayNo = false
+    })
+
+    // Opened again: the window and its page made anew, the terminal drawn again from what it printed.
+    const reopened = foldApp.waitForEvent('window')
+    await foldApp.evaluate(() => globalThis.oyakataTestTray.open())
+    page = await reopened
+    check('opening it again makes the window anew', await until(async () => (await windows()) === 1))
+    check('its terminal drawn again from what it printed', await until(async () => /BEFORE-FOLD/.test(await text()), 20_000), (await text()).slice(-200))
+    await page.waitForTimeout(1000)
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type('echo AFTER-FOLD')
+    await page.keyboard.press('Enter')
+    check('and the same session goes on there', await until(async () => /AFTER-FOLD\s[\s\S]*PS /.test(await text())), (await text()).slice(-200))
+  } finally {
+    await foldApp.close().catch(() => {})
+    await sleep(800)
+    rmSync(foldData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  }
+}
+
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

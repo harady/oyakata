@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell } from 'electron'
+import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
@@ -55,8 +56,11 @@ import {
   subagentDescription,
   subagentMetaPath,
   aboutLines,
+  problemReportUrl,
   REPOSITORY_URL,
+  type AboutFacts,
 } from '@oyakata/core'
+import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
@@ -65,7 +69,7 @@ import { discoveredCommands, folderFiles, imagePreview } from './composerSources
 import { checkAgent, findCommands } from './agentCheck'
 import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
 import { pullRequestPage, pullRequestsOf } from './pullRequests'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -157,6 +161,7 @@ if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_U
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
 if (!isFirstInstance) app.quit()
+else startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 /**
@@ -601,6 +606,18 @@ function registerIpc(): void {
     shownSessions = new Set(ids.slice(0, 256))
     if (windowInFront()) seen([...shownSessions])
   })
+  // What a folded page kept of its view, for the page that loads next (once).
+  ipcMain.handle('app:folded-view', () => {
+    const view = foldedView
+    foldedView = null
+    return view
+  })
+  // A notification clicked while the window was folded: its session, for the page that loads.
+  ipcMain.handle('notify:pending', () => {
+    const id = clickedWhileFolded
+    clickedWhileFolded = null
+    return id
+  })
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true)
   })
@@ -663,22 +680,18 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
-  ipcMain.handle('worktree:create', (_e, folder: unknown) =>
-    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder) : { ok: false, error: 'No folder' },
+  ipcMain.handle('worktree:create', (_e, folder: unknown, options: unknown) =>
+    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder, worktreeOptionsFrom(options)) : { ok: false, error: 'No folder' },
   )
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
+  ipcMain.handle('worktree:from', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder) : null))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
   )
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
-  const sessionWorktree = (root: unknown, path: unknown, branch: unknown): { root: string; path: string; branch: string } | null => {
-    if (typeof root !== 'string' || typeof path !== 'string' || typeof branch !== 'string' || !isAbsolute(root) || !isAbsolute(path)) return null
-    const inPlace = relative(join(root, '.claude', 'worktrees'), path)
-    if (!inPlace || inPlace.startsWith('..') || isAbsolute(inPlace) || !/^worktree-[\w./-]{1,190}$/.test(branch) || branch.includes('..')) return null
-    return { root, path, branch }
-  }
+  const sessionWorktree = madeWorktree
   ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
@@ -698,6 +711,8 @@ function registerIpc(): void {
     const file = chatImageFile(address)
     return file ? shell.openPath(file) : 'Not an image of the chat'
   })
+  // The code editors installed here, to open a file or a session's folder in.
+  ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -707,21 +722,20 @@ function registerIpc(): void {
     } catch {
       return 'The file is not there'
     }
-    if (how === 'reveal' || how === 'editor') {
+    // An editor: `editor` is VS Code, `editor:<id>` one of the others (see editors.ts).
+    const editor = how === 'editor' ? editorById('vscode') : typeof how === 'string' && how.startsWith('editor:') ? editorById(how.slice(7)) : undefined
+    if (how === 'reveal' || editor) {
       if (hiddenWindow) {
-        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: how === 'reveal' ? 'shown in its folder' : 'opened in VS Code' }
+        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: editor ? `opened in ${editor.label}` : 'shown in its folder' }
         return ''
       }
-      if (how === 'reveal') {
+      if (!editor) {
         shell.showItemInFolder(full)
         return ''
       }
-      // VS Code's own address for a file: no command is run, and nothing in the path is read as one.
-      const slashed = full.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:')
-      const url = `vscode://file${slashed.startsWith('/') ? '' : '/'}${slashed}`
-      return shell.openExternal(url).then(
+      return shell.openExternal(editorUrl(editor, full)).then(
         () => '',
-        () => 'VS Code could not be opened',
+        () => `${editor.label} could not be opened`,
       )
     }
     const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
@@ -772,7 +786,9 @@ function registerIpc(): void {
 
   ipcMain.handle('pty:spawn', (_e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
     if (ptys.has(req.sessionId)) {
-      // A page loaded again: its status too, as the page no longer has it.
+      // A page loaded again (or a window opened again after it was folded) draws the terminal
+      // anew: what it printed lately comes again, and its status, as the page no longer has them.
+      ptys.get(req.sessionId)?.replay()
       const status = statuses.get(req.sessionId)
       if (status) send('agent:status', req.sessionId, status.status, status.source)
       return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
@@ -1127,6 +1143,18 @@ function runMenuAction(action: unknown): void {
     case 'about':
       void showAbout(w)
       return
+    // In a test run, what would open is noted instead (no window of the system's may show).
+    case 'logs':
+      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = logsFolder()
+      else void shell.openPath(logsFolder())
+      return
+    case 'reportProblem': {
+      const url = problemReportUrl(aboutFacts())
+      if (!url) return
+      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = url
+      else void shell.openExternal(url)
+      return
+    }
   }
 }
 
@@ -1134,8 +1162,8 @@ declare const __BUILD_COMMIT__: string
 declare const __BUILD_DATE__: string
 
 /** The facts of this build, for the About box. */
-function aboutText(): string {
-  const lines = aboutLines({
+function aboutFacts(): AboutFacts {
+  return {
     version: app.getVersion(),
     commit: __BUILD_COMMIT__,
     built: __BUILD_DATE__,
@@ -1144,8 +1172,11 @@ function aboutText(): string {
     node: process.versions.node,
     v8: process.versions.v8,
     os: `${type()} ${process.arch} ${release()}`,
-  })
-  return `${productName}\n${lines.join('\n')}`
+  }
+}
+
+function aboutText(): string {
+  return `${productName}\n${aboutLines(aboutFacts()).join('\n')}`
 }
 
 /**
@@ -1298,8 +1329,9 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     mainWindow = null
-    // No window shows a chat any more: Codex's prompts go back to its terminal.
+    // No window shows a chat any more: Codex's prompts go back to its terminal. Nor any session.
     setChatsShown([])
+    shownSessions = new Set()
   })
 }
 
@@ -1375,9 +1407,11 @@ function showNotification(note: AttentionNote): void {
   if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value!)
   notification.on('click', () => {
     shownNotifications.delete(notification)
-    if (!mainWindow) return
+    // A folded window is made again, and its page shows the session once it has loaded.
+    const folded = !mainWindow || mainWindow.isDestroyed()
     showWindow()
-    send('notify:clicked', sessionId)
+    if (folded) clickedWhileFolded = sessionId
+    else send('notify:clicked', sessionId)
   })
   notification.show()
 }
@@ -1418,9 +1452,68 @@ function agentsWorkingChanged(): void {
   setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
 }
 
+/**
+ * A window closed to its icon is folded after this long: its page is let go (with the memory of
+ * the page and of drawing it), and opening it again loads the page anew, as it was. Opened again
+ * sooner, it is only shown. Tests give a shorter time (OYAKATA_FOLD_AFTER_MS).
+ */
+const FOLD_AFTER_MS = Number(process.env.OYAKATA_FOLD_AFTER_MS) > 0 ? Number(process.env.OYAKATA_FOLD_AFTER_MS) : 10 * 60_000
+/** How long a page has to say what it keeps of its view before it is folded without. */
+const FOLD_ASK_MS = 2000
+/** What it keeps is let go when larger than this. */
+const FOLDED_VIEW_MAX = 4 * 1024 * 1024
+let foldTimer: ReturnType<typeof setTimeout> | null = null
+/** What the folded page kept of its view (where each chat was read), for the page that loads next. */
+let foldedView: unknown = null
+/** A notification clicked while the window was folded: its session, for the page that loads. */
+let clickedWhileFolded: string | null = null
+
+function foldLater(): void {
+  stopFolding()
+  foldTimer = setTimeout(() => void fold(), FOLD_AFTER_MS)
+}
+
+function stopFolding(): void {
+  if (foldTimer) clearTimeout(foldTimer)
+  foldTimer = null
+}
+
+/** The closed window's page is let go, once it has said what it keeps of its view. */
+async function fold(): Promise<void> {
+  foldTimer = null
+  const w = mainWindow
+  if (!w || w.isDestroyed() || w.isVisible() || quitAsked) return
+  const view = await new Promise<unknown>((resolve) => {
+    const done = (v: unknown) => {
+      clearTimeout(timer)
+      ipcMain.removeListener('app:folded', onAnswer)
+      resolve(v)
+    }
+    const onAnswer = (e: Electron.IpcMainEvent, v: unknown) => e.sender === w.webContents && done(v ?? null)
+    const timer = setTimeout(() => done(null), FOLD_ASK_MS)
+    ipcMain.on('app:folded', onAnswer)
+    if (w.webContents.isCrashed()) done(null)
+    else w.webContents.send('app:fold')
+  })
+  // Opened again meanwhile, or quitting: not folded.
+  if (mainWindow !== w || w.isDestroyed() || w.isVisible() || quitAsked) return
+  try {
+    foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
+  } catch {
+    foldedView = null
+  }
+  w.destroy()
+}
+
 /** Brings the window back: from the notification area, a notification, or the app started again. */
 function showWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return
+  stopFolding()
+  // Folded: made again, and its page loads as it was.
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (!app.isReady()) return
+    createWindow()
+  }
+  if (!mainWindow) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   // A test run never takes the focus (see hiddenWindow).
   if (hiddenWindow) return mainWindow.showInactive()
@@ -1445,6 +1538,7 @@ function closeToTray(w: BrowserWindow): void {
     w.once('leave-full-screen', () => w.hide())
     w.setFullScreen(false)
   } else w.hide()
+  foldLater()
   if (existsSync(trayToldFile())) return
   const ja = uiLanguage === 'ja'
   const mac = process.platform === 'darwin'
@@ -1472,6 +1566,7 @@ app.whenReady().then(async () => {
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
@@ -1562,10 +1657,7 @@ app.whenReady().then(async () => {
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-    else showWindow()
-  })
+  app.on('activate', () => showWindow())
 })
 
 /**
@@ -1584,15 +1676,45 @@ function quitNow(): void {
 }
 
 function askToQuit(): void {
-  // A page that is gone (crashed while it asked, say) cannot answer: the app quits.
+  // No page to ask (the window folded, or its page gone): asked here, from the statuses.
   const page = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
-  if (!page || page.isCrashed()) return quitNow()
+  if (!page || page.isCrashed()) return askHere()
   if (quitAsked) return
   quitAsked = true
   quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
   // A minimized window would hide the question.
   if (mainWindow?.isMinimized()) mainWindow.restore()
   page.send('app:quit-asked')
+}
+
+/**
+ * Quitting with no page to ask: when agents work (as their hooks say), the app asks itself, in
+ * the page's words. A test run keeps the question in the app (globalThis.oyakataTestMainQuestions)
+ * and is answered no while globalThis.oyakataTestMainSayNo is set.
+ */
+function askHere(): void {
+  const n = [...statuses.values()].filter((s) => s.source === 'hooks' && (s.status === 'working' || s.status === 'needs-approval' || s.status === 'background')).length
+  if (!n) return quitNow()
+  if (quitAsked) return
+  quitAsked = true
+  const ja = uiLanguage === 'ja'
+  const message = ja
+    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに続きをお願いします。`
+    : n === 1
+      ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
+      : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`
+  const answered = (yes: boolean) => {
+    quitAsked = false
+    if (yes) quitNow()
+  }
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), message]
+    return answered(!test.oyakataTestMainSayNo)
+  }
+  void dialog
+    .showMessageBox({ type: 'question', message, buttons: ja ? ['終了', 'キャンセル'] : ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true })
+    .then((r) => answered(r.response === 0), () => answered(false))
 }
 
 /** The page went away or loaded again while it asked: its answer will not come. */
@@ -1680,5 +1802,7 @@ app.on('before-quit', (e) => {
 })
 
 app.on('window-all-closed', () => {
+  // A window folded by its icon: the app runs on with none.
+  if (closesToTray) return
   if (process.platform !== 'darwin') app.quit()
 })
