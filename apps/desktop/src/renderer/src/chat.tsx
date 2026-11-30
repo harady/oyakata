@@ -1247,7 +1247,14 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     else draftAttachments.delete(session.id)
   }, [session.id, attachments])
 
-  const blocks = useMemo(() => foldFinishedTurns(groupToolRuns(shownItems), busy), [shownItems, busy])
+  // A turn seen working here stays open once it ends, folding only when the next one starts:
+  // its reply may be being read, and folding it then took the text away mid-sentence. One that
+  // ended before the chat was shown is folded as before.
+  const [sawWorking, setSawWorking] = useState(busy)
+  useEffect(() => {
+    if (busy) setSawWorking(true)
+  }, [busy])
+  const blocks = useMemo(() => foldFinishedTurns(groupToolRuns(shownItems), busy, sawWorking), [shownItems, busy, sawWorking])
   const end = Math.max(0, blocks.length - CHAT_WINDOW)
   const start = from === null ? end : Math.min(from, end)
   const onPage = start ? blocks.slice(start) : blocks
