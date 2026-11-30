@@ -41,7 +41,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('state:changed', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
-  checkAgent: (vendor, command, force, cwd) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd),
+  checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {

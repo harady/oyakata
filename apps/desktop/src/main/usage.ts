@@ -6,7 +6,8 @@
 //   a restart, before a session replies again.
 // - Codex: `codex app-server` is started for a moment and asked
 //   `account/rateLimits/read`, at most every few minutes. It only reads.
-// - Antigravity: `agy -p /usage --output-format json`, at most every 15 minutes.
+// - Antigravity: not read. Its CLI offers outside apps only its ACP server, so it is not run in
+//   the background for its usage.
 // - Grok Build: `grok usage --json`, at most every 15 minutes. Its CLI does not give it yet
 //   (it says to use /usage in Grok); until it does, the bar says the usage cannot be told.
 // - Claude Code's plan: from `claude auth status`, the answer of its sign-in check.
@@ -16,7 +17,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { signInAnswer } from './agentCheck'
 import { isTestRun, runHidden } from './hiddenRun'
-import { claudePlanName, parseAgyUsage, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
+import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
 
 const CODEX_TIMEOUT_MS = 20_000
 /** Codex is asked again only after this long, unless the user presses refresh. */
@@ -111,13 +112,11 @@ export async function readUsage(commands: Partial<Record<VendorId, string>>, for
   // A test run asks only stand-ins, never an agent's own CLI or its sign-in (see isTestRun).
   const own = (vendor: VendorId, command: string | undefined) => isTestRun() && command === vendorById(vendor).command
   const codex = own('codex', commands.codex?.trim()) ? undefined : commands.codex?.trim()
-  const agy = own('antigravity', commands.antigravity?.trim()) ? undefined : commands.antigravity?.trim()
   const asks: Promise<void>[] = []
   if (codex) {
     codexCommand = codex
     if (due('codex', CODEX_MAX_AGE_MS)) asks.push(readCodex(codex).then(store))
   }
-  if (agy && due('antigravity', OTHERS_MAX_AGE_MS)) asks.push(readAgy(agy).then(store))
   const grok = own('grok', commands.grok?.trim()) ? undefined : commands.grok?.trim()
   if (grok && due('grok', OTHERS_MAX_AGE_MS)) asks.push(readGrok(grok).then(store))
   await Promise.all(asks)
@@ -130,7 +129,7 @@ export async function readUsage(commands: Partial<Record<VendorId, string>>, for
   return list()
 }
 
-/** Antigravity and Grok are asked again only after this long, unless the user presses refresh. */
+/** Grok is asked again only after this long, unless the user presses refresh. */
 const OTHERS_MAX_AGE_MS = 15 * 60_000
 
 /** The last reading of a vendor, marked as not current, when a new one cannot be had. */
@@ -150,36 +149,6 @@ async function claudePlan(command: string): Promise<string | undefined> {
   } catch {
     return undefined
   }
-}
-
-/**
- * Antigravity's usage, as `agy -p /usage --output-format json` says it: the CLI itself is asked,
- * unchanged, and its sign-in is never touched. It runs no turn and uses nothing; it runs in a
- * folder of its own, so no project's files are near it.
- */
-function readAgy(command: string): Promise<VendorUsage> {
-  return new Promise((resolve) => {
-    const child = runHidden(`${command} -p /usage --output-format json`, { cwd: tmpdir(), env: sessionEnv(process.env) })
-    let out = ''
-    let done = false
-    const finish = (u: VendorUsage) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      resolve(u)
-    }
-    const timer = setTimeout(() => {
-      child.kill()
-      finish(stale('antigravity', 'Antigravity did not answer in time.'))
-    }, 30_000)
-    child.onData((chunk) => {
-      if (out.length < 1_000_000) out += chunk.toString('utf8')
-    })
-    child.onExit(() => {
-      const u = parseAgyUsage(out, Date.now())
-      finish(u.state === 'unavailable' ? stale('antigravity', u.detail ?? 'Antigravity did not say its usage.') : u)
-    })
-  })
 }
 
 /**

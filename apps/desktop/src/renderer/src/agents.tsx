@@ -48,11 +48,14 @@ export function useAgentInfo(sessionId: string): AgentInfo | undefined {
  * Checks a vendor CLI once per command; `recheck` asks again. `reread` only
  * reads the model lists and default settings again (cheap; no command runs),
  * keeping the current result on screen meanwhile. `cwd` adds that folder's own settings.
+ * `light`: for a row of a list of the agents, not one the user picked (see agentCheck.ts); a
+ * recheck runs the full check.
  */
 export function useAgentCheck(
   vendor: VendorId,
   command: string,
   cwd?: string,
+  light = false,
 ): { check: AgentCheck | null; recheck: () => void; reread: () => void } {
   const [check, setCheck] = useState<AgentCheck | null>(null)
   const [round, setRound] = useState(0)
@@ -64,15 +67,15 @@ export function useAgentCheck(
     }
     let live = true
     setCheck(null)
-    void window.oyakata.checkAgent(vendor, command, round > 0, cwd).then((c) => live && setCheck(c))
+    void window.oyakata.checkAgent(vendor, command, round > 0, cwd, light).then((c) => live && setCheck(c))
     return () => {
       live = false
     }
-  }, [vendor, command, cwd, round])
+  }, [vendor, command, cwd, round, light])
   useEffect(() => {
     if (!reads || !hasLaunchOptions(vendor)) return
     let live = true
-    void window.oyakata.checkAgent(vendor, command, false, cwd).then((c) => live && setCheck(c))
+    void window.oyakata.checkAgent(vendor, command, false, cwd, light).then((c) => live && setCheck(c))
     return () => {
       live = false
     }
