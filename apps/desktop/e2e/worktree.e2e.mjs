@@ -45,6 +45,27 @@ writeFileSync(join(other, 'REMOTE.md'), 'from the remote\n')
 git(other, 'add', 'REMOTE.md')
 git(other, 'commit', '-q', '-m', 'on the remote')
 git(other, 'push', '-q', 'origin', 'main')
+// Pull requests on the remote: one from a branch of its own, one from a fork (kept on the remote
+// only as the pull request's ref); gh stands in as a file of them by number.
+git(other, 'switch', '-q', '-c', 'feature/review-me')
+writeFileSync(join(other, 'REVIEW.md'), 'to review\n')
+git(other, 'add', 'REVIEW.md')
+git(other, 'commit', '-q', '-m', 'to review')
+git(other, 'push', '-q', 'origin', 'feature/review-me')
+git(other, 'switch', '-q', '-c', 'forked', 'main')
+writeFileSync(join(other, 'FORK.md'), 'from a fork\n')
+git(other, 'add', 'FORK.md')
+git(other, 'commit', '-q', '-m', 'from a fork')
+git(other, 'push', '-q', 'origin', 'HEAD:refs/pull/8/head')
+git(other, 'switch', '-q', 'main')
+const pullRequestView = join(userData, 'pull-request-view.json')
+writeFileSync(
+  pullRequestView,
+  JSON.stringify({
+    7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/7', headRefName: 'feature/review-me', isCrossRepository: false },
+    8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', isCrossRepository: true },
+  }),
+)
 // A folder that is no repository.
 const plain = join(userData, 'plain')
 mkdirSync(plain)
@@ -99,7 +120,7 @@ const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(r
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_PULL_REQUESTS: pullRequests },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_PULL_REQUESTS: pullRequests, OYAKATA_E2E_PULL_REQUEST_VIEW: pullRequestView },
 })
 const page = await app.firstWindow()
 // Questions the app asks, answered in the page and kept to check their words: yes, unless told to say no.
@@ -555,6 +576,40 @@ try {
   await removeSessionRow('On topic')
   check('removing it says the branch stays', await until(page, async () => (await questions.asked()).some((m) => m.includes('the branch topic/docs stays'))), (await questions.asked()).join(' | '))
   check('and takes the worktree away, leaving the branch', await until(page, async () => !existsSync(topicPath), 30000) && git(repo, 'branch', '--list', 'topic/docs') !== '', `${existsSync(topicPath)} ${git(repo, 'branch', '--list', 'topic/docs')}`)
+
+  // A GitHub pull request, named by its number, its page or `gh pr checkout`: looked up and shown
+  // as it is typed, then worked on, on its branch.
+  const pullRequestIn = async () => {
+    await newSessionIn('In the repository')
+    await until(page, async () => worktreeChip.isEnabled())
+    await worktreeChip.click()
+    await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+    await onBranch.getByRole('radio', { name: 'Pull request' }).click()
+    return onBranch.getByRole('textbox', { name: 'Pull request number or address' })
+  }
+  const prBox = await pullRequestIn()
+  await prBox.fill('#99')
+  check('a pull request not there says so', await until(page, async () => /There is no such pull request in this repository/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await prBox.fill('https://github.com/example/app/pull/7/files')
+  check('one named by its page is looked up and shown: its title, its state and its branch', await until(page, async () => /#7 Review me/.test(await onBranch.innerText()) && /Open for review · feature\/review-me/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await prBox.fill('https://github.com/someone/else/pull/7')
+  check('one in another repository is refused', await until(page, async () => /That pull request is in another repository/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await prBox.fill('gh pr checkout 7')
+  check('the command that checks it out names it too', await until(page, async () => /#7 Review me/.test(await onBranch.innerText()), 10000))
+  await shot('worktree-9-pull-request.png')
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const onReview = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'feature/review-me')
+  check('the worktree is made on its branch, fetched from the remote first', await until(page, async () => !!onReview(), 30000) && existsSync(join(onReview().worktreeOnBranch.path, 'REVIEW.md')), (await page.locator('.new-page').innerText().catch(() => '')).slice(-300))
+  check('following the remote’s branch, to pull and push', git(onReview().worktreeOnBranch.path, 'rev-parse', '--abbrev-ref', '@{upstream}') === 'origin/feature/review-me')
+  // One from a fork: its commits, as the remote keeps them for it, on a branch of its number.
+  const forkBox = await pullRequestIn()
+  await forkBox.fill('8')
+  check('one from a fork says it is worked on, on a branch of its own', await until(page, async () => /Draft · From a fork: on a branch of its own, pr-8/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const onFork = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'pr-8')
+  check('a fork’s is fetched from the pull request’s ref, onto that branch', await until(page, async () => !!onFork(), 30000) && existsSync(join(onFork().worktreeOnBranch.path, 'FORK.md')), (await page.locator('.new-page').innerText().catch(() => '')).slice(-300))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session

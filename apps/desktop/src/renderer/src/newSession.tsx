@@ -12,11 +12,13 @@ import {
   hasChatView,
   hasLaunchOptions,
   isFolderIn,
+  pullRequestAsked,
   VENDORS,
   vendorById,
   worktreeNameFrom,
   type ChatAttachment,
   type LaunchOptions,
+  type PullRequestToWorkOn,
   type Session,
   type SessionView,
   type VendorId,
@@ -292,7 +294,7 @@ export function NewSessionPage(props: {
                         // It stays open: the new worktree's name and starting point are chosen below.
                       }}
                     />
-                    {worktree && <WorktreeChoice value={choice} points={points} onChange={setChoice} />}
+                    {worktree && <WorktreeChoice value={choice} points={points} folder={session.cwd} onChange={setChoice} />}
                     {trees.worktrees.length > 0 && <p className="menu-heading">{t('Worktrees there already')}</p>}
                     {trees.worktrees.map((w, i) => (
                       <MenuItem
@@ -328,14 +330,16 @@ export function NewSessionPage(props: {
 }
 
 /**
- * A new worktree's name and the branch it starts from; empty is "chosen for it". Or (`onBranch`)
- * a branch that is there, to work on as it is (`branch`).
+ * A new worktree's name and the branch it starts from; empty is "chosen for it". Or a branch that
+ * is there, to work on as it is (`branch`), or a GitHub pull request's (`pullRequest`, as typed).
  */
 export interface WorktreeChoiceValue {
   name: string
   from: string
-  onBranch?: boolean
+  /** What the worktree is on, when not a new branch. */
+  mode?: 'branch' | 'pullRequest'
   branch?: string
+  pullRequest?: string
 }
 type StartingPoints = { default: string | null; branches: string[]; inUse: string[] }
 /** The branches listed to start from, at most: more are found by searching. */
@@ -347,13 +351,13 @@ const LISTED_BRANCHES = 30
  * picked), or one that is there, worked on as it is. Keys typed here stay here: the menu's own
  * keys (digits, arrows) do not take them.
  */
-function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoints | null; onChange: (v: WorktreeChoiceValue) => void }) {
+function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoints | null; folder: string | undefined; onChange: (v: WorktreeChoiceValue) => void }) {
   const [query, setQuery] = useState('')
   const keep = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Escape') e.stopPropagation()
   }
   const plain = worktreeNameFrom(props.value.name)
-  const onBranch = props.value.onBranch === true
+  const onBranch = props.value.mode === 'branch'
   const def = props.points?.default ?? null
   const chosen = onBranch ? (props.value.branch ?? null) : props.value.from || def
   // To work on as it is, only a branch no worktree has checked out (those are listed below, under
@@ -367,12 +371,16 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
   return (
     <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
       <div className="wc-mode" role="radiogroup" aria-label={t('Branch for this worktree')}>
-        {[false, true].map((existing) => (
-          <button key={String(existing)} type="button" role="radio" aria-checked={onBranch === existing} className={onBranch === existing ? 'on' : ''} onClick={() => props.onChange({ ...props.value, onBranch: existing })}>
-            {existing ? t('Existing branch') : t('New branch')}
+        {([undefined, 'branch', 'pullRequest'] as const).map((mode) => (
+          <button key={mode ?? 'new'} type="button" role="radio" aria-checked={props.value.mode === mode} className={props.value.mode === mode ? 'on' : ''} onClick={() => props.onChange({ ...props.value, mode })}>
+            {mode === 'branch' ? t('Existing branch') : mode === 'pullRequest' ? t('Pull request') : t('New branch')}
           </button>
         ))}
       </div>
+      {props.value.mode === 'pullRequest' ? (
+        <PullRequestChoice folder={props.folder} text={props.value.pullRequest ?? ''} onText={(text) => props.onChange({ ...props.value, pullRequest: text })} keep={keep} />
+      ) : (
+        <>
       {onBranch ? (
         <p className="wc-hint">{t('New commits go on this branch. It stays when the session is removed.')}</p>
       ) : (
@@ -403,7 +411,60 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
         ))}
         {found.length === 0 && <p className="wc-hint">{props.points ? t('No branches found.') : t('Checking…')}</p>}
       </div>
+        </>
+      )}
     </div>
+  )
+}
+
+const PULL_REQUEST_STATES: Record<PullRequestToWorkOn['state'], string> = { open: 'Open for review', draft: 'Draft', merged: 'Merged', closed: 'Closed' }
+
+/**
+ * A GitHub pull request to work on, named by its number or its page (pasted, or `gh pr checkout`):
+ * looked up as it is typed, and shown (its title, its state, its branch) before it is started on.
+ */
+function PullRequestChoice(props: { folder: string | undefined; text: string; onText: (text: string) => void; keep: (e: KeyboardEvent<HTMLInputElement>) => void }) {
+  const { folder, text } = props
+  const asked = pullRequestAsked(text)
+  const [seen, setSeen] = useState<{ text: string; result: Awaited<ReturnType<typeof window.oyakata.worktreePullRequest>> } | null>(null)
+  useEffect(() => {
+    if (!folder || !pullRequestAsked(text)) return
+    let live = true
+    // Looked up once the typing stops for a moment.
+    const timer = setTimeout(() => void window.oyakata.worktreePullRequest(folder, text).then((result) => live && setSeen({ text, result })), 300)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [folder, text])
+  const result = seen?.text === text ? seen.result : null
+  return (
+    <>
+      <p className="wc-hint">{t('Its branch is worked on as it is. It stays when the session is removed.')}</p>
+      <label className="wc-field">
+        <span className="wc-label">{t('Pull request')}</span>
+        <input value={text} placeholder={t('#42 or its address')} spellCheck={false} aria-label={t('Pull request number or address')} onChange={(e) => props.onText(e.target.value)} onKeyDown={props.keep} />
+      </label>
+      <div className="wc-pull-request" aria-live="polite">
+        {text.trim() === '' ? null : !asked ? (
+          <p className="wc-hint">{t('Type a pull request’s number (#42) or its address.')}</p>
+        ) : !result ? (
+          <p className="wc-hint">{t('Looking it up…')}</p>
+        ) : result.ok ? (
+          <>
+            <p className="wc-pr-title">
+              #{result.pullRequest.number} {result.pullRequest.title}
+            </p>
+            <p className="wc-hint">
+              {t(PULL_REQUEST_STATES[result.pullRequest.state])} ·{' '}
+              {result.pullRequest.fork ? t('From a fork: on a branch of its own, {branch}', { branch: `pr-${result.pullRequest.number}` }) : result.pullRequest.branch}
+            </p>
+          </>
+        ) : (
+          <p className="wc-hint wc-error">{t(result.error)}</p>
+        )}
+      </div>
+    </>
   )
 }
 

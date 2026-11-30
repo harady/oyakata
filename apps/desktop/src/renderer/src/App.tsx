@@ -99,6 +99,7 @@ import {
   updateDraft,
   STATUS_LABEL,
   STATUS_SHORT_LABEL,
+  pullRequestAsked,
   vendorById,
   workbenchAttention,
   sessionsInLayout,
@@ -771,10 +772,12 @@ export function App() {
       let worktree: (SessionWorktree & { cwd: string }) | undefined
       if (useWorktree) {
         // On a branch that is there (worked on as it is), or on a new one.
-        if (choice?.onBranch && !choice.branch) return t('Choose the branch to work on.')
-        const chosen = choice?.onBranch ? { branch: choice.branch } : { name: choice?.name, from: choice?.from }
+        if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
+        if (choice?.mode === 'pullRequest' && !pullRequestAsked(choice.pullRequest)) return t('Type a pull request’s number (#42) or its address.')
+        const chosen =
+          choice?.mode === 'branch' ? { branch: choice.branch } : choice?.mode === 'pullRequest' ? { pullRequest: choice.pullRequest } : { name: choice?.name, from: choice?.from }
         const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
-        if (!made.ok) return made.error
+        if (!made.ok) return t(made.error)
         // Closed while it was being made: nothing of it is left behind.
         if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
           void window.oyakata.removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true })
