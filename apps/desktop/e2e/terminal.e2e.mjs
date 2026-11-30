@@ -215,7 +215,13 @@ try {
   check('right-click on it offers to open or copy it', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path`, fileItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies its full path', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join(repo, 'apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
+  // Back over the link (the menu took the pointer), then its menu again.
+  // In steps, as a hand moves it: one jump is not seen as coming over the link.
+  await page.mouse.move(filePoint.x, filePoint.y - 40)
+  await page.mouse.move(filePoint.x, filePoint.y, { steps: 5 })
+  await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000)
   await page.mouse.click(filePoint.x, filePoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await linkMenu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
   check('Copy relative path copies it from the session’s folder', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   const urlPoint = await pointAt('https')

@@ -1,7 +1,7 @@
 // Finding text in a terminal (Ctrl+F), and the menu a right-click on a link
 // in a terminal opens (open it, or copy it).
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
@@ -114,6 +114,13 @@ export function revealLabel(): string {
 export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
+  // Kept inside the window by its size as drawn (its items depend on the link), before it shows.
+  const [at, setAt] = useState({ left: props.x, top: props.y })
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect()
+    if (!box) return
+    setAt({ left: Math.max(4, Math.min(props.x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4)) })
+  }, [props.x, props.y])
   useEffect(() => {
     // Taken first: Esc closes the menu and must not reach the terminal, where it would stop the agent.
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -148,7 +155,7 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
       role="menu"
       aria-label={t('Link')}
       ref={ref}
-      style={{ left: Math.min(props.x, window.innerWidth - 268), top: Math.min(props.y, window.innerHeight - 170) }}
+      style={at}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
