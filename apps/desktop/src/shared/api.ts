@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -277,6 +277,13 @@ export interface OyakataApi {
   createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[] } | null>
+  /**
+   * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
+   * whether there are older ones. A list found lately is given again unless `fresh`.
+   */
+  pastConversations(limit: number, fresh?: boolean): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
+  pastConversationDetails(file: string, vendor: HistoryVendor): Promise<{ firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
