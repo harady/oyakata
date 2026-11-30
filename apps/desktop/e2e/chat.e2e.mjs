@@ -1170,17 +1170,16 @@ try {
   await changes.getByRole('button', { name: 'Open', exact: true }).click()
   check('Open says when the file is not there', await changes.getByText('docs/e2e-missing.md: The file is not there').waitFor({ timeout: 5_000 }).then(() => true, () => false))
 
-  // The agent's question, answered in the chat: the card shows the options, and Submit
-  // presses the option's number in the terminal's selector.
+  // The agent's question, answered in the chat: the card shows the options, and picking one
+  // presses its number in the terminal's selector.
   await box.fill('ask color')
   await box.press('Enter')
   const question = chat.locator('.question-card')
   await question.waitFor({ timeout: 15_000 })
   check('a question shows as a card with its options', (await question.locator('.question-option-label').allInnerTexts()).join(',') === 'Red,Blue')
-  check('Submit waits for an answer', await question.getByRole('button', { name: 'Submit' }).isDisabled())
-  await question.locator('.question-option', { hasText: 'Blue' }).click()
+  check('with no header above it, and a × to set it aside', (await question.getByText('Color', { exact: true }).count()) === 0 && (await question.getByRole('button', { name: 'Dismiss' }).count()) === 1)
   await shot('chat-14-question.png')
-  await question.getByRole('button', { name: 'Submit' }).click()
+  await question.locator('.question-option', { hasText: 'Blue' }).click()
   check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
