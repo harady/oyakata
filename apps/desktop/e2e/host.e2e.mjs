@@ -529,8 +529,8 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   }
 }
 
-// A host of an earlier version's code found running: its sessions run on there, with a quiet
-// mark; renewing ends it and starts them again on a new host.
+// A host of an earlier version's code found running (the app was updated while it ran on): it is
+// replaced at once, with nothing to ask or click, and its sessions start again on a new host.
 {
   const renewData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
   mkdirSync(join(renewData, 'work'))
@@ -562,20 +562,9 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   let newShell = 0
   try {
     const page = await app.firstWindow({ timeout: 20_000 })
-    const mark = page.locator('.host-other-code')
-    check('a host of an earlier version’s code shows a quiet mark', await until(async () => (await mark.count()) > 0), String(oldHost))
-    const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const wc = BrowserWindow.getAllWindows()[0].webContents
-      wc.invalidate()
-      await new Promise((r) => setTimeout(r, 400))
-      return (await wc.capturePage()).toPNG().toString('base64')
-    })
-    writeFileSync(join(shotsDir, 'host-1-earlier-version.png'), Buffer.from(png, 'base64'))
     const shell = inPane(page, 0)
-    check('and its session runs on there meanwhile', await until(async () => new RegExp(`SELF=${oldShell}=END`).test(await shell.text())), (await shell.text()).slice(-150))
-    await mark.click()
-    check('renewing ends that host and its terminals', await until(() => !alive(oldHost) && !alive(oldShell), 15_000), `host ${oldHost} (${alive(oldHost)}) shell ${oldShell} (${alive(oldShell)})`)
-    check('and the mark goes', (await mark.count()) === 0)
+    check('a host of an earlier version’s code is replaced at once, with its terminals', await until(() => !alive(oldHost) && !alive(oldShell), 15_000), `host ${oldHost} (${alive(oldHost)}) shell ${oldShell} (${alive(oldShell)})`)
+    check('with nothing shown to ask or click', (await page.locator('.host-other-code').count()) === 0 && (await page.getByText('Update background service').count()) === 0)
     await until(() => (newHost = hostOf(renewData)) > 0 && newHost !== oldHost, 15_000)
     await page.waitForTimeout(1500)
     await shell.run(selfLine('NEW'))

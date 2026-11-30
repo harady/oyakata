@@ -1,0 +1,301 @@
+// End-to-end check of Oyakata on a phone: the page is closed until Settings → Phone opens it; it
+// is served on this computer only; a phone pairs once with the code in a QR code and lists the
+// sessions as they are in the app, following each change; requests without its token, or through
+// Tailscale from anyone but the computer's owner, are refused; a phone removed is let in no more.
+// Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/mobile.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs. The real Tailscale is never asked nor changed: a test run is
+// given one that says it runs (OYAKATA_TEST_TAILSCALE). The phone is a window of the phone's size
+// with no bridge to the app, which opens the page over HTTP, as a phone's browser does.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const work = join(userData, 'web')
+mkdirSync(work)
+const port = 20000 + Math.floor(Math.random() * 20000)
+const claudeHome = join(userData, 'claude-home')
+mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
+const conversation = 'b1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9'
+
+// A stand-in for Claude Code: it writes its record of the conversation as Claude Code does, says
+// each message back, and asks for permission (with the app's hook) when told to write a file.
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const id = arg('--resume') ?? arg('--session-id') ?? 'none'
+const hooks = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')).hooks ?? {} : {}
+const post = (name, body = {}) => {
+  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) }) : Promise.resolve(null)
+}
+const file = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project', id + '.jsonl')
+let n = Date.now()
+const line = (o) => appendFileSync(file, JSON.stringify({ uuid: 'x' + ++n, timestamp: new Date().toISOString(), ...o }) + '\\n')
+const say = (text) => line({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+if (!existsSync(file)) {
+  writeFileSync(file, '')
+  say('Hello from the agent')
+}
+process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
+void post('SessionStart')
+process.stdin.setRawMode?.(true)
+let buf = ''
+process.stdin.on('data', (d) => {
+  buf += d.toString()
+  let at
+  while ((at = buf.search(/\\r/)) >= 0) {
+    const text = buf.slice(0, at).replace(/\\x1b\\[20[01]~/g, '').trim()
+    buf = buf.slice(at + 1)
+    if (!text) continue
+    void (async () => {
+      await post('UserPromptSubmit', { prompt: text })
+      line({ type: 'user', message: { role: 'user', content: text } })
+      const write = /^write (\\S+)$/.exec(text)
+      if (write) {
+        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' } })
+        const reply = res ? await res.text() : ''
+        const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
+        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none'))
+      } else say('Echo: ' + text)
+      await post('Stop')
+    })()
+  }
+})
+`,
+)
+const base = `http://127.0.0.1:${port}`
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [
+      { id: 's_build', vendor: 'claude', cwd: work, title: 'Build', createdAt: 1, lastActiveAt: 30, unread: true, vendorSessionId: conversation },
+      { id: 's_docs', vendor: 'shell', cwd: work, title: 'Docs', createdAt: 2, lastActiveAt: 20 },
+      { id: 's_old', vendor: 'shell', cwd: work, title: 'Old', createdAt: 3, archived: true },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${agent}'` } },
+  }),
+)
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 10_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await fn().catch(() => false)) return true
+  return false
+}
+/** A request as a phone (or anyone) sends it: its status, or 0 when nothing answers. */
+const ask = async (path, init = {}) => {
+  try {
+    const res = await fetch(base + path, init)
+    return { status: res.status, body: await res.text() }
+  } catch {
+    return { status: 0, body: '' }
+  }
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    OYAKATA_MOBILE_PORT: String(port),
+    OYAKATA_FOLD_AFTER_MS: '1500',
+    CLAUDE_CONFIG_DIR: claudeHome,
+    OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }),
+  },
+})
+try {
+  let page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  check('closed until it is opened: nothing answers on its port', (await ask('/')).status === 0)
+
+  // Settings → Phone: open it, serve it over Tailscale, show a pairing code.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  let modal = page.locator('.modal.settings')
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+  await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).check()
+  check('opened, the phone’s page is served on this computer', await until(async () => (await ask('/')).status === 200))
+  check('and kept on for the next start', saved().settings?.mobile === true || (await until(async () => saved().settings?.mobile === true)))
+  check('nothing but its page is served from its folder', (await ask('/index.html')).status === 404 && (await ask('/assets/../../main/index.js')).status === 404)
+  {
+    const manifest = await ask('/mobile.webmanifest')
+    check('it says how to open as an app from the home screen', manifest.status === 200 && JSON.parse(manifest.body || '{}').display === 'standalone', manifest.body.slice(0, 80))
+  }
+  check('the sessions are refused without a phone’s token', (await ask('/api/sessions')).status === 401)
+  await modal.getByRole('button', { name: 'Serve over Tailscale' }).click()
+  check('served over Tailscale, it says where', await until(async () => (await modal.locator('.mobile-url').innerText()) === 'https://desk.example.ts.net/'))
+  await modal.getByRole('button', { name: 'Show a pairing code' }).click()
+  const qr = modal.locator('.mobile-qr')
+  await qr.waitFor()
+  const qrText = await qr.getAttribute('data-text')
+  const code = /#pair=([A-Za-z0-9_-]+)$/.exec(qrText ?? '')?.[1]
+  check('a pairing code is shown as a QR code for the address Tailscale serves', !!code && qrText.startsWith('https://desk.example.ts.net/#pair='), qrText ?? '')
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0]
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-1-settings.png'), Buffer.from(png, 'base64'))
+  }
+  check('a wrong code pairs nothing', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'not-the-code-at-all', name: 'Someone' }) })).status === 403)
+
+  // The phone: a window of its size, with no bridge to the app, opens the address with the code.
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, `${base}/#pair=${code}`)
+  const phone = await opened
+  await phone.waitForLoadState('domcontentloaded')
+  check('the phone pairs, and lists the sessions not put away', await until(async () => (await phone.locator('.phone-session').count()) === 2), String(await phone.locator('.phone-session').count()))
+  const rows = async () => (await phone.locator('.phone-session .ps-title').allInnerTexts()).join(',')
+  check('last active first', (await rows()) === 'Build,Docs', await rows())
+  check('with what is unread', (await phone.locator('.phone-session.unread .ps-title').allInnerTexts()).join(',') === 'Build')
+  check('the code is taken out of the address', !(await phone.evaluate(() => location.hash)).includes('pair'))
+  check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
+  check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-2-phone-list.png'), Buffer.from(png, 'base64'))
+  }
+
+  // It follows the app: a session renamed there is renamed on the phone.
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .session', { hasText: 'Docs' }).click({ button: 'right' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Rename…' }).click()
+  const rename = page.locator('.sidebar input')
+  await rename.fill('Docs renamed')
+  await rename.press('Enter')
+  check('a change in the app shows on the phone', await until(async () => (await rows()).includes('Docs renamed')), await rows())
+
+  // A session's chat on the phone: read it, send a message, answer a permission prompt.
+  await page.locator('.sidebar .session', { hasText: 'Build' }).click()
+  await until(async () => (await phone.locator('.phone-session', { hasText: 'Build' }).locator('.status').innerText()) !== 'Not started', 20_000)
+  await phone.locator('.phone-session', { hasText: 'Build' }).click()
+  const chat = phone.locator('.phone-chat .chat')
+  check('a session opens as its chat on the phone, with the conversation so far', await until(async () => (await chat.innerText()).includes('Hello from the agent'), 20_000))
+  check('with nothing to attach, and no terminal to show', (await phone.locator('.phone-chat .composer-plus, .phone-chat .plus-menu').count()) === 0 && (await phone.getByRole('button', { name: /terminal/i }).count()) === 0)
+  const phoneBox = phone.locator('.phone-chat textarea')
+  // The keyboard up (the page made shorter, as the page asks the phone to do): the message box
+  // stays in sight, at the bottom.
+  const phoneSize = (height) => app.evaluate(({ BrowserWindow }, h) => BrowserWindow.getAllWindows().find((w) => w.getSize()[0] < 500)?.setContentSize(390, h), height)
+  await phoneSize(460)
+  await phone.waitForTimeout(500)
+  const fits = await phone.evaluate(() => {
+    const box = document.querySelector('.phone-chat textarea')?.getBoundingClientRect()
+    return !!box && box.bottom <= window.innerHeight && box.top > window.innerHeight / 2
+  })
+  check('with the page made shorter (the keyboard up), the message box stays in sight at the bottom', fits)
+  check('the page asks to be made shorter when the keyboard is up', (await phone.evaluate(() => document.querySelector('meta[name=viewport]')?.getAttribute('content') ?? '')).includes('interactive-widget=resizes-content'))
+  await phoneSize(844)
+  await phoneBox.fill('hello from the phone')
+  await phoneBox.press('Enter')
+  check('a message sent from the phone reaches the agent, and its answer shows', await until(async () => (await chat.innerText()).includes('Echo: hello from the phone'), 20_000), (await chat.innerText()).slice(-200))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-3-phone-chat.png'), Buffer.from(png, 'base64'))
+  }
+  await phoneBox.fill('write notes.txt')
+  await phoneBox.press('Enter')
+  const card = phone.locator('.phone-chat .approval')
+  check('a permission prompt shows on the phone', await card.waitFor({ timeout: 20_000 }).then(() => true, () => false))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-4-phone-approval.png'), Buffer.from(png, 'base64'))
+  }
+  await card.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('answered on the phone, it reaches the agent', await until(async () => (await chat.innerText()).includes('Decision for notes.txt: allow'), 20_000), (await chat.innerText()).slice(-200))
+  check('and the prompt goes', await until(async () => (await card.count()) === 0))
+  await phone.goBack().catch(() => {})
+  check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+
+  // The computer's window closed and folded, a message from the phone still reaches the agent: a
+  // window is made again, unseen, to send it.
+  const appWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.getSize()[0] >= 800).length)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getSize()[0] >= 800)?.close())
+  check('the computer’s window folds once closed a while', await until(async () => (await appWindows()) === 0, 15_000))
+  const remade = app.waitForEvent('window')
+  await phone.locator('.phone-session', { hasText: 'Build' }).click()
+  await phoneBox.fill('after the fold')
+  await phoneBox.press('Enter')
+  check('with it folded, a message from the phone still reaches the agent', await until(async () => (await phone.locator('.phone-chat').innerText()).includes('Echo: after the fold'), 30_000), (await phone.locator('.phone-chat').innerText()).slice(-120))
+  page = await remade
+  await page.waitForSelector('.sidebar')
+  modal = page.locator('.modal.settings')
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+
+  // Its token, and who may use it through Tailscale.
+  const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+  const withToken = (extra = {}) => ({ headers: { authorization: `Bearer ${token}`, ...extra } })
+  check('with the phone’s token, the sessions are given', (await ask('/api/sessions', withToken())).status === 200)
+  check('through Tailscale, from the computer’s owner, too', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'Owner@Example.com' }))).status === 200)
+  check('but not from anyone else in the tailnet, token or not', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'guest@example.com' }))).status === 403)
+
+  // Removed on the computer, the phone is let in no more.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+  await modal.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
+  check('a phone removed is let in no more', await until(async () => (await ask('/api/sessions', withToken())).status === 401))
+  check('and says it is not paired', await until(async () => (await phone.locator('.phone-note').innerText()).includes('not paired'), 20_000))
+
+  // Closed again: nothing answers.
+  await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).uncheck()
+  check('closed, nothing answers on its port', await until(async () => (await ask('/')).status === 0))
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

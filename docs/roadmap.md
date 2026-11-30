@@ -162,7 +162,8 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - In a narrow window the small meters go first, then every window but the fullest.
 - **Claude Code** gives `rate_limits` only to a status line command. Each Oyakata Claude session gets a status line, in its own `--settings` file, that runs the user's own status line (read from the same settings files Claude Code reads, so the terminal looks as before) and then posts the payload to the app's local hook server when it carries usage. Nothing is written to Claude Code's settings. On Windows this needs Git Bash, which Claude Code itself uses for status lines; without it the bar says usage shows after a reply. The last reading is saved, so the bar has numbers after a restart.
 - **Codex**: `codex app-server` is started for a moment and asked `account/read` and `account/rateLimits/read`, every 5 minutes, after a Codex session finishes a turn (at most once a minute), and on Refresh. It exits as soon as its input closes.
-- Grok Build and Antigravity offer no way to read usage yet, so they are not in the bar.
+- **Grok Build**: its own billing (`https://cli-chat-proxy.grok.com/v1/billing`, credits first), asked with the token Grok Build saved (`~/.grok/auth.json`), every 15 minutes and on Refresh, once Grok Build is found installed. The token goes only to that endpoint and is never stored or logged. A test run never reads it.
+- **Antigravity** is not in the bar: its CLI offers outside apps only its ACP server, so it is not run in the background.
 - Reading and formatting are in `packages/core/src/usage.ts` (unit tested); the main process side is `apps/desktop/src/main/usage.ts`. `e2e/usage.e2e.mjs` checks the bar, the list, Used and Left, a signed-out vendor and a narrow bar, from a fixture (`OYAKATA_USAGE_FIXTURE`), so no real account is read.
 
 ## Done (chat view for Codex)
@@ -354,6 +355,60 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Keeping the computer awake follows the agents working now, and the list of sessions in the middle of a turn (asked to continue after a restart) follows their statuses, both kept in the main process: a page loaded again, or gone, leaves them as they are.
 - So with the window closed (to the notification area), or its page gone, sessions still notify, turn unread and keep the computer awake.
 - `e2e/attention.e2e.mjs` checks the session the closed window showed notifying when it needs the person, and a crashed page: a session still notifying and kept unread, shown unread by the page loaded again. `e2e/keep-awake.e2e.mjs` now drives a stand-in agent's hooks, and checks a reload keeping the hold.
+
+## Done (a session's chat on a phone)
+
+- On the phone, a session in the list opens as its chat, the same chat view as on the computer: the conversation so far and each turn as it comes, a message sent from the box, and permission prompts, questions and plans answered on their cards. Nothing is attached from the phone and no terminal is shown; a session with no chat (a shell) says to open it on the computer, and a prompt the agent asks only in its terminal says to answer it on the computer. The phone's back goes back to the list.
+- **How**: the chat view talks to a session's terminal through one interface (`chatTerminal.ts`): in the app, its window's terminals; on the phone, the app over HTTP. What the chat asks of the app's bridge (`window.oyakata`) the phone's page answers the same way (`mobile/bridge.ts`), so the chat's own code is the computer's.
+  - Its conversation is read by the main process for the phone, on a stream of its own (each reader follows on its own, from where it got to).
+  - A message, keys or Esc go to the page of the window looking after the session's terminal (or the first window), which does them as its chat does, taking the terminal up first, unseen, when it does not draw it. With the window folded, one is made again, unseen, and folds again a while after.
+  - The approvals open, and each opened or answered, come on the phone's stream; an answer goes to the main process, which holds the prompt, and is checked first (`parseMobileAnswer`, as a phone's acts are with `parseMobileAct`, unit tested).
+- `e2e/mobile.e2e.mjs` checks, with a stand-in for Claude Code: a chat opened on the phone with its conversation, nothing to attach and no terminal, a message sent from the phone answered by the agent, a permission prompt shown and answered on the phone and reaching the agent, back to the list, and a message sent with the computer's window folded still reaching the agent.
+
+## Done (a phone's way in, and its list of sessions)
+
+- **Settings → Phone** opens Oyakata on a phone, from its browser. Off until it is turned on, and nothing is served while it is off. The page is served by the main process on this computer only (127.0.0.1, port 7832; a development build takes the next one), and the phone reaches it through Tailscale: **Serve over Tailscale** runs `tailscale serve` in the background, on an HTTPS port Tailscale does not serve anything else on, in the user's own tailnet only, never the internet (Funnel is not used). The settings say what is missing: Tailscale not installed or not running, or HTTPS certificates not turned on in its admin console (the computer's name then appears in public certificate logs).
+- **Pairing**: **Show a pairing code** shows a QR code for the address Tailscale serves, with a code that works once, for 10 minutes (five wrong tries end it). The phone opens it, trades the code for a token of its own (32 random bytes), and takes the code out of the address. The computer keeps only the token's hash. **Paired phones** lists them (when paired, last seen) with **Remove**, which ends a phone's access and its open stream at once.
+- **Three locks**: only this computer (and so Tailscale) reaches the port; every request carries a paired phone's token, in a header, never a cookie, so another page cannot make one in its name; and a request that came through Tailscale is taken only from the person this computer belongs to, as Tailscale names them, so others in the same tailnet are refused. The page runs only its own scripts and talks only to the app (its content security policy), and nothing outside its own folder is served.
+- **The list**: the sessions not put away, last active first, each with its agent, folder, status and whether it is unread, as the app has them. The main process works it out from the state it keeps and the statuses, and sends it on a stream while a phone follows (a burst of changes once, only when it differs); with no phone following, nothing is done. The phone reconnects after a break, and says when it is not paired.
+- A test run never asks the real Tailscale, nor changes it (`OYAKATA_TEST_TAILSCALE`). `e2e/mobile.e2e.mjs` checks it closed until opened, served on this computer only, a pairing code shown and used once, a wrong one refused, the list as the app has it and following a change, requests without the token or through Tailscale from someone else refused, a phone removed let in no more, and closed again.
+- Next: the finish as an app on the home screen.
+
+## Done (a workbench's sessions in the sidebar)
+
+- A workbench's row in the sidebar opens (its **›** on the left) to list the sessions in it, with the same status as the projects list; folded, as it is at first, it says how many sessions it holds, beside the attention badge it had. Which rows are open is remembered per window, as the folded projects are.
+- A session in that list shows it there: the window switches to that workbench and to that session's tab, or, when another window shows the workbench, that window comes to the front and shows it.
+- The projects list answers which sessions work in a folder; this one, which a workbench holds. A session in two workbenches is listed under each.
+- `e2e/windows.e2e.mjs` checks a row folded with its count, opened with its sessions and their status, a session in it shown in this window, and one in a workbench another window shows shown there.
+
+## Done (the windows open again as they were)
+
+- The windows open when the app goes are opened again at the next launch, as an editor reopens its windows: each on its screen, at its place and size, maximized or not, showing the workbench it showed (`window.json` in the data folder keeps them; `restoreWindows` in `packages/core/src/windowPlace.ts`, unit tested). A window whose screen has been unplugged opens centered on one that is there, and a file kept from when there was one window opens that window.
+- A window closed while others stay open is not opened again. The last one (closed to the notification area, or quitting where there is none), one folded, and every one open as the app quits are. A window folded opens again where it was.
+- A window opened again for a workbench that is gone, or that another window shows, shows one no window shows; with none, it closes.
+- `e2e/windows.e2e.mjs` quits with two windows open and checks both open again, each with its workbench, and that one closed while the other stays is not kept.
+
+## Done (a workbench in a window of its own)
+
+- Right-click a workbench in the sidebar → **Open in new window**: a window like the first opens, a little below and to the right, showing that workbench. Each window has the whole app (the sidebar, the top bar, the bottom bar); each shows a workbench of its own, and no workbench is shown in two windows.
+- A workbench another window shows has a small window beside its name in the sidebar. Choosing it brings that window to the front, and this one stays as it is (its menu says **Go to its window**); choosing one no window shows switches this window to it, as before. Whatever way a window is asked to show a workbench another one shows (the jump palette, a notification, a shortcut), that window comes to the front instead, showing the session asked for.
+- A workbench removed while another window shows it: that window shows a workbench no window shows, or closes when there is none (its sessions run on).
+- The sidebar of every window shows every session's status, those other windows draw too.
+- `e2e/windows.e2e.mjs` checks the marks, choosing a workbench another window shows, the menu (a third window opened from it), a window closing when its workbench is removed elsewhere, and a session another window draws shown as running.
+
+## Done (any number of windows, underneath)
+
+- The main process keeps any number of windows, each showing a workbench of its own; nothing in it assumes a single window any more. A workbench opens in a window of its own with `openWindow(workbenchId)`; one shown in a window already brings that window to the front, so no workbench is shown in two.
+- **The state, in patches.** A window sends what it changed, not the whole state: a patch made by comparing the state before and after (`packages/core/src/statePatch.ts`, unit tested), the sessions and the workbenches item by item and field by field. The main process applies the patches in the order they come and passes each on to the other windows, telling each how many of its own came first; a window puts what it has not heard applied on top of what comes (`StateFollower`). Two windows changing the state at once both keep what they changed (unless they changed the very same field: the later one stands). A single window sends far less than the whole state it sent before. The workbench a window shows is its own: kept as the state's (the one the app opens with next) but not passed on.
+- **Terminals in several windows.** What a terminal prints goes to the pages drawing it; a page that draws it anew (loaded again, or a window opened on it) gets what it printed lately, from the session host, alone, while the others go on with what it prints. The window in front sets a terminal's size when windows show it at different sizes.
+- **Done once.** The `oyakata` command's requests go to the first window still open. What is done to a terminal unasked (typing a name into the agent, starting it again once its folder is back, telling a shared hook's event) is done by one window: the first to draw it. Notifications, the unread marks and keeping the computer awake were the main process's already. Quitting with several windows open asks from the main process, which knows every session's status. Closing a window when others are open closes it, and its sessions run on; the last one is closed to the notification area as before.
+- `e2e/windows.e2e.mjs` opens a workbench in a second window and checks: each window shows its own workbench (after a reload too); a change made in one shows in the other, and two made at once both stand; a session drawn in both windows prints to both, and what it printed lately reached only the window drawing it anew; closing the second window leaves its sessions running, and opening it again draws them anew.
+
+## Done (the app's state kept by the main process)
+
+- The app's state (its sessions, workbenches and settings) is the main process's: read from its file once, kept there, and given to each page as it loads, so a page loaded again (or after its window was folded) finds it as it is, though it may not be written yet. A page sends each change at once (a burst of changes once), and the main process writes it a moment later (and as the app quits); a change from one page goes to any other, which takes it as it is. The settings the main process reads itself (the theme a page loads with, the updates' folder) come from the state it keeps.
+- This is what windows of their own (one workbench in each) stand on: each shows the one state, and a change made in one shows in the others.
+- `e2e/settings.e2e.mjs` checks a change reloaded at once kept (and `e2e/windows.e2e.mjs`, a change from another window shown).
 
 ## Done (a window closed a while is folded)
 

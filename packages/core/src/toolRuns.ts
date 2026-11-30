@@ -44,6 +44,38 @@ export interface ChatTurnSteps {
   id: string
   blocks: ChatBlock[]
 }
+/**
+ * The conversation as shown (see foldFinishedTurns), worked out again only for its last turn
+ * when the turns before it are as they were: a long conversation grows at its end, and folding
+ * all of it on every line added would cost a pass over thousands of items each time. `cache`
+ * holds the turns before the last, as last worked out; pass the same object each time.
+ */
+export function shownConversation(items: readonly ChatItem[], lastTurnActive: boolean, cache: ShownCache, keepLastOpen = false): ChatShown[] {
+  let last = items.length
+  while (last > 0 && !startsTurnItem(items[last - 1]!)) last--
+  // The last turn starts at `last - 1` (its user message), or there is only one turn.
+  const split = Math.max(0, last - 1)
+  // The turns worked out last time, as they were: those finished since are worked out and added.
+  const kept = cache.items.length <= split && cache.items.every((item, i) => item === items[i])
+  if (!kept) {
+    cache.items = items.slice(0, split)
+    cache.shown = foldFinishedTurns(groupToolRuns(cache.items), false)
+  } else if (cache.items.length < split) {
+    const added = items.slice(cache.items.length, split)
+    cache.items = items.slice(0, split)
+    cache.shown = [...cache.shown, ...foldFinishedTurns(groupToolRuns(added), false)]
+  }
+  return [...cache.shown, ...foldFinishedTurns(groupToolRuns(items.slice(split)), lastTurnActive, keepLastOpen)]
+}
+export interface ShownCache {
+  items: ChatItem[]
+  shown: ChatShown[]
+}
+
+function startsTurnItem(item: ChatItem): boolean {
+  return item.kind === 'user' || (item.kind === 'notice' && item.startsTurn === true)
+}
+
 /** The files a finished turn changed, shown after its answer. */
 export interface ChatTurnChanges {
   kind: 'turn-changes'
@@ -57,8 +89,11 @@ export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
  * between the user's message and the agent's last reply, the agent's notes
  * and tool calls become one row. The turn still going (`lastTurnActive`) is
  * left open, as is a turn that has no reply at its end or nothing before it.
+ * `keepLastOpen` leaves the last turn open once it has ended too (the files it
+ * changed still listed after its answer): it may be being read, and folding it
+ * then would take away what the reader is on.
  */
-export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean): ChatShown[] {
+export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean, keepLastOpen = false): ChatShown[] {
   const out: ChatShown[] = []
   // Turns start at each user message, or at a notification the agent answers (a background
   // task's report, a scheduled run); anything before the first one is a turn of its own.
@@ -69,11 +104,12 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     else turns[turns.length - 1]!.push(block)
   }
   turns.forEach((turn, i) => {
-    const active = lastTurnActive && i === turns.length - 1
+    const isLast = i === turns.length - 1
+    const active = lastTurnActive && isLast
     const head = startsTurn(turn[0]) ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
-    if (active || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
+    if (active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
     else out.push(...turn.slice(0, head), { kind: 'turn-steps', id: work[0]!.id, blocks: work }, last)
     // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
     const edits = active ? [] : toolsIn(turn).flatMap((t) => (t.edits && t.result !== undefined && !t.isError ? t.edits : []))

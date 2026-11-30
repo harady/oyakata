@@ -56,3 +56,32 @@ export function restoreWindowPlace(raw: unknown, screens: ScreenArea[]): WindowP
   }
   return place
 }
+
+/** A window as kept between launches: its size and place, and the workbench it showed. */
+export interface KeptWindow extends WindowPlace {
+  workbenchId?: string
+}
+
+/** No more windows than this are opened again (a file gone wrong must not open hundreds). */
+const MAX_WINDOWS = 16
+
+/**
+ * The windows to open, from what was saved (`{ windows: [...] }`): each where it was (see
+ * restoreWindowPlace), with the workbench it showed, in the order they were opened. A file saved
+ * when there was one window (its place alone) is that window. Two that showed the same workbench
+ * are one. Nothing readable: one window of the default size.
+ */
+export function restoreWindows(raw: unknown, screens: ScreenArea[]): KeptWindow[] {
+  const list = raw && typeof raw === 'object' && Array.isArray((raw as { windows?: unknown }).windows) ? (raw as { windows: unknown[] }).windows : [raw]
+  const shown = new Set<string>()
+  const windows: KeptWindow[] = []
+  for (const item of list) {
+    if (windows.length >= MAX_WINDOWS) break
+    const workbenchId = item && typeof item === 'object' ? (item as { workbenchId?: unknown }).workbenchId : undefined
+    const wb = typeof workbenchId === 'string' && workbenchId ? workbenchId : undefined
+    if (wb && shown.has(wb)) continue
+    if (wb) shown.add(wb)
+    windows.push({ ...restoreWindowPlace(item, screens), ...(wb ? { workbenchId: wb } : {}) })
+  }
+  return windows.length ? windows : [restoreWindowPlace(null, screens)]
+}
