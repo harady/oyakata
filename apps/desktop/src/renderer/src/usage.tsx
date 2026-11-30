@@ -254,7 +254,7 @@ function VendorDetail(props: { usage: VendorUsage; now: number; show: Show }) {
 }
 
 /** "5 min ago" from core's formatAgo, in the app's language. */
-function agoText(at: number, now: number): string {
+export function agoText(at: number, now: number): string {
   const text = formatAgo(at, now)
   const m = /^(\d+) (min|h|d) ago$/.exec(text)
   if (!m) return t(text)
