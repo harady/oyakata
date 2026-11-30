@@ -1,12 +1,13 @@
 // Scheduled tasks, run by the app while it runs (its window may be closed: it keeps running by its
 // icon). When each is due and what to do with missed times is core's (scheduled.ts); here the tasks
-// and their runs are kept in the data folder, looked at every half minute and when the computer
-// wakes, and each run is started through `start` (a window's page starts the session).
+// and their runs are kept in the data folder, and looked at when the next of them comes due (one
+// timer, none with no task to run) and when the computer wakes; each run is started through
+// `start` (a window's page starts the session).
 
 import { powerMonitor } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, decideDue, parseSchedule, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, decideDue, nextDue, parseSchedule, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 
 /** What starting a run gave: the session it started, or why it did not. */
 export type ScheduledStart = { ok: true; sessionId: string } | { ok: false; error: string }
@@ -18,13 +19,14 @@ interface Saved {
   checkedAt: Record<string, number>
 }
 
-const TICK_MS = 30_000
+/** The longest the timer is set for: a clock changed meanwhile is caught up with by then. */
+const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
 let saved: Saved = { tasks: [], runs: {}, checkedAt: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
 let changed: () => void = () => {}
-let timer: ReturnType<typeof setInterval> | null = null
+let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 
 function load(): Saved {
@@ -72,6 +74,7 @@ function save(): void {
   } catch (err) {
     console.warn('Oyakata could not save the scheduled tasks:', err)
   }
+  setTimer()
   changed()
 }
 
@@ -86,16 +89,32 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   startRun = start
   isWorking = working
   changed = onChange
-  timer = setInterval(() => void lookNow(), TICK_MS)
-  timer.unref()
   // Back from sleep: what came due meanwhile is looked at at once.
   powerMonitor.on('resume', () => void lookNow())
   void lookNow()
 }
 
 export function stopScheduledTasks(): void {
-  if (timer) clearInterval(timer)
+  if (timer) clearTimeout(timer)
   timer = null
+  file = ''
+}
+
+/** Sets the one timer for the next time a task comes due; none when no task is to run. */
+function setTimer(now = Date.now()): void {
+  if (timer) clearTimeout(timer)
+  timer = null
+  if (!file) return
+  let next = Infinity
+  for (const task of saved.tasks) {
+    if (!task.enabled) continue
+    const due = nextDue(task.schedule, Math.max(saved.checkedAt[task.id] ?? task.createdAt, now - 60_000))
+    if (due !== null && due < next) next = due
+  }
+  if (next === Infinity) return
+  // A few seconds into the minute it is due, so the minute has begun by the clock read then.
+  timer = setTimeout(() => void lookNow(), Math.min(Math.max(next - now + 2_000, 1_000), LONGEST_WAIT_MS))
+  timer.unref()
 }
 
 /** Looks at every task: records what was skipped, and starts what is due. */
@@ -112,7 +131,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
       if (decision.run !== null) await run(task, decision.run)
     }
-    save()
+    // With no task, nothing is written (nor is any timer set).
+    if (saved.tasks.length) save()
   } finally {
     looking = false
   }
