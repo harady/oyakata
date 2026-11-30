@@ -12,6 +12,8 @@ import {
   setSessionPinned,
   setSessionUnread,
   unarchiveSession,
+  stampArchived,
+  archivedWorktreesToRemove,
   unreadCount,
   withAttentionMarks,
   type AppState,
@@ -110,4 +112,43 @@ test('the marks kept apart from the state decide which sessions are unread and w
     ],
   )
   assert.equal(withAttentionMarks(next, { unread: ['b'], lastActive: { a: 10 } }), next)
+})
+
+test('an archived session notes when, and its own worktree is taken away a month after that or its last use', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const tree = (name: string, existing = false) => ({ root: '/r', path: `/r/.claude/worktrees/${name}`, branch: `worktree-${name}`, ...(existing ? { existing: true as const } : {}) })
+  const s = (id: string, extra: Partial<Session>): Session => ({ id, vendor: 'shell', cwd: '/r', title: id, createdAt: 0, ...extra })
+  let state: AppState = {
+    version: 2,
+    sessions: [
+      s('old', { worktree: tree('old') }),
+      s('used', { worktree: tree('used'), lastActiveAt: 35 * DAY }),
+      s('there', { worktree: tree('there', true) }),
+      s('shared', { worktree: tree('shared') }),
+      s('other', { worktree: tree('shared') }),
+      s('plain', {}),
+    ],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 'other' } }],
+    activeWorkbenchId: 'wb',
+  }
+  for (const id of ['old', 'used', 'there', 'shared', 'plain']) state = archiveSession(state, id, 1 * DAY)
+  assert.equal(state.sessions.find((x) => x.id === 'old')?.archivedAt, 1 * DAY)
+  // Not yet a month.
+  assert.deepEqual(archivedWorktreesToRemove(state, 20 * DAY), [])
+  // A month on: its own worktree, not one there already, not one another session still works in.
+  assert.deepEqual(archivedWorktreesToRemove(state, 31 * DAY).map((w) => w.sessionId), ['old'])
+  assert.deepEqual(archivedWorktreesToRemove(state, 31 * DAY)[0], { sessionId: 'old', root: '/r', path: '/r/.claude/worktrees/old', branch: 'worktree-old' })
+  // Used after it was archived: a month after that.
+  assert.deepEqual(archivedWorktreesToRemove(state, 66 * DAY).map((w) => w.sessionId).sort(), ['old', 'used'])
+  // Back from the archive: kept, and the time goes.
+  const back = unarchiveSession(state, 'old')
+  assert.equal(back.sessions.find((x) => x.id === 'old')?.archivedAt, undefined)
+  assert.ok(!archivedWorktreesToRemove(back, 99 * DAY).some((w) => w.sessionId === 'old'))
+  // Kept through a save and a load.
+  assert.equal(parseState(JSON.parse(JSON.stringify(state)))?.sessions.find((x) => x.id === 'old')?.archivedAt, 1 * DAY)
+  // Archived before it was noted: taken to be now, never at once.
+  const unnoted: AppState = { ...state, sessions: state.sessions.map((x) => (x.id === 'old' ? { ...x, archivedAt: undefined } : x)) }
+  const stamped = stampArchived(unnoted, 50 * DAY)
+  assert.equal(stamped.sessions.find((x) => x.id === 'old')?.archivedAt, 50 * DAY)
+  assert.equal(stampArchived(stamped, 60 * DAY), stamped)
 })

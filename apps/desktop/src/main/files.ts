@@ -182,17 +182,22 @@ export async function readTextFile(path: unknown): Promise<TextFile> {
 }
 
 /**
- * Saves a session's file, only when it is as it was read (`mtimeMs`): changed on disk meanwhile
- * (an agent wrote it), it is not written and says so. `mtimeMs` null writes it all the same (the
- * person chose to overwrite).
+ * Saves a session's file, only when its text is still `expected` (as the editor last saved or
+ * read it): changed on disk meanwhile (an agent wrote it), it is not written and says so. Its
+ * text, not its time on disk: a time read just as an agent wrote is the agent's. `expected` null
+ * writes it all the same (the person chose to overwrite).
  */
-export async function writeTextFile(path: unknown, text: unknown, mtimeMs: unknown, bom: unknown): Promise<SavedFile> {
-  if (typeof text !== 'string' || (mtimeMs !== null && typeof mtimeMs !== 'number')) return { error: 'failed' }
+export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown): Promise<SavedFile> {
+  if (typeof text !== 'string' || (expected !== null && typeof expected !== 'string')) return { error: 'failed' }
   const real = await fileInSession(path)
   if (!real) return { error: 'failed' }
   try {
-    const before = await stat(real)
-    if (mtimeMs !== null && Math.abs(before.mtimeMs - mtimeMs) > 1) return { error: 'changed', mtimeMs: before.mtimeMs }
+    // Read and compared here, right before writing, with no step back to the page in between: an
+    // agent writing the file while the page waited on the disk is never written over.
+    if (expected !== null) {
+      const now = (await readFile(real)).toString('utf8')
+      if ((now.startsWith(BOM) ? now.slice(1) : now) !== expected) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
+    }
     await writeFile(real, bom === true ? BOM + text : text, 'utf8')
     return { mtimeMs: (await stat(real)).mtimeMs }
   } catch {
@@ -202,7 +207,7 @@ export async function writeTextFile(path: unknown, text: unknown, mtimeMs: unkno
 
 export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
-  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, mtimeMs: unknown, bom: unknown) => writeTextFile(path, text, mtimeMs, bom))
+  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
   ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))
   ipcMain.handle('files:watch', (e, folder: unknown) => watchFolder(folder, e.sender))
