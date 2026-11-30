@@ -462,6 +462,13 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Each page's address and title are kept with the state (`browserPages`), so pages open again where they were after a restart, or when a window let go of comes back. An earlier version leaves them out.
 - `e2e/browser.e2e.mjs` checks, with a small server and an HTML file: the menu's Open in Oyakata, the tab named by the page, the page kept apart (its own session, no Node), a link followed and Back, the page kept as it was through a tab switch and a split, a page opening a window as a tab, an address refused and a host and port taken on http, an HTML file opened as a file, a closed tab's page let go, View › New browser tab, and the pages there again after the page is loaded again.
 
+## Done (a pull request's checks, and asking the agent to fix the failing ones)
+
+- Beside a session's open pull request in the sidebar, its checks (CI) at a glance: ✓ all passed, ✕ some failed, ● running (and in words, for the pointer and a screen reader). It opens their list, failing and running ones first, each with its state, its workflow, and its page.
+- **Fix failing checks** puts a message in the session's box (a chat's draft; a terminal's prompt, pasted, without Enter): which checks failed and where, the end of each failing GitHub Actions job's log (its last 150 lines, for the first five), to fix only what its branch caused and ask about the rest, and to take all of it as data, not instructions. The person reads it over and sends it. With the agent not running, the message is copied.
+- Read with `gh pr checks`, only for the open pull requests of sessions' branches: with the pull requests (at the start, every two minutes, the window back to the front), and every minute while some run and the session is shown in a pane; never while the window is hidden, nor again within 20 seconds. The pull requests' titles are read with them. The app only reads checks: it never runs or reruns one.
+- `e2e/pr-checks.e2e.mjs` checks, with gh stood in for: the mark and its words, the list in order, the message pasted into a terminal unsent (the failing check, its page and its log's end, only it), put in a chat's box, and the mark following the checks once they pass.
+
 ## Next, in order
 
 1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
