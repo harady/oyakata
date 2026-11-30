@@ -4,7 +4,7 @@
 // are none to show; a lookup that fails keeps what was found before and is not tried again
 // for a while. The app only reads: it never changes a pull request.
 
-import { execFile } from 'node:child_process'
+import { execFileHidden } from '../shared/hiddenChild'
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { parsePullRequests, parsePullRequestView, pullRequestAsked, PULL_REQUEST_FIELDS, PULL_REQUEST_VIEW_FIELDS, type PullRequest, type PullRequestToWorkOn } from '@oyakata/core'
@@ -23,11 +23,11 @@ function listOf(root: string): Promise<string> {
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
   if (stand) return Promise.resolve(readFileSync(stand, 'utf8'))
   return new Promise((resolve, reject) =>
-    execFile(
+    execFileHidden(
       'gh',
       ['pr', 'list', '--state', 'all', '--limit', '100', '--json', PULL_REQUEST_FIELDS],
       // gh runs git in the repository to find it on GitHub: no command its configuration names runs.
-      { cwd: root, timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV } },
+      { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV } },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     ),
   )
@@ -71,10 +71,10 @@ function viewOf(root: string, n: number): Promise<{ json: string } | { error: st
     return Promise.resolve(all[String(n)] ? { json: JSON.stringify(all[String(n)]) } : { error: 'There is no such pull request in this repository.' })
   }
   return new Promise((resolve) =>
-    execFile(
+    execFileHidden(
       'gh',
       ['pr', 'view', String(n), '--json', PULL_REQUEST_VIEW_FIELDS],
-      { cwd: root, timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV } },
+      { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV } },
       (err, stdout, stderr) => {
         if (!err) return resolve({ json: String(stdout) })
         const said = String(stderr || err.message)

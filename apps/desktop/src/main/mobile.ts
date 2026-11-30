@@ -5,13 +5,14 @@
 // carries the token a phone got when it was paired; and a request that came
 // through Tailscale must be from the person this computer belongs to.
 
-import { execFile } from 'node:child_process'
+import { execFileHidden } from '../shared/hiddenChild'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
 import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
+import { renameSyncInTime } from './fileInPlace'
 
 interface Device {
   id: string
@@ -75,7 +76,7 @@ function saveDevices(): void {
   try {
     mkdirSync(dirname(devicesFile), { recursive: true })
     writeFileSync(`${devicesFile}.tmp`, JSON.stringify(devices, null, 2), 'utf8')
-    renameSync(`${devicesFile}.tmp`, devicesFile)
+    renameSyncInTime(`${devicesFile}.tmp`, devicesFile)
   } catch {
     // The phones stay paired for this run; the next start asks for pairing again.
   }
@@ -97,7 +98,7 @@ function deviceOf(req: IncomingMessage): Device | null {
 /** Runs the Tailscale command. Never waits long: a Tailscale that does not answer counts as not there. */
 function tailscale(args: string[], timeout = 8000): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((done) =>
-    execFile('tailscale', args, { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) =>
+    execFileHidden('tailscale', args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) =>
       done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
     ),
   )

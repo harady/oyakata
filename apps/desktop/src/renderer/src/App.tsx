@@ -9,6 +9,25 @@ import {
   runsChatOnly,
   usesClaudeStream,
   newId,
+  projectFolder,
+  resumePastConversation,
+  sessionOfConversation,
+  type PastConversation,
+  forgetClosedPages,
+  isWebTab,
+  openBrowserPage,
+  setBrowserPage,
+  webTabId,
+  webTabPage,
+  webTabsIn,
+  type BrowserPage,
+  addDiffNote,
+  diffNotesMessage,
+  diffNotesOf,
+  diffNoteTargets,
+  editDiffNote,
+  markDiffNotesSent,
+  removeDiffNotes,
   canResume,
   addWorkbench,
   closePane,
@@ -61,8 +80,13 @@ import {
   CHAT_TEXT_SIZES,
   chatTextSize,
   terminalFontSize,
+  terminalScrollback,
+  terminalLook,
+  editorWordWrap,
+  updateSettings,
   themeSetting,
   vendorCommand,
+  agentShown,
   worktreeOptions,
   type LaunchOptions,
   panesOf,
@@ -84,6 +108,7 @@ import {
   sessionNewRefusal,
   type CliReply,
   type SessionNewRequest,
+  type ScheduledTask,
   applyChosenNames,
   type ClaudeNames,
   resizeSplit,
@@ -123,6 +148,7 @@ import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
+import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
@@ -135,7 +161,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { FileEditor } from './fileEditor'
+import { FileEditor, setEditorLook } from './fileEditor'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -161,13 +187,15 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const [startTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
   const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
+  const scrollback = terminalScrollback(settings)
+  const { fontFamily, lineHeight, cursor, cursorBlink } = terminalLook(settings)
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)
   }, [setting, loaded])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    terminals.setAppearance({ theme, fontSize })
-  }, [theme, fontSize])
+    terminals.setAppearance({ theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink })
+  }, [theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {
@@ -412,6 +440,12 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // The file editors take the terminals' font, and wrap long lines unless turned off (Alt+Z).
+  const editorFont = terminalLook(state?.settings).fontFamily
+  const editorWrap = editorWordWrap(state?.settings)
+  useEffect(() => {
+    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
+  }, [editorFont, editorWrap, update])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
   // those the person can see, with the window in front, and notifies only of the others.
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
@@ -500,6 +534,73 @@ export function App() {
       }),
     [update],
   )
+  // A scheduled task's runs the main process asked this window to start (see scheduledTasks.ts).
+  useEffect(() => {
+    let taking = false
+    const take = async () => {
+      if (taking) return
+      taking = true
+      try {
+        for (;;) {
+          const starts = await window.oyakata.scheduledStarts()
+          if (!starts.length) break
+          for (const s of starts) {
+            const result = await startScheduledRef.current(s.task).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+            window.oyakata.scheduledStarted(s.n, result)
+          }
+        }
+      } finally {
+        taking = false
+      }
+    }
+    void take()
+    return window.oyakata.onScheduledWaiting(() => void take())
+  }, [])
+  const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
+  /**
+   * A scheduled task's run: a new session in its folder (in a new worktree if it asks for one),
+   * with the task's options, listed (in no pane, so nothing shown changes), unread, and started at
+   * once with the task's prompt. Said by the computer too when the window is not in front.
+   */
+  startScheduledRef.current = async (task) => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
+    const current = stateRef.current
+    if (!current) return { ok: false, error: 'The app is still loading' }
+    if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
+    let cwd = task.cwd
+    let worktree: SessionWorktree | undefined
+    if (task.worktree) {
+      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
+      if (!made.ok) return { ok: false, error: `The worktree could not be made: ${made.error}` }
+      worktree = { root: made.root, path: made.path, branch: made.branch }
+      cwd = made.cwd
+    } else {
+      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+    }
+    const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
+    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now() }
+    const { session } = addStartedSession(stateRef.current ?? current, '', input)
+    update((s) => addStartedSession(s, '', input).state)
+    window.oyakata.setUnread(session.id, true)
+    terminals.startHidden(session)
+    terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
+    if (!document.hasFocus()) {
+      window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
+    }
+    return { ok: true, sessionId: session.id }
+  }
+  // A page for the app's browser, asked for by a link's menu or by a page opening a window.
+  const openPageRef = useRef<(url: string) => void>(() => {})
+  useEffect(() => {
+    const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
+    window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
+    const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
+    return () => {
+      window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
+      off()
+    }
+  }, [])
   // What a phone asked this window to do in a session's terminal: send a message, type keys, or
   // stop (Esc), as the chat here does. A session not drawn here is taken up first, unseen.
   useEffect(() => {
@@ -674,6 +775,9 @@ export function App() {
 
   const wb = activeWorkbench(state)
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
+  // The app's browser: its pages, and those whose tab is in this window's workbench (the ones it shows).
+  const pagesById = new Map((state.browserPages ?? []).map((p) => [p.id, p]))
+  const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
   /**
@@ -714,6 +818,43 @@ export function App() {
     shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere)) : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
+  // Notes on the folder's changes, for an agent: kept with the state, sent together as one message.
+  const sideNotes = sideFolder
+    ? {
+        notes: diffNotesOf(state, sideFolder),
+        targets: diffNoteTargets(state, sideFolder, shownSession?.id ?? null).map((s) => ({
+          id: s.id,
+          title: s.title,
+          vendor: s.vendor,
+          status: statuses[s.id] ?? terminals.statusOf(s.id),
+        })),
+        add: (note: Omit<Parameters<typeof addDiffNote>[1], 'folder'>) => update((s) => addDiffNote(s, { ...note, folder: sideFolder })),
+        edit: (id: string, body: string) => update((s) => editDiffNote(s, id, body)),
+        remove: (ids: readonly string[]) => update((s) => removeDiffNotes(s, ids)),
+        send: async (targetId: string, ids: readonly string[]) => {
+          const chosen = new Set(ids)
+          const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id))
+          const session = stateRef.current?.sessions.find((s) => s.id === targetId)
+          if (!notes.length || !session) return false
+          const text = diffNotesMessage(notes)
+          const status = terminals.statusOf(targetId)
+          // Running here: sent at once. Else taken up (unseen when not shown), and sent once its agent has drawn its prompt.
+          const sent =
+            terminals.drawsHere(targetId) && status !== 'not-started' && status !== 'exited'
+              ? terminals.sendMessage(targetId, text, session.vendor)
+              : await new Promise<boolean>((done) => {
+                  if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
+                  terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments: [] })
+                })
+          if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
+          return sent
+        },
+        copy: (ids: readonly string[]) => {
+          const chosen = new Set(ids)
+          window.oyakata.copyText(diffNotesMessage(diffNotesOf(state, sideFolder).filter((n) => chosen.has(n.id))))
+        },
+      }
+    : undefined
   /**
    * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
    * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
@@ -821,6 +962,19 @@ export function App() {
     onRemove: (session: Session) => {
       if (confirm(removeQuestion(state, session))) void removeWithWorktree(session.id)
     },
+    onMakeWorktreeAgain: async (session: Session): Promise<string | null> => {
+      const tree = session.worktree
+      if (!tree) return null
+      const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
+      if (!made.ok) return made.error
+      // Its folder is back: the session starts again, as for any folder that comes back.
+      setGoneFolders((before) => {
+        const next = new Set(before)
+        next.delete(sessionFolder(session))
+        return next
+      })
+      return null
+    },
     onMoveFolder: (session: Session) =>
       void window.oyakata.pickFolder().then((cwd) => {
         if (!cwd) return
@@ -853,7 +1007,7 @@ export function App() {
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => changeLayout((l) => closeTab(l, paneId, sessionId)),
+    onCloseTab: (paneId: string, sessionId: string) => update((s) => forgetClosedPages(updateLayout(s, wb.id, (l) => closeTab(l, paneId, sessionId)))),
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -882,6 +1036,7 @@ export function App() {
       void terminals.continueInChat({ ...session, chatOnly: true, view: 'chat' })
     },
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
+    shownFor: (vendor: VendorId) => agentShown(state.settings, vendor),
     onSetView: (session: Session, view: SessionView) => {
       update((s) => setSessionView(s, session.id, view))
       if (view === 'terminal') setTimeout(() => terminals.focusSession(session.id), 0)
@@ -908,6 +1063,7 @@ export function App() {
     previewFiles,
     onKeepFile: keepFile,
     folderOfFile,
+    pagesById,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
@@ -976,6 +1132,45 @@ export function App() {
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  /**
+   * A past conversation (from the History tab or the jump palette): shown where a session holds
+   * it already (brought back when archived), else resumed in a new session, as a tab of the pane
+   * in use.
+   */
+  const resumeConversation = async (c: PastConversation) => {
+    const had = sessionOfConversation(state, c.vendor, c.id)
+    if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
+    // In a folder of a worktree there: the session keeps which repository and branch it is (it never deletes that worktree).
+    const tree = had ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
+    const id = had?.id ?? newId('s')
+    update((s) => {
+      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id)
+      return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
+    })
+    setFocusedPaneId(focusedId)
+    focusView(id)
+  }
+  // The History tab: the projects of the workbench shown, the project of the pane in use, and the conversations sessions hold.
+  const shownProjects = [...new Set(sessionsInLayout(wb.layout).flatMap((id) => {
+    const s = sessionsById.get(id)
+    return s && !s.draft ? [projectFolder(s)] : []
+  }))]
+  const historyProps = {
+    workbenchFolders: shownProjects,
+    projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
+    inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    onResume: (c: PastConversation) => void resumeConversation(c),
+  }
+  /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
+  const openPage = (url: string) => {
+    const id = newId('w')
+    update((s) => {
+      const opened = openBrowserPage(s, url, id)
+      return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, focusedId, webTabId(opened.page.id)))
+    })
+    setFocusedPaneId(focusedId)
+  }
+  openPageRef.current = openPage
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
   const goTo = (id: string, workbenchId: string | null) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
@@ -1092,14 +1287,23 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
-        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} />}
+        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} history={historyProps} notes={sideNotes} />}
+        <BrowserLayer pages={shownPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu {...linkMenu} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
-        <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
+        <JumpPalette
+          state={state}
+          statusOf={paneProps.statusOf}
+          currentSessionId={shownHere}
+          onJump={jumpTo}
+          inApp={historyProps.inApp}
+          onResume={historyProps.onResume}
+          onClose={() => setOverlay(null)}
+        />
       )}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
     </div>
@@ -1121,6 +1325,8 @@ type PaneProps = {
   folderGone: (session: Session) => boolean
   /** Asks, then removes a session (with its worktree when it was made for it). */
   onRemove: (session: Session) => void
+  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
+  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   /** Asks for the folder a session's folder became, moves the session there and starts it. */
   onMoveFolder: (session: Session) => void
   statusOf: (sessionId: string) => SessionStatus
@@ -1137,6 +1343,8 @@ type PaneProps = {
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
+  /** Whether an agent is in the new session list (see the settings). */
+  shownFor: (vendor: VendorId) => boolean
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -1157,6 +1365,8 @@ type PaneProps = {
   onKeepFile: (id: string) => void
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
+  /** The pages of the app's browser, by ID (see browser.tsx). */
+  pagesById: ReadonlyMap<string, BrowserPage>
 }
 
 /** What a pane needs for the New session page. */
@@ -1167,8 +1377,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
   const { node, ...rest } = props
   if (node.kind === 'pane') {
     const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
-    // Tabs of sessions no longer there are left out; files stay.
-    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || props.sessionsById.has(id))
+    // Tabs of sessions and pages no longer there are left out; files stay.
+    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
     return (
       <Pane
         key={node.id}
@@ -1176,6 +1386,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         session={session}
         tabIds={tabIds}
         shownFile={node.sessionId && isFileTab(node.sessionId) ? node.sessionId : null}
+        shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
+        pagesById={props.pagesById}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
         folderOfFile={props.folderOfFile}
@@ -1205,11 +1417,13 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
+        shownFor={props.shownFor}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
         folderGone={session ? props.folderGone(session) : false}
         onRemove={props.onRemove}
+        onMakeWorktreeAgain={props.onMakeWorktreeAgain}
         onMoveFolder={props.onMoveFolder}
       />
     )
@@ -2383,17 +2597,45 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
   )
 }
 
-/** In a pane, a session whose worktree was taken away outside the app: what happened, and removing it. */
-function WorktreeGone(props: { session: Session; onRemove: () => void }) {
+/**
+ * In a pane, a session whose worktree was taken away outside the app: what happened, making it
+ * again where it was (on its branch, when that is still there: the session then goes on), and
+ * removing the session.
+ */
+/** Why the main process could not make a worktree again, in the app's language (git's own words stay as they are). */
+function whyInWords(why: string): string {
+  const branch = /^Its branch (.+) is not there either\.$/.exec(why)?.[1]
+  return branch ? t('Its branch {branch} is not there either.', { branch }) : t(why)
+}
+
+function WorktreeGone(props: { session: Session; onRemove: () => void; onMakeAgain: () => Promise<string | null> }) {
   const tree = props.session.worktree!
+  const [making, setMaking] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const again = () => {
+    setMaking(true)
+    setRefused(null)
+    void props.onMakeAgain().then((why) => {
+      setMaking(false)
+      setRefused(why)
+    })
+  }
   return (
     <div className="pane-gone" role="status">
       <h3>{t('This session’s worktree is gone')}</h3>
       <p>{t('{path} was taken away outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
-      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}.', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
-      <button className="mini" onClick={props.onRemove}>
-        {t('Remove the session')}
-      </button>
+      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}: made again on it, the session goes on (what was not committed went with the folder).', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
+      {refused && <p className="pane-gone-why">{t('It could not be made again: {why}', { why: whyInWords(refused) })}</p>}
+      <div className="pane-gone-actions">
+        {tree.branch && (
+          <button className="mini" disabled={making} onClick={again}>
+            {making ? t('Making it again…') : t('Make it again')}
+          </button>
+        )}
+        <button className="mini" onClick={props.onRemove}>
+          {t('Remove the session')}
+        </button>
+      </div>
     </div>
   )
 }
@@ -2435,17 +2677,24 @@ function Pane(props: {
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
+  /** Whether an agent is in the new session list (see the settings). */
+  shownFor: (vendor: VendorId) => boolean
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: boolean
   onRemove: (session: Session) => void
+  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
+  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   onMoveFolder: (session: Session) => void
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
   /** The file shown, when the shown tab is one. */
   shownFile: string | null
+  /** The page of the app's browser shown (its tab's ID), when the shown tab is one. */
+  shownPage: string | null
+  pagesById: ReadonlyMap<string, BrowserPage>
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
   folderOfFile: (path: string) => string | null
@@ -2465,9 +2714,10 @@ function Pane(props: {
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
-  // The tab shown: a session's, or a file's.
+  // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
-  const shownTab = shownFile ?? session?.id ?? null
+  const shownPage = props.shownPage
+  const shownTab = shownFile ?? shownPage ?? session?.id ?? null
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
@@ -2612,9 +2862,23 @@ function Pane(props: {
     )
   }
 
-  /** One tab of the row: a session, or a file (see fileTab). */
+  /** A page's tab: its title, as the page says. */
+  const webTab = (id: string, i: number) => (
+    <PageTab
+      key={id}
+      id={id}
+      page={props.pagesById.get(webTabPage(id))}
+      on={id === shownTab}
+      dropBefore={tabDropAt === i}
+      onActivate={() => props.onActivate(id)}
+      onClose={() => props.onCloseTab(id)}
+    />
+  )
+
+  /** One tab of the row: a session, a file (see fileTab) or a page (see webTab). */
   const renderTab = (id: string, i: number) => {
     if (isFileTab(id)) return fileTab(id, i)
+    if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
     const st = props.statusOf(tab.id)
@@ -2706,7 +2970,7 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
-      {shownFile ? (
+      {shownFile || shownPage ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
             <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
@@ -2715,7 +2979,14 @@ function Pane(props: {
             </div>
             {paneButtons}
           </header>
-          <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+          {shownFile ? (
+            <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+          ) : shownPage ? (
+            <div className="web-body">
+              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} />
+              <BrowserSlot pageId={webTabPage(shownPage)} />
+            </div>
+          ) : null}
         </>
       ) : session ? (
         <>
@@ -2818,6 +3089,7 @@ function Pane(props: {
               session={session}
               folders={props.draft.folders}
               commandFor={props.commandFor}
+              shownFor={props.shownFor}
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
@@ -2825,7 +3097,7 @@ function Pane(props: {
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
             />
           )}
-          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} />}
+          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
@@ -2927,4 +3199,43 @@ function TabStatus(props: { status: SessionStatus }) {
  */
 function wakesOnOpen(_workbench: Workbench): boolean {
   return true
+}
+
+/** A page's tab: a globe, and its title as the page says. */
+function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void }) {
+  const title = usePageTabTitle(props.page)
+  return (
+    <div
+      role="tab"
+      aria-selected={props.on}
+      tabIndex={props.on ? 0 : -1}
+      className={`tab web-tab ${props.on ? 'on' : ''} ${props.dropBefore ? 'drop-before' : ''}`}
+      title={props.page?.url || title}
+      onClick={props.onActivate}
+      onMouseDown={(e) => {
+        // Middle click closes the tab.
+        if (e.button === 1) {
+          e.preventDefault()
+          props.onClose()
+        }
+      }}
+    >
+      <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
+        <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
+      </svg>
+      <span className="tab-title">{title}</span>
+      <button
+        className="tab-x"
+        aria-label={t('Close tab {title}', { title })}
+        title={t('Close')}
+        onClick={(e) => {
+          e.stopPropagation()
+          props.onClose()
+        }}
+      >
+        ×
+      </button>
+    </div>
+  )
 }

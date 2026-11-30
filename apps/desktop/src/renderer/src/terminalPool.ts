@@ -18,6 +18,8 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  osc52Text,
+  terminalClipboardWrites,
   terminalDropPastes,
   type AgentInfo,
   type VendorId,
@@ -96,18 +98,34 @@ const TERMINAL_THEMES = {
 export interface Appearance {
   theme: 'light' | 'dark'
   fontSize: number
+  /** Lines kept to scroll back to. */
+  scrollback: number
+  /** A CSS font list. */
+  fontFamily: string
+  /** The space a line takes, as a multiple of its text's height. */
+  lineHeight: number
+  cursor: 'block' | 'bar' | 'underline'
+  cursorBlink: boolean
 }
 
-let appearance: Appearance = { theme: 'light', fontSize: 13 }
+let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, cursor: 'block', cursorBlink: true }
 
-/** Applies the theme and text size to every terminal, shown or parked. */
+/** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
-  if (next.theme === appearance.theme && next.fontSize === appearance.fontSize) return
-  const resized = next.fontSize !== appearance.fontSize
+  const same = (Object.keys(next) as (keyof Appearance)[]).every((k) => next[k] === appearance[k])
+  if (same) return
+  // What changes the size of a cell changes how many fit in the pane.
+  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight
   appearance = next
   for (const e of entries.values()) {
     e.term.options.theme = TERMINAL_THEMES[next.theme]
     e.term.options.fontSize = next.fontSize
+    e.term.options.fontFamily = next.fontFamily
+    e.term.options.lineHeight = next.lineHeight
+    e.term.options.cursorStyle = next.cursor
+    e.term.options.cursorBlink = next.cursorBlink
+    // Fewer lines drops the oldest beyond them; more keeps more from now on.
+    if (e.term.options.scrollback !== next.scrollback) e.term.options.scrollback = next.scrollback
     // A parked terminal is fitted when it is shown again.
     if (resized && e.opened && e.host.parentElement !== pool) safeFit(e)
   }
@@ -359,10 +377,12 @@ function ensure(session: Session): Entry {
   poolElement().appendChild(host)
   const url = (target: string): TerminalLink => ({ kind: 'url', target, sessionId: session.id })
   const term = new Terminal({
-    fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace',
+    fontFamily: appearance.fontFamily,
     fontSize: appearance.fontSize,
-    cursorBlink: true,
-    scrollback: 10000,
+    lineHeight: appearance.lineHeight,
+    cursorStyle: appearance.cursor,
+    cursorBlink: appearance.cursorBlink,
+    scrollback: appearance.scrollback,
     theme: TERMINAL_THEMES[appearance.theme],
     // Search marks its matches with decorations.
     allowProposedApi: true,
@@ -383,6 +403,14 @@ function ensure(session: Session): Entry {
     }),
   )
   term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done) })
+  // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
+  // 52, unless that is turned off in the settings. It is never let read the clipboard back.
+  term.parser.registerOscHandler(52, (data) => {
+    if (!terminalClipboardWrites(settingsSource())) return true
+    const text = osc52Text(data)
+    if (text !== null) window.oyakata.copyText(text)
+    return true
+  })
   host.addEventListener('contextmenu', (ev) => {
     if (hovered?.sessionId !== session.id) return
     ev.preventDefault()
@@ -451,6 +479,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       cols: e.term.cols,
       rows: e.term.rows,
       adopt: true,
+      ...(session.vendor === 'grok' && session.vendorSessionId ? { conversationId: session.vendorSessionId } : {}),
       ...(e.stream ? { stream: {} } : {}),
     })
     if (res.ok) {
@@ -486,6 +515,8 @@ async function start(session: Session, e: Entry): Promise<void> {
     cols: e.term.cols,
     rows: e.term.rows,
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
+    // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
+    ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),

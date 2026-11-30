@@ -162,7 +162,12 @@ try {
   await modal.getByRole('button', { name: 'Larger' }).click()
   await page.waitForTimeout(200)
   check('the terminal text grows', (await termFontSize()) === '15px', `${before} → ${await termFontSize()}`)
-  check('the size is shown', (await modal.locator('.stepper output').innerText()) === '15px')
+  check('the size is shown', (await modal.getByRole('group', { name: 'Terminal text size' }).locator('output').innerText()) === '15px')
+  // Lines a terminal keeps to scroll back to: 5,000 unless more are chosen.
+  const scrollback = modal.getByRole('radiogroup', { name: 'Terminal scrollback' })
+  check('a terminal keeps 5,000 lines by default', (await scrollback.getByRole('radio', { checked: true }).innerText()) === '5,000 lines')
+  await scrollback.getByRole('radio', { name: '10,000 lines' }).click()
+  check('more can be chosen', (await scrollback.getByRole('radio', { checked: true }).innerText()) === '10,000 lines')
   await shot('settings-2-dark.png')
 
   // New sessions: the agent the New session page starts with, and that agent's defaults.
@@ -174,7 +179,7 @@ try {
   await shot('settings-3-new-sessions.png')
   await page.waitForTimeout(500)
   const s = saved().settings
-  check('everything is saved at once', s.theme === 'dark' && s.terminalFontSize === 15 && s.defaultVendor === 'codex', JSON.stringify(s))
+  check('everything is saved at once', s.theme === 'dark' && s.terminalFontSize === 15 && s.terminalScrollback === 10000 && s.defaultVendor === 'codex', JSON.stringify(s))
   check(
     'the agent’s defaults are saved',
     JSON.stringify(s.newSessionDefaults?.codex) === JSON.stringify({ model: 'gpt-test-model', permission: 'read-only' }),

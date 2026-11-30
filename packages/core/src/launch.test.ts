@@ -72,6 +72,8 @@ test('Antigravity continues its folder’s conversation once the session has wor
   assert.equal(planLaunch(worked, NEW, { sessions: [worked, later] }).resumed, false)
   assert.equal(continuesConversation(later, [worked, later, elsewhere]), true)
   assert.equal(continuesConversation(worked, [worked, elsewhere]), true)
+  // One whose conversation is known (resumed from the History tab) goes back to it by its ID.
+  assert.deepEqual(planLaunch(session('antigravity', { vendorSessionId: ID }), NEW), { command: `agy --conversation ${ID}`, resumed: true })
   // The others continue by their conversation's ID.
   assert.equal(continuesConversation(session('claude', { lastActiveAt: 5 })), false)
   assert.equal(continuesConversation(session('claude', { vendorSessionId: ID })), true)
