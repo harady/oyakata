@@ -2,7 +2,7 @@
 // VS Code's compact menu. Each group opens to the side when pointed at.
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { matchShortcut, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
+import { matchShortcut, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
 import { toggleSide } from './rightSidebar'
@@ -12,7 +12,7 @@ type Item = { label: string; keys?: string; run: () => void } | 'separator'
 /** The window's own commands, sent to the main process. */
 const win = (action: MenuAction) => () => window.oyakata.menuAction(action)
 
-export function AppMenu(props: { onNewSession: () => void; onJump: () => void; onShortcuts: () => void; onSettings: () => void; onCheckForUpdates: () => void }) {
+export function AppMenu(props: { onNewSession: () => void; onJump: () => void; onQuickOpen?: () => void; onShortcuts: () => void; onSettings: () => void; onCheckForUpdates: () => void }) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -23,6 +23,8 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
       items: [
         { label: t('New session'), keys: 'Ctrl+N', run: props.onNewSession },
         { label: t('Jump to a session…'), keys: 'Ctrl+Shift+J', run: props.onJump },
+        // Only while the pane in use shows a session's folder.
+        ...(props.onQuickOpen ? [{ label: t('Open a file…'), keys: 'Ctrl+P', run: props.onQuickOpen }] : []),
         'separator',
         { label: t('Settings…'), keys: 'Ctrl+,', run: props.onSettings },
         'separator',
@@ -67,11 +69,16 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
     },
     {
       name: t('Help'),
+      // A problem first: a report (once reports are taken, see PROBLEM_REPORTS_URL) and the logs
+      // to look at or attach; then help with the app; then about this version.
       items: [
+        ...(PROBLEM_REPORTS_URL ? [{ label: t('Report a problem…'), run: win('reportProblem') }] : []),
+        { label: t('Open logs folder'), run: win('logs') },
+        'separator',
         { label: t('Keyboard shortcuts'), keys: 'Ctrl+/', run: props.onShortcuts },
         'separator',
-        { label: t('Check for updates…'), run: props.onCheckForUpdates },
         { label: t('About Oyakata'), run: win('about') },
+        { label: t('Check for updates…'), run: props.onCheckForUpdates },
       ],
     },
   ]

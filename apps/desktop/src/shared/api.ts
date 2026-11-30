@@ -162,7 +162,9 @@ export interface OyakataApi {
    * Opens a file (relative paths from the folder given), or, as asked, shows it in its folder
    * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
    */
-  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor'): Promise<string>
+  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
+  editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
   openChatImage(address: string): Promise<string>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
@@ -189,8 +191,8 @@ export interface OyakataApi {
   onFolderChanged(listener: (folder: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
-  /** Saves it, only when it is as it was read (`mtimeMs`; null overwrites all the same). */
-  writeTextFile(path: string, text: string, mtimeMs: number | null, bom: boolean): Promise<SavedFile>
+  /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
+  writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
@@ -198,7 +200,10 @@ export interface OyakataApi {
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
-  createWorktree(folder: string): Promise<CreateWorktreeResult>
+  /** `options`: where it goes and what its branch starts with (the settings). */
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string }): Promise<CreateWorktreeResult>
+  /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
+  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[] } | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
@@ -305,6 +310,13 @@ export interface OyakataApi {
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */
   setBadge(count: number, overlay: string | null, description: string): void
   /** A notification was clicked: the window is in front; show its session. */
+  /** The window, closed to its icon a while, is about to be folded: the page says what it keeps of its view (`folded`). */
+  onFoldAsked(listener: () => void): () => void
+  folded(view: unknown): void
+  /** What the page folded last kept of its view, once, for the page loaded after it. */
+  foldedView(): Promise<unknown>
+  /** A notification clicked while the window was folded: its session, once. */
+  pendingNotificationClick(): Promise<string | null>
   onNotificationClick(listener: (sessionId: string) => void): () => void
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
@@ -321,4 +333,4 @@ export interface OyakataApi {
 export type MenuAction =
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
   | 'zoomIn' | 'zoomOut' | 'resetZoom' | 'fullScreen' | 'reload' | 'devTools'
-  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about'
+  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about' | 'logs' | 'reportProblem'

@@ -44,16 +44,58 @@ export function worktreeName(taken: readonly string[] = [], random: () => number
 
 /**
  * The names a new worktree must not take: those of the worktree folder's folders, and those of
- * `worktree-*` branches (one kept when its worktree went is taken all the same).
+ * the branches with the prefix (one kept when its worktree went is taken all the same).
  */
-export function takenWorktreeNames(folders: readonly string[], branches: readonly string[]): string[] {
-  const prefix = worktreeBranch('')
+export function takenWorktreeNames(folders: readonly string[], branches: readonly string[], prefix = DEFAULT_BRANCH_PREFIX): string[] {
   return [...folders, ...branches.map((b) => b.trim()).filter((b) => b.startsWith(prefix)).map((b) => b.slice(prefix.length))]
 }
 
-/** The branch a worktree gets, named as `claude --worktree` names its own. */
-export function worktreeBranch(name: string): string {
-  return `worktree-${name}`
+/** What a worktree's branch starts with unless set otherwise: as `claude --worktree` names its own. */
+export const DEFAULT_BRANCH_PREFIX = 'worktree-'
+
+/** The branch a worktree gets: the prefix, then its name. */
+export function worktreeBranch(name: string, prefix = DEFAULT_BRANCH_PREFIX): string {
+  return `${prefix}${name}`
+}
+
+/**
+ * A branch prefix that git takes and that cannot be read as anything else: letters, digits and
+ * `. _ - /`, no `..`, `//` or `@{`, not starting with `-`, `.` or `/`, not ending in `.lock`.
+ * Empty is allowed (branches named by the name alone). Undefined when not usable.
+ */
+export function cleanBranchPrefix(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const p = value.trim()
+  if (p.length > 40 || !/^[A-Za-z0-9._/-]*$/.test(p)) return undefined
+  if (/^[-./]/.test(p) || /\.\.|\/\/|\.lock(\/|$)|\/\./.test(p)) return undefined
+  return p
+}
+
+/**
+ * A name the user typed for a new worktree, made plain (lower case, a hyphen for anything else):
+ * "Fix login bug" is fix-login-bug. Undefined when nothing usable is left (then one is chosen).
+ */
+export function worktreeNameFrom(text: unknown): string | undefined {
+  if (typeof text !== 'string') return undefined
+  const name = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63)
+    .replace(/-+$/, '')
+  return isWorktreeName(name) ? name : undefined
+}
+
+/**
+ * A starting point the user picked for a new worktree: a branch as git names it (main,
+ * origin/main, feature/x). Undefined for anything that is not plainly one.
+ */
+export function cleanStartingPoint(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const ref = value.trim()
+  if (!/^[\w./-]{1,200}$/.test(ref) || /^[-./]|\.\.|\/\/|@\{|\.lock(\/|$)|\/$/.test(ref)) return undefined
+  return ref
 }
 
 /** A worktree name is plain: letters, digits and hyphens, so it is safe as a folder and a branch name. */

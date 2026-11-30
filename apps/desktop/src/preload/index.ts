@@ -67,9 +67,11 @@ const api: OyakataApi = {
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
+  editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
-  createWorktree: (folder) => ipcRenderer.invoke('worktree:create', folder),
+  createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
+  worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
@@ -79,7 +81,7 @@ const api: OyakataApi = {
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
-  writeTextFile: (path, text, mtimeMs, bom) => ipcRenderer.invoke('files:write', path, text, mtimeMs, bom),
+  writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
   unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
   onFolderChanged: (listener) => {
@@ -164,6 +166,14 @@ const api: OyakataApi = {
   },
   notify: (note) => ipcRenderer.send('notify:show', note),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
+  onFoldAsked: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('app:fold', handler)
+    return () => ipcRenderer.removeListener('app:fold', handler)
+  },
+  folded: (view) => ipcRenderer.send('app:folded', view),
+  foldedView: () => ipcRenderer.invoke('app:folded-view'),
+  pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string) => listener(id)
     ipcRenderer.on('notify:clicked', handler)
