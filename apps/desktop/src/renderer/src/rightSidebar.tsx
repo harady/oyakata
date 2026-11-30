@@ -1,14 +1,18 @@
-// The sidebar at the window's right: the files and the changes of the folder of the pane in use.
+// The sidebar at the window's right: the files and the changes of the folder of the pane in use,
+// and the agents' past conversations.
 // Opened and closed from the top bar; closed, nothing of it shows and nothing of it runs. Whether
 // it is open, its tab and its width are view preferences of this window, like the left sidebar's.
 
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
+import { HistoryView } from './history'
+import type { PastConversation } from '@oyakata/core'
+import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
-export type SideTab = 'files' | 'changes'
+export type SideTab = 'files' | 'changes' | 'history'
 
 const KEY = 'oyakata.rightSidebar'
 const WIDTH_DEFAULT = 300
@@ -26,7 +30,7 @@ function load(): Side {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Side>
     return {
       open: raw.open === true,
-      tab: raw.tab === 'changes' ? 'changes' : 'files',
+      tab: raw.tab === 'changes' || raw.tab === 'history' ? raw.tab : 'files',
       width: typeof raw.width === 'number' && raw.width > 0 ? raw.width : WIDTH_DEFAULT,
     }
   } catch {
@@ -88,7 +92,7 @@ export function sideWidth(s: Side): number {
 export function SideToggle() {
   const { open } = useSide()
   return (
-    <button className="side-toggle" aria-pressed={open} aria-label={t('Files and changes')} title={`${t('Files and changes')} (Ctrl+Shift+L)`} onClick={toggleSide}>
+    <button className="side-toggle" aria-pressed={open} aria-label={t('Files, changes and history')} title={`${t('Files, changes and history')} (Ctrl+Shift+L)`} onClick={toggleSide}>
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
         <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
         <path d="M10 3v10" stroke="currentColor" />
@@ -103,12 +107,20 @@ export function SideToggle() {
  * session, or one whose folder is not there). `busy` changes when its agent starts or ends a turn,
  * when the changes are looked at again.
  */
-export function RightSidebar(props: { folder: string | null; busy: unknown; onOpenFile: (path: string, keep: boolean) => void }) {
+export function RightSidebar(props: {
+  folder: string | null
+  busy: unknown
+  onOpenFile: (path: string, keep: boolean) => void
+  /** For the History tab (see HistoryView). */
+  history: { workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; onResume: (c: PastConversation) => void }
+  /** Notes on the folder's changes, for an agent (the Changes tab). */
+  notes?: ChangesNotes
+}) {
   const s = useSide()
   const { folder } = props
   const name = folder ? folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder : ''
   return (
-    <aside className="right-side" aria-label={t('Files and changes')}>
+    <aside className="right-side" aria-label={t('Files, changes and history')}>
       <SideResizer width={sideWidth(s)} />
       <header className="right-side-head">
         <span className="right-side-folder" title={folder ?? ''}>
@@ -119,19 +131,21 @@ export function RightSidebar(props: { folder: string | null; busy: unknown; onOp
         </button>
       </header>
       <div className="right-side-tabs" role="tablist">
-        {(['files', 'changes'] as const).map((tab) => (
+        {(['files', 'changes', 'history'] as const).map((tab) => (
           <button key={tab} role="tab" aria-selected={s.tab === tab} className={s.tab === tab ? 'on' : ''} onClick={() => set({ tab })}>
-            {tab === 'files' ? t('Files') : t('Changes')}
+            {tab === 'files' ? t('Files') : tab === 'changes' ? t('Changes') : t('History')}
           </button>
         ))}
       </div>
       <div className="right-side-body" role="tabpanel">
-        {!folder ? (
+        {s.tab === 'history' ? (
+          <HistoryView {...props.history} />
+        ) : !folder ? (
           <p className="changes-none">{t('Open a session to see its files')}</p>
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
-          <ChangesView folder={folder} trigger={props.busy} />
+          <ChangesView folder={folder} trigger={props.busy} notes={props.notes} />
         )}
       </div>
     </aside>

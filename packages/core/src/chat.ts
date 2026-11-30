@@ -54,6 +54,11 @@ export interface ChatTool {
   edits?: FileEdit[]
   /** Images its result holds: one made (image generation), a screenshot, an image file read. */
   images?: string[]
+  /**
+   * Kept short (see shedToolDetail): a long result left out (''), and none of its edits' lines.
+   * The rest is read again from the conversation's file when it is opened.
+   */
+  cut?: true
   /** The questions the call puts to the user (Claude Code's AskUserQuestion, Codex's request_user_input), each answered once its result comes. */
   asks?: ChatAsk[]
   /** The plan the call asks to go ahead with (Claude Code's ExitPlanMode), in Markdown. */
@@ -115,7 +120,16 @@ export interface ChatToolResult {
   /** For each image, the file the agent saved it to, when it says (Codex's generated images); '' when none. */
   imageFiles?: string[]
 }
-export type ChatEntry = ChatItem | ChatToolResult
+/**
+ * An item shown already, written again as it changed: a reply that grew, a tool call that ended.
+ * Only a conversation built as it goes sends these (acpChat.ts); one read from a file never does.
+ */
+export interface ChatRevision {
+  kind: 'revision'
+  item: ChatItem
+}
+
+export type ChatEntry = ChatItem | ChatToolResult | ChatRevision
 
 /** Longest tool result kept, in characters. The full output stays in the terminal. */
 export const TOOL_RESULT_LIMIT = 4000
@@ -598,12 +612,45 @@ function indexOf(items: readonly ChatItem[]): ChatIndex {
   return { seen, tools }
 }
 
+/** A result at most this long is kept with an old call: reading it again would cost more than it holds. */
+export const KEPT_RESULT_CHARS = 200
+
+/**
+ * A finished tool call kept short, for a conversation's older part: what it holds that is shown
+ * only when the call is opened (a longer result, its edits' lines) is let go (the result becomes
+ * ''), and read again from the file when needed. What its row shows closed stays: the name, the
+ * summary, the line counts, whether it failed. The same call when there is nothing to let go.
+ */
+export function shedToolDetail(tool: ChatTool): ChatTool {
+  // A question or a plan is small, and its row shows its result: kept whole.
+  if (tool.cut || tool.result === undefined || tool.asks || tool.plan) return tool
+  const longResult = tool.result.length > KEPT_RESULT_CHARS
+  const editLines = tool.edits?.some((e) => e.lines.length > 0) ?? false
+  if (!longResult && !editLines) return tool
+  return {
+    ...tool,
+    ...(longResult ? { result: '' } : {}),
+    ...(editLines && tool.edits ? { edits: tool.edits.map((e) => ({ ...e, lines: [] })) } : {}),
+    cut: true,
+  }
+}
+
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */
 export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[]): ChatItem[] {
   if (!entries.length) return items as ChatItem[]
   const next = [...items]
   const { seen, tools } = indexOf(items)
   for (const e of entries) {
+    if (e.kind === 'revision') {
+      const key = `${e.item.kind}:${e.item.id}`
+      const at = next.findIndex((i) => `${i.kind}:${i.id}` === key)
+      if (at >= 0) next[at] = e.item
+      else {
+        seen.add(key)
+        next.push(e.item)
+      }
+      continue
+    }
     if (e.kind === 'tool-result') {
       const at = tools.get(e.toolId) ?? -1
       if (at >= 0) {

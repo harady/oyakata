@@ -9,6 +9,10 @@ import {
   resolvedTheme,
   setNewSessionDefaults,
   terminalFontSize,
+  terminalScrollback,
+  terminalLook,
+  editorWordWrap,
+  TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
   themeSetting,
   updateSettings,
@@ -179,4 +183,40 @@ test('the shell for Shell sessions is one command line, split into the program a
   const state = createInitialState()
   assert.equal(setShellCommand(state, 'pwsh').settings?.shell, 'pwsh')
   assert.equal(setShellCommand(setShellCommand(state, 'pwsh'), '  ').settings?.shell, undefined)
+})
+
+test('a terminal keeps 5,000 lines to scroll back to unless more are chosen', () => {
+  assert.equal(terminalScrollback(undefined), 5000)
+  let state = updateSettings(createInitialState(), { terminalScrollback: 25000 })
+  assert.equal(terminalScrollback(state.settings), 25000)
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(state.settings))).terminalScrollback, 25000)
+  // The default is not stored, so a later change of the default reaches those who never chose.
+  state = updateSettings(state, { terminalScrollback: 5000 })
+  assert.equal('terminalScrollback' in (state.settings ?? {}), false)
+  // Only the choices offered are kept.
+  assert.equal(terminalScrollback(updateSettings(createInitialState(), { terminalScrollback: 12345 }).settings), 5000)
+  assert.equal(parseSettings({ terminalScrollback: 999999 }).terminalScrollback, undefined)
+})
+
+test('the terminals’ font, line spacing and cursor: kept only when not the default, and nothing unsafe taken', () => {
+  const state = createInitialState()
+  assert.deepEqual(terminalLook(state.settings), { fontFamily: TERMINAL_FONT_FAMILY_DEFAULT, lineHeight: 1, cursor: 'block', cursorBlink: true })
+  const set = updateSettings(state, { terminalFontFamily: ' Consolas, monospace ', terminalLineHeight: 1.2000001, terminalCursor: 'bar', terminalCursorBlink: false })
+  assert.deepEqual(terminalLook(set.settings), { fontFamily: 'Consolas, monospace', lineHeight: 1.2, cursor: 'bar', cursorBlink: false })
+  // Through a save.
+  assert.deepEqual(terminalLook(parseSettings(JSON.parse(JSON.stringify(set.settings)))), terminalLook(set.settings))
+  // Back to the defaults: none of them kept.
+  const back = updateSettings(set, { terminalFontFamily: TERMINAL_FONT_FAMILY_DEFAULT, terminalLineHeight: 1, terminalCursor: 'block', terminalCursorBlink: true })
+  for (const key of ['terminalFontFamily', 'terminalLineHeight', 'terminalCursor', 'terminalCursorBlink']) assert.equal(key in (back.settings ?? {}), false, key)
+  // A line spacing out of range is brought in; a font list that could end the CSS value is not taken.
+  assert.equal(terminalLook(updateSettings(state, { terminalLineHeight: 9 }).settings).lineHeight, 2)
+  for (const bad of ['a; color: red', 'x}', '<b>', 'a\\b', 'line\nbreak']) assert.equal(terminalLook(updateSettings(state, { terminalFontFamily: bad }).settings).fontFamily, TERMINAL_FONT_FAMILY_DEFAULT, bad)
+})
+
+test('the file editor wraps long lines unless turned off, and only off is kept', () => {
+  const state = createInitialState()
+  assert.equal(editorWordWrap(state.settings), true)
+  const off = updateSettings(state, { editorWordWrap: false })
+  assert.equal(editorWordWrap(parseSettings(JSON.parse(JSON.stringify(off.settings)))), false)
+  assert.equal('editorWordWrap' in (updateSettings(off, { editorWordWrap: true }).settings ?? {}), false)
 })

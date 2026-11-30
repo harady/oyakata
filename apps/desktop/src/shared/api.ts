@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart } from '@oyakata/core'
+import type { MobileAct, StatePatch, AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -99,6 +99,11 @@ export interface SpawnRequest {
   rows: number
   /** Codex: look for the conversation ID this fresh launch creates. */
   findVendorSession?: boolean
+  /**
+   * Grok Build in a terminal: the conversation it runs (the ID it was given with --session-id, or
+   * the one it resumes), whose record tells its status (see grokWatch.ts).
+   */
+  conversationId?: string
   /** Vendor conversation IDs that belong to other sessions. */
   takenVendorSessionIds?: string[]
   /** Claude Code: fast mode on or off for this session; unset leaves it to the user's settings. */
@@ -166,6 +171,9 @@ export interface OyakataApi {
   appInfo(): Promise<AppInfo>
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** Whether the window is maximized, and when that changes (for the maximize button Linux's top bar draws). */
+  windowMaximized(): Promise<boolean>
+  onWindowMaximized(listener: (maximized: boolean) => void): () => void
   /** Quits, installs the downloaded update and starts the new version. */
   restartToUpdate(): void
   /** Whether restarting to update leaves the sessions running (their host stays), so nothing is cut off. */
@@ -277,12 +285,23 @@ export interface OyakataApi {
   createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
+  /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
+  onBrowserOpen(cb: (url: string) => void): () => void
   worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
+  /**
+   * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
+   * whether there are older ones. A list found lately is given again unless `fresh`.
+   */
+  pastConversations(limit: number, fresh?: boolean): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
+  pastConversationDetails(file: string, vendor: HistoryVendor): Promise<{ firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
+  makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
@@ -313,6 +332,11 @@ export interface OyakataApi {
   setLanguage(language: 'en' | 'ja'): void
   /** Puts text on the clipboard through the main process, which works even when the window is not focused. */
   copyText(text: string): void
+  /**
+   * Puts a file itself (not its path) on the clipboard, to paste in the file manager: '' when it
+   * is there, else why not, in words to show.
+   */
+  copyFile(path: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
@@ -334,6 +358,8 @@ export interface OyakataApi {
   unwatchChat(sessionId: string): void
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
+  /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */
+  readToolDetail(vendor: VendorId, vendorSessionId: string, toolIds: string[]): Promise<ChatEntry[]>
   /** New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file. */
   onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */

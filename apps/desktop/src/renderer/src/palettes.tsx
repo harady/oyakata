@@ -1,11 +1,25 @@
 // Windows over the app, opened by keys: the keyboard shortcut sheet (Ctrl+/),
-// the jump palette (Ctrl+Shift+J), which finds any session and shows it, and
+// the jump palette (Ctrl+Shift+J), which finds any session and shows it (and a past
+// conversation of an agent, to resume it), and
 // the file palette (Ctrl+P), which finds a file of the session in use and opens
 // it. All close with Esc or a click outside.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { folderName, jumpItems, quickOpenFiles, SHORTCUTS, vendorById, type AppState, type JumpItem, type SessionStatus, type ShortcutGroup } from '@oyakata/core'
-import { STATUS_ICON } from './agentMark'
+import {
+  folderName,
+  jumpItems,
+  pastConversationMatches,
+  quickOpenFiles,
+  SHORTCUTS,
+  vendorById,
+  type AppState,
+  type JumpItem,
+  type PastConversation,
+  type SessionStatus,
+  type ShortcutGroup,
+} from '@oyakata/core'
+import { AgentMark, STATUS_ICON } from './agentMark'
+import { conversationKey, HISTORY_STEP } from './history'
 import { t } from './i18n'
 
 /**
@@ -159,15 +173,23 @@ export function ShortcutSheet(props: { onClose: () => void }) {
   )
 }
 
+/** Past conversations listed in the jump palette, at most. */
+const PAST_IN_PALETTE = 8
+
 /**
  * Finds a session and shows it. With nothing typed it lists the sessions most worth going
- * to, waiting on the user first; Ctrl+1 to Ctrl+6 go straight to those rows.
+ * to, waiting on the user first; Ctrl+1 to Ctrl+6 go straight to those rows. Something typed also
+ * finds the agents' past conversations (as the History tab lists them), to resume one: they are
+ * read once something is typed, not each time the palette opens.
  */
 export function JumpPalette(props: {
   state: AppState
   statusOf: (sessionId: string) => SessionStatus
   currentSessionId: string | null
   onJump: (item: JumpItem) => void
+  /** The conversations sessions of the app hold (see conversationKey): those are found as sessions. */
+  inApp: ReadonlySet<string>
+  onResume: (c: PastConversation) => void
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -176,7 +198,19 @@ export function JumpPalette(props: {
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
   const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId), [])
   const items = query.trim() ? jumpItems(props.state, props.statusOf, query, props.currentSessionId) : recent
-  const at = Math.min(index, Math.max(0, items.length - 1))
+  const typed = query.trim() !== ''
+  const [conversations, setConversations] = useState<PastConversation[] | null>(null)
+  useEffect(() => {
+    if (!typed || conversations) return
+    let live = true
+    void window.oyakata.pastConversations(HISTORY_STEP).then((l) => live && setConversations(l.conversations))
+    return () => {
+      live = false
+    }
+  }, [typed, conversations])
+  const past = typed ? (conversations ?? []).filter((c) => !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)).slice(0, PAST_IN_PALETTE) : []
+  const count = items.length + past.length
+  const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -186,13 +220,20 @@ export function JumpPalette(props: {
     props.onClose()
     props.onJump(item)
   }
+  const choose = (i: number) => {
+    if (i < items.length) return jump(items[i])
+    const c = past[i - items.length]
+    if (!c) return
+    props.onClose()
+    props.onResume(c)
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      if (items.length) setIndex((at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
+      if (count) setIndex((at + (e.key === 'ArrowDown' ? 1 : count - 1)) % count)
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault()
-      jump(items[at])
+      choose(at)
     } else if (e.ctrlKey && /^[1-6]$/.test(e.key)) {
       e.preventDefault()
       jump(items[Number(e.key) - 1])
@@ -233,7 +274,34 @@ export function JumpPalette(props: {
             {!query.trim() && i < 6 && <kbd className="palette-digit">Ctrl+{i + 1}</kbd>}
           </li>
         ))}
-        {items.length === 0 && <li className="palette-empty">{t('No sessions found')}</li>}
+        {items.length === 0 && past.length === 0 && <li className="palette-empty">{t('No sessions found')}</li>}
+        {past.length > 0 && (
+          <li className="palette-section" role="presentation">
+            {t('Past conversations')}
+          </li>
+        )}
+        {past.map((c, j) => {
+          const i = items.length + j
+          return (
+            <li
+              key={c.file}
+              role="option"
+              aria-selected={i === at}
+              className={i === at ? 'on' : ''}
+              onMouseEnter={() => setIndex(i)}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                choose(i)
+              }}
+            >
+              <span className="palette-mark" aria-hidden>
+                <AgentMark vendor={c.vendor} size={13} />
+              </span>
+              <span className="palette-title">{c.title}</span>
+              <span className="palette-meta">{[vendorById(c.vendor).label, folderName(c.cwd), c.branch].filter(Boolean).join(' · ')}</span>
+            </li>
+          )
+        })}
       </ul>
     </Overlay>
   )
