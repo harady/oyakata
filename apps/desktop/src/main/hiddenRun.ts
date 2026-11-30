@@ -102,6 +102,19 @@ export function runHidden(commandLine: string, options: HiddenRunOptions = {}): 
   return process.platform === 'win32' ? runInPseudoconsole(commandLine, options) : runAsChild(commandLine, options)
 }
 
+/** The plain child processes running now (see stopHiddenRuns). */
+const children = new Set<ReturnType<typeof spawnHidden>>()
+
+/**
+ * Stops every command still running, as the app quits. On Windows each ends with the app anyway
+ * (its pseudoconsole goes with it); elsewhere one that does not end by itself (a stuck sign-in
+ * check, a usage reading that does not end when its input closes) would stay after the app.
+ */
+export function stopHiddenRuns(): void {
+  for (const child of children) child.kill()
+  children.clear()
+}
+
 function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   const events = new EventEmitter()
   const child = spawnHidden(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${commandLine}`], {
@@ -111,8 +124,15 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   })
   child.stdout?.on('data', (d: Buffer) => events.emit('data', d))
   child.stderr?.on('data', (d: Buffer) => events.emit(options.stderr === 'apart' ? 'error-data' : 'data', d))
-  child.on('error', () => events.emit('exit', null))
-  child.on('close', (code) => events.emit('exit', code))
+  children.add(child)
+  child.on('error', () => {
+    children.delete(child)
+    events.emit('exit', null)
+  })
+  child.on('close', (code) => {
+    children.delete(child)
+    events.emit('exit', code)
+  })
   return {
     onData: (l) => void events.on('data', l),
     onErrorData: (l) => void events.on('error-data', l),

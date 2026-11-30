@@ -16,7 +16,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { signInAnswer } from './agentCheck'
-import { isTestRun, runHidden, type HiddenRun } from './hiddenRun'
+import { isTestRun, runHidden } from './hiddenRun'
 import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
 
 const CODEX_TIMEOUT_MS = 20_000
@@ -233,17 +233,6 @@ function fixtureReadings(path: string): VendorUsage[] {
 }
 
 let codexRun: Promise<VendorUsage> | null = null
-/** The `codex app-server` runs asked now, or given their time to end. */
-const codexChildren = new Set<HiddenRun>()
-
-/**
- * Stops the Codex runs still going, as the app quits. On Windows a run ends with the app anyway (its
- * pseudoconsole goes with it); elsewhere one that does not end when its input closes would stay.
- */
-export function stopUsage(): void {
-  for (const child of codexChildren) child.kill()
-  codexChildren.clear()
-}
 
 /** Asks `codex app-server` once; concurrent asks share one run. */
 function readCodex(command: string): Promise<VendorUsage> {
@@ -262,8 +251,10 @@ function askCodex(command: string): Promise<VendorUsage> {
   return new Promise((resolve) => {
     // The user's shell resolves the command as for sessions (npm shims on Windows need one).
     const child = runHidden(`${command} app-server`, { input: true, env: sessionEnv(process.env) })
-    codexChildren.add(child)
-    child.onExit(() => codexChildren.delete(child))
+    let exited = false
+    child.onExit(() => {
+      exited = true
+    })
     let done = false
     let buf = ''
     let account: unknown = undefined
@@ -276,8 +267,7 @@ function askCodex(command: string): Promise<VendorUsage> {
       // (stuck, or a stand-in) is stopped after a while.
       child.end()
       setTimeout(() => {
-        if (!codexChildren.delete(child)) return
-        child.kill()
+        if (!exited) child.kill()
       }, CODEX_END_WAIT_MS).unref()
       resolve(u)
     }

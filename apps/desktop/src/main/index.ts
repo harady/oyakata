@@ -80,6 +80,7 @@ type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error:
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, findCommands } from './agentCheck'
+import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
@@ -97,7 +98,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { mailSessionStopped, mailStatusChanged, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
-import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage, stopUsage } from './usage'
+import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
@@ -2491,7 +2492,7 @@ app.on('before-quit', (e) => {
     stopUpdater()
     stopKeepAwake()
     stopAsks()
-    stopUsage()
+    stopHiddenRuns()
     return
   }
   // The session host ends first: an update installed on quitting must not find the app's
@@ -2513,7 +2514,7 @@ app.on('before-quit', (e) => {
   stopUpdater()
   stopKeepAwake()
   stopAsks()
-  stopUsage()
+  stopHiddenRuns()
   stopMobile()
   stopScheduledTasks()
   removeQuietly(hooksDir())
