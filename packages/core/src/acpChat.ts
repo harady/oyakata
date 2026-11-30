@@ -9,7 +9,7 @@
 // with their results, its plan as a task list, and notices.
 
 import type { AcpUpdate } from './acp.ts'
-import { todoSummary, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
+import { todoSummary, type ChatEntry, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
 
 export interface AcpChat {
   items: ChatItem[]
@@ -85,6 +85,26 @@ export function acpChatUserMessage(chat: AcpChat, text: string, images: readonly
 }
 
 /** The turn ended: a stopped one says so, a failed one says why. */
+/**
+ * What changed since the items were last sent (`sent`, as they were then): the items added, and
+ * those written again (a reply that grew, a tool call that ended) as revisions. Null when the
+ * items cannot be followed from what was sent (some went), and all must be sent afresh.
+ * Items are never changed in place, so one that changed is a different object.
+ */
+export function acpChatChanges(sent: readonly ChatItem[], items: readonly ChatItem[]): ChatEntry[] | null {
+  if (items.length < sent.length) return null
+  const changes: ChatEntry[] = []
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!
+    if (i >= sent.length) changes.push(item)
+    else if (item !== sent[i]) {
+      if (item.id !== sent[i]!.id || item.kind !== sent[i]!.kind) return null
+      changes.push({ kind: 'revision', item })
+    }
+  }
+  return changes
+}
+
 export function acpChatTurnEnded(chat: AcpChat, end: 'Stop' | 'Interrupt' | 'StopFailure', error?: string): AcpChat {
   const n = chat.n + 1
   if (end === 'Interrupt') return { items: [...chat.items, { kind: 'notice', id: `acp-notice-${n}`, text: 'Interrupted', at: Date.now() }], open: null, n }

@@ -22,6 +22,7 @@ import {
   acpApproval,
   acpApprovalAnswerLine,
   acpCancelLine,
+  acpChatChanges,
   acpChatTurnEnded,
   acpChatUserMessage,
   acpDeclineLine,
@@ -37,6 +38,7 @@ import {
   type AgentInfo,
   type ChatAttachment,
   type ChatEntry,
+  type ChatItem,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
@@ -56,6 +58,8 @@ interface AcpSession {
   /** The page's chat, following this session's (see acpWatch). */
   watcher: ((entries: ChatEntry[], reset: boolean, at: number) => void) | null
   flush: ReturnType<typeof setTimeout> | null
+  /** The items as the page's chat was last sent them, to send only what changed since. */
+  sent: ChatItem[]
 }
 
 const sessions = new Map<string, AcpSession>()
@@ -87,18 +91,25 @@ export interface AcpCallbacks {
   onFailed: (message: string) => void
 }
 
-/** Sends the page's chat everything so far (a fresh start each time: the items change in place). */
+/**
+ * Sends the page's chat what changed: the items added, and those written again (a reply that grew)
+ * as revisions; everything afresh only when the items cannot be followed (see acpChatChanges).
+ */
 function tell(s: AcpSession): void {
   if (s.flush) return
   s.flush = setTimeout(() => {
     s.flush = null
-    s.watcher?.(s.chat.items, true, s.chat.items.length)
+    if (!s.watcher) return
+    const changes = acpChatChanges(s.sent, s.chat.items)
+    if (changes === null) s.watcher(s.chat.items, true, s.chat.items.length)
+    else if (changes.length) s.watcher(changes, false, s.chat.items.length)
+    s.sent = s.chat.items
   }, CHAT_FLUSH_MS)
 }
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watcher: waitingWatchers.get(sessionId) ?? null, flush: null }
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watcher: waitingWatchers.get(sessionId) ?? null, flush: null, sent: [] }
   waitingWatchers.delete(sessionId)
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
@@ -255,6 +266,7 @@ export function acpWatch(sessionId: string, send: (entries: ChatEntry[], reset: 
   }
   s.watcher = send
   send(s.chat.items, true, s.chat.items.length)
+  s.sent = s.chat.items
   return true
 }
 

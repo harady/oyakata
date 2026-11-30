@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NEW_ACP_CHAT, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, type AcpChat } from './index.ts'
+import { NEW_ACP_CHAT, acpChatChanges, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, type AcpChat } from './index.ts'
 
 // Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
 const TURN = [
@@ -57,6 +57,28 @@ test('a failed tool call is marked, and a stopped or failed turn says so', () =>
   assert.equal(acpChatTurnEnded(failed, 'Interrupt').items.at(-1)?.kind, 'notice')
   const error = acpChatTurnEnded(failed, 'StopFailure', 'Quota exhausted').items.at(-1)
   assert.deepEqual(error && { kind: error.kind, text: 'text' in error ? error.text : '' }, { kind: 'command-output', text: 'Quota exhausted' })
+})
+
+test('only what changed is sent: new items, and those written again as revisions', () => {
+  const first = follow(acpChatUserMessage(NEW_ACP_CHAT, 'Create note.txt', [], 5), TURN.slice(0, 2))
+  const later = follow(first, TURN.slice(2))
+  const changes = acpChatChanges(first.items, later.items)!
+  // The tool call that ended is written again; the reply is new; the user's message is not sent again.
+  assert.deepEqual(
+    changes.map((c) => (c.kind === 'revision' ? `revision:${c.item.kind}` : c.kind)),
+    ['revision:tool', 'text'],
+  )
+  // Followed on the page, the result is the same as everything sent at once.
+  assert.deepEqual(reduceChat(reduceChat([], first.items), changes), later.items)
+  // A reply that grows is written again, not added twice.
+  const grown = follow(later, ['{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"!"}}}}'])
+  const more = acpChatChanges(later.items, grown.items)!
+  assert.equal(more.length, 1)
+  assert.equal(more[0]!.kind, 'revision')
+  assert.equal(reduceChat(later.items, more).at(-1)?.kind === 'text' && (reduceChat(later.items, more).at(-1) as { text: string }).text, 'done!')
+  // Nothing changed: nothing to send. Items gone: all afresh.
+  assert.deepEqual(acpChatChanges(grown.items, grown.items), [])
+  assert.equal(acpChatChanges(grown.items, grown.items.slice(1)), null)
 })
 
 test('the plan is one task list, kept up to date', () => {
