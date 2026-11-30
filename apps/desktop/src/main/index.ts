@@ -103,7 +103,7 @@ import {
   type HookHandlers,
   type Terminal,
 } from './sessionHost'
-import { shippedRuntime } from './hostFiles'
+import { electronRuntime } from './hostFiles'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
@@ -1677,7 +1677,7 @@ app.whenReady().then(async () => {
   initSessionHost({
     dataDir: app.getPath('userData'),
     script: join(__dirname, 'host.js'),
-    runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : shippedRuntime(app.isPackaged ? join(process.resourcesPath, 'host-runtime') : join(app.getAppPath(), 'host-runtime')),
+    runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : electronRuntime(process.execPath, process.versions.electron),
     home: hostHome(),
     ptyDir: ptyFolder(),
     linkRuntime: !app.isPackaged,
