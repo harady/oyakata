@@ -216,6 +216,18 @@ try {
   check('a session opens as its chat on the phone, with the conversation so far', await until(async () => (await chat.innerText()).includes('Hello from the agent'), 20_000))
   check('with nothing to attach, and no terminal to show', (await phone.locator('.phone-chat .composer-plus, .phone-chat .plus-menu').count()) === 0 && (await phone.getByRole('button', { name: /terminal/i }).count()) === 0)
   const phoneBox = phone.locator('.phone-chat textarea')
+  // The keyboard up (the page made shorter, as the page asks the phone to do): the message box
+  // stays in sight, at the bottom.
+  const phoneSize = (height) => app.evaluate(({ BrowserWindow }, h) => BrowserWindow.getAllWindows().find((w) => w.getSize()[0] < 500)?.setContentSize(390, h), height)
+  await phoneSize(460)
+  await phone.waitForTimeout(500)
+  const fits = await phone.evaluate(() => {
+    const box = document.querySelector('.phone-chat textarea')?.getBoundingClientRect()
+    return !!box && box.bottom <= window.innerHeight && box.top > window.innerHeight / 2
+  })
+  check('with the page made shorter (the keyboard up), the message box stays in sight at the bottom', fits)
+  check('the page asks to be made shorter when the keyboard is up', (await phone.evaluate(() => document.querySelector('meta[name=viewport]')?.getAttribute('content') ?? '')).includes('interactive-widget=resizes-content'))
+  await phoneSize(844)
   await phoneBox.fill('hello from the phone')
   await phoneBox.press('Enter')
   check('a message sent from the phone reaches the agent, and its answer shows', await until(async () => (await chat.innerText()).includes('Echo: hello from the phone'), 20_000), (await chat.innerText()).slice(-200))
