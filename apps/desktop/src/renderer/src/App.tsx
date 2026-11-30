@@ -86,6 +86,7 @@ import {
   updateSettings,
   themeSetting,
   vendorCommand,
+  agentShown,
   worktreeOptions,
   type LaunchOptions,
   panesOf,
@@ -1015,6 +1016,7 @@ export function App() {
       void terminals.continueInChat({ ...session, chatOnly: true, view: 'chat' })
     },
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
+    shownFor: (vendor: VendorId) => agentShown(state.settings, vendor),
     onSetView: (session: Session, view: SessionView) => {
       update((s) => setSessionView(s, session.id, view))
       if (view === 'terminal') setTimeout(() => terminals.focusSession(session.id), 0)
@@ -1321,6 +1323,8 @@ type PaneProps = {
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
+  /** Whether an agent is in the new session list (see the settings). */
+  shownFor: (vendor: VendorId) => boolean
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -1393,6 +1397,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
+        shownFor={props.shownFor}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
@@ -2652,6 +2657,8 @@ function Pane(props: {
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
+  /** Whether an agent is in the new session list (see the settings). */
+  shownFor: (vendor: VendorId) => boolean
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -3062,6 +3069,7 @@ function Pane(props: {
               session={session}
               folders={props.draft.folders}
               commandFor={props.commandFor}
+              shownFor={props.shownFor}
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}

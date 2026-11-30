@@ -707,6 +707,7 @@ export const ja: Readonly<Record<string, string>> = {
     'オフにすると、更新は「再起動して更新」を押すまで待ちます。フォルダには自分で作ったインストーラーと latest.yml を置き、公開前の版を試せます。',
   'What the New session page starts with. You can still change it there for each session.': '新しいセッションの画面で、最初に選ばれているもの。セッションごとに、その画面で変えられます。',
   'The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.': '各エージェントを起動するコマンド（ターミナルで打つ形のまま）。空なら既定のコマンドです。',
+  'In the new session list': '新しいセッションの一覧に出す',
   'Check again': 'もう一度確認',
 
   // Notices written into a terminal
