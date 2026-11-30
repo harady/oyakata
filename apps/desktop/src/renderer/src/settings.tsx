@@ -17,6 +17,8 @@ import {
   cleanBranchPrefix,
   DEFAULT_BRANCH_PREFIX,
   setVendorCommand,
+  agentShown,
+  setAgentShown,
   setVendorEnv,
   CHAT_TEXT_CHOICES,
   chatTextSize,
@@ -530,6 +532,16 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
   )
 }
 
+/** Whether the agent is in the new session list: one found here and not used can be left out. */
+function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  return (
+    <label className="agent-shown">
+      <input type="checkbox" checked={agentShown(props.settings, props.vendor)} onChange={(e) => props.update((s) => setAgentShown(s, props.vendor, e.target.checked))} />
+      {t('In the new session list')}
+    </label>
+  )
+}
+
 function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null }) {
   const { vendor } = props
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
@@ -550,6 +562,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
       <div className="agent-status">
         <span className="hint">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</span>
       </div>
+      {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
   )
@@ -606,6 +619,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
           {t('Check again')}
         </button>
       </div>
+      <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
   )

@@ -116,6 +116,46 @@ button { cursor: pointer; }
 /* The sidebar's New session: a quiet row, not a coloured button. */
 .side-new { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; font-weight: 600; text-align: left; }
 .side-new:hover { background: var(--off-soft); }
+/* A page of the app's own under New session (Scheduled): a plain row with its mark. */
+.side-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; border: 0; background: transparent; border-radius: 6px; padding: 5px 10px; text-align: left; color: var(--muted); }
+.side-nav:hover { background: var(--off-soft); color: var(--ink); }
+
+/* The scheduled tasks' page (scheduled.tsx): the list on the left, the one chosen on the right. */
+.scheduled-page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 260px) 1fr; background: var(--panel); }
+.scheduled-list { border-right: 1px solid var(--line); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.scheduled-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.scheduled-empty { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 4px 2px; }
+.scheduled-item { display: flex; flex-direction: column; gap: 1px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; }
+.scheduled-item:hover { background: var(--off-soft); }
+.scheduled-item.on { background: var(--accent-soft); }
+.scheduled-item.paused { opacity: .6; }
+.si-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-when, .si-next { color: var(--muted); font-size: 12px; }
+.scheduled-edit { padding: 16px 20px; overflow: auto; display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.scheduled-edit.empty { justify-content: center; align-items: center; max-width: none; }
+.scheduled-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.scheduled-edit label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; }
+.scheduled-edit label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.scheduled-edit input:not([type='checkbox']), .scheduled-edit select, .scheduled-edit textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; }
+.scheduled-edit textarea { resize: vertical; line-height: 1.5; }
+.scheduled-edit input[type='number'] { width: 64px; }
+.scheduled-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.scheduled-row .grow { flex: 1; min-width: 160px; }
+.scheduled-row > button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; }
+.scheduled-when { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.scheduled-when legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.scheduled-days { display: flex; gap: 10px; flex-wrap: wrap; }
+.scheduled-problem { color: var(--ask); margin: 0; }
+.scheduled-actions { display: flex; gap: 8px; }
+.scheduled-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; }
+.scheduled-actions .danger { color: var(--ask); }
+.scheduled-runs h3 { font-size: 13px; margin: 8px 0 4px; }
+.scheduled-runs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.scheduled-runs li { display: flex; align-items: center; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.scheduled-runs .sr-when { color: var(--muted); white-space: nowrap; }
+.scheduled-runs .sr-what { flex: 1; }
+.scheduled-runs li.failed .sr-what { color: var(--ask); }
+.scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what { color: var(--muted); }
 
 /* Sessions grouped by project */
 .project { margin-top: 8px; }
@@ -312,9 +352,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .modal h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .modal .hint { font-size: 12px; margin-bottom: 10px; }
 .agent-rows { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
-.agent-row label { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }
+.agent-row label:not(.agent-shown) { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }
 .agent-name { font-weight: 700; }
-.agent-row input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
+.agent-row input:not([type=checkbox]) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
 /* An agent's environment variables, under its command, folded away until some are set. */
 .agent-env { margin: 4px 0 0 118px; font-size: 12px; }
 .agent-env > summary { cursor: pointer; color: var(--muted); }
@@ -322,6 +362,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent-env .hint { margin: 2px 0 0; }
 .agent-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 0 118px; }
 .agent-status .agent-note { margin: 0; }
+/* Whether the agent is in the new session list, under its status. */
+.agent-row .agent-shown { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 4px 0 0 118px; font-size: 12px; cursor: pointer; }
 
 /* Session options chip at the bottom right of a pane */
 .launch-options .wide { grid-column: 1 / -1; }
@@ -788,18 +830,27 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tool-run-calls { margin: 2px 0 2px 18px; display: flex; flex-direction: column; gap: 2px; }
 
 /* An agent's questions and its plan, answered from the chat. */
-.question-card { display: flex; flex-direction: column; gap: 10px; }
-.question { border: 0; margin: 0; padding: 0; min-width: 0; }
-.question legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 0; margin-bottom: 6px; }
-.question-header { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.question-text { font-weight: 700; }
+/* A white card with a light line and round corners: the question at its top with a × (and, for several, where it is
+   and the way to the others), the choices below as tiles numbered 1, 2, 3, a mark on those chosen. */
+.question-card { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px 12px; font-size: var(--chat-text, 13px); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+.question-head { display: flex; align-items: flex-start; gap: 6px; }
+.question-text { flex: 1; min-width: 0; font-weight: 700; padding-top: 3px; overflow-wrap: anywhere; }
+.question-steps { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.question-step, .question-dismiss { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.question-dismiss { font-size: 18px; }
+.question-step:hover:not(:disabled), .question-dismiss:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
+.question-step:disabled { opacity: .35; cursor: default; }
 .question-hint { font-size: 12px; color: var(--muted); }
-.question-options { display: flex; flex-direction: column; gap: 4px; }
-.question-option { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; cursor: pointer; }
-.question-option:hover:not(:disabled) { border-color: var(--focus); }
-.question-option.on { border-color: var(--ink); background: var(--off-soft); }
-.question-option-label { font-weight: 600; }
-.question-option-detail { font-size: 12px; color: var(--muted); }
+.question-options { display: flex; flex-direction: column; gap: 6px; }
+.question-option { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; border: 0; border-radius: 10px; background: var(--off-soft); color: var(--ink); padding: 8px 10px; cursor: pointer; }
+.question-option:hover:not(:disabled) { background: var(--line); }
+.question-option.on { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.question-option:disabled { cursor: default; }
+.question-badge { flex: none; width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.question-option.on .question-badge { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.question-option-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-top: 2px; }
+.question-option-label { font-weight: 600; overflow-wrap: anywhere; }
+.question-option-detail { font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .question-other { margin-top: 6px; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 5px 10px; font: inherit; }
 .plan-text { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; margin: 6px 0; }
 .plan-feedback textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }

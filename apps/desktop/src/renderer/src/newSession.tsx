@@ -35,6 +35,8 @@ export function NewSessionPage(props: {
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
   commandFor: (vendor: VendorId) => string
+  /** Whether an agent is in the list (one found here and not used can be left out in the settings). */
+  shownFor: (vendor: VendorId) => boolean
   onPickVendor: (vendor: VendorId) => void
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
@@ -149,7 +151,8 @@ export function NewSessionPage(props: {
           <section className="new-card" aria-label={t('Agent')}>
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
-              {VENDORS.filter((v) => !v.extra || foundExtras?.has(v.id) || v.id === session.vendor).map((v) => (
+              {/* Those left out in the settings are not listed (unless chosen already). */}
+              {VENDORS.filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
                 <AgentOption
                   key={v.id}
                   vendor={v.id}

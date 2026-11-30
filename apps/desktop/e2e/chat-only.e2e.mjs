@@ -106,7 +106,7 @@ if (!args.includes('-p')) {
         const was = asked.get(m.response.request_id)
         asked.delete(m.response.request_id)
         const r = m.response.response
-        if (was === 'ask') await reply('You chose ' + Object.values(r.updatedInput?.answers ?? {}).join(', ') + '.')
+        if (was === 'ask') await reply(r.behavior === 'allow' ? 'You chose ' + Object.values(r.updatedInput?.answers ?? {}).join(', ') + '.' : 'No answer given.')
         // An empty reply (or an empty object) is no decision.
         const hookDecided = hookSaid.trim() && hookSaid.trim() !== '{}'
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
@@ -118,10 +118,12 @@ if (!args.includes('-p')) {
       const images = m.message.content.filter((c) => c.type === 'image').length
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
-      if (text === 'ask') {
+      if (text === 'ask' || text === 'ask two') {
         const rid = 'r' + ++n
         asked.set(rid, 'ask')
-        const input = { questions: [{ question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }] }
+        const color = { question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }
+        const sizes = { question: 'Which sizes?', header: 'Sizes', options: [{ label: 'Small' }, { label: 'Large' }, { label: 'Huge' }], multiSelect: true }
+        const input = { questions: text === 'ask' ? [color] : [color, sizes] }
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
       } else if (text === 'plan') {
         const rid = 'r' + ++n
@@ -246,11 +248,44 @@ try {
   const card = page.locator('.question-card')
   check('a question asked in the stream shows as a card', await until(async () => (await card.count()) === 1))
   check('with no terminal to show', (await card.getByText('Show terminal').count()) === 0)
+  check('its choices are numbered, with nothing to press after picking one', (await card.locator('.question-badge').allInnerTexts()).join(',') === '1,2' && (await card.getByRole('button', { name: 'Submit' }).count()) === 0)
+  // Picked again at once (before the card goes on), a pick is taken back.
+  await card.getByRole('button', { name: /Red/ }).evaluate((b) => {
+    b.click()
+    b.click()
+  })
+  await page.waitForTimeout(600)
+  check('a pick picked again at once is taken back, nothing sent', (await card.count()) === 1 && (await card.locator('.question-option.on').count()) === 0)
   await card.getByRole('button', { name: /Blue/ }).click()
-  await card.getByRole('button', { name: 'Submit' }).click()
-  check('its answer goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
-  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  await turnEnded()
+
+  // Two questions: one at a time, the way between them at the top.
+  await box.fill('ask two')
+  await box.press('Enter')
+  check('of several questions, the first shows, saying where it is', await until(async () => (await card.count()) === 1 && (await card.locator('.question-steps').innerText()).includes('1 of 2')))
+  await card.getByRole('button', { name: /Red/ }).click()
+  check('picking an answer goes on to the next', await until(async () => (await card.locator('.question-text').innerText()) === 'Which sizes?'))
+  await card.getByRole('button', { name: /Small/ }).click()
+  await card.getByRole('button', { name: /Huge/ }).click()
+  check('several marked show a check each', (await card.locator('.question-option.on .question-badge').allInnerTexts()).join(',') === '✓,✓')
+  await card.screenshot({ path: join(shotsDir, 'chat-only-question.png') })
+  await card.getByRole('button', { name: 'Previous question' }).click()
+  check('the arrows go back, the answer kept', await until(async () => (await card.locator('.question-option.on').innerText()).includes('Red')))
+  await card.getByRole('button', { name: 'Next question' }).click()
+  await card.getByRole('button', { name: 'Submit' }).click()
+  check('Submit on the last sends every answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Red, Small, Huge.')), (await page.locator('.chat-list').innerText()).slice(-200))
+  await turnEnded()
+
+  // The × sets the question aside, as Esc does.
+  await box.fill('ask')
+  await box.press('Enter')
+  await until(async () => (await card.count()) === 1)
+  await card.getByRole('button', { name: 'Dismiss' }).click()
+  check('× sets the question aside', await until(async () => (await page.locator('.chat-list').innerText()).includes('No answer given.')))
+  await turnEnded()
 
   await box.fill('plan')
   await box.press('Enter')

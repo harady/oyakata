@@ -181,7 +181,6 @@ try {
   const card = page.locator('.question-card')
   check('a question shows as a card', await until(async () => (await card.count()) === 1))
   await card.getByRole('button', { name: /Blue/ }).click()
-  await card.getByRole('button', { name: 'Submit' }).click()
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   await settled(page)
 
