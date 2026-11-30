@@ -623,7 +623,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Shows after a reply': '返事のあとに出ます',
   'Usage unavailable': '使用量を取得できません',
   '{state}. {why}': '{state}。{why}',
-  'Grok Build does not give its usage to other apps yet. Type /usage in Grok to see it.': 'Grok の CLI が使用量を返さないため、今は取得できません。Grok の画面で /usage を打つと見られます。',
+  'Grok did not say its usage.': 'Grok が使用量を返しませんでした。',
+  'Grok could not be reached.': 'Grok につながりませんでした。',
   'Sign in from a session, then refresh.': 'セッションからサインインしてから、読み直してください。',
   'This sign-in reports no subscription limits (an API key, for example).': 'このサインインでは、サブスクリプションの上限が知らされません（API キーなど）。',
   'Claude Code reports usage to Oyakata sessions after each reply. Start or continue a Claude session.':
