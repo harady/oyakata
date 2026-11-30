@@ -586,6 +586,26 @@ export function App() {
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // Every tab of every pane of every workbench runs from when the app opens, not only those in
+  // front: one the session host runs still runs on there (see startInTurn), the others have their
+  // conversations continued, one after another. Each window starts those of the workbench it shows
+  // (those in front start as they are shown), and the first of the windows (by the workbenches'
+  // order) those of the workbenches no window shows, so no two windows start the same one.
+  useEffect(() => {
+    if (!loaded) return
+    void window.oyakata.workbenchesElsewhere().then((elsewhere) => {
+      const s = stateRef.current
+      if (!s) return
+      const shown = new Set([s.activeWorkbenchId, ...elsewhere])
+      const first = s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+      const mine = s.workbenches.filter((w) => w.id === s.activeWorkbenchId || (first && !shown.has(w.id)))
+      const byId = new Map(s.sessions.map((x) => [x.id, x]))
+      const ids = [...new Set(mine.filter(wakesOnOpen).flatMap((w) => sessionsInLayout(w.layout)))]
+      terminals.startInTurn(ids.flatMap((id) => byId.get(id) ?? []))
+    })
+    // Once, when the state is first read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
@@ -3438,6 +3458,14 @@ function TabStatus(props: { status: SessionStatus }) {
       {STATUS_ICON[status]}
     </span>
   )
+}
+
+/**
+ * Whether a workbench's sessions start when the app opens (see startInTurn): every workbench for
+ * now. A workbench put to sleep will be passed over here, to start only when it is woken.
+ */
+function wakesOnOpen(_workbench: Workbench): boolean {
+  return true
 }
 
 /** A page's tab: a globe, and its title as the page says. */

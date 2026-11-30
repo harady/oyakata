@@ -67,6 +67,8 @@ interface Entry {
   search: SearchAddon | null
   /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus
+  /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */
+  starting?: boolean
   opened: boolean
   statusSource: StatusSource
   /** Counts every status change, so a sender can tell whether anything happened since. */
@@ -376,6 +378,7 @@ function setStatus(id: string, status: SessionStatus): void {
   if (!e) return
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
+  if (status !== 'not-started') e.starting = false
   e.changes++
   for (const l of statusListeners) l(id, status)
 }
@@ -473,6 +476,7 @@ function ensure(session: Session): Entry {
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
+  e.starting = true
   e.stream = runsChatOnly(session)
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
@@ -622,7 +626,7 @@ export function attach(session: Session, container: HTMLElement): void {
   container.appendChild(e.host)
   openTerminal(e)
   safeFit(e)
-  if (e.status === 'not-started' && !held.has(session.id)) void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
 }
 
 /**
@@ -632,7 +636,38 @@ export function attach(session: Session, container: HTMLElement): void {
 export function startHidden(session: Session): void {
   const e = ensure(session)
   openTerminal(e)
-  if (e.status === 'not-started' && !held.has(session.id)) void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
+}
+
+/** The pause between two sessions started in turn, so a window opened on many is not slowed. */
+const IN_TURN_GAP_MS = 300
+
+/** Sessions waiting to be started in turn, and whether the turn is going. */
+const inTurn: Session[] = []
+let inTurnRunning = false
+
+/**
+ * Starts these sessions one after another, in the hidden pool, each once the one before has
+ * started, their conversations continued: the tabs of the panes when the app opens, so a tab behind
+ * another runs as the one in front does. One the session host runs still is left running there:
+ * its status comes from the main process, and its terminal is made when it is shown (taken up
+ * then). One started meanwhile (shown, say) is passed over.
+ */
+export function startInTurn(sessions: readonly Session[]): void {
+  void (async () => {
+    const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
+    inTurn.push(...sessions.filter((_, i) => !runs[i]))
+    if (inTurnRunning) return
+    inTurnRunning = true
+    for (let s = inTurn.shift(); s; s = inTurn.shift()) {
+      const e = ensure(s)
+      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      openTerminal(e)
+      await start(s, e)
+      await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
+    }
+    inTurnRunning = false
+  })()
 }
 
 /** Sessions that start once their new worktree's setup is done (see runSetup). */
