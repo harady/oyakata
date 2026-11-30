@@ -1,0 +1,117 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  acpAgentArgs,
+  acpApproval,
+  acpApprovalAnswerLine,
+  acpCancelLine,
+  acpDeclineLine,
+  acpInitializeLine,
+  acpLoadSessionLine,
+  acpNewSessionLine,
+  acpPromptLine,
+  acpTurnEndStatus,
+  nextStatus,
+  parseAcpLine,
+  usesAcp,
+  type AcpEvent,
+} from './index.ts'
+
+// Lines as Antigravity CLI 1.5.20's `agy acp` wrote them, cut down, with IDs shortened.
+const NEW_SESSION = '{"jsonrpc":"2.0","result":{"sessionId":"s-1","models":{"availableModels":[{"modelId":"m-high","name":"M (High)"}]}},"id":1}'
+const USAGE = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"usage_update","used":11301,"size":1048576}}}'
+const THOUGHT = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Planning"}}}}'
+const TOOL_CALL =
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"call_1","name":"run_command","status":"in_progress","kind":"execute","title":"Set-Content -Path \\"note.txt\\" -Value \\"hi\\"","rawInput":{"CommandLine":"Set-Content -Path \\"note.txt\\" -Value \\"hi\\""}}}}'
+const TOOL_DONE =
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"completed","kind":"execute","content":[{"type":"content","content":{"type":"text","text":"Command exited with code 0.\\n\\nCommand output:\\nhi"}}],"locations":[{"path":"C:/w/note.txt"}]}}}'
+const PERMISSION =
+  '{"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"sessionUpdate":"tool_call","toolCallId":"call_1","status":"pending","kind":"execute","title":"Set-Content -Path \\"note.txt\\" -Value \\"hi\\"","rawInput":{"CommandLine":"Set-Content -Path \\"note.txt\\" -Value \\"hi\\""}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]},"id":7}'
+const REPLY = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}}}'
+const TURN_DONE = '{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":13441,"outputTokens":757}},"id":2}'
+const OTHER_REQUEST = '{"jsonrpc":"2.0","method":"fs/read_text_file","params":{"sessionId":"s-1","path":"/w/a.txt"},"id":8}'
+const NOISE = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}'
+
+const one = (line: string): AcpEvent => {
+  const events = parseAcpLine(line)
+  assert.equal(events.length, 1, line)
+  return events[0]!
+}
+
+test('reads answers, with an error’s message', () => {
+  assert.deepEqual(one(NEW_SESSION), { kind: 'response', id: 1, result: { sessionId: 's-1', models: { availableModels: [{ modelId: 'm-high', name: 'M (High)' }] } } })
+  assert.deepEqual(one('{"jsonrpc":"2.0","id":3,"error":{"code":-32603,"message":"No session"}}'), { kind: 'response', id: 3, error: 'No session' })
+  assert.deepEqual(one(TURN_DONE), { kind: 'response', id: 2, result: { stopReason: 'end_turn', usage: { inputTokens: 13441, outputTokens: 757 } } })
+})
+
+test('reads what happens in a session: chunks, tool calls, the context used', () => {
+  assert.deepEqual(one(USAGE), { kind: 'update', sessionId: 's-1', update: { type: 'usage', used: 11301, size: 1048576 } })
+  assert.deepEqual(one(THOUGHT), { kind: 'update', sessionId: 's-1', update: { type: 'chunk', role: 'thought', text: 'Planning' } })
+  assert.deepEqual(one(REPLY), { kind: 'update', sessionId: 's-1', update: { type: 'chunk', role: 'agent', text: 'done' } })
+  const call = one(TOOL_CALL)
+  assert.equal(call.kind === 'update' && call.update.type === 'tool-call' && call.update.started, true)
+  assert.equal(call.kind === 'update' && call.update.type === 'tool-call' && call.update.kind, 'execute')
+  assert.deepEqual(one(TOOL_DONE), {
+    kind: 'update',
+    sessionId: 's-1',
+    update: { type: 'tool-call', toolCallId: 'call_1', started: false, kind: 'execute', status: 'completed', text: 'Command exited with code 0.\n\nCommand output:\nhi', paths: ['C:/w/note.txt'] },
+  })
+})
+
+test('skips what it cannot read, and what the app has no use for', () => {
+  for (const line of ['', 'no', '[]', '{"jsonrpc":"2.0"}', '{"method":"session/update","params":{}}', NOISE]) assert.deepEqual(parseAcpLine(line), [])
+})
+
+test('a permission request becomes the chat’s approval, and its answer is one of its options', () => {
+  const ask = one(PERMISSION)
+  if (ask.kind !== 'permission') throw new Error('not a permission')
+  const request = acpApproval('a1', 'sess', ask)
+  assert.equal(request.summary, 'Set-Content -Path "note.txt" -Value "hi"')
+  assert.equal(request.viaStream, true)
+  assert.ok(request.detail.includes('CommandLine'))
+  // Antigravity gives no "always" option: none is offered.
+  assert.deepEqual(request.suggestions, [])
+  const answer = (a: Parameters<typeof acpApprovalAnswerLine>[1]) => JSON.parse(acpApprovalAnswerLine(ask, a))
+  assert.deepEqual(answer({ behavior: 'allow' }), { jsonrpc: '2.0', id: 7, result: { outcome: { outcome: 'selected', optionId: 'allow' } } })
+  assert.deepEqual(answer({ behavior: 'deny' }).result, { outcome: { outcome: 'selected', optionId: 'deny' } })
+  assert.deepEqual(answer(null).result, { outcome: { outcome: 'cancelled' } })
+  // An agent that offers "always" has it as the card's second choice.
+  const always = { ...ask, options: [...ask.options, { optionId: 'ever', name: 'Always allow', kind: 'allow_always' }] }
+  assert.deepEqual(acpApproval('a2', 'sess', always).suggestions.map((s) => s.label), ['Always allow'])
+  assert.equal(JSON.parse(acpApprovalAnswerLine(always, { behavior: 'allow', suggestion: 0 })).result.outcome.optionId, 'ever')
+})
+
+test('any other request is declined at once', () => {
+  const other = one(OTHER_REQUEST)
+  assert.equal(other.kind, 'unsupported-request')
+  assert.equal(JSON.parse(acpDeclineLine(8, 'fs/read_text_file')).error.code, -32601)
+})
+
+test('why a turn ended gives its status', () => {
+  assert.deepEqual(acpTurnEndStatus({ stopReason: 'end_turn' }, undefined), { name: 'Stop' })
+  assert.deepEqual(acpTurnEndStatus({ stopReason: 'cancelled' }, undefined), { name: 'Interrupt' })
+  assert.deepEqual(acpTurnEndStatus({ stopReason: 'refusal' }, undefined), { name: 'StopFailure' })
+  assert.deepEqual(acpTurnEndStatus(undefined, 'Quota exhausted'), { name: 'StopFailure' })
+  assert.equal(nextStatus('working', { kind: 'hook', hook: acpTurnEndStatus({ stopReason: 'cancelled' }, undefined) }), 'waiting')
+})
+
+test('what the app sends', () => {
+  const hello = JSON.parse(acpInitializeLine(0, '0.0.1'))
+  assert.equal(hello.method, 'initialize')
+  assert.deepEqual(hello.params.clientCapabilities, { fs: { readTextFile: false, writeTextFile: false }, terminal: false })
+  assert.deepEqual(JSON.parse(acpNewSessionLine(1, '/w')).params, { cwd: '/w', mcpServers: [] })
+  assert.deepEqual(JSON.parse(acpLoadSessionLine(2, 's-1', '/w')).params, { sessionId: 's-1', cwd: '/w', mcpServers: [] })
+  assert.deepEqual(JSON.parse(acpPromptLine(3, 's-1', 'Look', ['data:image/png;base64,iVBORw0KGgo='])).params.prompt, [
+    { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+    { type: 'text', text: 'Look' },
+  ])
+  assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
+})
+
+test('which agents run over ACP, and how they start', () => {
+  assert.deepEqual(acpAgentArgs('antigravity'), ['acp'])
+  assert.equal(acpAgentArgs('claude'), null)
+  assert.equal(usesAcp({ vendor: 'antigravity', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'antigravity' }), false)
+  assert.equal(usesAcp({ vendor: 'claude', chatOnly: true }), false)
+})

@@ -3,6 +3,11 @@ import {
   activeWorkbench,
   canHandOffFrom,
   handOffSession,
+  continueInChat,
+  continueInTerminal,
+  claudeStreamLiveChange,
+  runsChatOnly,
+  usesClaudeStream,
   newId,
   canResume,
   addWorkbench,
@@ -209,6 +214,9 @@ function fileList(files: readonly string[]): string {
 
 /** How often the worktrees of sessions are looked for, to notice one taken away outside the app. */
 const WORKTREE_LOOK_MS = 5000
+/** How long a change to the state waits before it goes to the main process, so a burst goes once. */
+const STATE_SEND_MS = 50
+
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
 const PULL_REQUEST_LOOK_MS = 2 * 60_000
 /** Archived sessions' worktrees are looked at this long after the start, then this often (see the sweep below). */
@@ -266,9 +274,23 @@ export function App() {
       setState(read ?? createInitialState())
     })
   }, [])
+  // The state is the main process's: each change goes to it at once (a burst of changes once), and
+  // it writes it. A change made elsewhere (another window) comes from it, taken as it is and not
+  // sent back.
+  const fromElsewhere = useRef<AppState | null>(null)
+  useEffect(
+    () =>
+      window.oyakata.onStateChanged((raw) => {
+        const read = parseState(raw)
+        if (!read) return
+        fromElsewhere.current = read
+        setState(read)
+      }),
+    [],
+  )
   useEffect(() => {
-    if (!state) return
-    const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), 300)
+    if (!state || state === fromElsewhere.current) return
+    const timer = setTimeout(() => void window.oyakata.saveState(savedState(state)), STATE_SEND_MS)
     return () => clearTimeout(timer)
   }, [state])
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
@@ -761,6 +783,16 @@ export function App() {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
     },
+    // A chat-only session's conversation, copied into a new terminal tab (the chat stays); or a
+    // terminal session's, moved into a chat with no terminal once its agent has stopped.
+    onContinueIn: (session: Session, form: 'chat' | 'terminal') => {
+      if (form === 'terminal') {
+        update((s) => continueInTerminal(s, session.id)?.state ?? s)
+        return
+      }
+      update((s) => continueInChat(s, session.id))
+      void terminals.continueInChat({ ...session, chatOnly: true, view: 'chat' })
+    },
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
     onSetView: (session: Session, view: SessionView) => {
       update((s) => setSessionView(s, session.id, view))
@@ -770,8 +802,15 @@ export function App() {
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
+      const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
+      // A chat-only session takes a new model or permission mode as it runs; it is not started again.
+      const live = restart && usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, launch) : null
+      if (live) {
+        void window.oyakata.streamSetOptions(session.id, live).then((ok) => !ok && terminals.restart(next))
+        return
+      }
       // The stored conversation is kept, so the restart resumes it with the new options.
-      if (restart) terminals.restart(setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!)
+      if (restart) terminals.restart(next)
     },
     search,
     onCloseSearch: () => setSearch(null),
@@ -898,13 +937,13 @@ export function App() {
       if (shownSession && !shownSession.draft) toggleChangesOf(shownSession.id)
     },
     toggleView: () => {
-      if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor)) {
+      if (shownSession && !shownSession.draft && hasChatView(shownSession.vendor) && !runsChatOnly(shownSession)) {
         paneProps.onSetView(shownSession, shownSession.view === 'chat' ? 'terminal' : 'chat')
         focusView(shownSession.id)
       }
     },
     findInTerminal:
-      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor))
+      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
     modelMenu: openChip('model'),
@@ -1001,6 +1040,7 @@ type PaneProps = {
   onClose: (paneId: string) => void
   onResize: (splitId: string, index: number, delta: number) => void
   onStartFresh: (session: Session) => void
+  onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
@@ -1068,6 +1108,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onNewHere={() => props.onNewHere(node.id)}
         draft={props}
         onStartFresh={props.onStartFresh}
+        onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
         onApplyOptions={props.onApplyOptions}
@@ -1217,12 +1258,9 @@ function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number)
 function Brand() {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [update, setUpdate] = useState<UpdateStatus>({ kind: 'none' })
-  // The session host found running is an earlier version's: the sessions run on there, until renewed.
-  const [hostOfOtherCode, setHostOfOtherCode] = useState(false)
   useEffect(() => {
     void window.oyakata.appInfo().then(setInfo)
     void window.oyakata.updateStatus().then(setUpdate)
-    void window.oyakata.hostOfOtherCode().then(setHostOfOtherCode)
     return window.oyakata.onUpdateStatus(setUpdate)
   }, [])
   return (
@@ -1245,19 +1283,6 @@ function Brand() {
           onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
           {t('Update {version} ready · Restart', { version: update.version })}
-        </button>
-      )}
-      {hostOfOtherCode && (
-        <button
-          className="host-other-code"
-          title={t('The service that runs your sessions in the background is from an earlier version. Updating it puts in the new one: every session starts again once, and work in progress goes on where it was.')}
-          onClick={() => {
-            if (!terminals.agreeToStopWork('renew')) return
-            setHostOfOtherCode(false)
-            void terminals.renewHost()
-          }}
-        >
-          {t('Update terminal service')}
         </button>
       )}
     </>
@@ -1866,6 +1891,8 @@ function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
   onView: (view: SessionView) => void
+  /** Continues the conversation the other way: in a terminal (as a copy) or as a chat with no terminal. */
+  onContinueIn: (form: 'chat' | 'terminal') => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
   onCloseTab: () => void
@@ -1926,11 +1953,31 @@ function TabMenu(props: {
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
-        {!props.session.draft && hasChatView(props.session.vendor) && (
+        {!props.session.draft && hasChatView(props.session.vendor) && !runsChatOnly(props.session) && (
           <>
             <p className="menu-note">{t('Show as')}</p>
             <MenuItem label={t('Chat')} checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
             <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
+            <hr />
+          </>
+        )}
+        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
+          <>
+            <MenuItem
+              label={t('Continue in terminal')}
+              detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
+              onPick={pick(() => props.onContinueIn('terminal'))}
+            />
+            <hr />
+          </>
+        )}
+        {!props.session.draft && (props.session.vendor === 'claude' || props.session.vendor === 'codex') && !runsChatOnly(props.session) && (
+          <>
+            <MenuItem
+              label={t('Continue in chat')}
+              detail={t('Stops this terminal and continues the conversation as a chat.')}
+              onPick={pick(() => props.onContinueIn('chat'))}
+            />
             <hr />
           </>
         )}
@@ -2120,6 +2167,7 @@ function Pane(props: {
   onNewHere: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
+  onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
@@ -2199,7 +2247,8 @@ function Pane(props: {
   const isSource = props.drag?.fromPaneId === props.paneId
   // A pane with other tabs can take its own dragged tab on an edge (to split).
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
-  const chat = session?.view === 'chat' && hasChatView(session.vendor)
+  // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
+  const chat = (session?.view === 'chat' && hasChatView(session.vendor)) || (!!session && runsChatOnly(session))
   // Back from the chat: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
     if (session && !session.draft && !chat) terminals.showSession(session.id)
@@ -2451,6 +2500,7 @@ function Pane(props: {
                   if (menuSession.id !== session.id) props.onActivate(menuSession.id)
                   props.onSetView(menuSession, view)
                 }}
+                onContinueIn={(form) => props.onContinueIn(menuSession, form)}
                 onShowChanges={() => {
                   if (menuSession.id !== session.id) props.onActivate(menuSession.id)
                   showSideTab('changes')

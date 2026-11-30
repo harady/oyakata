@@ -606,8 +606,7 @@ async function findHost(): Promise<HostConnection | null> {
     lastHost = found
     hostExe = typeof answer.hello.execPath === 'string' ? answer.hello.execPath : ''
     foundFingerprint = typeof answer.hello.fingerprint === 'string' && /^[0-9a-f]{16}$/.test(answer.hello.fingerprint) ? answer.hello.fingerprint : ''
-    // Another version's host speaks these messages too: its sessions run on there, until the
-    // person chooses to start them again on a new one (see renewSessionHost).
+    // Another version's host speaks these messages too; it is replaced at once (see host()).
     hostOfOtherCode = !!answer.hello.fingerprint && !!fingerprint() && answer.hello.fingerprint !== fingerprint()
     return connectionOn(answer.socket, answer.hello)
   }
@@ -685,7 +684,21 @@ async function startHost(): Promise<HostConnection | null> {
 async function host(): Promise<HostConnection | null> {
   if (hostUnavailable) return null
   if (connection && !connection.closed) return connection
-  connecting ??= (async () => (await findHost()) ?? (await startHost()))().then((c) => {
+  connecting ??= (async () => {
+    const found = await findHost()
+    if (found && hostOfOtherCode) {
+      // An earlier version's host (the app was updated while it ran on): replaced at once, before
+      // any session is taken up, so nothing runs on old code. Its sessions start again on the new
+      // one, continuing their conversations, and those cut off mid-turn are asked to go on (as
+      // after any restart: see working-sessions.json in index.ts).
+      connection = found
+      await stopSessionHostAndWait(5000)
+      hostOfOtherCode = false
+      hostUnavailable = process.env.OYAKATA_SESSION_HOST === '0'
+      return startHost()
+    }
+    return found ?? (await startHost())
+  })().then((c) => {
     connection = c
     connecting = null
     if (c) pruneOnce()
@@ -758,22 +771,6 @@ export async function keepOnlySessions(ids: string[]): Promise<void> {
   const wanted = new Set(ids)
   for (const id of [...c.found.keys()]) if (!wanted.has(id)) c.found.delete(id)
   c.send({ t: 'keep-only', ids })
-}
-
-/** Whether the host the app found running runs other code than its own (an earlier version's). */
-export async function sessionHostOfOtherCode(): Promise<boolean> {
-  const c = await host()
-  return !!c && hostOfOtherCode
-}
-
-/**
- * Ends the host the app found running, of other code than its own, with all its terminals, so its
- * sessions start again on a new host (the page starts them again, resuming their conversations).
- */
-export async function renewSessionHost(): Promise<void> {
-  await stopSessionHostAndWait(5000)
-  hostOfOtherCode = false
-  hostUnavailable = process.env.OYAKATA_SESSION_HOST === '0'
 }
 
 /**

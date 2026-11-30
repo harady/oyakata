@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
+import type { AgentDefaults, AgentHookEvent, AskRequest, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, ChatAttachment, FolderListing, SavedFile, TextFile, ChatEntry, ClaudeStreamEvent, ClaudeStreamStart, AttentionMarks, ClaudeNames, CliReply, CliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage } from '@oyakata/core'
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
 export interface AgentCheck {
@@ -77,6 +77,11 @@ export interface SpawnRequest {
    * starting one; the reply is not ok when there is none any more.
    */
   adopt?: boolean
+  /**
+   * Claude Code in its stream mode (`claude -p`, a chat with no terminal): how it starts. The
+   * command is then only the program, found and started with no shell.
+   */
+  stream?: Omit<ClaudeStreamStart, 'settingsFile'>
 }
 
 /**
@@ -148,6 +153,8 @@ export interface OyakataApi {
   onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
   saveState(state: unknown): Promise<void>
+  /** The state as changed elsewhere (another window), from the main process, which keeps it. */
+  onStateChanged(listener: (state: unknown) => void): () => void
   pickFolder(): Promise<string | null>
   /** Asks for files to attach; empty when none were chosen. */
   pickFiles(): Promise<string[]>
@@ -211,9 +218,10 @@ export interface OyakataApi {
   composerFiles(cwd: string): Promise<string[]>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
-   * settings are read again each time. `cwd` adds that folder's own settings.
+   * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
+   * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
-  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string): Promise<AgentCheck>
+  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /**
@@ -273,17 +281,22 @@ export interface OyakataApi {
   adoptable(sessionId: string): Promise<boolean>
   /** The sessions the app has: a terminal a session host left running for any other ends. */
   keepOnlySessions(sessionIds: string[]): void
-  /** Whether the session host found running runs an earlier version's code (see renewHost). */
-  hostOfOtherCode(): Promise<boolean>
-  /** Ends that host with its terminals, so the sessions can start again on a new one. */
-  renewHost(): Promise<void>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   kill(sessionId: string): void
   /** Stops a session's process, resolving once it has ended (or after a few seconds). */
   stopProcess(sessionId: string): Promise<void>
   onData(listener: (sessionId: string, data: string) => void): () => void
-  onExit(listener: (sessionId: string, exitCode: number) => void): () => void
+  /** `error`: why a stream-mode session's process failed, when it said. */
+  onExit(listener: (sessionId: string, exitCode: number, error?: string) => void): () => void
+  /** A message from the chat to a stream-mode session. False when it is not running. */
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  /** Stops a stream-mode session's turn. */
+  streamInterrupt(sessionId: string): Promise<boolean>
+  /** Changes a running stream-mode session's model or permission mode, without starting it again. */
+  streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
+  /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
+  onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
   onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void

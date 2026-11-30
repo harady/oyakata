@@ -68,6 +68,12 @@ test('a finished turn folds to its answer; the turn still going stays open', () 
   const steps = shown[1]
   assert.ok(steps && steps.kind === 'turn-steps')
   assert.deepEqual(toolsIn(steps.blocks).map((t) => t.id), ['t1', 't2'])
+  // The last turn kept open once it has ended (it may be being read): open, its changes listed.
+  const kept = foldFinishedTurns(blocks, false, true)
+  assert.deepEqual(
+    kept.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.map((x) => x.id).join(',')})` : b.id)),
+    ['u1', 'steps(note1,t1)', 'answer1', 'u2', 'just-an-answer', 'u3', 't3', 'answer3'],
+  )
   // A turn that ends on a tool call (no answer yet) is not folded.
   assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
 })
@@ -130,7 +136,9 @@ test('a conversation growing line by line is shown as when worked out whole, its
   for (const [n, e] of entries.entries()) {
     items = reduceChat(items, [e])
     for (const busy of [true, false]) {
-      assert.deepEqual(shownConversation(items, busy, cache), foldFinishedTurns(groupToolRuns(items), busy), `after ${n + 1} lines, ${busy ? 'busy' : 'idle'}`)
+      for (const keep of [false, true]) {
+        assert.deepEqual(shownConversation(items, busy, cache, keep), foldFinishedTurns(groupToolRuns(items), busy, keep), `after ${n + 1} lines, ${busy ? 'busy' : 'idle'}${keep ? ', the last turn kept open' : ''}`)
+      }
     }
   }
   // As read in one go, the same conversation.

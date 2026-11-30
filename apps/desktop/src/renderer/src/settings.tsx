@@ -399,7 +399,7 @@ function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefine
   const { vendor } = props
   // Kept here as typed, so a half-typed model name is not thrown away; what is saved is cleaned.
   const [draft, setDraft] = useState<LaunchOptions>(() => newSessionDefaults(props.settings, vendor))
-  const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor))
+  const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor), undefined, true)
   return (
     <fieldset className="defaults-row">
       <legend>{vendorById(vendor).label}</legend>
@@ -540,7 +540,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const { vendor } = props
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
-  const { check, recheck } = useAgentCheck(vendor, command)
+  const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row">
