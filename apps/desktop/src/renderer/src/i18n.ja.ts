@@ -82,13 +82,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Running from source. Its data is kept apart from the installed app.': 'ソースから動かしている開発版です。データはインストール版とは別です。',
   'Sessions resume after the restart. Otherwise the update is installed when you quit.': '再起動しても、セッションは続きから戻ります。押さなくても、終了するときに更新が入ります。',
   'Update {version} ready · Restart': 'バージョンアップがあります（{version}）· 再起動して更新',
-  'Update background service': 'バックグラウンドを更新',
-  'The program running behind Oyakata (the part that runs your sessions) is from an earlier version. Click to update it: every session restarts once, and work in progress goes on where it left off.':
-    '親方の裏で動いているプログラム（セッションを動かす部分）が前の版のままです。押すと新しい版にします。そのとき全部のセッションが一度再起動し、作業の途中のものは続きから再開します。',
-  '1 session is working. Update the background service anyway? Every session restarts once, and work in progress goes on where it left off.':
-    '1 件のセッションが作業中です。それでもバックグラウンドを更新しますか？全部のセッションが一度再起動し、作業の途中のものは続きから再開します。',
-  '{n} sessions are working. Update the background service anyway? Every session restarts once, and work in progress goes on where it left off.':
-    '{n} 件のセッションが作業中です。それでもバックグラウンドを更新しますか？全部のセッションが一度再起動し、作業の途中のものは続きから再開します。',
   Settings: '設定',
   'New session': '新しいセッション',
   Workbenches: 'ワークベンチ',

@@ -891,20 +891,6 @@ export async function continueInChat(session: Session): Promise<void> {
   await start(session, e)
 }
 
-/**
- * Starts the sessions again on a new session host, the one found running being of an earlier
- * version's code: those running are started again, resuming their conversations.
- */
-export async function renewHost(): Promise<void> {
-  const running = [...entries].filter(([, e]) => e.status !== 'not-started' && e.status !== 'exited').map(([id]) => id)
-  await window.oyakata.renewHost()
-  const sessions = sessionsSource()
-  for (const id of running) {
-    const session = sessions.find((s) => s.id === id)
-    if (session) restart(session)
-  }
-}
-
 let settingsSource: () => AppSettings | undefined = () => undefined
 /** The app's sessions, for what one's start depends on (see planLaunch). */
 let sessionsSource: () => readonly Session[] = () => []
@@ -996,13 +982,12 @@ export async function agreeToRestartForUpdate(): Promise<boolean> {
 }
 
 /**
- * Before the app quits (or restarts to update, or updates the background service), which stops
+ * Before the app quits (or restarts to update), which stops
  * every agent: asks once when some are working. True to go on.
  */
-export function agreeToStopWork(why: 'quit' | 'update' | 'renew' = 'quit'): boolean {
+export function agreeToStopWork(why: 'quit' | 'update' = 'quit'): boolean {
   const n = workingByHooks().length
   if (!n) return true
-  if (why === 'renew') return confirm(n === 1 ? t('1 session is working. Update the background service anyway? Every session restarts once, and work in progress goes on where it left off.') : t('{n} sessions are working. Update the background service anyway? Every session restarts once, and work in progress goes on where it left off.', { n }))
   if (why === 'update') return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
   return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
 }

@@ -57,8 +57,11 @@ export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
  * between the user's message and the agent's last reply, the agent's notes
  * and tool calls become one row. The turn still going (`lastTurnActive`) is
  * left open, as is a turn that has no reply at its end or nothing before it.
+ * `keepLastOpen` leaves the last turn open once it has ended too (the files it
+ * changed still listed after its answer): it may be being read, and folding it
+ * then would take away what the reader is on.
  */
-export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean): ChatShown[] {
+export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean, keepLastOpen = false): ChatShown[] {
   const out: ChatShown[] = []
   // Turns start at each user message, or at a notification the agent answers (a background
   // task's report, a scheduled run); anything before the first one is a turn of its own.
@@ -69,11 +72,12 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     else turns[turns.length - 1]!.push(block)
   }
   turns.forEach((turn, i) => {
-    const active = lastTurnActive && i === turns.length - 1
+    const isLast = i === turns.length - 1
+    const active = lastTurnActive && isLast
     const head = startsTurn(turn[0]) ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
-    if (active || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
+    if (active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
     else out.push(...turn.slice(0, head), { kind: 'turn-steps', id: work[0]!.id, blocks: work }, last)
     // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
     const edits = active ? [] : toolsIn(turn).flatMap((t) => (t.edits && t.result !== undefined && !t.isError ? t.edits : []))
