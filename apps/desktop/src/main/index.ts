@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
@@ -219,9 +219,19 @@ else startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 // A test run never shows the system's error box for an error nothing caught (it would be on the
-// screen of the person at the computer, and wait for them): it is written to the log, and the
-// check fails on what did not happen.
-if (hiddenWindow) process.on('uncaughtException', (err) => console.error('Uncaught in a test run:', err))
+// screen of the person at the computer, and wait for them): it is written to the log, and to the
+// file a run of the checks names (OYAKATA_E2E_UNCAUGHT), which fails the check that caused it.
+if (hiddenWindow)
+  process.on('uncaughtException', (err) => {
+    console.error('Uncaught in a test run:', err)
+    const file = process.env.OYAKATA_E2E_UNCAUGHT
+    if (!file) return
+    try {
+      appendFileSync(file, `${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n\n`)
+    } catch {
+      // The log has it.
+    }
+  })
 /**
  * Closing the window leaves the app running, with its icon in the notification area (Windows)
  * or the menu bar (macOS): the sessions go on, and so do their notifications and keeping the
