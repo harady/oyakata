@@ -69,7 +69,7 @@ export type ToHost =
    * Taking up a terminal the host ran before this client came: what it printed lately is sent
    * again (`replay`), then all it prints from then on.
    */
-  | { t: 'attach'; id: string; pid: number }
+  | { t: 'attach'; id: string; pid: number; viewOnly?: boolean }
   /**
    * When this client goes, the host stays and its terminals run on: for `forMs`, or while any of
    * them runs (null), waiting for a client to come. Without it, the host ends with the client.
@@ -105,7 +105,7 @@ export type FromHost =
   /** Each terminal's own, by its process: one started again under the same ID is another. */
   | { t: 'data'; id: string; pid: number; data: string }
   /** `error`: for a pipe that failed, the end of what it wrote to its error output. */
-  | { t: 'exit'; id: string; pid: number; exitCode: number; error?: string }
+  | { t: 'exit'; id: string; pid: number; exitCode: number; error?: string; tail?: string }
   /** What a terminal printed lately, for a client that takes it up (see `attach`). */
   | { t: 'replay'; id: string; pid: number; data: string }
   // What the agents report to the host's endpoint (see hookServer.ts), passed on as it comes. The

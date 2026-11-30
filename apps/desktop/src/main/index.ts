@@ -542,11 +542,11 @@ function send(channel: string, ...args: unknown[]): void {
 }
 
 /**
- * The pages drawing each session's terminal, in the order they came, and whether each waits for
- * what it printed lately (a page that has just drawn it anew; see pty:spawn). What it prints goes
- * to them. The first one looks after it (see owners).
+ * The pages attached to each terminal, in the order they came. A page can stop drawing output
+ * without losing its place as owner, then request a replay before receiving live output again.
  */
-const viewers = new Map<string, Map<number, boolean>>()
+type ViewerState = 'live' | 'replay' | 'parked'
+const viewers = new Map<string, Map<number, ViewerState>>()
 
 /** Each running terminal's size, as last set (see pty:resize). */
 const terminalSizes = new Map<string, string>()
@@ -556,7 +556,7 @@ function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
   let pages = viewers.get(sessionId)
   if (!pages) viewers.set(sessionId, (pages = new Map()))
   const had = pages.has(pageId)
-  pages.set(pageId, waiting)
+  pages.set(pageId, waiting ? 'replay' : 'live')
   if (!had) tellOwners()
 }
 
@@ -571,12 +571,12 @@ function dropViewer(pageId: number): void {
 function terminalOutput(sessionId: string, data: string, again: boolean): void {
   const pages = viewers.get(sessionId)
   if (!pages) return
-  for (const [pageId, waiting] of pages) {
-    if (waiting !== again) continue
+  for (const [pageId, state] of pages) {
+    if (state !== (again ? 'replay' : 'live')) continue
     const w = appWindows.get(pageId)
     if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data)
-    if (again) pages.set(pageId, false)
+    w.win.webContents.send('pty:data', sessionId, data, again)
+    if (again) pages.set(pageId, 'live')
   }
 }
 
@@ -1135,6 +1135,22 @@ function registerIpc(): void {
     starting.set(req.sessionId, started)
     return started
   })
+  ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.has(e.sender.id)) pages.set(e.sender.id, 'parked')
+  })
+  ipcMain.on('pty:restore-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.get(e.sender.id) !== 'parked') return
+    pages.set(e.sender.id, 'replay')
+    if (!ptys.get(sessionId)?.replay(true)) {
+      // An exit and its last output may already be on the way to the page.
+      pages.set(e.sender.id, 'live')
+      e.sender.send('pty:data', sessionId, '', true)
+    }
+  })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
@@ -1398,7 +1414,7 @@ function registerIpc(): void {
         noteStatus(req.sessionId, before, status.status)
         mailStatusChanged(req.sessionId, status.status)
       })
-      p.onExit(({ exitCode, error: printed }) => {
+      p.onExit(({ exitCode, error: printed, tail }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
@@ -1421,7 +1437,10 @@ function registerIpc(): void {
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
         stopWatchingGrok(req.sessionId)
-        send('pty:exit', req.sessionId, exitCode, error)
+        for (const { win, pageId } of openWindows()) {
+          // An attached page may just have released its view while the terminal ended.
+          win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
+        }
         sessionEndedForKeepAwake()
       })
   }
