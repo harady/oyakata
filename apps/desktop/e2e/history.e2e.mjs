@@ -1,0 +1,263 @@
+// End-to-end check of the History tab of the right sidebar: past conversations of Claude Code and
+// Codex, read from their own files, found and resumed. Drives a build of the app with Playwright.
+//
+//   pnpm build && pnpm e2e history
+//
+// Runs hidden like layout.e2e.mjs. The conversations are test files in test folders (never this
+// computer's), and the agents are a stand-in that prints its arguments, so resuming shows the
+// exact command line.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+const printArgs = join(userData, 'print-args.mjs')
+writeFileSync(printArgs, "process.stdout.write('args: ' + process.argv.slice(2).join(' ') + '\\r\\n')\nprocess.stdin.resume()\n")
+const echo = `node '${printArgs}'`
+
+// Two project folders, and one gone.
+const app = join(userData, 'app')
+const other = join(userData, 'other')
+mkdirSync(app)
+mkdirSync(other)
+const gone = join(userData, 'gone')
+
+const ids = {
+  readme: '11111111-1111-4111-8111-111111111111',
+  slow: '22222222-2222-4222-8222-222222222222',
+  held: '33333333-3333-4333-8333-333333333333',
+  dark: '44444444-4444-4444-8444-444444444444',
+  exec: '55555555-5555-4555-8555-555555555555',
+  big: '66666666-6666-4666-8666-666666666666',
+  gone: '77777777-7777-4777-8777-777777777777',
+  grok: '88888888-8888-4888-8888-888888888888',
+  grokHeadless: '99999999-9999-4999-8999-999999999999',
+  agy: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+}
+
+// Claude Code: <config>/projects/<folder>/<id>.jsonl.
+const claudeHome = join(userData, 'claude-home')
+const claudeFile = (id, folder, lines) => {
+  const dir = join(claudeHome, 'projects', folder.replace(/[^a-zA-Z0-9]/g, '-'))
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+}
+const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString()
+const user = (id, cwd, text, uuid, branch = 'main', when = at(60)) => ({ type: 'user', uuid, sessionId: id, cwd, gitBranch: branch, timestamp: when, message: { role: 'user', content: text } })
+const agent = (id, cwd, text, uuid) => ({ type: 'assistant', uuid, sessionId: id, cwd, gitBranch: 'main', timestamp: at(59), message: { id: `msg_${uuid}`, role: 'assistant', content: [{ type: 'text', text }] } })
+claudeFile(ids.readme, app, [
+  user(ids.readme, app, 'Tidy the README', 'r1'),
+  { type: 'ai-title', aiTitle: 'README cleanup', sessionId: ids.readme },
+  agent(ids.readme, app, 'Tidied: the headings are in order now.', 'r2'),
+  // Renamed later: the latest title is the one shown.
+  { type: 'custom-title', customTitle: 'Readme tidy', sessionId: ids.readme },
+])
+claudeFile(ids.slow, other, [user(ids.slow, other, 'Find the slow query in the report', 's1', 'perf'), agent(ids.slow, other, 'It is the join on orders.', 's2')])
+claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'), agent(ids.held, app, 'Yes.', 'h2')])
+claudeFile(ids.gone, gone, [user(ids.gone, gone, 'In a folder taken away since', 'g1')])
+// A long one: its first prompt at the head, then a lot, then its title at the end (only both ends are read).
+const filler = Array.from({ length: 400 }, (_, i) => ({ type: 'user', uuid: `f${i}`, sessionId: ids.big, cwd: app, timestamp: at(30), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(1000) }] } }))
+claudeFile(ids.big, app, [user(ids.big, app, 'Rewrite the parser', 'b1'), ...filler, { type: 'custom-title', customTitle: 'Parser rewrite', sessionId: ids.big }])
+
+// Codex: <home>/sessions/YYYY/MM/DD/rollout-*.jsonl, named in session_index.jsonl.
+const codexHome = join(userData, 'codex-home')
+const codexDay = join(codexHome, 'sessions', '2026', '11', '29')
+mkdirSync(codexDay, { recursive: true })
+const codexFile = (id, meta, prompt) =>
+  writeFileSync(
+    join(codexDay, `rollout-2026-11-29T10-00-00-${id}.jsonl`),
+    [
+      { timestamp: at(20), type: 'session_meta', payload: { id, cwd: app, timestamp: at(20), git: { branch: 'feature/x' }, ...meta } },
+      { timestamp: at(20), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] } },
+      { timestamp: at(19), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'On it.' }] } },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join('\n') + '\n',
+  )
+codexFile(ids.dark, { source: 'cli', originator: 'codex-tui' }, 'Add a dark mode')
+// A run no one talked with (a tool ran `codex exec`): not listed.
+codexFile(ids.exec, { source: 'exec', originator: 'codex_exec' }, 'Summarize this for a script')
+writeFileSync(join(codexHome, 'session_index.jsonl'), JSON.stringify({ id: ids.dark, thread_name: 'Dark mode', updated_at: at(19) }) + '\n')
+
+// Grok Build: <GROK_HOME>/sessions/<folder>/<id>/ with summary.json and chat_history.jsonl.
+const grokHome = join(userData, 'grok-home')
+const grokConversation = (id, extra) => {
+  const dir = join(grokHome, 'sessions', encodeURIComponent(app), id)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ info: { id, cwd: app }, created_at: at(15), updated_at: at(14), generated_title: 'Cache the avatars', head_branch: 'main', ...extra }))
+  writeFileSync(
+    join(dir, 'chat_history.jsonl'),
+    [
+      { type: 'system', content: 'You are Grok.' },
+      { type: 'user', content: [{ type: 'text', text: '<user_query>\nCache the avatars in memory\n</user_query>' }], prompt_index: 0 },
+      { type: 'assistant', content: 'Cached: they load once now.' },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join('\n') + '\n',
+  )
+}
+grokConversation(ids.grok, {})
+// A run no one talked with (`grok -p`): not listed.
+grokConversation(ids.grokHeadless, { generated_title: 'A scripted grok run', session_kind: 'headless' })
+
+// Antigravity's CLI: brain/<id>/.system_generated/logs/transcript.jsonl, listed in cache/conversation_metadata.json.
+const agyHome = join(userData, 'agy-home')
+const agyLogs = join(agyHome, 'brain', ids.agy, '.system_generated', 'logs')
+mkdirSync(agyLogs, { recursive: true })
+mkdirSync(join(agyHome, 'cache'))
+writeFileSync(
+  join(agyLogs, 'transcript.jsonl'),
+  [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: at(10), content: '<USER_REQUEST>\nTranslate the help page\n</USER_REQUEST>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: at(9), content: 'Translated it.' },
+  ]
+    .map((l) => JSON.stringify(l))
+    .join('\n') + '\n',
+)
+writeFileSync(
+  join(agyHome, 'cache', 'conversation_metadata.json'),
+  JSON.stringify({ conversations: { [ids.agy]: { summary: { ID: ids.agy, Title: '', WorkspaceURIs: [`file:///${app.replace(/\\/g, '/').replace(/^\//, '')}`], AppDataDir: 'antigravity-cli', UpdatedAt: at(9), Internal: false } } } }),
+)
+
+// A session of the app holds one of the conversations already.
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_held' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: echo, codex: echo, grok: echo, antigravity: echo } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const until = async (page, fn, timeout = 15000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+  return false
+}
+
+const electronApp = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, GROK_HOME: grokHome, OYAKATA_ANTIGRAVITY_HOME: agyHome },
+})
+const page = await electronApp.firstWindow()
+const shot = async (name) => {
+  const b64 = await electronApp.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  await page.waitForSelector('.pane .xterm')
+  await page.locator('.side-toggle').click()
+  const side = page.locator('.right-side')
+  await side.getByRole('tab', { name: 'History' }).click()
+  const rows = side.locator('.history-row')
+  const titles = async () => (await side.locator('.history-title').allInnerTexts()).map((s) => s.trim())
+  check('the History tab lists past conversations, read from the agents’ own files', await until(page, async () => (await rows.count()) > 0, 20000))
+
+  // Of the workbench shown at first: its session is in app/.
+  const shown = await titles()
+  check('those had in the workbench’s project, newest first, from both agents', ['Readme tidy', 'Parser rewrite', 'Dark mode', 'Held by a session already'].every((t) => shown.includes(t)) && !shown.includes('Find the slow query in the report'), shown.join(' | '))
+  check('named by its latest title (a /rename), else the agent’s own name for it', shown.includes('Readme tidy') && !shown.includes('README cleanup') && shown.includes('Dark mode'))
+  check('a long file: its title read from its end, the rest left unread', shown.includes('Parser rewrite'))
+  check('a run no one talked with (codex exec) is left out', !shown.some((t) => t.includes('Summarize this')))
+  check('Grok Build’s and Antigravity’s are listed too, Grok’s by its own title, Antigravity’s by what was asked', shown.includes('Cache the avatars') && shown.includes('Translate the help page'), shown.join(' | '))
+  check('a run no one talked with (grok -p) is left out', !shown.includes('A scripted grok run'))
+  const readmeRow = rows.filter({ hasText: 'Readme tidy' })
+  check('a row says where it was had, and on which branch', (await readmeRow.locator('.history-meta').innerText()).includes('app · main'), await readmeRow.locator('.history-meta').innerText())
+  check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held by a session already' }).locator('.history-in-app').count()) === 1)
+
+  // All of them, and searching.
+  await side.getByRole('radio', { name: 'All' }).click()
+  check('All lists those of every folder', await until(page, async () => (await titles()).includes('Find the slow query in the report')))
+  const search = side.getByRole('searchbox', { name: 'Search conversations' })
+  await search.fill('slow query')
+  check('a search finds by what was asked', (await titles()).join('|') === 'Find the slow query in the report', (await titles()).join('|'))
+  await search.fill('feature/x')
+  check('and by branch', (await titles()).join('|') === 'Dark mode', (await titles()).join('|'))
+  await search.fill('')
+  await shot('history-1-list.png')
+
+  // A row opens to its details, and resumes it.
+  await readmeRow.locator('.history-head').click()
+  const details = readmeRow.locator('.history-details')
+  check('a row opens to what was asked first, and the latest turns', await until(page, async () => (await details.innerText()).includes('Tidy the README') && (await details.innerText()).includes('the headings are in order now')), await details.innerText())
+  await shot('history-2-details.png')
+  await details.getByRole('button', { name: 'Resume' }).click()
+  const resumed = () => saved().sessions.find((s) => s.vendorSessionId === ids.readme)
+  check('Resume starts a session on that conversation, in its folder', await until(page, async () => resumed()?.cwd === app && resumed()?.vendor === 'claude'), JSON.stringify(saved().sessions.map((s) => [s.title, s.vendorSessionId])))
+  check('titled as the conversation is', resumed()?.title === 'Readme tidy', resumed()?.title)
+  check('the agent is started resuming it', await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: --resume ${ids.readme}`), 20000), (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
+  check('and the row now says it is in the app', await until(page, async () => (await readmeRow.locator('.history-in-app').count()) === 1))
+
+  // Grok Build's and Antigravity's resume by their conversations' IDs.
+  for (const [title, id, args] of [
+    ['Cache the avatars', ids.grok, `--resume ${ids.grok}`],
+    ['Translate the help page', ids.agy, `--conversation ${ids.agy}`],
+  ]) {
+    const row = rows.filter({ hasText: title })
+    await row.locator('.history-head').click()
+    const opened = row.locator('.history-details')
+    check(`${title}: opens to what was said`, await until(page, async () => (await opened.innerText()).includes(title === 'Cache the avatars' ? 'they load once now' : 'Translated it.')), await opened.innerText())
+    await opened.getByRole('button', { name: 'Resume' }).click()
+    check(`${title}: resumes it by its ID (${args.split(' ')[0]})`, await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: ${args}`), 20000) && saved().sessions.some((s) => s.vendorSessionId === id), (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
+  }
+
+  // One held already is shown, not started twice.
+  const heldRow = rows.filter({ hasText: 'Held by a session already' })
+  await heldRow.locator('.history-head').click()
+  await heldRow.getByRole('button', { name: 'Show' }).click()
+  check('one a session holds is shown there, never started twice', await until(page, async () => (await page.locator('.pane .tab.on').innerText()).includes('Held already')) && saved().sessions.filter((s) => s.vendorSessionId === ids.held).length === 1)
+
+  // One whose folder is gone cannot be resumed.
+  const goneRow = rows.filter({ hasText: 'In a folder taken away since' })
+  await goneRow.locator('.history-head').click()
+  check('one whose folder is gone says so, and is not resumed', await until(page, async () => (await goneRow.innerText()).includes('Its folder is not there')) && (await goneRow.getByRole('button', { name: 'Resume' }).isDisabled()))
+
+  // The jump palette finds them too, by what was typed.
+  await page.keyboard.press('Control+Shift+J')
+  const palette = page.locator('.jump-palette')
+  await palette.locator('input').fill('slow query')
+  check('the jump palette finds past conversations by what was asked', await until(page, async () => (await palette.locator('li[role="option"]').allInnerTexts()).some((t) => t.includes('Find the slow query in the report'))), (await palette.innerText()).slice(0, 300))
+  await page.keyboard.press('Enter')
+  const slow = () => saved().sessions.find((s) => s.vendorSessionId === ids.slow)
+  check('and Enter resumes one, in its own folder', await until(page, async () => slow()?.cwd === other))
+  await palette.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  await page.keyboard.press('Control+Shift+J')
+  await palette.locator('input').fill('Readme')
+  check('one resumed is found as a session then, not twice', await until(page, async () => (await palette.locator('li[role="option"]').allInnerTexts()).filter((t) => t.includes('Readme tidy')).length === 1))
+  await page.keyboard.press('Escape')
+} finally {
+  await electronApp.close()
+  try {
+    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
+  } catch {
+    // Windows may still hold a file a moment.
+  }
+}
+if (failed) {
+  console.log(`${failed} failed`)
+  process.exitCode = 1
+} else console.log('all passed')

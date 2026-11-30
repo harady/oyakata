@@ -114,4 +114,9 @@ test('which agents run over ACP, and how they start', () => {
   assert.equal(usesAcp({ vendor: 'antigravity', chatOnly: true }), true)
   assert.equal(usesAcp({ vendor: 'antigravity' }), false)
   assert.equal(usesAcp({ vendor: 'claude', chatOnly: true }), false)
+  // Grok Build: its own updates off, with the model and effort chosen; asking nothing only when so chosen.
+  assert.deepEqual(acpAgentArgs('grok'), ['--no-auto-update', 'agent', 'stdio'])
+  assert.deepEqual(acpAgentArgs('grok', { model: 'grok-4.7', effort: 'high', permission: 'bypassPermissions' }), ['--no-auto-update', 'agent', '-m', 'grok-4.7', '--reasoning-effort', 'high', '--always-approve', 'stdio'])
+  assert.deepEqual(acpAgentArgs('grok', { permission: 'acceptEdits' }), ['--no-auto-update', 'agent', 'stdio'])
+  assert.equal(usesAcp({ vendor: 'grok', chatOnly: true }), true)
 })

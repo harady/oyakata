@@ -17,11 +17,14 @@ import {
   type MobileSnapshot,
   type MobileAct,
   claudeHookSettings,
+  acpAgentArgs,
+  vendorById,
   isValidOptionValue,
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
+  terminalEnv,
   parseEnvLines,
   claudeStatusLineRelay,
   pickClaudeStatusLine,
@@ -64,6 +67,7 @@ import {
   problemReportUrl,
   REPOSITORY_URL,
   type AboutFacts,
+  type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
@@ -73,11 +77,13 @@ import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, findCommands } from './agentCheck'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { readCodexInfo, readConversation, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { createWorktree, createWorktreeForPullRequest, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
-import { pullRequestPage, pullRequestsOf } from './pullRequests'
+import { guardWebviews } from './browser'
+import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
+import { listPastConversations, pastConversationDetails } from './history'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
@@ -108,9 +114,11 @@ import {
   type HookHandlers,
   type Terminal,
 } from './sessionHost'
-import { shippedRuntime } from './hostFiles'
+import { electronRuntime } from './hostFiles'
+import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
+import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
 import type { TrackedStatus } from '../shared/statusTracker'
 
@@ -198,6 +206,10 @@ app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
+// The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
+// Electron starts.
+const loginShellEnv = isFirstInstance ? takeLoginShellEnv() : Promise.resolve()
+const LOGIN_SHELL_WAIT_MS = 3000
 if (!isFirstInstance) app.quit()
 else startLog(app.getVersion())
 
@@ -671,6 +683,8 @@ function registerIpc(): void {
   // The page asked first whether to stop working agents (see askToQuit).
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
+  // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
+  ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
@@ -711,23 +725,32 @@ function registerIpc(): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  // The chat view follows the vendor's own conversation file, read only. Each window's page follows
-  // on its own, from where it got to: two windows showing one chat each get all of it.
+  // The chat view follows the vendor's own conversation file, read only (an agent run over ACP: the
+  // chat its messages make). Each window's page follows on its own, from where it got to: two
+  // windows showing one chat each get all of it.
   ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) => {
-    if (typeof sessionId !== 'string' || (vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
+    if (typeof sessionId !== 'string') return false
     const page = e.sender
-    return watchChat(
-      chatKey(page.id, sessionId),
-      vendor,
-      vendorSessionId,
-      (entries, reset, at) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at),
-      typeof from === 'number' ? from : 0,
-      () => sessionFolders.get(sessionId),
-    )
+    const send = (entries: ChatEntry[], reset: boolean, at: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at)
+    if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
+    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId))
   })
-  ipcMain.on('chat:unwatch', (e, sessionId: string) => unwatchChat(chatKey(e.sender.id, sessionId)))
+  ipcMain.on('chat:unwatch', (e, sessionId: string) => {
+    unwatchChat(chatKey(e.sender.id, sessionId))
+    acpUnwatch(sessionId, String(e.sender.id))
+  })
   // A whole conversation, once, for handing it to another vendor.
   ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
+  // Old tool calls read again in full when the chat opens one (the page keeps them short).
+  ipcMain.handle('chat:toolDetail', async (_e, vendor: unknown, vendorSessionId: unknown, toolIds: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Array.isArray(toolIds)) return []
+    try {
+      return await readToolDetail(vendor, vendorSessionId, toolIds.filter((id): id is string => typeof id === 'string'))
+    } catch {
+      return []
+    }
+  })
   ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
     try {
@@ -876,11 +899,21 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
-  ipcMain.handle('worktree:create', (_e, folder: unknown, options: unknown) =>
-    typeof folder === 'string' && isAbsolute(folder) ? createWorktree(folder, worktreeOptionsFrom(options)) : { ok: false, error: 'No folder' },
-  )
+  ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
+    if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
+    const chosen = worktreeOptionsFrom(options)
+    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen)
+    // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
+    const found = await viewPullRequest(folder, chosen.pullRequest)
+    return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
+  })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
   ipcMain.handle('worktree:from', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder) : null))
+  // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
+  ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
+  // Past conversations of the agents, from their own files (the History tab, the jump palette).
+  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown) => listPastConversations(limit, fresh))
+  ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
@@ -896,7 +929,8 @@ function registerIpc(): void {
     const tree = sessionWorktree(root, path, branch)
     if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
     const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
-    return removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true })
+    // A branch that was there before its worktree is never deleted, whatever the page asks.
+    return removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true, keepBranch: tree.keepBranch === true })
   })
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
@@ -1039,6 +1073,19 @@ function registerIpc(): void {
       got.terminal.kill()
       return { ok: false, error: 'Stopped before it started' }
     }
+    // An ACP agent is not taken up halfway (what was asked and said before is not known here):
+    // it is ended, and the session starts again, loading its conversation, which replays it.
+    if (req.stream && acpAgentArgs(req.vendor)) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, 5000)
+        got.terminal.onExit(() => {
+          clearTimeout(timer)
+          done()
+        })
+        got.terminal.kill()
+      })
+      return { ok: false, error: 'Started again' }
+    }
     if (statusSource === 'hooks' && req.vendor === 'claude') claudeSessions.add(req.sessionId)
     if (statusSource === 'hooks' && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
@@ -1066,7 +1113,7 @@ function registerIpc(): void {
         rows: Math.max(req.rows, 2),
         cwd,
         // The user's own variables for this agent, under the app's (its command, the terminal's).
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) },
         statusSource,
       })
       // Stopped while it started: it does not run.
@@ -1095,8 +1142,10 @@ function registerIpc(): void {
    */
   async function startStream(req: SpawnRequest): Promise<SpawnReply> {
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
-    if (!req.stream || (req.vendor !== 'claude' && req.vendor !== 'codex')) return { ok: false, error: 'Only Claude Code and Codex run as a chat' }
+    if (!req.stream) return { ok: false, error: 'Not started as a chat' }
     if (req.vendor === 'codex') return startCodexServer(req)
+    if (acpAgentArgs(req.vendor)) return startAcp(req)
+    if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
     await oldSettingsCleared
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
@@ -1157,6 +1206,37 @@ function registerIpc(): void {
     }
   }
 
+  /**
+   * Starts a session over the Agent Client Protocol (see acpSessions.ts): the agent's own ACP
+   * command as a pipe in the session host, with no shell in between.
+   */
+  async function startAcp(req: SpawnRequest): Promise<SpawnReply> {
+    const base = req.command.trim() || vendorById(req.vendor).command
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    try {
+      const { file, args } = pipeCommand(base, env)
+      const p = await spawnPipe(req.sessionId, {
+        file,
+        args: [...args, ...(acpAgentArgs(req.vendor, req.stream?.options) ?? [])],
+        cols: 0,
+        rows: 0,
+        cwd: req.cwd,
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        statusSource: 'hooks',
+        protocol: 'acp',
+      })
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      return { ok: true, statusSource: 'hooks' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
   /** Why a Codex session's app-server was let go of, to say with its end. */
   const codexFailures = new Map<string, string>()
 
@@ -1165,9 +1245,19 @@ function registerIpc(): void {
    * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
    * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
    */
-  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null): void {
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null): void {
       const streamed = !req.stream
         ? null
+        : acpStart
+          ? acpStarted(req.sessionId, p, acpStart, {
+              onSession: (id) => send('agent:vendor-session', req.sessionId, id),
+              onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
+              onInfo: (info) => send('agent:info', req.sessionId, info),
+              onFailed: (message) => {
+                codexFailures.set(req.sessionId, message)
+                p.kill()
+              },
+            })
         : req.vendor === 'codex'
           ? codexServerStarted(
               req.sessionId,
@@ -1218,7 +1308,8 @@ function registerIpc(): void {
       p.onExit(({ exitCode, error: printed }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
         codexFailures.delete(req.sessionId)
-        if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
+        if (streamed && acpStart) acpEnded(req.sessionId, p)
+        else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
         else if (streamed) streamEnded(req.sessionId, p)
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
@@ -1255,7 +1346,7 @@ function registerIpc(): void {
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
-    if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId)) ptys.get(sessionId)?.write(data)
+    if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId) && !isAcpSession(sessionId)) ptys.get(sessionId)?.write(data)
   })
   ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string') return false
@@ -1263,9 +1354,10 @@ function registerIpc(): void {
       ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
       : []
     const clean = files.map((a) => ({ path: a.path, image: a.image === true }))
+    if (isAcpSession(sessionId)) return acpSend(sessionId, text, clean)
     return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
   })
-  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
+  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
     const c = change as { model?: unknown; permission?: unknown }
@@ -1335,10 +1427,12 @@ function killSession(sessionId: string): void {
  * Windows: no title bar and no menu bar. The top bar of the page is the title bar (it can be dragged), the
  * window buttons are drawn over its right end, and the menu is the ☰ at its
  * left. macOS: the same top bar, with the window buttons at its left end, and the system's menu
- * bar kept (its shortcuts, such as Cmd+C, come from it). Linux keeps its own frame and menu for now.
+ * bar kept (its shortcuts, such as Cmd+C, come from it). Linux: no frame at all, and the page draws
+ * the window buttons at the top bar's right end, as Windows shows them; the system still moves the
+ * window by the top bar (a double-click maximizes it) and resizes it by its edges.
+ *
+ * Height of the top bar, which the window buttons drawn over it must match.
  */
-const customTitleBar = process.platform === 'win32' || process.platform === 'darwin'
-/** Height of the top bar, which the window buttons drawn over it must match. */
 const TITLE_BAR_HEIGHT = 36
 
 function titleBarColors(): { color: string; symbolColor: string; height: number } {
@@ -1462,7 +1556,11 @@ let badgeOverlay: { image: Electron.NativeImage | null; description: string } | 
  * folded) is where it was; a new one opens a little below and to the right of the window in front.
  */
 function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }, unseen = false): BrowserWindow {
-  if (process.platform === 'win32') Menu.setApplicationMenu(null)
+  // No menu bar (the top bar's app menu has what the app does). On macOS, where the menu is at the
+  // top of the screen, the usual minimum: the app's (About, Hide, Quit), Edit's (so copy, paste and
+  // undo work in text boxes) and Window's. Electron's own would also reload the page and open its
+  // developer tools.
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null)
   const first = !leadWindow()
   // Test runs keep their windows off screen.
   const place = hiddenWindow ? null : (again?.place ?? null)
@@ -1481,6 +1579,8 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
     // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: (TITLE_BAR_HEIGHT - 12) / 2 } } : {}),
+    // Linux: no frame (it has no title bar to hide); the page draws the window buttons.
+    ...(process.platform === 'linux' ? { frame: false } : {}),
     // Automated tests: the window is placed far off screen, kept out of the
     // taskbar and never takes focus, so nothing appears on the user's screen.
     // It is still shown (inactive), because a window that is never shown stops painting.
@@ -1491,6 +1591,8 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
       contextIsolation: true,
       // A hidden window must keep rendering and running timers at full speed.
       backgroundThrottling: !hiddenWindow,
+      // The app's own browser shows pages in <webview>s, each kept apart from the app (see browser.ts).
+      webviewTag: true,
     },
   })
   const page = w.webContents
@@ -1503,6 +1605,10 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(w, () => me.workbenchId, again?.entry)
   if (badgeOverlay) w.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
+  // The page's maximize button (Linux) shows whether the window is maximized.
+  const tellMaximized = () => !w.isDestroyed() && w.webContents.send('window:maximized', w.isMaximized())
+  w.on('maximize', tellMaximized)
+  w.on('unmaximize', tellMaximized)
   // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
     const recolor = () => !w.isDestroyed() && w.setTitleBarOverlay(titleBarColors())
@@ -1528,6 +1634,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   }
   page.on('render-process-gone', pageGone)
   page.on('did-start-loading', pageGone)
+
+  // A page of the app's browser that opens a window opens a tab of it instead.
+  guardWebviews(page, (url) => page.send('browser:open', url))
 
   // Open links from terminals in the user's browser, never inside the app.
   page.setWindowOpenHandler(({ url }) => {
@@ -2008,6 +2117,8 @@ app.whenReady().then(async () => {
   if (!isFirstInstance) return
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
+  // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
+  await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
@@ -2074,7 +2185,7 @@ app.whenReady().then(async () => {
   initSessionHost({
     dataDir: app.getPath('userData'),
     script: join(__dirname, 'host.js'),
-    runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : shippedRuntime(app.isPackaged ? join(process.resourcesPath, 'host-runtime') : join(app.getAppPath(), 'host-runtime')),
+    runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : electronRuntime(process.execPath, process.versions.electron),
     home: hostHome(),
     ptyDir: ptyFolder(),
     linkRuntime: !app.isPackaged,

@@ -1,0 +1,113 @@
+// A conversation over the Agent Client Protocol, as the chat shows it.
+//
+// An agent run over ACP keeps its conversations in its own store, in a form it does not document,
+// so the chat is not read from a file as Claude Code's and Codex's are (chat.ts, codexChat.ts):
+// it is built from what the protocol says as it goes (acp.ts). Loading a session replays its
+// history the same way, so a session continued after a restart shows what came before.
+//
+// The items are the chat's own (ChatItem): the user's words, the agent's replies, its tool calls
+// with their results, its plan as a task list, and notices.
+
+import type { AcpUpdate } from './acp.ts'
+import { todoSummary, type ChatEntry, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
+
+export interface AcpChat {
+  items: ChatItem[]
+  /** The item being written in chunks (a reply, or the user's words being replayed), if any. */
+  open: string | null
+  /** For the items' IDs. */
+  n: number
+}
+
+export const NEW_ACP_CHAT: AcpChat = { items: [], open: null, n: 0 }
+
+/** An agent's tool kinds, named as the chat names tools. */
+const TOOL_NAMES: Record<string, string> = {
+  read: 'Read',
+  edit: 'Edit',
+  delete: 'Delete',
+  move: 'Move',
+  search: 'Search',
+  execute: 'Shell',
+  fetch: 'Fetch',
+  think: 'Think',
+}
+
+/** The longest text kept of a tool's result; the agent keeps the rest. */
+const RESULT_LIMIT = 4000
+const clip = (text: string) => (text.length > RESULT_LIMIT ? `${text.slice(0, RESULT_LIMIT)}\n… (${text.length - RESULT_LIMIT} more characters)` : text)
+
+/** Follows one change to the session. */
+export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
+  switch (update.type) {
+    case 'chunk': {
+      if (update.role === 'thought') return chat
+      const kind = update.role === 'user' ? 'user' : 'text'
+      const last = chat.items[chat.items.length - 1]
+      if (last && last.id === chat.open && last.kind === kind) {
+        const next = last.kind === 'user' ? { ...last, text: last.text + (update.text ?? ''), images: update.image ? [...last.images, update.image] : last.images } : { ...last, text: (last.kind === 'text' ? last.text : '') + (update.text ?? '') }
+        return { ...chat, items: [...chat.items.slice(0, -1), next as ChatItem] }
+      }
+      const id = update.messageId ?? `acp-${kind}-${chat.n + 1}`
+      const item: ChatItem = kind === 'user' ? { kind: 'user', id, text: update.text ?? '', images: update.image ? [update.image] : [] } : { kind: 'text', id, text: update.text ?? '' }
+      return { items: [...chat.items, item], open: id, n: chat.n + 1 }
+    }
+    case 'tool-call': {
+      const at = chat.items.findIndex((i) => i.kind === 'tool' && i.id === update.toolCallId)
+      const was = at >= 0 ? (chat.items[at] as ChatTool) : null
+      const name = update.kind ? (TOOL_NAMES[update.kind] ?? 'Tool') : (was?.name ?? 'Tool')
+      const summary = update.title ?? update.paths?.[0] ?? was?.summary ?? ''
+      const tool: ChatTool = { ...(was ?? { kind: 'tool', id: update.toolCallId }), kind: 'tool', id: update.toolCallId, name, summary }
+      if (update.status === 'completed' || update.status === 'failed') {
+        tool.result = clip(update.text ?? was?.result ?? '')
+        if (update.status === 'failed') tool.isError = true
+      }
+      if (was) return { ...chat, items: chat.items.map((i, n) => (n === at ? tool : i)) }
+      return { items: [...chat.items, tool], open: null, n: chat.n }
+    }
+    case 'plan': {
+      const todos: ChatTodo[] = update.entries.map((e) => ({ text: e.content, status: e.status }))
+      const plan: ChatTool = { kind: 'tool', id: 'acp-plan', name: 'Plan', summary: todoSummary(todos), todos }
+      const at = chat.items.findIndex((i) => i.id === 'acp-plan')
+      // One plan, kept up to date where it was first given.
+      if (at >= 0) return { ...chat, items: chat.items.map((i, n) => (n === at ? plan : i)) }
+      return { items: [...chat.items, plan], open: null, n: chat.n }
+    }
+    default:
+      return chat
+  }
+}
+
+/** A message the user sent from the chat: the agent does not echo it back as it runs. */
+export function acpChatUserMessage(chat: AcpChat, text: string, images: readonly string[], at: number): AcpChat {
+  const id = `acp-sent-${chat.n + 1}`
+  return { items: [...chat.items, { kind: 'user', id, text, images: [...images], at }], open: null, n: chat.n + 1 }
+}
+
+/** The turn ended: a stopped one says so, a failed one says why. */
+/**
+ * What changed since the items were last sent (`sent`, as they were then): the items added, and
+ * those written again (a reply that grew, a tool call that ended) as revisions. Null when the
+ * items cannot be followed from what was sent (some went), and all must be sent afresh.
+ * Items are never changed in place, so one that changed is a different object.
+ */
+export function acpChatChanges(sent: readonly ChatItem[], items: readonly ChatItem[]): ChatEntry[] | null {
+  if (items.length < sent.length) return null
+  const changes: ChatEntry[] = []
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!
+    if (i >= sent.length) changes.push(item)
+    else if (item !== sent[i]) {
+      if (item.id !== sent[i]!.id || item.kind !== sent[i]!.kind) return null
+      changes.push({ kind: 'revision', item })
+    }
+  }
+  return changes
+}
+
+export function acpChatTurnEnded(chat: AcpChat, end: 'Stop' | 'Interrupt' | 'StopFailure', error?: string): AcpChat {
+  const n = chat.n + 1
+  if (end === 'Interrupt') return { items: [...chat.items, { kind: 'notice', id: `acp-notice-${n}`, text: 'Interrupted', at: Date.now() }], open: null, n }
+  if (end === 'StopFailure') return { items: [...chat.items, { kind: 'command-output', id: `acp-error-${n}`, text: error ?? 'The turn failed', isError: true }], open: null, n }
+  return { ...chat, open: null }
+}

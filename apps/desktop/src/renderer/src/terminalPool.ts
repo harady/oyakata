@@ -18,6 +18,8 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  osc52Text,
+  terminalClipboardWrites,
   terminalDropPastes,
   type AgentInfo,
   type VendorId,
@@ -28,6 +30,7 @@ import {
   planLaunch,
   isValidVendorSessionId,
   runsChatOnly,
+  usesAcp,
   usesCodexAppServer,
   sameLaunchOptions,
   startLaunchOptions,
@@ -93,18 +96,22 @@ const TERMINAL_THEMES = {
 export interface Appearance {
   theme: 'light' | 'dark'
   fontSize: number
+  /** Lines kept to scroll back to. */
+  scrollback: number
 }
 
-let appearance: Appearance = { theme: 'light', fontSize: 13 }
+let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000 }
 
-/** Applies the theme and text size to every terminal, shown or parked. */
+/** Applies the theme, text size and lines kept to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
-  if (next.theme === appearance.theme && next.fontSize === appearance.fontSize) return
+  if (next.theme === appearance.theme && next.fontSize === appearance.fontSize && next.scrollback === appearance.scrollback) return
   const resized = next.fontSize !== appearance.fontSize
   appearance = next
   for (const e of entries.values()) {
     e.term.options.theme = TERMINAL_THEMES[next.theme]
     e.term.options.fontSize = next.fontSize
+    // Fewer lines drops the oldest beyond them; more keeps more from now on.
+    if (e.term.options.scrollback !== next.scrollback) e.term.options.scrollback = next.scrollback
     // A parked terminal is fitted when it is shown again.
     if (resized && e.opened && e.host.parentElement !== pool) safeFit(e)
   }
@@ -166,6 +173,10 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
+    // A session run over ACP says how it is through ACP itself: a hook the agent also runs for it
+    // (Grok Build's, which every Grok session runs) would say it twice.
+    const session = sessionsSource().find((s) => s.id === id)
+    if (!event.sessionId && session && usesAcp(session)) return
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
@@ -354,7 +365,7 @@ function ensure(session: Session): Entry {
     fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace',
     fontSize: appearance.fontSize,
     cursorBlink: true,
-    scrollback: 10000,
+    scrollback: appearance.scrollback,
     theme: TERMINAL_THEMES[appearance.theme],
     // Search marks its matches with decorations.
     allowProposedApi: true,
@@ -375,6 +386,14 @@ function ensure(session: Session): Entry {
     }),
   )
   term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done) })
+  // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
+  // 52, unless that is turned off in the settings. It is never let read the clipboard back.
+  term.parser.registerOscHandler(52, (data) => {
+    if (!terminalClipboardWrites(settingsSource())) return true
+    const text = osc52Text(data)
+    if (text !== null) window.oyakata.copyText(text)
+    return true
+  })
   host.addEventListener('contextmenu', (ev) => {
     if (hovered?.sessionId !== session.id) return
     ev.preventDefault()
@@ -502,10 +521,11 @@ async function start(session: Session, e: Entry): Promise<void> {
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
-  const codex = usesCodexAppServer(session)
+  // Codex and agents over ACP name their conversation; it is continued once they have.
+  const named = usesCodexAppServer(session) || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   const options = startLaunchOptions(session)
-  const plan = codex
+  const plan = named
     ? { start: { ...(conversation ? { resume: conversation } : {}), ...(options ? { options } : {}) }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)

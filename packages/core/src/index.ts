@@ -163,6 +163,7 @@ export * from './pipeCommand.ts'
 export * from './codexAppServer.ts'
 export * from './acp.ts'
 export * from './acpAgents.ts'
+export * from './acpChat.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './grokEvents.ts'
@@ -188,9 +189,13 @@ export * from './quickOpen.ts'
 export * from './agentDefaults.ts'
 export * from './projects.ts'
 export * from './settings.ts'
+export * from './osc52.ts'
 export * from './usage.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
+export * from './history.ts'
+export * from './diffNotes.ts'
+export * from './browserPages.ts'
 export * from './statePatch.ts'
 export * from './mobile.ts'
 export * from './devData.ts'
@@ -199,9 +204,12 @@ export * from './ask.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 import { cleanName } from './names.ts'
+import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
+import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import { parseSettings, type AppSettings } from './settings.ts'
 import {
@@ -239,6 +247,10 @@ export interface AppState {
    * state saved before: there, the mode a session starts with is taken as the chosen one.
    */
   chosenPermissions?: true
+  /** Notes left on lines of folders' changes, for an agent (see diffNotes.ts). Unset when there are none. */
+  diffNotes?: DiffNote[]
+  /** Web pages open in the app's browser, each a tab of a pane (see browserPages.ts). Unset when there are none. */
+  browserPages?: BrowserPage[]
 }
 
 export function createInitialState(): AppState {
@@ -490,9 +502,10 @@ export function startDraft(
         next.worktree = worktree
       }
       if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code and Codex started as a chat run as one, with no terminal (Claude Code's stream
-      // mode, Codex's app-server: see claudeStream.ts, codexAppServer.ts).
-      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex')) next.chatOnly = true
+      // Claude Code, Codex and the agents run over ACP, started as a chat, run as one with no
+      // terminal (Claude Code's stream mode, Codex's app-server, ACP: see claudeStream.ts,
+      // codexAppServer.ts, acp.ts).
+      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex' || acpAgentArgs(s.vendor))) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
@@ -601,14 +614,22 @@ function usableLayout(raw: unknown): LayoutNode | null {
  * The state as it is written to disk. A session's worktree that was there already (never to be
  * deleted with it) goes under `existingWorktree`, a key versions before it do not read: under
  * `worktree` they would take it for one made for the session, and delete it with the session.
+ * One made on a branch that was there already (its branch never to be deleted) goes under
+ * `worktreeOnBranch`, for the same reason: they would delete the branch too.
  */
 export function savedState(state: AppState): unknown {
   return {
     ...state,
     sessions: state.sessions.map((s) => {
-      if (!s.worktree?.existing) return s
-      const { worktree, ...rest } = s
-      return { ...rest, existingWorktree: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+      if (s.worktree?.existing) {
+        const { worktree, ...rest } = s
+        return { ...rest, existingWorktree: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+      }
+      if (s.worktree?.keepsBranch) {
+        const { worktree, ...rest } = s
+        return { ...rest, worktreeOnBranch: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+      }
+      return s
     }),
   }
 }
@@ -626,12 +647,16 @@ export function parseState(raw: unknown): AppState | null {
   // Launch options end up there too, so they are cleaned the same way.
   // A draft (the New session page) is not kept: nothing was started yet.
   const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, pinned, unread, archived, archivedAt, startedBy, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
+      worktreeOnBranch?: unknown
     }
     const out: Session = rest
     // A worktree there already is saved under a key of its own (see savedState).
-    const cleanTree = cleanWorktree(worktree) ?? cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined)
+    const cleanTree =
+      cleanWorktree(worktree) ??
+      cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined) ??
+      cleanWorktree(worktreeOnBranch && typeof worktreeOnBranch === 'object' ? { ...worktreeOnBranch, keepsBranch: true } : undefined)
     if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
     if (archived === true) {
@@ -652,7 +677,7 @@ export function parseState(raw: unknown): AppState | null {
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
-    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex')) out.chatOnly = true
+    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex' || acpAgentArgs(out.vendor))) out.chatOnly = true
     if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
     return out
   })
@@ -666,5 +691,9 @@ export function parseState(raw: unknown): AppState | null {
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
-  return { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true }
+  const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
+  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
+  const state: AppState = { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true, ...(diffNotes.length ? { diffNotes } : {}), ...(browserPages.length ? { browserPages } : {}) }
+  // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
+  return forgetClosedPages(state)
 }

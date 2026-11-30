@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
+import { openInBrowser } from './browser'
+import { fileAddress } from '@oyakata/core'
 import * as terminals from './terminalPool'
 
 /**
@@ -119,6 +121,9 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
   }
   const { link } = props
   const isUrl = link.kind === 'url'
+  // What the app's browser opens of it: a web page's address, or an HTML file (made absolute from where it was printed).
+  const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
+  const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
   // The first editor installed here (VS Code, then Cursor, …).
   const editor = useEditors()[0]
   return (
@@ -132,6 +137,8 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
     >
       <MenuList>
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
+        {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
+        {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openInBrowser(inApp))} />}
         {!isUrl && editor && (
           <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
         )}

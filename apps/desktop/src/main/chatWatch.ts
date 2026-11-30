@@ -8,6 +8,7 @@
 // matter. It may not exist yet when a session has just started.
 
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
@@ -96,6 +97,43 @@ function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
   const entries = vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
   // The images a tool gave go to the page as addresses, not as their data.
   return withImageAddresses(entries)
+}
+
+/** The most tool calls read back at once. */
+const DETAIL_MAX_TOOLS = 500
+
+/**
+ * Some tool calls of a conversation read again from its file, with their results: the page keeps
+ * only the start of an old call's result (and none of an edit's lines), and asks for the rest when
+ * the call is opened. Read without holding up the app; only the lines naming the calls are parsed.
+ */
+export async function readToolDetail(vendor: ChatVendor, vendorSessionId: string, toolIds: readonly string[]): Promise<ChatEntry[]> {
+  const ids = [...new Set(toolIds.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 200))].slice(0, DETAIL_MAX_TOOLS)
+  if (!ids.length || !isValidVendorSessionId(vendorSessionId)) return []
+  const path = findConversation(vendor, vendorSessionId)
+  if (!path) return []
+  let data: Buffer
+  try {
+    data = await readFile(path)
+  } catch {
+    return []
+  }
+  // Where each line naming one of the calls starts (its call, its result), found by the ID's text.
+  const starts = new Set<number>()
+  for (const id of ids) {
+    const needle = Buffer.from(JSON.stringify(id))
+    for (let hit = data.indexOf(needle); hit !== -1; hit = data.indexOf(needle, hit + needle.length)) starts.add(data.lastIndexOf(0x0a, hit) + 1)
+  }
+  const wanted = new Set(ids)
+  const out: ChatEntry[] = []
+  for (const start of [...starts].sort((a, b) => a - b)) {
+    const end = data.indexOf(0x0a, start)
+    const line = data.subarray(start, end === -1 ? data.length : end).toString('utf8')
+    for (const e of parseLine(vendor, line, start)) {
+      if ((e.kind === 'tool' && wanted.has(e.id)) || (e.kind === 'tool-result' && wanted.has(e.toolId))) out.push(e)
+    }
+  }
+  return out
 }
 
 /** Reads what was added since the last read. `reset` is true when the file was replaced or shortened. */

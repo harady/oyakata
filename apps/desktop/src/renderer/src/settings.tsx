@@ -21,6 +21,9 @@ import {
   CHAT_TEXT_CHOICES,
   chatTextSize,
   terminalFontSize,
+  terminalClipboardWrites,
+  terminalScrollback,
+  TERMINAL_SCROLLBACK_CHOICES,
   TERMINAL_FONT_SIZE,
   THEME_CHOICES,
   LANGUAGE_CHOICES,
@@ -110,6 +113,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
   const language = languageSetting(props.settings)
   const size = terminalFontSize(props.settings)
   const chatText = chatTextSize(props.settings)
+  const scrollback = terminalScrollback(props.settings)
   const setSize =(terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
   return (
     <>
@@ -169,6 +173,39 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           )}
         </div>
       </div>
+      <div className="setting">
+        <span className="setting-name" id="scrollback-label">
+          {t('Terminal scrollback')}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="scrollback-label">
+          {TERMINAL_SCROLLBACK_CHOICES.map((lines) => (
+            <button
+              key={lines}
+              role="radio"
+              aria-checked={lines === scrollback}
+              className={lines === scrollback ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { terminalScrollback: lines }))}
+            >
+              {t('{n} lines', { n: lines.toLocaleString('en-US') })}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="hint setting-note">{t('Each terminal keeps this many lines to scroll back to. More use more memory.')}</p>
+      <div className="setting">
+        <span className="setting-name">{t('Terminal clipboard')}</span>
+        <div className="checks">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={terminalClipboardWrites(props.settings)}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalClipboardWrites: e.target.checked }))}
+            />
+            {t('Let programs in a terminal copy to the clipboard (OSC 52)')}
+          </label>
+        </div>
+      </div>
+      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
       <div className="setting">
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}

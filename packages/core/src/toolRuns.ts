@@ -81,6 +81,10 @@ export interface ChatTurnChanges {
   kind: 'turn-changes'
   id: string
   files: ChangedFile[]
+  /** The calls the changes come from, whose lines are read again when they were kept short (see shedToolDetail). */
+  toolIds: string[]
+  /** Some of the calls were kept short: their lines are not here. */
+  cut?: true
 }
 export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
 
@@ -115,8 +119,10 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     if (active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
     else out.push(...turn.slice(0, head), ...foldWork(work, last), last)
     // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
-    const edits = active ? [] : toolsIn(turn).flatMap((t) => (t.edits && t.result !== undefined && !t.isError ? t.edits : []))
-    if (edits.length) out.push({ kind: 'turn-changes', id: `changes:${turn[0]!.id}`, files: changedFiles(edits) })
+    const editing = active ? [] : toolsIn(turn).filter((t) => t.edits && t.result !== undefined && !t.isError)
+    const edits = editing.flatMap((t) => t.edits ?? [])
+    if (edits.length)
+      out.push({ kind: 'turn-changes', id: `changes:${turn[0]!.id}`, files: changedFiles(edits), toolIds: editing.map((t) => t.id), ...(editing.some((t) => t.cut) ? { cut: true as const } : {}) })
   })
   return out
 }

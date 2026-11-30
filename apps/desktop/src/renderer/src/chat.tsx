@@ -34,6 +34,7 @@ import {
   type ChatToolRun,
   type ToolKind,
   reduceChat,
+  shedToolDetail,
   steeredIn,
   unshownMessages,
   vendorById,
@@ -41,6 +42,7 @@ import {
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
+  type ChatAsk,
   type ChatTool,
   type SentMessage,
   type Session,
@@ -84,8 +86,82 @@ interface Conversation {
   hiddenSince: number
   /** Stops following the file, while shown; null when it is not followed. */
   stop: (() => void) | null
+  /** Items before this were kept short already (see keepShort). */
+  shortUpTo: number
+  /** Calls read again in full when opened, kept so from then on. */
+  opened: Set<string>
 }
 const conversations = new Map<string, Conversation>()
+/**
+ * The newest items of a conversation keep their tool calls whole; older calls are kept short
+ * (shedToolDetail: the start of a result, no edit lines), the rest read again when opened. A long
+ * conversation held hundreds of megabytes of results the page shows only when a call is opened.
+ */
+const KEEP_WHOLE = 300
+/**
+ * Calls are kept short this many items at a time. Changing an older item makes the chat work out
+ * the whole conversation again (shownConversation keeps the older turns only while they are as
+ * they were): done for each line added, that doubled the page's work while an agent wrote.
+ */
+const SHORT_BATCH = 500
+
+/** Keeps the calls that have become old short, once enough have; only what has become old since the last time is looked at. */
+function keepShort(c: Conversation, items: ChatItem[]): void {
+  const end = items.length - KEEP_WHOLE
+  if (end - c.shortUpTo < SHORT_BATCH) return
+  for (let i = c.shortUpTo; i < end; i++) {
+    const item = items[i]!
+    if (item.kind === 'tool' && !c.opened.has(item.id)) items[i] = shedToolDetail(item)
+  }
+  c.shortUpTo = Math.max(c.shortUpTo, end)
+}
+
+/** At most this many calls read again in full are kept so. */
+const OPENED_MAX = 300
+
+/** Reads calls kept short again in full, from the conversation's file, and puts them back. */
+async function readWhole(c: Conversation, toolIds: readonly string[]): Promise<void> {
+  const ids = toolIds.filter((id) => !c.opened.has(id))
+  if (!ids.length || !c.vendorSessionId) return
+  for (const id of ids) c.opened.add(id)
+  // Kept for the calls opened most recently.
+  for (const id of c.opened) {
+    if (c.opened.size <= OPENED_MAX) break
+    c.opened.delete(id)
+  }
+  const entries = await window.oyakata.readToolDetail(c.vendor, c.vendorSessionId, ids)
+  const calls = new Map(entries.flatMap((e) => (e.kind === 'tool' ? [[e.id, e] as const] : [])))
+  if (!calls.size || conversations.get(c.sessionId) !== c) return
+  const items = [...c.view.items]
+  let changed = false
+  items.forEach((item, i) => {
+    const call = item.kind === 'tool' ? calls.get(item.id) : undefined
+    if (!call || item.kind !== 'tool' || !item.cut) return
+    // The call as read, with its result; what was added to it since (answers) is kept.
+    const whole = reduceChat([call], entries.filter((e) => e.kind === 'tool-result' && e.toolId === item.id))[0]
+    if (whole?.kind !== 'tool') return
+    const { cut: _short, ...kept } = { ...item, ...whole }
+    items[i] = kept
+    changed = true
+  })
+  if (!changed) return
+  c.view = { ...c.view, items }
+  for (const l of c.listeners) l()
+}
+
+/** Reads calls kept short again, for the conversation the chat shows (see readWhole). */
+const ReadWhole = createContext<(toolIds: readonly string[]) => void>(() => {})
+
+/** Once a row is open, reads again in full the calls it shows that were kept short (null: none). */
+function useWholeWhenOpen(open: boolean, toolIds: readonly string[] | null): void {
+  const read = useContext(ReadWhole)
+  // Compared as text: the list is made anew on each render.
+  const ids = toolIds?.join(' ') ?? ''
+  useEffect(() => {
+    if (open && ids) read(ids.split(' '))
+  }, [open, ids, read])
+}
+
 /** Conversations kept while no chat shows them. */
 const KEEP_HIDDEN = 8
 
@@ -107,6 +183,8 @@ function conversationFor(session: Session): Conversation {
     shown: 0,
     hiddenSince: 0,
     stop: null,
+    shortUpTo: 0,
+    opened: new Set(),
   }
   conversations.set(session.id, c)
   return c
@@ -118,7 +196,10 @@ function follow(c: Conversation): void {
   const off = window.oyakata.onChatEntries((id, entries, reset, at) => {
     if (id !== c.sessionId) return
     c.at = at
-    c.view = { items: reduceChat(reset ? [] : c.view.items, entries), loaded: true }
+    if (reset) c.shortUpTo = 0
+    const items = reduceChat(reset ? [] : c.view.items, entries)
+    keepShort(c, items)
+    c.view = { items, loaded: true }
     for (const l of c.listeners) l()
   })
   void window.oyakata.watchChat(c.sessionId, c.vendor, c.vendorSessionId, c.at)
@@ -564,13 +645,99 @@ function ChatImage(props: { src: string; name: string }) {
 /** An image of the chat: a pasted one as its data, or one a tool gave as the app's address for it. */
 const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex)\/)/
 
+/** A tool row's state and the mark it shows. */
+function toolState(tool: ChatTool): { state: 'running' | 'error' | 'done'; icon: string; label: string } {
+  const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
+  return { state, icon: state === 'running' ? '◐' : state === 'error' ? '✕' : '✓', label: state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done') }
+}
+
+/**
+ * Questions put to the user: the first question and its answer on the row, in view; opened, every
+ * question with its answer.
+ */
+function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
+  const { tool, asks } = props
+  const { state, icon, label } = toolState(tool)
+  const remembered = useRememberedOpen(`tool:${tool.id}`)
+  const first = asks[0]!
+  const unanswered = tool.result === undefined ? t('Waiting for an answer') : t('Not answered')
+  return (
+    <details className={`chat-tool chat-ask ${state}`} {...remembered}>
+      <summary>
+        <span className="tool-icon" aria-label={label}>
+          {icon}
+        </span>
+        <span className="ask-question">{first.question}</span>
+        {asks.length > 1 && <span className="ask-more">{t('and {n} more', { n: asks.length - 1 })}</span>}
+        {first.answer !== undefined ? <span className="ask-answer">{first.answer}</span> : tool.result !== undefined && <span className="ask-answer none">{unanswered}</span>}
+      </summary>
+      <div className="ask-list">
+        {asks.map((a, i) => (
+          <div key={i} className="ask-item">
+            <div className="ask-item-question">{a.question}</div>
+            <div className={`ask-item-answer${a.answer === undefined ? ' none' : ''}`}>{a.answer ?? unanswered}</div>
+          </div>
+        ))}
+        {tool.isError && tool.result && <pre className="tool-result">{tool.result}</pre>}
+      </div>
+    </details>
+  )
+}
+
+/** A plan longer than this (in characters or lines) shows its first lines until it is opened. */
+const PLAN_LONG_CHARS = 900
+const PLAN_LONG_LINES = 20
+const PLAN_PREVIEW_LINES = 10
+
+/** The plan the agent asked to go ahead with, in view, and whether it was approved. */
+function PlanRow(props: { tool: ChatTool; plan: string }) {
+  const { tool, plan } = props
+  const { state, icon, label } = toolState(tool)
+  const lines = plan.split('\n')
+  const long = plan.length > PLAN_LONG_CHARS || lines.length > PLAN_LONG_LINES
+  const [open, setOpen] = useState(false)
+  const verdict = tool.result === undefined ? null : tool.isError ? t('Not approved') : t('Approved')
+  const feedback = tool.isError ? planFeedback(tool.result) : ''
+  return (
+    <div className={`chat-plan ${state}`}>
+      <div className="chat-plan-head">
+        <span className="tool-icon" aria-label={label}>
+          {icon}
+        </span>
+        <span className="tool-name">{t('Plan')}</span>
+        {verdict && <span className="chat-plan-verdict">{verdict}</span>}
+      </div>
+      <MessageText text={long && !open ? lines.slice(0, PLAN_PREVIEW_LINES).join('\n') : plan} />
+      {long && (
+        <button className="mini chat-plan-more" onClick={() => setOpen(!open)}>
+          {open ? t('Show less') : t('Show more')}
+        </button>
+      )}
+      {feedback ? <div className="chat-plan-feedback">{t('What to change: {words}', { words: feedback })}</div> : tool.isError && tool.result && <pre className="tool-result">{tool.result}</pre>}
+    </div>
+  )
+}
+
+/** What the user asked to change in a plan, from the words its refusal sent the agent. */
+function planFeedback(result: string | undefined): string {
+  return /the user said:\s*([\s\S]+)$/i.exec(result ?? '')?.[1]?.trim() ?? ''
+}
+
 function ToolRow(props: { tool: ChatTool }) {
+  const { tool } = props
+  if (tool.asks?.length) return <AskRow tool={tool} asks={tool.asks} />
+  if (tool.plan) return <PlanRow tool={tool} plan={tool.plan} />
+  return <PlainToolRow tool={tool} />
+}
+
+function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const folder = useContext(ChatFolder)
   const file = toolFile(tool)
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
   const remembered = useRememberedOpen(`tool:${tool.id}`)
+  useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
   return (
     <>
       <details className={`chat-tool ${state}`} {...remembered}>
@@ -586,8 +753,13 @@ function ToolRow(props: { tool: ChatTool }) {
           <RowImages tools={[tool]} />
         </summary>
         {/* An edit shows what it changed; a failed one also says why. */}
-        {tool.edits && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
-        {tool.result !== undefined && (!tool.edits || tool.isError) && (tool.result || !tool.images?.length) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>}
+        {tool.edits && !tool.cut && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+        {/* Kept short (an old call): read again from the file as it opens. */}
+        {tool.cut ? (
+          <p className="tool-loading">{t('Loading…')}</p>
+        ) : (
+          tool.result !== undefined && (!tool.edits || tool.isError) && (tool.result || !tool.images?.length) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>
+        )}
       </details>
       </>
   )
@@ -728,12 +900,21 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
   return runs
 }
 
+/** Notes on a diff's lines (see diffNotes.tsx): what shows under a line, and leaving one on it. */
+export interface DiffLineNotes {
+  /** Under a line: its notes, and the box while one is being written there. */
+  under: (line: DiffLine) => ReactNode
+  /** A note begun on a line (one in the file as changed: kept or added). */
+  onAdd: (line: DiffLine) => void
+}
+
 /**
  * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
  * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
- * and turns line numbers and wrapping on and off.
+ * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
+ * takes a note (its + in the margin), shown under it.
  */
-export function DiffView(props: { lines: readonly DiffLine[] }) {
+export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
   const [chosen, setAt] = useState(-1)
@@ -799,6 +980,15 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
             </span>
           ) : (
             <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {props.notes && l.newNo !== undefined && (
+                <button
+                  type="button"
+                  className="diff-note-add"
+                  aria-label={t('Add a note on line {n}', { n: l.newNo })}
+                  title={t('Add a note on line {n}', { n: l.newNo })}
+                  onClick={() => props.notes?.onAdd(l)}
+                />
+              )}
               {numbers && (
                 <>
                   <span className="diff-no">{l.oldNo ?? ''}</span>
@@ -807,6 +997,8 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
               )}
               {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
               {'\n'}
+              {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
+              {props.notes?.under(l)}
             </span>
           ),
         )}
@@ -819,7 +1011,7 @@ export function DiffView(props: { lines: readonly DiffLine[] }) {
  * The files a finished turn changed, after its answer: how many and how many lines. It opens
  * to list them; a file opens to its changes, and Open opens the file itself.
  */
-function TurnChangesCard(props: { id: string; files: readonly ChangedFile[] }) {
+function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; toolIds: readonly string[]; cut?: boolean }) {
   const folder = useContext(ChatFolder)
   const [shown, setShown] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
@@ -827,6 +1019,7 @@ function TurnChangesCard(props: { id: string; files: readonly ChangedFile[] }) {
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
   const open = (path: string) => void openFile(path, folder).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
   const remembered = useRememberedOpen(`turn-changes:${props.id}`)
+  useWholeWhenOpen(remembered.open, props.cut ? props.toolIds : null)
   return (
     <details className="turn-changes" {...remembered}>
       <summary>
@@ -883,7 +1076,7 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
 function ShownBlock(props: { block: ChatShown }) {
   const { block } = props
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
-  if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} />
+  if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} toolIds={block.toolIds} cut={block.cut} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />
   return <ChatMessage item={block} />
 }
@@ -1167,6 +1360,7 @@ const STEER_AFTER_MS = 1500
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
   const { items, loaded } = useConversation(session)
+  const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
   const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
@@ -1329,6 +1523,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   return (
     <ChatFolder.Provider value={session.cwd}>
+    <ReadWhole.Provider value={readWholeHere}>
     <SentNow.Provider value={steered.messages}>
     <FollowLatest.Provider value={followLatest}>
     <div
@@ -1408,6 +1603,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     </div>
     </FollowLatest.Provider>
     </SentNow.Provider>
+    </ReadWhole.Provider>
     </ChatFolder.Provider>
   )
 }

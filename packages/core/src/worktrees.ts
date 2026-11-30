@@ -25,6 +25,11 @@ export interface SessionWorktree {
   branch: string
   /** It was there already, not made for this session: the session never deletes it. */
   existing?: true
+  /**
+   * Made for this session on a branch that was there already (worked on as it is): the session
+   * deletes the worktree with it, never the branch.
+   */
+  keepsBranch?: true
 }
 
 // Three words for a name, as `claude --worktree` names one it is not given a name for.
@@ -106,7 +111,7 @@ export function isWorktreeName(name: string): boolean {
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { root, path, branch, existing } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown }
+  const { root, path, branch, existing, keepsBranch } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown }
   const folder = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/[\0\r\n]/.test(v)
   if (!folder(root) || !folder(path)) return undefined
   // A branch the app made (and may delete) has a plain name. An existing worktree's is only shown:
@@ -114,7 +119,8 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (typeof branch !== 'string') return undefined
   const named = existing === true ? branch.length <= 200 && !/[\u0000-\u001f]/.test(branch) : /^[\w./-]{1,200}$/.test(branch)
   if (!named) return undefined
-  return existing === true ? { root, path, branch, existing: true } : { root, path, branch }
+  if (existing === true) return { root, path, branch, existing: true }
+  return keepsBranch === true ? { root, path, branch, keepsBranch: true } : { root, path, branch }
 }
 
 /**
