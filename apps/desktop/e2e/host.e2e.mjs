@@ -26,6 +26,9 @@ const userData = tempFolder()
 const work = join(userData, 'work')
 mkdirSync(work)
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+// Run as root (a container, a WSL distro), Electron starts only without its sandbox; checks driven
+// through Playwright are given this flag by it.
+const rootArgs = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -231,7 +234,7 @@ const readNumber = (file, key) => {
   rmSync(agentPid, { force: true })
 }
 
-const launched = spawn(electronPath, [appDir], {
+const launched = spawn(electronPath, [appDir, ...rootArgs], {
   env: { ...env, OYAKATA_USER_DATA: crashData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_STATUS_SOURCE: 'activity' },
   stdio: 'ignore',
 })
@@ -312,7 +315,7 @@ const selfLine = process.platform === 'win32' ? (tag) => `Write-Output ("${tag}=
 let nextPort = 9400 + Math.floor(Math.random() * 400)
 const launchKeeping = async (data = keptData, extra = {}) => {
   const port = nextPort++
-  const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+  const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
     env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1', ...extra },
     stdio: 'ignore',
   })

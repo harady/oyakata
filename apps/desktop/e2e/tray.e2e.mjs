@@ -25,6 +25,9 @@ if (process.platform === 'linux') {
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+// Run as root (a container, a WSL distro), Electron starts only without its sandbox; checks driven
+// through Playwright are given this flag by it.
+const rootArgs = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
 mkdirSync(join(userData, 'work'))
 writeFileSync(
   join(userData, 'state.json'),
@@ -104,7 +107,7 @@ try {
   check('a second close says nothing more', (await tray()).told.length === 1, JSON.stringify((await tray()).told))
 
   // Started again while closed (from its shortcut, say): the window comes back.
-  const second = spawn(electronPath, [appDir], { env: appEnv('en'), stdio: 'ignore' })
+  const second = spawn(electronPath, [appDir, ...rootArgs], { env: appEnv('en'), stdio: 'ignore' })
   const secondEnded = await until(() => second.exitCode !== null, 20_000)
   check('starting the app again while it is closed shows its window', secondEnded && (await until(async () => JSON.stringify(await visible()) === '[true]')), `${second.exitCode} ${JSON.stringify(await visible())}`)
 
