@@ -1,0 +1,476 @@
+// The phone's way in (see mobile.ts in @oyakata/core): a small web server on
+// this computer only (127.0.0.1), off until it is turned on in the settings.
+// The phone reaches it through Tailscale (`tailscale serve`, the user's own
+// tailnet, with HTTPS). Three locks: only Tailscale reaches it; every request
+// carries the token a phone got when it was paired; and a request that came
+// through Tailscale must be from the person this computer belongs to.
+
+import { execFile } from 'node:child_process'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { dirname, extname, join, normalize, relative } from 'node:path'
+import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
+import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
+
+interface Device {
+  id: string
+  name: string
+  tokenHash: string
+  createdAt: number
+  lastSeenAt?: number
+}
+
+let server: Server | null = null
+let listening = { port: 0, error: '' }
+/** What the app does for a phone (see initMobile): it follows a chat, acts in a terminal, answers an approval. */
+export interface MobileHooks {
+  /** Follows a session's chat for one reader (`key`), sending what is read; false when the session has no chat to read. */
+  watchChat(key: string, sessionId: string, from: number, send: (entries: ChatEntry[], reset: boolean, at: number) => void): boolean
+  unwatchChat(key: string): void
+  /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done. */
+  act(sessionId: string, act: MobileAct): Promise<boolean>
+  pendingApprovals(): ApprovalRequest[]
+  answerApproval(id: string, answer: ApprovalAnswer): boolean
+  /** The sessions a phone shows as a chat now (an approval that waits for a chat waits for these too). */
+  chatsShown(deviceId: string, sessionIds: string[]): void
+}
+let hooks: MobileHooks | null = null
+/** Each phone's chats followed now, to stop when its stream ends. */
+let chatStreams = 0
+
+/** What the phones are shown now, worked out from the app's state when asked (see initMobile). */
+let snapshotOf: () => MobileSnapshot = () => ({ sessions: [], language: 'en' })
+/** What the open streams were sent last, so the same is not sent again. */
+let lastSent = ''
+let changeTimer: ReturnType<typeof setTimeout> | null = null
+/** The phones' open streams, each with its device, to send each change to (and end when it is removed). */
+const streams = new Set<{ res: ServerResponse; deviceId: string }>()
+let pairing: { codeHash: string; expiresAt: number; tries: number } | null = null
+let devicesFile = ''
+let devices: Device[] = []
+/** Where the phone's page is (the built renderer). */
+let pageDir = ''
+
+const hash = (text: string) => createHash('sha256').update(text).digest()
+const token = () => randomBytes(32).toString('base64url')
+
+function loadDevices(): void {
+  try {
+    const raw = JSON.parse(readFileSync(devicesFile, 'utf8')) as unknown
+    devices = Array.isArray(raw)
+      ? raw.flatMap((d): Device[] => {
+          const x = d as Partial<Device>
+          return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
+            ? [{ id: x.id, name: mobileDeviceName(x.name), tokenHash: x.tokenHash, createdAt: x.createdAt, ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}) }]
+            : []
+        })
+      : []
+  } catch {
+    devices = []
+  }
+}
+
+function saveDevices(): void {
+  try {
+    mkdirSync(dirname(devicesFile), { recursive: true })
+    writeFileSync(`${devicesFile}.tmp`, JSON.stringify(devices, null, 2), 'utf8')
+    renameSync(`${devicesFile}.tmp`, devicesFile)
+  } catch {
+    // The phones stay paired for this run; the next start asks for pairing again.
+  }
+}
+
+/** The device a request's token belongs to, or null. Compared as hashes, in constant time. */
+function deviceOf(req: IncomingMessage): Device | null {
+  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(String(req.headers.authorization ?? ''))
+  if (!m) return null
+  const given = hash(m[1]!)
+  return devices.find((d) => {
+    const known = Buffer.from(d.tokenHash, 'base64')
+    return known.length === given.length && timingSafeEqual(known, given)
+  }) ?? null
+}
+
+// --- Tailscale -------------------------------------------------------------------------------
+
+/** Runs the Tailscale command. Never waits long: a Tailscale that does not answer counts as not there. */
+function tailscale(args: string[], timeout = 8000): Promise<{ ok: boolean; out: string; err: string }> {
+  return new Promise((done) =>
+    execFile('tailscale', args, { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) =>
+      done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
+    ),
+  )
+}
+
+/**
+ * A test run's Tailscale (see initMobile): what it says it has, and whether it serves the page.
+ * The real one is then never asked, nor changed.
+ */
+let testTailscale: { state: TailscaleState; serving: boolean } | null = null
+
+/** The person this computer belongs to, as Tailscale names them (looked up again now and then). */
+let owner: { login: string | null; at: number } = { login: null, at: 0 }
+
+async function ownerLogin(): Promise<string | null> {
+  if (Date.now() - owner.at < 60_000) return owner.login
+  const state = await tailscaleState()
+  owner = { login: state.ownerLogin ?? null, at: Date.now() }
+  return owner.login
+}
+
+/** What Tailscale has here: whether it runs, this computer's name in the tailnet, and whether it can give HTTPS. */
+export async function tailscaleState(): Promise<TailscaleState> {
+  if (testTailscale) {
+    const { state, serving } = testTailscale
+    return { ...state, ...(serving && listening.port && state.host ? { url: `https://${state.host}/` } : {}) }
+  }
+  const status = await tailscale(['status', '--json'])
+  if (!status.ok && /not found|ENOENT|not recognized/i.test(status.err)) return { installed: false }
+  let parsed: {
+    BackendState?: string
+    Self?: { DNSName?: string; UserID?: number }
+    User?: Record<string, { LoginName?: string }>
+    CertDomains?: string[] | null
+  }
+  try {
+    parsed = JSON.parse(status.out)
+  } catch {
+    return { installed: true, running: false }
+  }
+  const running = parsed.BackendState === 'Running'
+  const host = (parsed.Self?.DNSName ?? '').replace(/\.$/, '')
+  const userId = parsed.Self?.UserID
+  const ownerLogin = userId !== undefined ? parsed.User?.[String(userId)]?.LoginName : undefined
+  const httpsReady = Boolean(parsed.CertDomains?.length)
+  const serving = running && listening.port ? await servedPort() : null
+  return {
+    installed: true,
+    running,
+    ...(host ? { host } : {}),
+    ...(ownerLogin ? { ownerLogin } : {}),
+    httpsReady,
+    ...(serving ? { url: `https://${host}${serving === 443 ? '' : `:${serving}`}/` } : {}),
+  }
+}
+
+/** The HTTPS port Tailscale serves this app's page on, or null. */
+async function servedPort(): Promise<number | null> {
+  const r = await tailscale(['serve', 'status', '--json'])
+  if (!r.ok) return null
+  try {
+    const web = (JSON.parse(r.out) as { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> }).Web ?? {}
+    for (const [hostPort, config] of Object.entries(web)) {
+      if (Object.values(config.Handlers ?? {}).some((h) => h.Proxy === target())) return Number(hostPort.split(':').pop())
+    }
+  } catch {
+    // Not one Tailscale wrote: nothing served.
+  }
+  return null
+}
+
+/** The HTTPS ports Tailscale serves something else on, so this app takes none of them. */
+async function takenPorts(): Promise<Set<number>> {
+  const r = await tailscale(['serve', 'status', '--json'])
+  const taken = new Set<number>()
+  try {
+    const tcp = (JSON.parse(r.out) as { TCP?: Record<string, unknown> }).TCP ?? {}
+    for (const port of Object.keys(tcp)) taken.add(Number(port))
+  } catch {
+    // Nothing served.
+  }
+  return taken
+}
+
+const target = () => `http://127.0.0.1:${listening.port}`
+
+/** Serves the page through Tailscale (in the user's tailnet only, never to the internet), or stops. */
+export async function tailscaleServe(on: boolean): Promise<{ ok: boolean; error?: string }> {
+  if (!listening.port) return { ok: false, error: 'The phone page is not open.' }
+  if (testTailscale) {
+    testTailscale.serving = on
+    return { ok: true }
+  }
+  const current = await servedPort()
+  if (!on) {
+    if (current === null) return { ok: true }
+    const r = await tailscale(['serve', `--https=${current}`, 'off'], 15_000)
+    return r.ok ? { ok: true } : { ok: false, error: r.err.trim() }
+  }
+  if (current !== null) return { ok: true }
+  const taken = await takenPorts()
+  const port = [443, 8443, 10443].find((p) => !taken.has(p))
+  if (!port) return { ok: false, error: 'Tailscale already serves other things on its HTTPS ports.' }
+  const r = await tailscale(['serve', '--bg', `--https=${port}`, target()], 30_000)
+  return r.ok ? { ok: true } : { ok: false, error: r.err.trim() || 'tailscale serve failed.' }
+}
+
+// --- The server ------------------------------------------------------------------------------
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+}
+
+/** The page's own files only: never anything outside its folder, nor the app's own page. */
+function pageFile(url: string): string | null {
+  const path = url === '/' ? 'mobile.html' : url.replace(/^\/+/, '')
+  // The page, its own files, and what makes it an app on the phone's home screen (its manifest
+  // and icons); nothing else.
+  if (path !== 'mobile.html' && path !== 'mobile.webmanifest' && !path.startsWith('assets/') && !path.startsWith('icons/')) return null
+  const full = normalize(join(pageDir, path))
+  const inside = relative(pageDir, full)
+  return !inside.startsWith('..') && existsSync(full) ? full : null
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
+function readBody(req: IncomingMessage, limit = 16 * 1024): Promise<unknown> {
+  return new Promise((done) => {
+    let size = 0
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > limit) req.destroy()
+      else chunks.push(c)
+    })
+    req.on('end', () => {
+      try {
+        done(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch {
+        done(null)
+      }
+    })
+    req.on('error', () => done(null))
+  })
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // Through Tailscale: only the person this computer belongs to.
+  const caller = req.headers['tailscale-user-login']
+  if (!tailscaleCallerAllowed(typeof caller === 'string' ? caller : undefined, caller === undefined ? null : await ownerLogin())) {
+    return send(res, 403, { error: 'Not the owner of this computer' })
+  }
+  const url = (req.url ?? '/').split('?')[0]!
+  if (req.method === 'GET' && !url.startsWith('/api/')) {
+    const file = pageFile(url)
+    if (!file) return send(res, 404, { error: 'Not found' })
+    res.writeHead(200, {
+      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+      'cache-control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
+      // The page runs only its own scripts, and talks only to this server.
+      'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    })
+    res.end(readFileSync(file))
+    return
+  }
+  if (req.method === 'POST' && url === '/api/pair') {
+    const body = (await readBody(req)) as { code?: unknown; name?: unknown } | null
+    const code = typeof body?.code === 'string' ? body.code : ''
+    const p = pairing
+    if (!p || Date.now() > p.expiresAt || !code) return send(res, 403, { error: 'The pairing code has expired. Show a new one on the computer.' })
+    const given = hash(code)
+    const known = Buffer.from(p.codeHash, 'base64')
+    if (!(known.length === given.length && timingSafeEqual(known, given))) {
+      // A few wrong tries end the code: a new one has to be shown.
+      if (++p.tries >= 5) pairing = null
+      return send(res, 403, { error: 'Wrong pairing code.' })
+    }
+    // Used once.
+    pairing = null
+    const t = token()
+    const device: Device = { id: randomBytes(8).toString('hex'), name: mobileDeviceName(body?.name), tokenHash: hash(t).toString('base64'), createdAt: Date.now() }
+    devices.push(device)
+    saveDevices()
+    onDevicesChanged()
+    return send(res, 200, { token: t, device: device.id })
+  }
+  const device = deviceOf(req)
+  if (!device) return send(res, 401, { error: 'Pair this phone from Oyakata on the computer.' })
+  if (!device.lastSeenAt || Date.now() - device.lastSeenAt > 60_000) {
+    device.lastSeenAt = Date.now()
+    saveDevices()
+  }
+  if (req.method === 'GET' && url === '/api/sessions') return send(res, 200, snapshotOf())
+  if (req.method === 'GET' && url === '/api/chat' && hooks) {
+    // A session's chat: what it has so far (or since `from`), then each line as it comes, one JSON object a line.
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const from = Number(query.get('from') ?? 0)
+    const key = `phone:${device.id}:${++chatStreams}\n${sessionId}`
+    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
+    const ok = /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) && hooks.watchChat(key, sessionId, Number.isSafeInteger(from) && from > 0 ? from : 0, (entries, reset, at) => {
+      res.write(`${JSON.stringify({ kind: 'entries', entries, reset, at })}\n`)
+    })
+    if (!ok) {
+      res.end(`${JSON.stringify({ kind: 'none' })}\n`)
+      return
+    }
+    const alive = setInterval(() => res.write(`${JSON.stringify({ kind: 'alive' })}\n`), 25_000)
+    req.on('close', () => {
+      clearInterval(alive)
+      hooks?.unwatchChat(key)
+    })
+    return
+  }
+  if (req.method === 'POST' && url === '/api/act' && hooks) {
+    const body = (await readBody(req, 256 * 1024)) as { session?: unknown; act?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const act = parseMobileAct(body?.act)
+    if (!sessionId || !act) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { ok: await hooks.act(sessionId, act) })
+  }
+  if (req.method === 'POST' && url === '/api/answer' && hooks) {
+    const body = (await readBody(req, 64 * 1024)) as { id?: unknown; answer?: unknown } | null
+    const answer = parseMobileAnswer(body?.answer)
+    if (typeof body?.id !== 'string' || !answer) return send(res, 400, { error: 'Not an answer.' })
+    return send(res, 200, { ok: hooks.answerApproval(body.id, answer) })
+  }
+  if (req.method === 'POST' && url === '/api/shown' && hooks) {
+    const body = (await readBody(req)) as { sessions?: unknown } | null
+    const ids = Array.isArray(body?.sessions) ? body.sessions.filter((s): s is string => typeof s === 'string').slice(0, 64) : []
+    hooks.chatsShown(device.id, ids)
+    return send(res, 200, { ok: true })
+  }
+  if (req.method === 'GET' && url === '/api/events') {
+    // One JSON object per line, each change as it happens.
+    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
+    const stream = { res, deviceId: device.id }
+    streams.add(stream)
+    lastSent = ''
+    // The approvals open now; each new one, and each answered, comes as it happens.
+    if (hooks) res.write(`${JSON.stringify({ kind: 'approvals', approvals: hooks.pendingApprovals() })}\n`)
+    res.write(`${JSON.stringify({ kind: 'snapshot', snapshot: snapshotOf() })}\n`)
+    const alive = setInterval(() => res.write(`${JSON.stringify({ kind: 'alive' })}\n`), 25_000)
+    req.on('close', () => {
+      clearInterval(alive)
+      streams.delete(stream)
+      // A phone gone shows no chat.
+      if (![...streams].some((s) => s.deviceId === device.id)) hooks?.chatsShown(device.id, [])
+    })
+    return
+  }
+  return send(res, 404, { error: 'Not found' })
+}
+
+let onDevicesChanged: () => void = () => {}
+
+/**
+ * Where the paired phones are kept and the page is, read at the start (the phones are listed even
+ * while it is closed), and what the phones are shown, worked out when it is needed.
+ */
+export function initMobile(options: {
+  userData: string
+  pageDir: string
+  onDevices: () => void
+  snapshot: () => MobileSnapshot
+  hooks?: MobileHooks
+  /** A test run: the Tailscale it has, in place of the real one. */
+  testTailscale?: TailscaleState
+}): void {
+  testTailscale = options.testTailscale ? { state: options.testTailscale, serving: false } : null
+  devicesFile = join(options.userData, 'mobile-devices.json')
+  pageDir = options.pageDir
+  onDevicesChanged = options.onDevices
+  snapshotOf = options.snapshot
+  hooks = options.hooks ?? null
+  loadDevices()
+}
+
+/** Opens the phone's page on this computer (127.0.0.1) at `port` (0: any free one, for tests). */
+export function startMobile(port: number): Promise<MobileStatus> {
+  if (server) return Promise.resolve(mobileStatus())
+  const options = { port }
+  return new Promise((done) => {
+    const s = createServer((req, res) => {
+      handle(req, res).catch(() => {
+        if (!res.headersSent) send(res, 500, { error: 'Something went wrong' })
+        else res.end()
+      })
+    })
+    s.on('error', (err: NodeJS.ErrnoException) => {
+      server = null
+      listening = { port: 0, error: err.code === 'EADDRINUSE' ? `Port ${options.port} is in use (another Oyakata?)` : err.message }
+      done(mobileStatus())
+    })
+    s.listen(options.port, '127.0.0.1', () => {
+      server = s
+      const address = s.address()
+      listening = { port: typeof address === 'object' && address ? address.port : options.port, error: '' }
+      done(mobileStatus())
+    })
+  })
+}
+
+/** Closes the phone's page: open streams end, and pairing codes go. */
+export function stopMobile(): void {
+  for (const { res } of streams) res.end()
+  streams.clear()
+  pairing = null
+  server?.close()
+  server = null
+  listening = { port: 0, error: listening.error }
+}
+
+export function mobileStatus(): MobileStatus {
+  return { open: server !== null, port: listening.port, ...(listening.error ? { error: listening.error } : {}) }
+}
+
+/** An approval opened or answered: told to every phone following. */
+export function mobileApproval(event: { kind: 'approval'; request: ApprovalRequest } | { kind: 'approval-cleared'; id: string; sessionId: string }): void {
+  if (!streams.size) return
+  const line = `${JSON.stringify(event)}\n`
+  for (const { res } of streams) res.write(line)
+}
+
+/**
+ * Something the phones are shown may have changed (the sessions, their status, what is unread):
+ * while a phone follows, it is worked out a moment later (a burst of changes once) and sent when
+ * it differs. With no phone following, nothing is done.
+ */
+export function mobileChanged(): void {
+  if (!streams.size || changeTimer) return
+  changeTimer = setTimeout(() => {
+    changeTimer = null
+    if (!streams.size) return
+    const line = `${JSON.stringify({ kind: 'snapshot', snapshot: snapshotOf() })}\n`
+    if (line === lastSent) return
+    lastSent = line
+    for (const { res } of streams) res.write(line)
+  }, 300)
+}
+
+/** A new pairing code (any older one stops working), for a QR code the phone reads. */
+export function newPairing(): MobilePairing | null {
+  if (!server) return null
+  const code = randomBytes(16).toString('base64url')
+  pairing = { codeHash: hash(code).toString('base64'), expiresAt: Date.now() + MOBILE_PAIR_MS, tries: 0 }
+  return { code, expiresAt: pairing.expiresAt }
+}
+
+export function mobileDevices(): MobileDevice[] {
+  return devices.map((d) => ({ id: d.id, name: d.name, createdAt: d.createdAt, ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}) }))
+}
+
+/** Unpairs a phone: its token stops working at once, and its open stream ends. */
+export function removeMobileDevice(id: string): void {
+  devices = devices.filter((d) => d.id !== id)
+  saveDevices()
+  for (const stream of [...streams]) {
+    if (stream.deviceId !== id) continue
+    stream.res.end()
+    streams.delete(stream)
+  }
+  onDevicesChanged()
+}

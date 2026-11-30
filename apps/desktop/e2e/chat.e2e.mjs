@@ -9,15 +9,15 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 const claudeConfig = join(userData, 'claude-config')
 mkdirSync(shotsDir, { recursive: true })
 // A skill of the user's own, which the / picker lists beside the built-in commands.
@@ -1052,8 +1052,19 @@ try {
   await box.fill('work')
   await box.press('Enter')
   await chat.getByText('Work done.').waitFor({ timeout: 15_000 })
+  // Seen working here, it stays open once it ends (its words may be being read), with the files
+  // it changed already listed; it folds when the next turn starts.
+  await page.waitForTimeout(1500)
+  check(
+    'a turn just ended stays open while it may be read, its files listed',
+    (await chat.getByText('Looked at the readme; now the tests.').isVisible()) && (await chat.locator('.turn-changes').count()) > 0,
+    `note shown: ${await chat.getByText('Looked at the readme; now the tests.').isVisible()}`,
+  )
+  await box.fill('fold now')
+  await box.press('Enter')
+  await chat.getByText('Echo: fold now').waitFor({ timeout: 15_000 })
   const steps = chat.locator('.turn-steps').last()
-  await steps.waitFor({ timeout: 10_000 })
+  check('the next turn folds it', await steps.waitFor({ timeout: 10_000 }).then(() => true, () => false))
   const stepsText = (await steps.locator('summary').first().innerText()).replace(/\s+/g, ' ').trim()
   check('a finished turn folds its work to one row before the answer', stepsText === '4 steps · Read 1 file · Edited 1 file · Ran 1 command', stepsText)
   check('the answer stays in view, the note is folded away', (await chat.getByText('Work done.').isVisible()) && !(await chat.getByText('Looked at the readme; now the tests.').isVisible()))

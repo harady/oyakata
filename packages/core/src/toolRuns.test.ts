@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { foldFinishedTurns, groupToolRuns, summarizeToolRun, toolsIn, type ChatItem, type ChatTool } from './index.ts'
+import { foldFinishedTurns, groupToolRuns, reduceChat, shownConversation, summarizeToolRun, toolsIn, type ChatEntry, type ChatItem, type ChatTool, type ShownCache } from './index.ts'
 
 const tool = (id: string, name: string, extra: Partial<ChatTool> = {}): ChatTool => ({ kind: 'tool', id, name, summary: '', result: 'ok', ...extra })
 
@@ -68,6 +68,12 @@ test('a finished turn folds to its answer; the turn still going stays open', () 
   const steps = shown[1]
   assert.ok(steps && steps.kind === 'turn-steps')
   assert.deepEqual(toolsIn(steps.blocks).map((t) => t.id), ['t1', 't2'])
+  // The last turn kept open once it has ended (it may be being read): open, its changes listed.
+  const kept = foldFinishedTurns(blocks, false, true)
+  assert.deepEqual(
+    kept.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.map((x) => x.id).join(',')})` : b.id)),
+    ['u1', 'steps(note1,t1)', 'answer1', 'u2', 'just-an-answer', 'u3', 't3', 'answer3'],
+  )
   // A turn that ends on a tool call (no answer yet) is not folded.
   assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
 })
@@ -86,9 +92,26 @@ test('a notification the agent answers starts a turn, so the answer before it is
     shown.map((b) => (b.kind === 'turn-steps' ? `steps(${toolsIn(b.blocks).map((x) => x.id).join(',')})` : b.id)),
     ['q', 'steps(t1)', 'A', 'n', 'steps(t2)', 'B'],
   )
-  // A notice that starts no turn (an interruption) stays inside its turn.
+  // A notice that starts no turn (an interruption) stays inside its turn, in view.
   const interrupted = foldFinishedTurns(groupToolRuns([{ kind: 'user', id: 'q', text: 'Go', images: [] }, tool('t1', 'Read'), { kind: 'notice', id: 'i', text: 'Interrupted' }, { kind: 'text', id: 'A', text: 'Stopped.' }]), false)
-  assert.deepEqual(interrupted.map((b) => b.kind), ['user', 'turn-steps', 'text'])
+  assert.deepEqual(interrupted.map((b) => b.kind), ['user', 'turn-steps', 'notice', 'text'])
+})
+
+test('only what is folded away in the usual agent apps folds; the rest of a turn stays in view', () => {
+  const user = (id: string): ChatItem => ({ kind: 'user', id, text: 'Go', images: [] })
+  const text = (id: string): ChatItem => ({ kind: 'text', id, text: id })
+  const shown = (items: ChatItem[]) =>
+    foldFinishedTurns(groupToolRuns(items), false).map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.flatMap((x) => (x.kind === 'tool-run' ? x.tools.map((t) => t.id) : [x.id])).join(',')})` : b.id))
+  // Words followed by more words, not work: the first stays; the second, followed by work, folds.
+  assert.deepEqual(shown([user('u'), text('a'), text('b'), tool('t1', 'Read'), text('answer')]), ['u', 'a', 'steps(b,t1)', 'answer'])
+  // The words leading into a question, and the question; the work on either side folds on its own.
+  assert.deepEqual(shown([user('u'), tool('t1', 'Read'), text('which?'), tool('q', 'AskUserQuestion'), tool('t2', 'Edit'), text('answer')]), ['u', 'steps(t1)', 'which?', 'q', 'steps(t2)', 'answer'])
+  // A plan, and the words before it.
+  assert.deepEqual(shown([user('u'), tool('t1', 'Read'), text('the plan'), tool('p', 'ExitPlanMode'), text('answer')]), ['u', 'steps(t1)', 'the plan', 'p', 'answer'])
+  // A subagent's work stays in view, and splits a run of calls around it.
+  assert.deepEqual(shown([user('u'), tool('t1', 'Read'), tool('s', 'Agent'), tool('t2', 'Grep'), text('answer')]), ['u', 'steps(t1)', 's', 'steps(t2)', 'answer'])
+  // A command's output stays; notes followed by work still fold.
+  assert.deepEqual(shown([user('u'), text('note'), tool('t1', 'Bash'), { kind: 'command-output', id: 'o', text: 'out', isError: false }, tool('t2', 'Read'), text('answer')]), ['u', 'steps(note,t1)', 'o', 'steps(t2)', 'answer'])
 })
 
 test('a finished turn that changed files says which after its answer; failed edits changed nothing', () => {
@@ -106,4 +129,41 @@ test('a finished turn that changed files says which after its answer; failed edi
   assert.deepEqual(changes.files.map((f) => [f.path, f.added, f.removed]), [['/a.ts', 4, 2]])
   // The turn still going shows none yet.
   assert.equal(foldFinishedTurns(blocks, true).some((b) => b.kind === 'turn-changes'), false)
+})
+
+test('a conversation growing line by line is shown as when worked out whole, its earlier turns worked out once', () => {
+  // Three turns as a session writes them, a line at a time: a result can come for an older call too.
+  const entries: ChatEntry[] = [
+    { kind: 'notice', id: 'n0', text: 'Before any turn' },
+    { kind: 'user', id: 'u1', text: 'Fix it', images: [] },
+    { kind: 'tool', id: 't1', name: 'Read', summary: 'a.ts' },
+    { kind: 'tool', id: 't2', name: 'Edit', summary: 'a.ts', edits: [{ path: '/a.ts', added: 1, removed: 0, lines: [] }] },
+    { kind: 'tool-result', toolId: 't1', text: 'read', isError: false },
+    { kind: 'tool-result', toolId: 't2', text: 'edited', isError: false },
+    { kind: 'text', id: 'a1', text: 'Done.' },
+    { kind: 'user', id: 'u2', text: 'And the tests', images: [] },
+    { kind: 'tool', id: 't3', name: 'Bash', summary: 'pnpm test' },
+    { kind: 'text', id: 'a2', text: 'Running.' },
+    { kind: 'notice', id: 'bg', text: 'A background task finished', startsTurn: true },
+    { kind: 'tool-result', toolId: 't3', text: 'ok', isError: false },
+    { kind: 'text', id: 'a3', text: 'All pass.' },
+  ]
+  const cache: ShownCache = { items: [], shown: [] }
+  let items: ChatItem[] = []
+  for (const [n, e] of entries.entries()) {
+    items = reduceChat(items, [e])
+    for (const busy of [true, false]) {
+      for (const keep of [false, true]) {
+        assert.deepEqual(shownConversation(items, busy, cache, keep), foldFinishedTurns(groupToolRuns(items), busy, keep), `after ${n + 1} lines, ${busy ? 'busy' : 'idle'}${keep ? ', the last turn kept open' : ''}`)
+      }
+    }
+  }
+  // As read in one go, the same conversation.
+  assert.deepEqual(items, reduceChat([], entries))
+  // A line read again is not shown twice, and an older conversation given again is worked out anew.
+  const before = items
+  items = reduceChat(items, [entries[1]!, { kind: 'text', id: 'a4', text: 'More.' }])
+  assert.equal(items.length, before.length + 1)
+  assert.equal(reduceChat(before, [{ kind: 'text', id: 'a4', text: 'More.' }]).length, before.length + 1)
+  assert.equal(reduceChat(before, [entries[1]!]).length, before.length)
 })

@@ -21,7 +21,7 @@ import { currentLanguage, t } from './i18n'
 import { KeepAwakeChip } from './keepAwake'
 
 /** Vendors that offer a way to read usage. */
-const USAGE_VENDORS: VendorId[] = ['claude', 'codex', 'grok', 'antigravity']
+const USAGE_VENDORS: VendorId[] = ['claude', 'codex', 'grok']
 /** How often the bar asks again on its own. */
 const REFRESH_MS = 5 * 60_000
 
@@ -54,17 +54,15 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const claude = useAgentCheck('claude', vendorCommand(props.state.settings, 'claude'))
   const codex = useAgentCheck('codex', vendorCommand(props.state.settings, 'codex'))
   const grok = useAgentCheck('grok', vendorCommand(props.state.settings, 'grok'))
-  const agy = useAgentCheck('antigravity', vendorCommand(props.state.settings, 'antigravity'))
-  const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
-  // The CLIs the bar asks, each only once it is known to be installed (Grok and Antigravity are
-  // not shown at all until then).
+  const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check }
+  // The CLIs the bar asks, each only once it is known to be installed (Grok is not shown at all
+  // until then). Antigravity is not asked: its CLI is not run in the background (see agentCheck.ts).
   const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))
   const commands: Partial<Record<VendorId, string>> = {
     codex: ask('codex', codex.check?.installed),
     // Claude Code is asked only for its plan (its sign-in check's answer); its usage comes from its sessions.
     claude: ask('claude', claude.check?.installed),
     ...(grok.check?.installed ? { grok: ask('grok', true) } : {}),
-    ...(agy.check?.installed ? { antigravity: ask('antigravity', true) } : {}),
   }
   const commandsKey = JSON.stringify(commands)
   const [readings, setReadings] = useState<VendorUsage[]>([])
@@ -123,8 +121,8 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const shown: VendorUsage[] = USAGE_VENDORS.flatMap((vendor) => {
     const check = checks[vendor]
     if (check?.installed === false) return []
-    // Grok and Antigravity only once they are known to be here, with a reading.
-    if ((vendor === 'grok' || vendor === 'antigravity') && (!check?.installed || !readings.some((r) => r.vendor === vendor))) return []
+    // Grok only once it is known to be here, with a reading.
+    if (vendor === 'grok' && (!check?.installed || !readings.some((r) => r.vendor === vendor))) return []
     const reading = readings.find((r) => r.vendor === vendor)
     if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }]
     return [reading ?? { vendor, state: vendor === 'claude' ? 'waiting' : 'unavailable', windows: [], readAt: now }]

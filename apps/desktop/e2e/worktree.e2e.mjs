@@ -11,15 +11,15 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -45,6 +45,27 @@ writeFileSync(join(other, 'REMOTE.md'), 'from the remote\n')
 git(other, 'add', 'REMOTE.md')
 git(other, 'commit', '-q', '-m', 'on the remote')
 git(other, 'push', '-q', 'origin', 'main')
+// Pull requests on the remote: one from a branch of its own, one from a fork (kept on the remote
+// only as the pull request's ref); gh stands in as a file of them by number.
+git(other, 'switch', '-q', '-c', 'feature/review-me')
+writeFileSync(join(other, 'REVIEW.md'), 'to review\n')
+git(other, 'add', 'REVIEW.md')
+git(other, 'commit', '-q', '-m', 'to review')
+git(other, 'push', '-q', 'origin', 'feature/review-me')
+git(other, 'switch', '-q', '-c', 'forked', 'main')
+writeFileSync(join(other, 'FORK.md'), 'from a fork\n')
+git(other, 'add', 'FORK.md')
+git(other, 'commit', '-q', '-m', 'from a fork')
+git(other, 'push', '-q', 'origin', 'HEAD:refs/pull/8/head')
+git(other, 'switch', '-q', 'main')
+const pullRequestView = join(userData, 'pull-request-view.json')
+writeFileSync(
+  pullRequestView,
+  JSON.stringify({
+    7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/7', headRefName: 'feature/review-me', isCrossRepository: false },
+    8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', isCrossRepository: true },
+  }),
+)
 // A folder that is no repository.
 const plain = join(userData, 'plain')
 mkdirSync(plain)
@@ -105,7 +126,7 @@ const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(r
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_PULL_REQUESTS: pullRequests },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_PULL_REQUESTS: pullRequests, OYAKATA_E2E_PULL_REQUEST_VIEW: pullRequestView },
 })
 const page = await app.firstWindow()
 // Questions the app asks, answered in the page and kept to check their words: yes, unless told to say no.
@@ -530,6 +551,84 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
   check('a name taken already is refused, saying so', await until(page, async () => /fix-login-bug is taken/.test(await page.locator('.new-page').innerText()), GIT_CHAIN_MS), (await page.locator('.new-page').innerText()).slice(-300))
+
+  // A branch that is there, worked on as it is: new commits go on it, and it stays when the session goes.
+  git(repo, 'branch', 'topic/docs', 'main')
+  await newSessionIn('In the repository')
+  await until(page, async () => worktreeChip.isEnabled())
+  await worktreeChip.click()
+  await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+  const onBranch = worktreeMenu.locator('.worktree-choice')
+  await onBranch.getByRole('radio', { name: 'Existing branch' }).click()
+  check('a branch that is there can be chosen in place of a new one, with no name to give', (await onBranch.getByRole('textbox', { name: 'Worktree name' }).count()) === 0 && (await onBranch.locator('.wc-hint').first().innerText()).includes('It stays when the session is removed'))
+  await until(page, async () => (await onBranch.getByRole('option').count()) > 0, 10000)
+  check('nothing is picked until one is', (await onBranch.locator('[role="option"][aria-selected="true"]').count()) === 0)
+  await shot('worktree-8-existing-branch.png')
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  check('starting with none picked asks for one', await until(page, async () => /Choose the branch to work on/.test(await page.locator('.new-page').innerText()), 10000))
+  // One checked out in a worktree already (the repository's own folder's too) is not offered:
+  // git works on a branch in one place only, and that worktree is listed below, to go into.
+  await worktreeChip.click()
+  await onBranch.getByRole('textbox', { name: 'Search branches' }).fill('feature/lane')
+  check('a branch checked out in another worktree is not offered', await until(page, async () => (await onBranch.getByRole('option').count()) === 0, 5000))
+  await onBranch.getByRole('textbox', { name: 'Search branches' }).fill('main')
+  const mains = await onBranch.getByRole('option').allInnerTexts()
+  check('nor the one the repository’s own folder has, nor its remote’s', !mains.includes('main') && !mains.includes('origin/main'), mains.join(','))
+  await onBranch.getByRole('textbox', { name: 'Search branches' }).fill('topic')
+  await onBranch.getByRole('option', { name: 'topic/docs' }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const onTopic = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'topic/docs')
+  check('the worktree is made on that branch, in a folder named after it', await until(page, async () => !!onTopic(), GIT_CHAIN_MS) && onTopic().worktreeOnBranch.path.endsWith('topic-docs'), JSON.stringify(saved().sessions.map((s) => s.worktree ?? s.worktreeOnBranch ?? null)))
+  check('the branch itself is checked out in it', git(onTopic().worktreeOnBranch.path, 'rev-parse', '--abbrev-ref', 'HEAD') === 'topic/docs')
+  check('it is saved apart, so an earlier version never takes the branch for one of its own', !onTopic().worktree)
+  // Removed with its session: the worktree goes, the branch stays.
+  const topicPath = onTopic().worktreeOnBranch.path
+  // Named apart from the other sessions of the folder first (the newest is listed first).
+  await page.locator('.sidebar .session', { hasText: onTopic().title }).first().click({ button: 'right' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Rename…' }).click()
+  await page.locator('.sidebar input').fill('On topic')
+  await page.locator('.sidebar input').press('Enter')
+  await until(page, async () => onTopic()?.title === 'On topic', 5000)
+  await questions.clear()
+  await removeSessionRow('On topic')
+  check('removing it says the branch stays', await until(page, async () => (await questions.asked()).some((m) => m.includes('the branch topic/docs stays'))), (await questions.asked()).join(' | '))
+  check('and takes the worktree away, leaving the branch', await until(page, async () => !existsSync(topicPath), GIT_CHAIN_MS) && git(repo, 'branch', '--list', 'topic/docs') !== '', `${existsSync(topicPath)} ${git(repo, 'branch', '--list', 'topic/docs')}`)
+
+  // A GitHub pull request, named by its number, its page or `gh pr checkout`: looked up and shown
+  // as it is typed, then worked on, on its branch.
+  const pullRequestIn = async () => {
+    await newSessionIn('In the repository')
+    await until(page, async () => worktreeChip.isEnabled())
+    await worktreeChip.click()
+    await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+    await onBranch.getByRole('radio', { name: 'Pull request' }).click()
+    return onBranch.getByRole('textbox', { name: 'Pull request number or address' })
+  }
+  const prBox = await pullRequestIn()
+  await prBox.fill('#99')
+  check('a pull request not there says so', await until(page, async () => /There is no such pull request in this repository/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await prBox.fill('https://github.com/example/app/pull/7/files')
+  check('one named by its page is looked up and shown: its title, its state and its branch', await until(page, async () => /#7 Review me/.test(await onBranch.innerText()) && /Open for review · feature\/review-me/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await prBox.fill('https://github.com/someone/else/pull/7')
+  check('one in another repository is refused', await until(page, async () => /That pull request is in another repository/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await prBox.fill('gh pr checkout 7')
+  check('the command that checks it out names it too', await until(page, async () => /#7 Review me/.test(await onBranch.innerText()), 10000))
+  await shot('worktree-9-pull-request.png')
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const onReview = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'feature/review-me')
+  check('the worktree is made on its branch, fetched from the remote first', await until(page, async () => !!onReview(), GIT_CHAIN_MS) && existsSync(join(onReview().worktreeOnBranch.path, 'REVIEW.md')), (await page.locator('.new-page').innerText().catch(() => '')).slice(-300))
+  check('following the remote’s branch, to pull and push', git(onReview().worktreeOnBranch.path, 'rev-parse', '--abbrev-ref', '@{upstream}') === 'origin/feature/review-me')
+  // One from a fork: its commits, as the remote keeps them for it, on a branch of its number.
+  const forkBox = await pullRequestIn()
+  await forkBox.fill('8')
+  check('one from a fork says it is worked on, on a branch of its own', await until(page, async () => /Draft · From a fork: on a branch of its own, pr-8/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const onFork = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'pr-8')
+  check('a fork’s is fetched from the pull request’s ref, onto that branch', await until(page, async () => !!onFork(), GIT_CHAIN_MS) && existsSync(join(onFork().worktreeOnBranch.path, 'FORK.md')), (await page.locator('.new-page').innerText().catch(() => '')).slice(-300))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session

@@ -51,7 +51,7 @@ function check(state: AppState | null, current: readonly CurrentName[]): void {
     if (current.some((c) => c.sessionId === vendorSessionId && c.name === name)) sent.delete(id)
   }
   for (const { sessionId, name } of namesToSendToAgent(state, current)) {
-    if (sent.get(sessionId) === name || !readyForKeys(sessionId)) continue
+    if (sent.get(sessionId) === name || !terminals.looksAfter(sessionId) || !readyForKeys(sessionId)) continue
     if (terminals.sendCommand(sessionId, renameCommand(name), () => READY.has(terminals.statusOf(sessionId)) && !terminals.mayBeWorking(sessionId))) sent.set(sessionId, name)
   }
 }

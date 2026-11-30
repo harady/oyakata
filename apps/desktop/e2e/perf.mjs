@@ -15,10 +15,11 @@
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { cpus, tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpus } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const baselineFile = join(appDir, 'e2e', 'perf-baseline.json')
@@ -75,7 +76,7 @@ function hostUse(userData) {
 const round = (x, digits = 0) => Number(x.toFixed(digits))
 
 function setUp() {
-  const userData = mkdtempSync(join(tmpdir(), 'oyakata-perf-'))
+  const userData = tempFolder('perf-')
   const claudeConfig = join(userData, 'claude-config')
   const project = join(claudeConfig, 'projects', 'perf-project')
   mkdirSync(project, { recursive: true })
@@ -271,4 +272,7 @@ if (save) {
   console.log(`saved as the baseline (${version})`)
 }
 console.log(failed ? `${failed} failed` : 'all passed')
-process.exit(failed && !save ? 1 : 0)
+// Then the weight of long working sessions shown as chats (see perf-load.mjs), with the same options.
+console.log('\nLong working sessions shown as chats:')
+const load = spawnSync(process.execPath, [join(appDir, 'e2e', 'perf-load.mjs'), ...process.argv.slice(2)], { stdio: 'inherit' })
+process.exit((failed || load.status !== 0) && !save ? 1 : 0)

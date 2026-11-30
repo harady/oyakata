@@ -7,7 +7,6 @@ import {
   formatAgo,
   formatResetIn,
   fullestWindow,
-  parseAgyUsage,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
   parseGrokBilling,
@@ -132,41 +131,6 @@ test("Claude Code's plan comes from the two fields of its sign-in record that na
   assert.equal(claudePlanName('max', undefined), 'Max')
   assert.equal(claudePlanName('pro', 'default_claude_ai'), 'Pro')
   assert.equal(claudePlanName(undefined, 'x'), undefined)
-})
-
-test("Antigravity's /usage gives each group's limits, the share left turned to the share used", () => {
-  const out = JSON.stringify({
-    conversation_id: '',
-    status: 'SUCCESS',
-    command: {
-      name: 'usage',
-      data: {
-        groups: [
-          { name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.746, reset_time: '2026-12-06T07:25:41Z' }] },
-          {
-            name: 'Claude and GPT models',
-            buckets: [
-              { id: '3p-weekly', window: 'weekly', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
-              { id: '3p-5h', window: '5h', remaining_fraction: 0.5, reset_time: '2026-11-29T15:00:00Z' },
-            ],
-          },
-        ],
-      },
-    },
-  })
-  const u = parseAgyUsage(out, NOW)
-  assert.equal(u.state, 'ok')
-  assert.deepEqual(
-    u.windows.map((w) => [w.label, Math.round(w.usedPercent * 10) / 10, w.resetsAt]),
-    [
-      ['Gemini · Week', 25.4, Date.parse('2026-12-06T07:25:41Z')],
-      // A group not used yet is refilled "in 1970": not known.
-      ['Claude/GPT · Week', 0, null],
-      ['Claude/GPT · 5h', 50, Date.parse('2026-11-29T15:00:00Z')],
-    ],
-  )
-  assert.equal(parseAgyUsage('not json', NOW).state, 'unavailable')
-  assert.equal(parseAgyUsage(JSON.stringify({ status: 'ERROR', error: 'not logged in' }), NOW).state, 'signed-out')
 })
 
 test("Grok's billing gives the week's credits and the month's spending, and the plan", () => {

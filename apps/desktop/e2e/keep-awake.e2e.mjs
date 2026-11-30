@@ -10,14 +10,14 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
@@ -167,14 +167,14 @@ try {
   await pick('On')
   check('On: held awake with no agent working', await activeIs(true))
   await page.waitForTimeout(600)
-  check('the choice is saved', saved().settings?.keepAwake === 'on', JSON.stringify(saved().settings))
+  check('the choice is saved', await until(async () => saved().settings?.keepAwake === 'on'), JSON.stringify(saved().settings))
 
   await pick('Off')
   await working()
   await page.waitForTimeout(600)
   check('Off: not held awake even while an agent works', await activeIs(false))
   await page.waitForTimeout(600)
-  check('Off, the default, is not stored', saved().settings?.keepAwake === undefined, JSON.stringify(saved().settings))
+  check('Off, the default, is not stored', await until(async () => saved().settings?.keepAwake === undefined), JSON.stringify(saved().settings))
 
   // Settings shows the same choice and changes it.
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -184,7 +184,7 @@ try {
   check('choosing Agent in Settings holds again, as an agent is still working', await activeIs(true))
   await page.keyboard.press('Escape')
   await page.waitForTimeout(600)
-  check('Agent is stored, as it is not the default', saved().settings?.keepAwake === 'agent', JSON.stringify(saved().settings))
+  check('Agent is stored, as it is not the default', await until(async () => saved().settings?.keepAwake === 'agent'), JSON.stringify(saved().settings))
 
   // A session whose agent goes while it works no longer counts, also when it goes without saying
   // so (it crashed): the shell it ran in says it has ended.

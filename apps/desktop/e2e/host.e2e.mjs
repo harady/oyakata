@@ -14,15 +14,15 @@
 import { _electron as electron, chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 const work = join(userData, 'work')
 mkdirSync(work)
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -163,7 +163,7 @@ try {
 // The app's main process killed outright (as the system's task manager does): its host and the
 // agent in it do not stay behind. Started without Playwright, which does not outlive the app it
 // drives being killed; the agent, a stand-in, writes down its process ID.
-const crashData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const crashData = tempFolder()
 mkdirSync(join(crashData, 'work'))
 const agentPid = join(crashData, 'agent.pid')
 const standIn = join(crashData, 'stand-in.mjs')
@@ -270,7 +270,7 @@ try {
 // Left running when the app goes (OYAKATA_KEEP_SESSIONS=1), the host is found again by the app
 // started again, which takes its terminals up as they run: the same shell, what it printed drawn
 // again, what was set in it kept. A terminal of a session the app has no more ends.
-const keptData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const keptData = tempFolder()
 mkdirSync(join(keptData, 'work'))
 const keptState = (ids) => ({
   version: 2,
@@ -419,7 +419,7 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
 // A note left behind (the computer restarted, say) whose process ID is another program's now:
 // nothing answers on its pipe, so the note is only removed, and that program left alone.
 {
-  const staleData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const staleData = tempFolder()
   writeFileSync(
     join(staleData, 'state.json'),
     JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }], activeWorkbenchId: 'wb_main' }),
@@ -453,7 +453,7 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
 // is held, and at once while no app is there. A token of no session, or of another session, is
 // refused.
 {
-  const promptData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const promptData = tempFolder()
   mkdirSync(join(promptData, 'work'))
   const sitting = join(promptData, 'sitting.mjs')
   writeFileSync(sitting, "if (process.argv.includes('auth')) { console.log('{\"loggedIn\":true}'); process.exit(0) }\nsetInterval(() => {}, 1 << 30)\n")
@@ -530,10 +530,10 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   }
 }
 
-// A host of an earlier version's code found running: its sessions run on there, with a quiet
-// mark; renewing ends it and starts them again on a new host.
+// A host of an earlier version's code found running (the app was updated while it ran on): it is
+// replaced at once, with nothing to ask or click, and its sessions start again on a new host.
 {
-  const renewData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const renewData = tempFolder()
   mkdirSync(join(renewData, 'work'))
   writeFileSync(
     join(renewData, 'state.json'),
@@ -563,20 +563,9 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   let newShell = 0
   try {
     const page = await app.firstWindow({ timeout: 20_000 })
-    const mark = page.locator('.host-other-code')
-    check('a host of an earlier version’s code shows a quiet mark', await until(async () => (await mark.count()) > 0), String(oldHost))
-    const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const wc = BrowserWindow.getAllWindows()[0].webContents
-      wc.invalidate()
-      await new Promise((r) => setTimeout(r, 400))
-      return (await wc.capturePage()).toPNG().toString('base64')
-    })
-    writeFileSync(join(shotsDir, 'host-1-earlier-version.png'), Buffer.from(png, 'base64'))
     const shell = inPane(page, 0)
-    check('and its session runs on there meanwhile', await until(async () => new RegExp(`SELF=${oldShell}=END`).test(await shell.text())), (await shell.text()).slice(-150))
-    await mark.click()
-    check('renewing ends that host and its terminals', await until(() => !alive(oldHost) && !alive(oldShell), 15_000), `host ${oldHost} (${alive(oldHost)}) shell ${oldShell} (${alive(oldShell)})`)
-    check('and the mark goes', (await mark.count()) === 0)
+    check('a host of an earlier version’s code is replaced at once, with its terminals', await until(() => !alive(oldHost) && !alive(oldShell), 15_000), `host ${oldHost} (${alive(oldHost)}) shell ${oldShell} (${alive(oldShell)})`)
+    check('with nothing shown to ask or click', (await page.locator('.host-other-code').count()) === 0 && (await page.getByText('Update background service').count()) === 0)
     await until(() => (newHost = hostOf(renewData)) > 0 && newHost !== oldHost, 15_000)
     await page.waitForTimeout(1500)
     await shell.run(selfLine('NEW'))
@@ -598,7 +587,7 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
 // A host of an earlier version, which keeps no statuses: the app keeps those of its terminals
 // itself, for the sessions it takes up there as for those it starts there.
 {
-  const oldData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const oldData = tempFolder()
   const oldWork = join(oldData, 'work')
   const cues = join(oldData, 'cues')
   for (const dir of [oldWork, cues, join(oldData, 'claude-home')]) mkdirSync(dir)
@@ -678,7 +667,7 @@ process.stdin.resume()
 // Without the app's own runtime for the host (a system it has none for): the host runs on the
 // app's runtime, from the app's files, and restarting to update ends the sessions, asking first.
 {
-  const plainData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+  const plainData = tempFolder()
   mkdirSync(join(plainData, 'work'))
   writeFileSync(
     join(plainData, 'state.json'),

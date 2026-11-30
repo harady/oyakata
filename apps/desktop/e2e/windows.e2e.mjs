@@ -1,0 +1,286 @@
+// End-to-end check of several windows: a workbench opened in a window of its own shows there,
+// while the first window keeps its own; a change made in one window shows in the other; a session
+// drawn in both gets what it prints in both, and the window that draws it anew gets what it printed
+// lately alone; closing a window leaves its sessions running, and opening it again draws them anew.
+// Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/windows.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs: every window stays off screen and never takes the focus.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const work = join(userData, 'work')
+mkdirSync(work)
+const claudeHome = join(userData, 'claude-home')
+
+// A shell that says which session it runs for, then says back each line typed into it.
+const shell = join(userData, 'stand-in-shell.mjs')
+writeFileSync(
+  shell,
+  `process.stdout.write('shell-ready ' + process.env.OYAKATA_SESSION_ID + '\\r\\n')
+process.stdin.on('data', (d) => {
+  for (const line of d.toString().split(/\\r?\\n|\\r/)) if (line.trim()) process.stdout.write('said: ' + line.trim() + '\\r\\n')
+})
+`,
+)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [
+      { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
+      { id: 's_two', vendor: 'shell', cwd: work, title: 'Two', createdAt: 2 },
+      { id: 's_three', vendor: 'shell', cwd: work, title: 'Three', createdAt: 3 },
+    ],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } },
+      { id: 'wb_docs', name: 'Docs', layout: { kind: 'pane', id: 'p_2', sessionId: 's_two' } },
+      { id: 'wb_notes', name: 'Notes', layout: { kind: 'pane', id: 'p_3', sessionId: 's_three' } },
+    ],
+    activeWorkbenchId: 'wb_main',
+    settings: { shell: `"${process.execPath}" "${shell}"` },
+  }),
+)
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 10_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await fn().catch(() => false)) return true
+  return false
+}
+const termText = async (page) => (await page.locator('.pane .xterm-rows').first().innerText().catch(() => '')).replace(/\s+$/gm, '')
+const count = (text, part) => text.split(part).length - 1
+
+const launch = () =>
+  electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome },
+  })
+let app = await launch()
+const shot = async (page, name) => {
+  const index = app.windows().indexOf(page)
+  const png = await app.evaluate(async ({ BrowserWindow }, i) => {
+    const w = BrowserWindow.getAllWindows().sort((a, b) => a.id - b.id)[i]
+    w.webContents.invalidate()
+    await new Promise((r) => setTimeout(r, 300))
+    return (await w.webContents.capturePage()).toPNG().toString('base64')
+  }, index)
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
+try {
+  const first = await app.firstWindow()
+  await first.waitForSelector('.sidebar')
+  check('the first window draws its workbench’s session', await until(async () => (await termText(first)).includes('shell-ready s_one')), JSON.stringify((await termText(first)).slice(0, 300)))
+
+  // A workbench in a window of its own.
+  const opened = app.waitForEvent('window')
+  await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
+  const second = await opened
+  await second.waitForSelector('.sidebar')
+  check('opening a workbench in a new window makes a second window', app.windows().length === 2)
+  check('which shows that workbench’s session', await until(async () => (await termText(second)).includes('shell-ready s_two')))
+  check('while the first shows its own still', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && (await second.locator('.pane .tab-title').first().innerText()) === 'Two')
+  await shot(second, 'windows-1-second-window.png')
+  const rowText = async (page, title) => (await page.locator('.sidebar .session', { hasText: title }).first().innerText()).replace(/\s+/g, ' ')
+  check('a session another window draws shows as running in this window’s sidebar too', await until(async () => (await rowText(first, 'Two')).includes('Idle')), await rowText(first, 'Two'))
+  await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
+  await first.waitForTimeout(800)
+  check('opening the same workbench again makes no other window', app.windows().length === 2, String(app.windows().length))
+
+  // The sidebar marks the workbench another window shows; choosing it goes there, not here.
+  const wbRow = (page, name) => page.locator('.workbench-list li', { hasText: name })
+  check('the sidebar marks the workbench another window shows', await until(async () => (await wbRow(first, 'Docs').locator('.wb-elsewhere').count()) === 1 && (await wbRow(second, 'Main').locator('.wb-elsewhere').count()) === 1))
+  check('and only that one', (await first.locator('.workbench-list .wb-elsewhere').count()) === 1 && (await second.locator('.workbench-list .wb-elsewhere').count()) === 1)
+  await shot(first, 'windows-3-marked.png')
+  await wbRow(first, 'Docs').locator('.workbench').click()
+  await first.waitForTimeout(600)
+  check('choosing it leaves this window as it was (that window comes to the front)', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && app.windows().length === 2)
+  // From the jump palette too: a session in the workbench another window shows is shown there.
+  await first.locator('.pane .xterm').first().click()
+  await first.keyboard.press('Control+Shift+KeyJ')
+  await first.locator('.jump-palette input').fill('Two')
+  await first.keyboard.press('Enter')
+  await first.waitForTimeout(600)
+  check('a session found in the jump palette, in the workbench another window shows, is shown there and not here', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && (await second.locator('.pane .tab-title').first().innerText()) === 'Two' && saved().activeWorkbenchId === 'wb_main', saved().activeWorkbenchId)
+  // Right-click: a workbench no window shows opens in a new one; this window's own cannot.
+  await wbRow(first, 'Main').locator('.workbench').click({ button: 'right' })
+  const wbMenu = first.locator('.workbench-menu')
+  check('this window’s workbench offers no new window', (await wbMenu.locator('.mi-label').allInnerTexts()).join(',') === 'Rename…,Remove…', (await wbMenu.locator('.mi-label').allInnerTexts()).join(','))
+  await first.keyboard.press('Escape')
+  await wbRow(first, 'Docs').locator('.workbench').click({ button: 'right' })
+  check('one another window shows goes to it', (await wbMenu.locator('.mi-label').allInnerTexts())[0] === 'Go to its window')
+  await first.keyboard.press('Escape')
+  await wbRow(first, 'Notes').locator('.workbench').click({ button: 'right' })
+  await shot(first, 'windows-4-menu.png')
+  const notesOpened = app.waitForEvent('window')
+  await wbMenu.locator('.menu-item', { hasText: 'Open in new window' }).click()
+  const notes = await notesOpened
+  await notes.waitForSelector('.sidebar')
+  check('one no window shows opens in a new window', app.windows().length === 3 && (await until(async () => (await termText(notes)).includes('shell-ready s_three'))))
+  check('and every window marks the others’ workbenches', await until(async () => (await first.locator('.workbench-list .wb-elsewhere').count()) === 2 && (await notes.locator('.workbench-list .wb-elsewhere').count()) === 2))
+  // Its workbench removed (from another window), the window has none left to show: it closes, and its session runs on.
+  first.once('dialog', (d) => void d.accept())
+  await wbRow(first, 'Notes').hover()
+  await wbRow(first, 'Notes').getByRole('button', { name: 'Remove workbench Notes' }).click()
+  check('a window whose workbench is removed elsewhere, with none free, closes', await until(async () => app.windows().length === 2))
+  check('and its session runs on', await first.evaluate(() => window.oyakata.adoptable('s_three')))
+
+  // A change made in one window shows in the other.
+  const tabTitle = second.locator('.pane .tab-title').first()
+  await tabTitle.dblclick()
+  const edit = second.getByRole('textbox', { name: 'Session name' })
+  await edit.fill('Renamed in the second')
+  await edit.press('Enter')
+  check('a session renamed in the second window is renamed in the first', await until(async () => (await first.locator('.sidebar').innerText()).includes('Renamed in the second')))
+  // Changes made in both at once both stand.
+  await first.locator('.pane .tab-title').first().dblclick()
+  const editFirst = first.getByRole('textbox', { name: 'Session name' })
+  await editFirst.fill('Renamed in the first')
+  await tabTitle.dblclick()
+  await edit.fill('Both at once')
+  await Promise.all([editFirst.press('Enter'), edit.press('Enter')])
+  const both = async (page) => {
+    const text = await page.locator('.sidebar').innerText()
+    return text.includes('Renamed in the first') && text.includes('Both at once')
+  }
+  check('two changes made at once in two windows both stand, in each window', await until(async () => (await both(first)) && (await both(second))))
+  check('and in the state written', await until(async () => saved().sessions.map((s) => s.title).sort().join('|') === 'Both at once|Renamed in the first|Three'), saved().sessions.map((s) => s.title).join('|'))
+  check('each window keeps its own workbench', saved().activeWorkbenchId === 'wb_main' && (await second.locator('.pane .tab-title').first().innerText()) === 'Both at once')
+
+  // A session drawn in both windows: what it prints goes to both, what it printed lately only to the one drawing it anew.
+  await second.locator('.sidebar .session', { hasText: 'Renamed in the first' }).click()
+  check('the second window draws the first’s session too, from what it printed lately', await until(async () => (await termText(second)).includes('shell-ready s_one')))
+  await first.locator('.pane .xterm').first().click()
+  await first.keyboard.type('hello from the first\r')
+  check('what it prints shows in both windows', await until(async () => (await termText(first)).includes('said: hello from the first') && (await termText(second)).includes('said: hello from the first')))
+  const [a, b] = [await termText(first), await termText(second)]
+  check('what it printed lately came once to the window drawing it anew, and not again to the other', count(a, 'shell-ready s_one') === 1 && count(b, 'shell-ready s_one') === 1, `${count(a, 'shell-ready s_one')}, ${count(b, 'shell-ready s_one')}`)
+  await shot(second, 'windows-2-drawn-in-both.png')
+
+  // A chat followed in both windows: each follows it on its own, and one that stops leaves the
+  // other following.
+  const conversation = '11111111-2222-4333-8444-555555555555'
+  const record = join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`)
+  mkdirSync(dirname(record), { recursive: true })
+  let said = 0
+  const say = (text) => appendFileSync(record, JSON.stringify({ type: 'assistant', uuid: `a${++said}`, message: { content: [{ type: 'text', text }] } }) + '\n')
+  say('first words')
+  const follow = (page) =>
+    page.evaluate((id) => {
+      window.__chatEntries = 0
+      window.oyakata.onChatEntries((sessionId, entries) => {
+        if (sessionId === 's_chatty') window.__chatEntries += entries.length
+      })
+      return window.oyakata.watchChat('s_chatty', 'claude', id, 0)
+    }, conversation)
+  const heard = (page) => page.evaluate(() => window.__chatEntries)
+  await follow(first)
+  await follow(second)
+  check('a chat followed in two windows reaches both', await until(async () => (await heard(first)) >= 1 && (await heard(second)) >= 1))
+  say('second words')
+  check('and so does what comes next', await until(async () => (await heard(first)) >= 2 && (await heard(second)) >= 2), `${await heard(first)}, ${await heard(second)}`)
+  await second.evaluate(() => window.oyakata.unwatchChat('s_chatty'))
+  const secondHad = await heard(second)
+  say('third words')
+  check('one window no longer following leaves the other following', await until(async () => (await heard(first)) >= 3), String(await heard(first)))
+  await first.waitForTimeout(1200)
+  check('and that one hears no more', (await heard(second)) === secondHad, `${secondHad} then ${await heard(second)}`)
+  await first.evaluate(() => window.oyakata.unwatchChat('s_chatty'))
+  // Drawn at two sizes: the window coming to the front sets its own, and one at its size already sets nothing.
+  const sizesSet = async () => (await app.evaluate(() => globalThis.oyakataTestTerminalSizes?.s_one ?? [])) ?? []
+  const before = await sizesSet()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().sort((x, y) => x.id - y.id)[1].setSize(900, 560))
+  await until(async () => (await sizesSet()).length > before.length)
+  const small = (await sizesSet()).at(-1)
+  await first.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await until(async () => (await sizesSet()).length > before.length + 1)
+  const back = (await sizesSet()).at(-1)
+  const large = before.at(-1) ?? back
+  check('a terminal drawn smaller in another window takes the size of the window coming to the front', !!small && small !== back && back === large, `${large}, then ${small}, then ${back}`)
+  const settled = (await sizesSet()).length
+  await first.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await first.waitForTimeout(600)
+  check('and one coming to the front at the size it has already sets nothing', (await sizesSet()).length === settled, (await sizesSet()).join(' '))
+
+  // Reloaded, a window shows its own workbench still.
+  await second.evaluate(() => window.oyakata.menuAction('reload'))
+  await second.waitForSelector('.sidebar')
+  await second.waitForTimeout(1000)
+  check('a window loaded again shows its own workbench', (await second.locator('.pane .tab-title').allInnerTexts()).includes('Both at once') && (await first.locator('.pane .tab-title').first().innerText()) === 'Renamed in the first')
+
+  // Closing a window leaves its sessions running; opened again, it draws them anew.
+  await second.close()
+  check('closing the second window closes it', await until(async () => app.windows().length === 1))
+  check('and its sessions run on', await first.evaluate(() => window.oyakata.adoptable('s_two')))
+  const again = app.waitForEvent('window')
+  await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
+  const third = await again
+  await third.waitForSelector('.sidebar')
+  // (The first's session, added to this workbench above, is the tab in front: its own is picked first.)
+  await third.locator('.pane .tab', { hasText: 'Both at once' }).click()
+  check('opened again, it draws them from what they printed lately', await until(async () => (await termText(third)).includes('shell-ready s_two')), JSON.stringify((await termText(third)).slice(0, 200)))
+  check('the first window is not closed by any of it', !first.isClosed() && (await first.locator('.sidebar').count()) === 1)
+
+  // Quitting with two windows open: the next launch opens both again, each with its workbench.
+  const kept = () => JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows.map((w) => w.workbenchId ?? '')
+  await app.close()
+  check('the windows open as the app quits are kept, each with its workbench', JSON.stringify(kept()) === '["wb_main","wb_docs"]', JSON.stringify(kept()))
+  app = await launch()
+  await app.firstWindow()
+  check('the next launch opens them again', await until(async () => app.windows().length === 2, 20_000), String(app.windows().length))
+  const shows = async () =>
+    (await Promise.all(app.windows().map(async (page) => (await page.waitForSelector('.workbench-list li.on .wb-name').catch(() => null)) && (await page.locator('.workbench-list li.on .wb-name').innerText()).trim()))).join(',')
+  check('each showing its workbench', await until(async () => (await shows()).split(',').sort().join(',') === 'Docs,Main'), await shows())
+  // One closed while another stays is not opened again.
+  const docsWindow = app.windows()[(await shows()).split(',').indexOf('Docs')]
+  await docsWindow.close()
+  await until(async () => app.windows().length === 1)
+  check('a window closed while another stays is not kept', await until(async () => JSON.stringify(kept()) === '["wb_main"]'), JSON.stringify(kept()))
+
+  // A workbench's row: folded, how many sessions it holds; opened, its sessions, each going to it there.
+  const main = app.windows()[0]
+  const docsRow = main.locator('.workbench-list li', { hasText: 'Docs' }).first()
+  check('a workbench’s row is folded at first, saying how many sessions it holds', (await docsRow.locator('.wb-count').innerText()) === '2' && (await main.locator('.wb-sessions').count()) === 0, await docsRow.locator('.wb-count').innerText().catch(() => ''))
+  await docsRow.locator('.wb-twisty').click()
+  const listed = main.locator('.wb-sessions .session')
+  check('opened, it lists its sessions with their status, as the projects do', await until(async () => (await listed.count()) === 2), (await listed.allInnerTexts()).join(' | '))
+  check('each with its status', (await listed.allInnerTexts()).every((text) => /Idle|Working|Waiting|Not started|Exited/.test(text)), (await listed.allInnerTexts()).join(' | '))
+  await shot(main, 'windows-5-workbench-sessions.png')
+  await listed.filter({ hasText: 'Both at once' }).click()
+  check('a session in it shows there: the window switches to that workbench and that session', await until(async () => (await main.locator('.workbench-list li.on .wb-name').first().innerText()) === 'Docs' && (await main.locator('.pane .tab.on, .pane .tab[aria-selected="true"]').first().innerText().catch(() => '')).includes('Both at once')), await main.locator('.workbench-list li.on .wb-name').first().innerText())
+  // In the workbench another window shows: that window shows it, and this one stays.
+  await main.waitForTimeout(300)
+  const mainOpened = app.waitForEvent('window')
+  await main.evaluate(() => window.oyakata.openWindow('wb_main'))
+  const other = await mainOpened
+  await other.waitForSelector('.sidebar')
+  const mainRow = main.locator('.workbench-list li', { hasText: 'Main' }).first()
+  await mainRow.locator('.wb-twisty').click()
+  await main.locator('.wb-sessions .session', { hasText: 'Renamed in the first' }).first().click()
+  await main.waitForTimeout(600)
+  check('one in a workbench another window shows goes to that window, and this one stays', (await main.locator('.workbench-list li.on .wb-name').first().innerText()) === 'Docs' && app.windows().length === 2)
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
