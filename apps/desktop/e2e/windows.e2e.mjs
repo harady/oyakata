@@ -67,11 +67,13 @@ const until = async (fn, timeout = 10_000) => {
 const termText = async (page) => (await page.locator('.pane .xterm-rows').first().innerText().catch(() => '')).replace(/\s+$/gm, '')
 const count = (text, part) => text.split(part).length - 1
 
-const app = await electron.launch({
-  executablePath: electronPath,
-  args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
-})
+const launch = () =>
+  electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  })
+let app = await launch()
 const shot = async (page, name) => {
   const index = app.windows().indexOf(page)
   const png = await app.evaluate(async ({ BrowserWindow }, i) => {
@@ -205,6 +207,22 @@ try {
   await third.locator('.pane .tab', { hasText: 'Both at once' }).click()
   check('opened again, it draws them from what they printed lately', await until(async () => (await termText(third)).includes('shell-ready s_two')), JSON.stringify((await termText(third)).slice(0, 200)))
   check('the first window is not closed by any of it', !first.isClosed() && (await first.locator('.sidebar').count()) === 1)
+
+  // Quitting with two windows open: the next launch opens both again, each with its workbench.
+  const kept = () => JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows.map((w) => w.workbenchId ?? '')
+  await app.close()
+  check('the windows open as the app quits are kept, each with its workbench', JSON.stringify(kept()) === '["wb_main","wb_docs"]', JSON.stringify(kept()))
+  app = await launch()
+  await app.firstWindow()
+  check('the next launch opens them again', await until(async () => app.windows().length === 2, 20_000), String(app.windows().length))
+  const shows = async () =>
+    (await Promise.all(app.windows().map(async (page) => (await page.waitForSelector('.workbench-list li.on').catch(() => null)) && (await page.locator('.workbench-list li.on').innerText()).trim()))).join(',')
+  check('each showing its workbench', await until(async () => (await shows()).split(',').sort().join(',') === 'Docs,Main'), await shows())
+  // One closed while another stays is not opened again.
+  const docsWindow = app.windows()[(await shows()).split(',').indexOf('Docs')]
+  await docsWindow.close()
+  await until(async () => app.windows().length === 1)
+  check('a window closed while another stays is not kept', await until(async () => JSON.stringify(kept()) === '["wb_main"]'), JSON.stringify(kept()))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })

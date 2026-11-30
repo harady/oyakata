@@ -10,6 +10,7 @@ import {
   applyStatePatch,
   isStatePatch,
   type StatePatch,
+  type WindowPlace,
   claudeHookSettings,
   VENDORS,
   type SessionStatus,
@@ -77,7 +78,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
-import { keepWindowPlace, savedWindowPlace } from './windowPlace'
+import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { registerFileIpc } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
@@ -1221,15 +1222,15 @@ function loadPage(win: BrowserWindow): void {
 let badgeOverlay: { image: Electron.NativeImage | null; description: string } | null = null
 
 /**
- * Makes a window of the app. The first is where the app was left (its size and place); another
- * shows the workbench it is opened for, a little below and to the right of the window in front.
+ * Makes a window of the app, showing a workbench. One opened again (at the start, or after it was
+ * folded) is where it was; a new one opens a little below and to the right of the window in front.
  */
-function createWindow(workbenchId?: string): BrowserWindow {
+function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }): BrowserWindow {
   if (process.platform === 'win32') Menu.setApplicationMenu(null)
   const first = !leadWindow()
-  // The last size and place. Test runs keep their own.
-  const place = hiddenWindow || !first ? null : savedWindowPlace()
-  const beside = first ? null : (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
+  // Test runs keep their windows off screen.
+  const place = hiddenWindow ? null : (again?.place ?? null)
+  const beside = first || again ? null : (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
   // The saved theme, before the window is made: its background and the page's first paint
   // then follow it rather than the system's, so an app set to dark does not flash white.
   nativeTheme.themeSource = themeSetting(savedSettings())
@@ -1264,7 +1265,7 @@ function createWindow(workbenchId?: string): BrowserWindow {
   if (hiddenWindow) w.once('ready-to-show', () => w.showInactive())
   if (place?.maximized) w.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
-  if (first) keepWindowPlace(w)
+  keepWindowPlace(w, () => me.workbenchId, again?.entry)
   if (badgeOverlay) w.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
   // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
@@ -1338,6 +1339,9 @@ function createWindow(workbenchId?: string): BrowserWindow {
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
+    // Opened again next time: the last one (folded, or closed where the app has no icon), and
+    // every one when the app quits. One closed while others stay is not.
+    windowGone(w, quitAgreed || !openWindows().length)
     tellWorkbenchesShown()
     // What it showed is shown no more: Codex's prompts for its chats go back to their terminals.
     chatsShownChanged()
@@ -1408,9 +1412,15 @@ function stateFor(w: AppWindow | undefined): unknown {
   const state = appState() as { activeWorkbenchId?: unknown; workbenches?: unknown } | null
   if (!w || !state || typeof state !== 'object') return state
   const has = (id: string | null) => !!id && Array.isArray(state.workbenches) && state.workbenches.some((b) => b && b.id === id)
-  if (!has(w.workbenchId)) {
-    w.workbenchId = typeof state.activeWorkbenchId === 'string' ? state.activeWorkbenchId : null
+  // Opened for a workbench that is gone, or that another window shows (two windows opened again
+  // at the start): the one the state was left on, or another no window shows. None: it closes.
+  const others = shownElsewhere(w)
+  if (!has(w.workbenchId) || others.includes(w.workbenchId!)) {
+    const ids = Array.isArray(state.workbenches) ? state.workbenches.flatMap((b) => (b && typeof b.id === 'string' ? [b.id as string] : [])) : []
+    const free = [typeof state.activeWorkbenchId === 'string' ? state.activeWorkbenchId : '', ...ids].find((id) => has(id) && !others.includes(id))
+    w.workbenchId = free ?? null
     tellWorkbenchesShown()
+    if (!free && openWindows().length > 1) setImmediate(() => !w.win.isDestroyed() && w.win.close())
   }
   return { ...state, activeWorkbenchId: w.workbenchId }
 }
@@ -1422,7 +1432,14 @@ function shownElsewhere(w: AppWindow | undefined): string[] {
 
 /** Each page is told the workbenches other windows show (the sidebar marks them), when that changes. */
 let workbenchesTold = new Map<number, string>()
+let workbenchesShown = ''
 function tellWorkbenchesShown(): void {
+  // Which window shows which workbench is kept for the next launch too.
+  const now = openWindows()
+    .map((w) => w.workbenchId ?? '')
+    .join('\n')
+  if (now !== workbenchesShown) windowPlacesChanged()
+  workbenchesShown = now
   const told = new Map<number, string>()
   for (const w of openWindows()) {
     const ids = shownElsewhere(w).sort()
@@ -1675,10 +1692,12 @@ async function fold(): Promise<void> {
  */
 function showWindow(which?: BrowserWindow): void {
   stopFolding()
-  // Folded: made again, and its page loads as it was.
+  // Folded: made again where it was, and its page loads as it was.
   if (!leadWindow()) {
     if (!app.isReady()) return
-    createWindow()
+    const away = keptWindowsAway()
+    for (const k of away) createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k })
+    if (!away.length) createWindow()
   }
   const w = which && !which.isDestroyed() ? which : leadWindow()
   if (!w) return
@@ -1826,7 +1845,8 @@ app.whenReady().then(async () => {
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
   registerIpc()
-  createWindow()
+  // The windows open when the app last went, each where it was, showing its workbench.
+  for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
     void startTray({ title: leadWindow()?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
