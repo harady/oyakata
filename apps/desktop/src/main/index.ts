@@ -101,7 +101,7 @@ import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimit
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
-import { registerFileIpc } from './files'
+import { registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -1034,6 +1034,7 @@ function registerIpc(): void {
   })
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
+  ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
