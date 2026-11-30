@@ -1,9 +1,26 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createInitialState, cutHtml, PAGE_NOTE_HTML_CHARS, pageNotesMessage, pageNoteTargets, type AppState, type PageNote, type Session } from './index.ts'
+import {
+  addPageNote,
+  createInitialState,
+  cutHtml,
+  editPageNote,
+  forgetClosedPages,
+  PAGE_NOTE_HTML_CHARS,
+  pageNotesMessage,
+  pageNotesOf,
+  pageNoteTargets,
+  parseState,
+  removePageNotes,
+  savedState,
+  type AppState,
+  type PageNote,
+  type Session,
+} from './index.ts'
 
 const note = (over: Partial<PageNote> = {}): PageNote => ({
   id: 'n1',
+  pageId: 'pg1',
   url: 'http://localhost:3000/',
   selector: 'main > button.primary',
   label: 'button.primary',
@@ -66,4 +83,36 @@ test('notes go to agents still listed: the one in use, then the workbench shown,
     pageNoteTargets(state, 'inuse', new Set(['shown'])).map((x) => x.id),
     ['inuse', 'shown', 'recent', 'old'],
   )
+})
+
+test('notes are kept with the state: added, changed, taken away, and there after a restart', () => {
+  const base: AppState = {
+    ...createInitialState(),
+    browserPages: [{ id: 'pg1', url: 'http://localhost:3000/' }],
+  }
+  base.workbenches[0]!.layout = { kind: 'pane', id: 'p', sessionId: 'web:pg1' }
+  let s = addPageNote(base, note())
+  s = addPageNote(s, note({ id: 'n2', body: '' }))
+  s = editPageNote(s, 'n2', 'Smaller')
+  assert.deepEqual(
+    pageNotesOf(s, 'pg1').map((n) => [n.id, n.body]),
+    [
+      ['n1', 'Make it "blue"\nand larger'],
+      ['n2', 'Smaller'],
+    ],
+  )
+  const again = parseState(JSON.parse(JSON.stringify(savedState(s))))
+  assert.deepEqual(pageNotesOf(again!, 'pg1'), pageNotesOf(s, 'pg1'))
+  s = removePageNotes(s, ['n1', 'n2'])
+  assert.equal(s.pageNotes, undefined)
+})
+
+test('a page let go takes its notes; notes of a page no longer there are not read back', () => {
+  const base: AppState = { ...createInitialState(), browserPages: [{ id: 'pg1', url: 'x' }], pageNotes: [note()] }
+  base.workbenches[0]!.layout = { kind: 'pane', id: 'p', sessionId: null }
+  const s = forgetClosedPages(base)
+  assert.equal(s.browserPages, undefined)
+  assert.equal(s.pageNotes, undefined)
+  const raw = JSON.parse(JSON.stringify(savedState({ ...createInitialState(), pageNotes: [note()] })))
+  assert.equal(parseState(raw)!.pageNotes, undefined)
 })

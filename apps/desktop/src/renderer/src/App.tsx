@@ -26,6 +26,11 @@ import {
   addDiffNote,
   diffNotesMessage,
   pageNoteTargets,
+  pageNotesOf,
+  addPageNote,
+  editPageNote,
+  removePageNotes,
+  type PageNote,
   diffNotesOf,
   diffNoteTargets,
   editDiffNote,
@@ -152,7 +157,7 @@ import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
-import { AnnotateButton, forgetPageNotes, PageNotesTray, type PageNotesSend } from './pageNotes'
+import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
@@ -755,11 +760,6 @@ export function App() {
   }, [])
   // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
   const recentTabs = useRef(new Map<string, string[]>()).current
-  // A page's tab closed: its notes for an agent go with it.
-  const openPageIds = state ? (state.browserPages ?? []).map((p) => p.id).join('\n') : null
-  useEffect(() => {
-    if (openPageIds !== null) forgetPageNotes(new Set(openPageIds.split('\n')))
-  }, [openPageIds])
 
   if (!state) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
@@ -826,8 +826,13 @@ export function App() {
           terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments })
         })
   }
-  // Notes on parts of web pages go to an agent: the one in use first, then those shown here.
-  const pageNotesSending: PageNotesSend = {
+  // Notes on parts of web pages, kept with the state; they go to an agent: the one in use first,
+  // then those shown here. A page let go takes its notes (forgetClosedPages).
+  const pageNotesSending: PageNotesActions = {
+    notesOf: (pageId: string) => pageNotesOf(state, pageId),
+    add: (note: PageNote) => update((s) => addPageNote(s, note)),
+    edit: (id: string, body: string) => update((s) => editPageNote(s, id, body)),
+    remove: (ids: readonly string[]) => update((s) => removePageNotes(s, ids)),
     targets: pageNoteTargets(state, shownSession && !shownSession.draft ? shownSession.id : null, new Set(sessionsInLayout(wb.layout))).map((s) => ({
       id: s.id,
       title: s.title,
@@ -1391,7 +1396,7 @@ type PaneProps = {
   folderOfFile: (path: string) => string | null
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
-  pageNotes: PageNotesSend
+  pageNotes: PageNotesActions
 }
 
 /** What a pane needs for the New session page. */
@@ -2733,7 +2738,7 @@ function Pane(props: {
   scheduled: Parameters<typeof ScheduledPage>[0]
   pagesById: ReadonlyMap<string, BrowserPage>
   /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
-  pageNotes: PageNotesSend
+  pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
   folderOfFile: (path: string) => string | null
@@ -3059,8 +3064,8 @@ function Pane(props: {
             <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
-              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} />} />
-              <PageNotesTray pageId={webTabPage(shownPage)} sending={props.pageNotes} />
+              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />
+              <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
           ) : props.shownScheduled ? (

@@ -23,9 +23,11 @@ export interface PickedElement {
   source?: string
 }
 
-/** A note on a part of a page. */
+/** A note on a part of a page. Kept with the state, so it is there after a restart. */
 export interface PageNote extends PickedElement {
   id: string
+  /** The page of the app's browser it was picked on (see browserPages.ts). */
+  pageId: string
   /** A picture of the part, saved on this computer; none when it could not be taken. */
   screenshot?: string
   /** What the user wants done with it. */
@@ -69,6 +71,77 @@ export function pageNotesMessage(notes: readonly PageNote[]): string {
       ].join('\n')
     })
     .join('\n\n')
+}
+
+/** Notes kept at most, the newest; a comment at most this long. */
+export const PAGE_NOTES_MAX = 200
+export const PAGE_NOTE_CHARS = 8000
+
+/** A page's notes, oldest first. */
+export function pageNotesOf(state: AppState, pageId: string): PageNote[] {
+  return (state.pageNotes ?? []).filter((n) => n.pageId === pageId)
+}
+
+const withNotes = (state: AppState, notes: PageNote[]): AppState => {
+  if (notes.length) return { ...state, pageNotes: notes.slice(-PAGE_NOTES_MAX) }
+  const { pageNotes: _gone, ...rest } = state
+  return rest
+}
+
+export function addPageNote(state: AppState, note: PageNote): AppState {
+  return withNotes(state, [...(state.pageNotes ?? []), { ...note, html: note.html.slice(0, PAGE_NOTE_HTML_CHARS * 2) }])
+}
+
+export function editPageNote(state: AppState, id: string, body: string): AppState {
+  return withNotes(
+    state,
+    (state.pageNotes ?? []).map((n) => (n.id === id ? { ...n, body: body.slice(0, PAGE_NOTE_CHARS) } : n)),
+  )
+}
+
+export function removePageNotes(state: AppState, ids: readonly string[]): AppState {
+  if (!state.pageNotes?.some((n) => ids.includes(n.id))) return state
+  return withNotes(
+    state,
+    state.pageNotes.filter((n) => !ids.includes(n.id)),
+  )
+}
+
+/** Notes as saved state has them, cleaned: what cannot be read is left out. */
+export function parsePageNotes(raw: unknown): PageNote[] {
+  if (!Array.isArray(raw)) return []
+  const out: PageNote[] = []
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+  for (const x of raw) {
+    if (!x || typeof x !== 'object') continue
+    const n = x as Record<string, unknown>
+    const id = str(n.id, 100)
+    const pageId = str(n.pageId, 100)
+    const selector = str(n.selector, 2000)
+    if (!id || !pageId || !selector) continue
+    const styles = Array.isArray(n.styles)
+      ? n.styles.flatMap((s): [string, string][] => (Array.isArray(s) && typeof s[0] === 'string' && typeof s[1] === 'string' ? [[s[0].slice(0, 100), s[1].slice(0, 1000)]] : [])).slice(0, 60)
+      : []
+    const note: PageNote = {
+      id,
+      pageId,
+      url: str(n.url, 4000),
+      selector,
+      label: str(n.label, 300),
+      width: num(n.width),
+      height: num(n.height),
+      html: str(n.html, PAGE_NOTE_HTML_CHARS * 2),
+      styles,
+      body: str(n.body, PAGE_NOTE_CHARS),
+    }
+    const source = str(n.source, 1000)
+    if (source) note.source = source
+    const screenshot = str(n.screenshot, 4000)
+    if (screenshot) note.screenshot = screenshot
+    out.push(note)
+  }
+  return out.slice(-PAGE_NOTES_MAX)
 }
 
 /**

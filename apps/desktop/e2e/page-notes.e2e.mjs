@@ -126,6 +126,14 @@ try {
   check('Esc stops picking, with nothing noted', await until(async () => (await annotate.getAttribute('aria-pressed')) === 'false') && (await notes.count()) === 1)
   await shot('page-notes.png')
 
+  // Kept with the state: the window loaded again (as after a restart), the note is still there.
+  check('the note is kept with the state', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).pageNotes?.[0]?.body === 'Make it green'))
+  await win.reload()
+  await win.waitForSelector('.pane')
+  check('loaded again, the note is there, as written', await until(async () => (await notes.count()) === 1 && (await notes.locator('textarea').inputValue()) === 'Make it green', 20_000))
+  check('with its picture', await until(async () => (await notes.locator('img.page-note-picture').count()) === 1))
+  await until(async () => (await inPage('document.title')) === 'Shop', 20_000)
+
   // Sent to the session: one message, the part's HTML, look and picture, then the comment; the note goes.
   await win.locator('.page-notes .notes-send').click()
   await win.locator('.menu-item', { hasText: 'Site work' }).click()
