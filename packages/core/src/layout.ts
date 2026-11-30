@@ -93,8 +93,12 @@ export const fileTabId = (path: string): string => `${FILE_TAB}${path}`
 export const isFileTab = (id: string): boolean => id.startsWith(FILE_TAB)
 export const fileTabPath = (id: string): string => id.slice(FILE_TAB.length)
 
-/** A tab that holds no session: a file, or a web page (`web:`, see browserPages.ts). */
-export const isOtherTab = (id: string): boolean => isFileTab(id) || id.startsWith('web:')
+/** The page of the scheduled tasks, as a tab (there is one; see scheduled.ts). */
+export const SCHEDULED_TAB = 'scheduled:'
+export const isScheduledTab = (id: string): boolean => id === SCHEDULED_TAB
+
+/** A tab that holds no session: a file, a web page (`web:`, see browserPages.ts), or the scheduled tasks' page. */
+export const isOtherTab = (id: string): boolean => isFileTab(id) || id.startsWith('web:') || isScheduledTab(id)
 
 /** Session IDs held in a layout, every tab included, once each, in reading order. Not the files nor the pages. */
 export function sessionsInLayout(node: LayoutNode): string[] {

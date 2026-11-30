@@ -27,6 +27,8 @@ import {
   type VendorId,
   claudeStreamLiveChange,
   usesClaudeStream,
+  codexTurnOverrides,
+  usesCodexAppServer,
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { t } from './i18n'
@@ -215,8 +217,9 @@ export function SessionOptionsChips(props: {
   const running = RUNNING.includes(status)
   const apply = (next: LaunchOptions, permissionChosen = false) => {
     if (sameLaunchOptions(next, session.launch)) return true
-    // A chat-only session takes a new model or permission mode as it runs, so nothing is cut off.
-    const live = usesClaudeStream(session) && claudeStreamLiveChange(session.launch, next) !== null
+    // A chat-only session takes a new model or permission mode as it runs (Claude Code at once,
+    // Codex with its next turn), so nothing is cut off.
+    const live = usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, next) !== null : usesCodexAppServer(session) && codexTurnOverrides(session.launch, next) !== null
     if (running && !live && BUSY.includes(status) && !confirm(t('The agent is in the middle of a turn. Restart it now with this change? The turn will stop.'))) {
       return false
     }

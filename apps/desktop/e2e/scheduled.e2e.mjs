@@ -61,6 +61,18 @@ const app = await electron.launch({
   env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '1500' },
 })
 const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
+// Captured by Electron itself after a repaint: CDP screenshots of an off-screen window can be stale.
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  mkdirSync(shotsDir, { recursive: true })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
@@ -75,6 +87,43 @@ try {
   check('and given its prompt', await until(() => ran() === 1), String(ran()))
   check('in no pane: what is shown does not change', (await page.locator('.pane .xterm').count()) === 0)
   check('listed in the sidebar', await until(async () => (await page.locator('.sidebar .session', { hasText: 'Hourly check' }).count()) === 1))
+
+  // The page: opened from the sidebar as a tab, listing the task with when it runs and its runs.
+  await page.locator('.sidebar .side-nav', { hasText: 'Scheduled' }).click()
+  check('the sidebar opens the scheduled tasks page as a tab', await until(async () => (await page.locator('.pane .scheduled-tab.on').count()) === 1 && (await page.locator('.scheduled-page').count()) === 1))
+  const item = page.locator('.scheduled-item', { hasText: 'Hourly check' })
+  check('it lists the task, with when it runs', await until(async () => (await item.count()) === 1 && (await item.innerText()).includes('Every hour at :00')))
+  await item.click()
+  check('chosen, its form shows it', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check'))
+  check('with its run', await until(async () => (await page.locator('.scheduled-runs li.started').count()) === 1))
+  await page.waitForTimeout(400)
+  await shot('scheduled-page.png')
+  // Opened from its run, the session is shown.
+  await page.locator('.scheduled-runs button', { hasText: 'Open session' }).click()
+  check('a run opens its session', await until(async () => (await page.locator('.pane .tab.on', { hasText: 'Hourly check' }).count()) === 1))
+  // Opened again, it is the same tab, the task still chosen.
+  await page.locator('.sidebar .side-nav', { hasText: 'Scheduled' }).click()
+  check('opened again, the one tab comes back', await until(async () => (await page.locator('.scheduled-tab').count()) === 1 && (await page.locator('.scheduled-tab.on').count()) === 1))
+  check('with the task still chosen', (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1)
+
+  // A task made on the page is saved (paused, so it does not run below), then removed.
+  await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
+  await page.locator('.scheduled-edit input').first().fill('Daily note')
+  await page.locator('.scheduled-edit textarea').fill('echo hi')
+  await page.locator('.scheduled-edit select[aria-label="How often"]').selectOption('daily')
+  await page.locator('.scheduled-edit input[type="time"]').fill('08:15')
+  await page.locator('.scheduled-edit label.check', { hasText: /^On$/ }).locator('input').uncheck()
+  await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+  const tasks = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks
+  const made = () => tasks().find((x) => x.name === 'Daily note')
+  check('a task made on the page is saved', await until(() => made()?.prompt === 'echo hi' && made()?.cwd === work && made()?.enabled === false && JSON.stringify(made()?.schedule) === JSON.stringify({ kind: 'daily', hour: 8, minute: 15 })), JSON.stringify(made()))
+  check('and listed, paused', await until(async () => (await page.locator('.scheduled-item.paused', { hasText: 'Daily note' }).count()) === 1))
+  page.once('dialog', (d) => void d.accept())
+  await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
+  check('removed, it is gone', await until(() => !made() && tasks().length === 1), JSON.stringify(tasks()))
+  // The tab closes like any other.
+  await page.locator('.scheduled-tab .tab-x').click()
+  check('its tab closes', await until(async () => (await page.locator('.scheduled-tab').count()) === 0))
 
   // Back three hours later: the latest time runs, the two before are recorded as missed.
   await lookAt(new Date(2026, 11, 7, 13, 5).getTime())

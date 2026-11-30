@@ -213,7 +213,7 @@ function ChatScreen(props: { session: MobileSession; link: React.ReactNode; onBa
       </header>
       {s.hasChat && s.vendorSessionId ? (
         <div className="phone-chat-body">
-          <ChatView session={session} status={s.status} onShowTerminal={() => {}} />
+          <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />
         </div>
       ) : (
         <p className="phone-note">{s.hasChat ? t('Its chat shows once it has a conversation.') : t('This session has no chat. Open it on the computer.')}</p>

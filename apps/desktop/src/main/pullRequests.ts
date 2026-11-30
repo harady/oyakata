@@ -7,7 +7,23 @@
 import { execFileHidden } from '../shared/hiddenChild'
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { parsePullRequests, parsePullRequestView, pullRequestAsked, PULL_REQUEST_FIELDS, PULL_REQUEST_VIEW_FIELDS, type PullRequest, type PullRequestToWorkOn } from '@oyakata/core'
+import {
+  actionsJobOf,
+  failingChecks,
+  FIX_LOG_CHECKS,
+  fixChecksMessage,
+  logTail,
+  parsePullRequestChecks,
+  parsePullRequests,
+  parsePullRequestView,
+  pullRequestAsked,
+  PULL_REQUEST_CHECK_FIELDS,
+  PULL_REQUEST_FIELDS,
+  PULL_REQUEST_VIEW_FIELDS,
+  type PullRequest,
+  type PullRequestCheck,
+  type PullRequestToWorkOn,
+} from '@oyakata/core'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
@@ -105,4 +121,106 @@ export async function viewPullRequest(folder: unknown, text: unknown): Promise<{
   if (!pullRequest) return { ok: false, error: 'The pull request could not be read.' }
   if (asked.repo && asked.repo !== pullRequest.repo) return { ok: false, error: 'That pull request is in another repository.' }
   return { ok: true, pullRequest }
+}
+
+// ---- Checks (CI) ------------------------------------------------------------------------
+
+/** A pull request's checks are read again no sooner than this (asked for by several windows, or soon again). */
+const CHECKS_FRESH_MS = 20_000
+const checksRead = new Map<string, { at: number; checks: PullRequestCheck[] }>()
+const checksReading = new Map<string, Promise<PullRequestCheck[] | null>>()
+
+/** Runs gh in a repository; its output, or null with why when it said nothing usable. */
+function gh(root: string, args: string[], maxBuffer = 4 * 1024 * 1024): Promise<{ out: string; err: string; failed: boolean }> {
+  return new Promise((resolve) =>
+    execFileHidden('gh', args, { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer, env: { ...process.env, ...SAFE_GIT_ENV } }, (err, stdout, stderr) =>
+      resolve({ out: String(stdout ?? ''), err: String(stderr || err?.message || ''), failed: Boolean(err) }),
+    ),
+  )
+}
+
+/** A pull request's checks as gh reports them; null when they cannot be read (no gh, offline), [] when it has none. */
+function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null> {
+  // The checks drive a stand-in: a file of each pull request's checks, by number, read anew each time.
+  const stand = process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS
+  if (stand) {
+    const all = JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>
+    return Promise.resolve(parsePullRequestChecks(JSON.stringify(all[String(n)] ?? [])))
+  }
+  return gh(root, ['pr', 'checks', String(n), '--json', PULL_REQUEST_CHECK_FIELDS]).then((r) => {
+    // gh ends with an error code while checks fail or run; its JSON is what it says.
+    const checks = parsePullRequestChecks(r.out)
+    if (checks.length || /^\s*\[/.test(r.out)) return checks
+    return /no checks reported/i.test(r.err) ? [] : null
+  })
+}
+
+const checksKey = (root: string, n: number) => `${root}\n${n}`
+
+/**
+ * The checks of some pull requests (each its repository and number), by `<root>\n<number>`:
+ * read again unless read in the last few seconds. One that cannot be read is left out.
+ */
+export async function pullRequestChecks(items: unknown): Promise<Record<string, PullRequestCheck[]>> {
+  const wanted = (Array.isArray(items) ? items : [])
+    .flatMap((i) => {
+      const o = (i ?? {}) as { root?: unknown; number?: unknown }
+      return typeof o.root === 'string' && isAbsolute(o.root) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
+    })
+    .slice(0, 20)
+  const out: Record<string, PullRequestCheck[]> = {}
+  await Promise.all(
+    wanted.map(async ({ root, number }) => {
+      const key = checksKey(root, number)
+      const had = checksRead.get(key)
+      if (had && Date.now() - had.at < CHECKS_FRESH_MS) {
+        out[key] = had.checks
+        return
+      }
+      let reading = checksReading.get(key)
+      if (!reading) {
+        reading = readChecks(root, number).finally(() => checksReading.delete(key))
+        checksReading.set(key, reading)
+      }
+      const checks = await reading
+      if (checks) {
+        checksRead.set(key, { at: Date.now(), checks })
+        out[key] = checks
+      } else if (had) out[key] = had.checks
+    }),
+  )
+  return out
+}
+
+/** How a failing GitHub Actions job's log ends; '' when it cannot be read. */
+async function failedLog(root: string, check: PullRequestCheck): Promise<string> {
+  const job = actionsJobOf(check.link)
+  if (!job) return ''
+  const stand = process.env.OYAKATA_E2E_CHECK_LOGS
+  if (stand) return logTail(String((JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[`${job.run}/${job.job}`] ?? ''))
+  const r = await gh(root, ['run', 'view', job.run, '--job', job.job, '--log-failed'], 32 * 1024 * 1024)
+  return r.failed && !r.out ? '' : logTail(r.out)
+}
+
+/**
+ * The message asking a session's agent to fix its pull request's failing checks (see
+ * fixChecksMessage in @oyakata/core): the checks read anew, and the logs of the first failing
+ * GitHub Actions jobs. Only of a pull request the app has found for a branch.
+ */
+export async function fixChecksText(root: unknown, number: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  if (typeof root !== 'string' || typeof number !== 'number') return { ok: false, error: 'There is no such pull request.' }
+  const pr = Object.values(found.get(root) ?? {}).find((p) => p.number === number)
+  if (!pr) return { ok: false, error: 'There is no such pull request.' }
+  checksRead.delete(checksKey(root, number))
+  const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]
+  if (!checks) return { ok: false, error: 'Its checks could not be read.' }
+  const failing = failingChecks(checks)
+  const logs: Record<string, string> = {}
+  await Promise.all(
+    failing.slice(0, FIX_LOG_CHECKS).map(async (c) => {
+      const log = await failedLog(root, c)
+      if (log) logs[c.name] = log
+    }),
+  )
+  return { ok: true, text: fixChecksMessage({ number, title: pr.title ?? '', url: pr.url }, checks, logs) }
 }
