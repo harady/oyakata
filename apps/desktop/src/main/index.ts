@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
@@ -1252,14 +1252,36 @@ function keepState(state: unknown): void {
 
 function writeStateSoon(): void {
   if (stateTimer) return
-  stateTimer = setTimeout(() => writeStateNow(), STATE_WRITE_MS)
+  stateTimer = setTimeout(() => void writeStateInTime(), STATE_WRITE_MS)
 }
 
-/** Writes the state now (also as the app quits, with a change not written yet). */
+/** Each write's number: a write that a later one has overtaken does not put its file in place. */
+let stateWrites = 0
+
+/** Writes the state as it is now, without holding up the main process. */
+async function writeStateInTime(): Promise<void> {
+  stateTimer = null
+  if (stateNow === undefined || stateNow === null) return
+  const n = ++stateWrites
+  const file = statePath()
+  const tmp = `${file}.${n}.tmp`
+  try {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
+    if (n === stateWrites) await rename(tmp, file)
+    else await unlink(tmp)
+  } catch (err) {
+    console.warn('Oyakata could not write its state:', err)
+    await unlink(tmp).catch(() => {})
+  }
+}
+
+/** Writes the state at once, as the app quits with a change not written yet. */
 function writeStateNow(): void {
   if (stateTimer) clearTimeout(stateTimer)
   stateTimer = null
   if (stateNow === undefined || stateNow === null) return
+  stateWrites++
   try {
     const file = statePath()
     mkdirSync(dirname(file), { recursive: true })
