@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   folderName,
+  acpAgentArgs,
   hasChatView,
   hasLaunchOptions,
   isFolderIn,
@@ -45,7 +46,8 @@ export function NewSessionPage(props: {
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
-  const chat = hasChatView(session.vendor)
+  // Started as a chat: one shown over its terminal, or one with no terminal (an agent run over ACP).
+  const chat = hasChatView(session.vendor) || acpAgentArgs(session.vendor) !== null
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
