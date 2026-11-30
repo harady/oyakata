@@ -156,6 +156,35 @@ try {
   await page.reload()
   await page.waitForSelector('.pane .xterm-rows')
   check('the group and sort choice comes back', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
+
+  const sessionRow = (title) => sessionsSection.getByRole('button', { name: new RegExp(`^${title}\\b`) })
+  const sessionName = sessionsSection.getByRole('textbox', { name: 'Session name' })
+  const activeTabTitle = () => page.locator('.pane .tab.on .tab-title').innerText()
+  await workbenchSection.getByRole('button', { name: /^Main\b/ }).click()
+  await sessionRow('Zulu').click()
+  check('a single click shows the session without opening its name editor', (await activeTabTitle()) === 'Zulu' && (await sessionName.count()) === 0)
+
+  await sessionRow('Beta').dispatchEvent('click', { detail: 2 })
+  check('the second click does not run the show action', (await activeTabTitle()) === 'Zulu')
+  const tabsBefore = await page.getByRole('tab').count()
+  await sessionRow('Beta').dblclick()
+  await sessionName.waitFor()
+  check('double-click opens the inline editor with the current name selected', await sessionName.evaluate((input) =>
+    document.activeElement === input && input.value === 'Beta' && input.selectionStart === 0 && input.selectionEnd === input.value.length,
+  ))
+  check('double-click adds only one session tab', (await activeTabTitle()) === 'Beta' && (await page.getByRole('tab').count()) === tabsBefore + 1)
+  await shot('sidebar-4-session-rename.png')
+  await sessionName.fill('Renamed Beta')
+  await sessionName.press('Enter')
+  await settle(page)
+  check('Enter saves the name on the row, the tab and disk', (await sessionRow('Renamed Beta').count()) === 1 &&
+    (await activeTabTitle()) === 'Renamed Beta' && saved().sessions.find((s) => s.id === 's_beta')?.title === 'Renamed Beta')
+
+  await sessionRow('Renamed Beta').dblclick()
+  await sessionName.fill('Discard this name')
+  await sessionName.press('Escape')
+  check('Escape closes the editor and keeps the saved name', (await sessionName.count()) === 0 &&
+    (await sessionRow('Renamed Beta').count()) === 1 && (await activeTabTitle()) === 'Renamed Beta')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
