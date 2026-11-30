@@ -3213,6 +3213,30 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
+      {tabMenu && menuSession && (
+        <TabMenu
+          at={tabMenu}
+          session={menuSession}
+          onView={(view) => {
+            if (menuSession.id !== shownTab) props.onActivate(menuSession.id)
+            props.onSetView(menuSession, view)
+          }}
+          onContinueIn={(form) => props.onContinueIn(menuSession, form)}
+          onShowChanges={() => {
+            if (menuSession.id !== shownTab) props.onActivate(menuSession.id)
+            showSideTab('changes')
+          }}
+          onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
+          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : () => props.onOpenShellTab(menuSession.id)}
+          onCloseTab={() => props.onCloseTab(menuSession.id)}
+          onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
+          onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
+          onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
+          onClosePane={props.canClosePane ? props.onClose : undefined}
+          onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
+          onClose={closeTabMenu}
+        />
+      )}
       {shownFile || shownPage || props.shownScheduled ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
@@ -3273,30 +3297,6 @@ function Pane(props: {
               <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
                 {t('Cancel')}
               </button>
-            )}
-            {tabMenu && menuSession && (
-              <TabMenu
-                at={tabMenu}
-                session={menuSession}
-                onView={(view) => {
-                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
-                  props.onSetView(menuSession, view)
-                }}
-                onContinueIn={(form) => props.onContinueIn(menuSession, form)}
-                onShowChanges={() => {
-                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
-                  showSideTab('changes')
-                }}
-                onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
-                onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : () => props.onOpenShellTab(menuSession.id)}
-                onCloseTab={() => props.onCloseTab(menuSession.id)}
-                onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
-                onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
-                onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
-                onClosePane={props.canClosePane ? props.onClose : undefined}
-                onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
-                onClose={closeTabMenu}
-              />
             )}
             {branchFolder && <ChangesChip folder={branchFolder} trigger={branchBusy} shown={props.focused && side.open && side.tab === 'changes'} onClick={(wasShown) => (wasShown ? toggleSideTab('changes') : showSideTab('changes'))} />}
             {!isDraft && <StatusBadge status={props.status} short />}

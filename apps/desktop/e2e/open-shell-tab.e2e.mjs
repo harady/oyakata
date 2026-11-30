@@ -1,4 +1,4 @@
-// Opens the configured shell beside an inactive session in its actual worktree folder.
+// Opens the configured shell beside an inactive session even while a file is in view.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -16,6 +16,8 @@ const checkout = join(userData, 'checkout')
 const folder = join(checkout, 'packages', 'frontend')
 const shell = join(userData, 'shell.mjs')
 const agent = join(userData, 'agent.mjs')
+const file = join(repo, 'notes.txt')
+const fileTab = `file:${file}`
 const shotsDir = resolve(appDir, '../../.scratch/e2e')
 const git = (...args) => execFileSync('git', args, { cwd: repo, windowsHide: true })
 mkdirSync(repo)
@@ -23,6 +25,7 @@ git('init', '-q', '-b', 'main')
 git('-c', 'user.email=test@example.invalid', '-c', 'user.name=Test', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'Initial version')
 git('worktree', 'add', '-q', '-b', 'topic', checkout)
 mkdirSync(folder, { recursive: true })
+writeFileSync(file, 'A file in a different folder.\n')
 writeFileSync(shell, `
 import { writeFileSync } from 'node:fs'
 writeFileSync('shell-probe.json', JSON.stringify(process.argv.slice(2)))
@@ -42,7 +45,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   workbenches: [{ id: 'wb_main', name: 'Main', layout: {
     kind: 'split', id: 'layout', direction: 'row', sizes: [0.5, 0.5],
     children: [
-      { kind: 'pane', id: 'left', sessionId: 'active', tabs: ['agent', 'active'] },
+      { kind: 'pane', id: 'left', sessionId: fileTab, tabs: ['agent', 'active', fileTab] },
       { kind: 'pane', id: 'right', sessionId: 'other' },
     ],
   } }],
@@ -60,6 +63,7 @@ try {
   const source = page.locator('.tab').filter({ hasText: 'Worktree session' })
   const pane = page.locator('.pane').filter({ has: source })
   assert.equal(await source.getAttribute('aria-selected'), 'false')
+  assert.equal(await pane.locator('.tab[aria-selected="true"] .tab-title').textContent(), 'notes.txt')
   await source.click({ button: 'right' })
   const open = page.getByRole('menuitemradio', { name: 'Open terminal here', exact: true })
   await open.waitFor()
@@ -73,7 +77,7 @@ try {
   writeFileSync(join(shotsDir, 'open-shell-tab.png'), Buffer.from(png, 'base64'))
   await open.click()
   await pane.locator('.tab[aria-selected="true"][data-vendor="shell"]').filter({ hasText: 'Shell · frontend' }).waitFor()
-  assert.deepEqual(await pane.locator('.tab-title').allTextContents(), ['Worktree session', 'Shell · frontend', 'Active session'])
+  assert.deepEqual(await pane.locator('.tab-title').allTextContents(), ['Worktree session', 'Shell · frontend', 'Active session', 'notes.txt'])
   assert.equal(await page.locator('.pane').count(), 2)
 
   const probe = join(folder, 'shell-probe.json')
