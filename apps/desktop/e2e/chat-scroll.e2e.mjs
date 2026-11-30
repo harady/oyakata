@@ -37,6 +37,8 @@ const hooks = at >= 0 ? JSON.parse(readFileSync(args[at + 1], 'utf8')).hooks : {
 const url = hooks.PermissionRequest?.[0]?.hooks?.[0]?.url
 process.stdout.write('stand-in agent ready\\r\\n> ')
 let typed = ''
+// In raw mode, as agents read: Enter comes as a carriage return everywhere.
+process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
   typed += d
