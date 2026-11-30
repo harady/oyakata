@@ -6,7 +6,7 @@
 // As other editors and agent workbenches do, the app asks the person's own shell, started as a
 // terminal would start it (interactive and as a login shell, so it reads the same startup files),
 // for its PATH, and takes its folders first, keeping those it was started with after them. Only
-// the PATH: the rest of the environment is the app's own, as it was given. Startup files can take
+// the PATH (and what version managers keep with it): the rest of the environment is the app's own. Startup files can take
 // several seconds: the window waits for it a moment at most (see index.ts), and the sessions
 // started after it is read find their CLIs by it. Not on Windows, where programs get the PATH the
 // system keeps.
@@ -16,6 +16,7 @@ import { spawnHidden } from '../shared/hiddenChild.ts'
 /** How long the shell may take to start before the app goes on without its environment. */
 const SHELL_ENV_TIMEOUT_MS = 10_000
 const MARK = '_OYAKATA_SHELL_ENV_'
+const WITH_PATH = ['__MISE_DIFF', 'FNM_MULTISHELL_PATH']
 
 /** Variables of the shell's that the app does not take: those of the shell itself, and of this asking. */
 const LEAVE = new Set(['_', 'SHLVL', 'PWD', 'OLDPWD', 'ELECTRON_RUN_AS_NODE', 'ELECTRON_NO_ATTACH_CONSOLE'])
@@ -104,6 +105,9 @@ export function takeLoginShellEnv(): Promise<void> {
       return
     }
     process.env.PATH = mergePath(env.PATH!, process.env.PATH)
+    // What version managers keep beside the PATH they made, which goes with it: mise's record of
+    // the folders it added (without it, a CLI it wraps can call itself again and again), fnm's.
+    for (const name of WITH_PATH) if (env[name]) process.env[name] = env[name]
   })()
   return taken
 }
