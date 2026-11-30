@@ -18,11 +18,14 @@ import {
   sessionSendPermission,
   sessionSendRateRefusal,
   sessionSendRefusal,
+  sessionWatchRefusal,
+  sessionWatchStoppedText,
   type AppState,
   type CliReply,
   type Session,
   type SessionListRequest,
   type SessionReadRequest,
+  type SessionWatchRequest,
   type SessionSendRequest,
   type SessionStatus,
 } from '@oyakata/core'
@@ -68,9 +71,19 @@ const reports = new Map<string, string>()
 /** Each session's status before its latest change, for what it reports. */
 const lastStatus = new Map<string, SessionStatus>()
 
+/** Sessions watched (`oyakata session watch`), and those watching each: told once, then let go. */
+const watches = new Map<string, Set<string>>()
+
 /** A session started with `oyakata session new --report`: it reports to the one that started it. */
 export function reportTo(startedId: string, callerId: string): void {
   reports.set(startedId, callerId)
+}
+
+/** How many sessions each session watches now. */
+function watching(): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const watchers of watches.values()) for (const w of watchers) counts.set(w, (counts.get(w) ?? 0) + 1)
+  return counts
 }
 
 export function startSessionMail(p: MailParts): void {
@@ -85,7 +98,7 @@ function listSessions(callerId: string): CliReply {
 }
 
 /** Answers `oyakata session list`, `send` (with its message read already) and `read`. */
-export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
   if (request.kind === 'session-list') return listSessions(callerId)
   const p = parts
   const state = p?.state()
@@ -95,6 +108,17 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     if ('error' in found) return { ok: false, message: found.error }
     const refusal = sessionReadRefusal(found.session)
     return refusal ? { ok: false, message: refusal } : readSession(found.session, p.status(found.session.id), request.last)
+  }
+  if (request.kind === 'session-watch') {
+    const watcher = state.sessions.find((s) => s.id === callerId)
+    if (!watcher) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+    const found = findSession(state, request.name)
+    if ('error' in found) return { ok: false, message: found.error }
+    const target = found.session
+    const refusal = sessionWatchRefusal(watcher, target, p.status(target.id), p.agentEnded(target.id), watching())
+    if (refusal) return { ok: false, message: refusal }
+    watches.set(target.id, (watches.get(target.id) ?? new Set()).add(callerId))
+    return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
   const caller = state.sessions.find((s) => s.id === callerId)
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
@@ -190,22 +214,31 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   if (status === 'exited') started.delete(sessionId)
   if (held.has(sessionId)) void deliver(sessionId)
   const to = reports.get(sessionId)
-  const what = to ? sessionReportOf(before, status) : null
-  if (to && what) void report(sessionId, to, what)
+  const watchers = watches.get(sessionId)
+  const what = to || watchers ? sessionReportOf(before, status) : null
+  if (!what) return
+  if (to) void report(sessionId, to, what, 'started')
+  // Each watcher once, then let go; one told already as its starter is not told twice.
+  watches.delete(sessionId)
+  for (const w of watchers ?? []) if (w !== to) void report(sessionId, w, what, 'watched')
 }
 
-/** Tells the session that started another (with --report) that it finished a turn, with its answer, or waits for a person. */
-async function report(sessionId: string, to: string, what: 'finished' | 'needs-you'): Promise<void> {
+/** Tells a session that started another (with --report), or watches it, that it finished a turn, with its answer, or waits for a person. */
+async function report(sessionId: string, to: string, what: 'finished' | 'needs-you', how: 'started' | 'watched'): Promise<void> {
   const state = parts?.state()
   const session = state?.sessions.find((s) => s.id === sessionId)
   if (!session) return
   const answer = what === 'finished' ? await lastAnswer(session) : undefined
-  // Only to an agent still running: in a shell, it would run as a command (and one never asks for reports).
-  const receiver = state?.sessions.find((s) => s.id === to)
+  tell(to, sessionReportText(session, what, answer, how))
+}
+
+/** Types the app's own word into a session, held as a message is: only to an agent still running (in a shell, it would run as a command). */
+function tell(to: string, text: string): void {
+  const receiver = parts?.state()?.sessions.find((s) => s.id === to)
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell') return
   if (status === undefined || status === 'exited' || parts?.agentEnded(to)) return
-  held.set(to, [...(held.get(to) ?? []), { text: sessionReportText(session, what, answer) }])
+  held.set(to, [...(held.get(to) ?? []), { text }])
   void deliver(to)
 }
 
@@ -213,6 +246,12 @@ async function report(sessionId: string, to: string, what: 'finished' | 'needs-y
 export function mailSessionStopped(sessionId: string): void {
   started.delete(sessionId)
   lastStatus.delete(sessionId)
+  // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
+  const watchers = watches.get(sessionId)
+  watches.delete(sessionId)
+  for (const [target, those] of watches) if (those.delete(sessionId) && !those.size) watches.delete(target)
+  const stopped = parts?.state()?.sessions.find((s) => s.id === sessionId)
+  if (stopped) for (const w of watchers ?? []) tell(w, sessionWatchStoppedText(stopped))
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
 }
 
@@ -229,11 +268,6 @@ function lost(sessionId: string): void {
     const from = message.from
     if (!from || told.has(from.id) || from.id === sessionId) continue
     told.add(from.id)
-    const sender = state?.sessions.find((s) => s.id === from.id)
-    const status = parts?.status(from.id)
-    // Only to an agent still running (a shell would run it as a command).
-    if (!sender || sender.vendor === 'shell' || status === undefined || status === 'exited' || parts?.agentEnded(from.id)) continue
-    held.set(from.id, [...(held.get(from.id) ?? []), { text: sessionMailLostText(target) }])
-    void deliver(from.id)
+    tell(from.id, sessionMailLostText(target))
   }
 }

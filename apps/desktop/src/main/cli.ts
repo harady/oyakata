@@ -20,6 +20,7 @@ import {
   type CliReply,
   type SessionListRequest,
   type SessionReadRequest,
+  type SessionWatchRequest,
   type SessionSendRequest,
   type WindowCliRequest,
 } from '@oyakata/core'
@@ -62,7 +63,7 @@ export function handleCli(
   /** The folder the session was started in (see `oyakata ask`). */
   folderOf: (sessionId: string) => string | undefined = () => undefined,
   /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
-  sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** A session started with `oyakata session new --report`, to report to the one that started it (see sessionMail.ts). */
   reportTo: (startedId: string, callerId: string) => void = () => {},
 ): Promise<CliReply> {
@@ -88,7 +89,7 @@ export function handleCli(
           : { ok: false, message: `oyakata: ask only in this session's folder (${home}) or a folder inside it` },
     )
   }
-  if (read.kind === 'session-list' || read.kind === 'session-read') return sessions(sessionId, read)
+  if (read.kind === 'session-list' || read.kind === 'session-read' || read.kind === 'session-watch') return sessions(sessionId, read)
   if (read.kind === 'session-send') {
     if (read.message !== undefined) return sessions(sessionId, { ...read, message: read.message })
     // A file named as it is typed in a shell: from where the command runs.
