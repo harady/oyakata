@@ -23,6 +23,7 @@ import {
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
+  terminalEnv,
   parseEnvLines,
   claudeStatusLineRelay,
   pickClaudeStatusLine,
@@ -1116,7 +1117,7 @@ function registerIpc(): void {
         rows: Math.max(req.rows, 2),
         cwd,
         // The user's own variables for this agent, under the app's (its command, the terminal's).
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) },
         statusSource,
       })
       // Stopped while it started: it does not run.
