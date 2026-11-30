@@ -10,10 +10,10 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const baselineFile = join(appDir, 'e2e', 'perf-load-baseline.json')
@@ -32,7 +32,7 @@ const METRICS = {
 }
 const WORSE = 0.2
 
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-perf-load-'))
+const userData = tempFolder('perf-load-')
 const claudeConfig = join(userData, 'claude-config')
 const project = join(claudeConfig, 'projects', 'load-project')
 mkdirSync(project, { recursive: true })

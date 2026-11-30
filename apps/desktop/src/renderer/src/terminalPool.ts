@@ -10,6 +10,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
+import { quietSelectionRedraws } from './xtermQuietSelection'
 import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import {
   chatPastes,
@@ -553,14 +554,20 @@ export function refusedForMissingFolder(sessionId: string): boolean {
   return refusedForFolder.has(sessionId)
 }
 
+/** Opens a session's terminal in its element, once. */
+function openTerminal(e: Entry): void {
+  if (e.opened) return
+  e.term.open(e.host)
+  e.opened = true
+  // Marked on its element, for a check that the change still fits the xterm the app ships.
+  e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
+}
+
 /** Shows a session's terminal inside a pane container, starting it on first show. */
 export function attach(session: Session, container: HTMLElement): void {
   const e = ensure(session)
   container.appendChild(e.host)
-  if (!e.opened) {
-    e.term.open(e.host)
-    e.opened = true
-  }
+  openTerminal(e)
   safeFit(e)
   if (e.status === 'not-started') void start(session, e)
 }
@@ -571,10 +578,7 @@ export function attach(session: Session, container: HTMLElement): void {
  */
 export function startHidden(session: Session): void {
   const e = ensure(session)
-  if (!e.opened) {
-    e.term.open(e.host)
-    e.opened = true
-  }
+  openTerminal(e)
   if (e.status === 'not-started') void start(session, e)
 }
 
