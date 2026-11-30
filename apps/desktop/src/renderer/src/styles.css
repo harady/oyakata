@@ -836,6 +836,30 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); line-height: 1.5; }
 .diff:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .diff-line { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Notes on a diff's lines, for an agent */
+.diff-line { position: relative; }
+.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 'Segoe UI', system-ui, sans-serif; cursor: pointer; opacity: 0; user-select: none; }
+.diff-note-add::before { content: '+'; }
+.diff-line:hover > .diff-note-add, .diff-note-add:focus-visible { opacity: 1; }
+.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 12px; color: var(--ink); }
+.diff-notes.moved { margin: 4px 0 6px 18px; }
+.diff-note { display: block; margin: 3px 0; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel); }
+.diff-note.sent { border-left-color: var(--done); opacity: .75; }
+.diff-note-head { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.diff-note-line { font-weight: 700; color: var(--muted); font-size: 11px; }
+.diff-note-sent { padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
+.diff-note-tools { margin-left: auto; display: flex; gap: 4px; }
+.diff-note-tools .mini { font-size: 11px; }
+.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-note-body { display: block; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.diff-note.editing textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; background: var(--field); color: inherit; }
+.diff-note-actions { display: flex; gap: 6px; margin-top: 5px; }
+.diff-note-actions .primary { padding: 3px 10px; font-size: 12px; }
+.notes-bar { display: flex; align-items: center; gap: 8px; margin: 6px 8px 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12px; }
+.notes-count { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.options-chip.notes-send { font-weight: 700; }
+.changes-tag.notes { background: var(--accent-soft); color: var(--ink); }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .diff.nowrap .diff-line { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
 .diff-line.add { background: color-mix(in srgb, var(--done) 14%, transparent); }
 .diff-line.del { background: color-mix(in srgb, var(--ask) 14%, transparent); }
@@ -934,3 +958,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .mobile-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .mobile-devices li { display: flex; align-items: baseline; gap: 8px; }
 .md-when { font-size: 12px; }
+
+/* The app's browser: its pages are laid over their panes' places (below the resizers, drop
+   targets, menus and dialogs, which stay above them) */
+.web-layer { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+.web-frame { position: fixed; display: flex; pointer-events: auto; background: #fff; }
+.web-frame.hidden { left: -10000px; top: 0; width: 1024px; height: 768px; visibility: hidden; pointer-events: none; }
+.web-view { flex: 1; width: 100%; height: 100%; border: 0; }
+.web-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.web-slot { flex: 1; min-height: 0; }
+.web-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--head); }
+.web-bar .mini { min-width: 24px; height: 22px; }
+.web-address { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; font-size: 12px; background: var(--field); color: inherit; }
+.web-address:focus { outline: none; border-color: var(--focus); }
+.web-address.refused { border-color: var(--ask); }

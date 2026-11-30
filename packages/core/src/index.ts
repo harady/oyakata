@@ -166,6 +166,7 @@ export * from './acpAgents.ts'
 export * from './acpChat.ts'
 export * from './codexHooks.ts'
 export * from './grokHooks.ts'
+export * from './grokEvents.ts'
 export * from './resume.ts'
 export * from './claudePeers.ts'
 export * from './branchChanges.ts'
@@ -188,10 +189,13 @@ export * from './quickOpen.ts'
 export * from './agentDefaults.ts'
 export * from './projects.ts'
 export * from './settings.ts'
+export * from './osc52.ts'
 export * from './usage.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
+export * from './diffNotes.ts'
+export * from './browserPages.ts'
 export * from './statePatch.ts'
 export * from './mobile.ts'
 export * from './devData.ts'
@@ -200,6 +204,8 @@ export * from './ask.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 import { cleanName } from './names.ts'
+import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
+import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -241,6 +247,10 @@ export interface AppState {
    * state saved before: there, the mode a session starts with is taken as the chosen one.
    */
   chosenPermissions?: true
+  /** Notes left on lines of folders' changes, for an agent (see diffNotes.ts). Unset when there are none. */
+  diffNotes?: DiffNote[]
+  /** Web pages open in the app's browser, each a tab of a pane (see browserPages.ts). Unset when there are none. */
+  browserPages?: BrowserPage[]
 }
 
 export function createInitialState(): AppState {
@@ -681,5 +691,9 @@ export function parseState(raw: unknown): AppState | null {
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
-  return { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true }
+  const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
+  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
+  const state: AppState = { version: 2, sessions, workbenches, activeWorkbenchId, settings, chosenPermissions: true, ...(diffNotes.length ? { diffNotes } : {}), ...(browserPages.length ? { browserPages } : {}) }
+  // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
+  return forgetClosedPages(state)
 }

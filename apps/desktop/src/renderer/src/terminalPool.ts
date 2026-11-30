@@ -18,6 +18,8 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  osc52Text,
+  terminalClipboardWrites,
   terminalDropPastes,
   type AgentInfo,
   type VendorId,
@@ -384,6 +386,14 @@ function ensure(session: Session): Entry {
     }),
   )
   term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done) })
+  // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
+  // 52, unless that is turned off in the settings. It is never let read the clipboard back.
+  term.parser.registerOscHandler(52, (data) => {
+    if (!terminalClipboardWrites(settingsSource())) return true
+    const text = osc52Text(data)
+    if (text !== null) window.oyakata.copyText(text)
+    return true
+  })
   host.addEventListener('contextmenu', (ev) => {
     if (hovered?.sessionId !== session.id) return
     ev.preventDefault()
@@ -451,6 +461,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       cols: e.term.cols,
       rows: e.term.rows,
       adopt: true,
+      ...(session.vendor === 'grok' && session.vendorSessionId ? { conversationId: session.vendorSessionId } : {}),
       ...(e.stream ? { stream: {} } : {}),
     })
     if (res.ok) {
@@ -486,6 +497,8 @@ async function start(session: Session, e: Entry): Promise<void> {
     cols: e.term.cols,
     rows: e.term.rows,
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
+    // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
+    ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
