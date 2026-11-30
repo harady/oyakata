@@ -93,9 +93,12 @@ export const fileTabId = (path: string): string => `${FILE_TAB}${path}`
 export const isFileTab = (id: string): boolean => id.startsWith(FILE_TAB)
 export const fileTabPath = (id: string): string => id.slice(FILE_TAB.length)
 
-/** Session IDs held in a layout, every tab included, once each, in reading order. Not the files. */
+/** A tab that holds no session: a file, or a web page (`web:`, see browserPages.ts). */
+export const isOtherTab = (id: string): boolean => isFileTab(id) || id.startsWith('web:')
+
+/** Session IDs held in a layout, every tab included, once each, in reading order. Not the files nor the pages. */
 export function sessionsInLayout(node: LayoutNode): string[] {
-  return [...new Set(panesOf(node).flatMap(tabsOf))].filter((id) => !isFileTab(id))
+  return [...new Set(panesOf(node).flatMap(tabsOf))].filter((id) => !isOtherTab(id))
 }
 
 /** The pane that holds a session as one of its tabs. */
@@ -214,7 +217,7 @@ export function clearSession(node: LayoutNode, sessionId: string): LayoutNode {
 /** Takes out every session that is not in `known` (for state loaded from disk). Files stay. */
 export function keepKnownSessions(node: LayoutNode, known: Set<string>): LayoutNode {
   return mapPanes(node, (p) => {
-    const tabs = tabsOf(p).filter((t) => known.has(t) || isFileTab(t))
+    const tabs = tabsOf(p).filter((t) => known.has(t) || isOtherTab(t))
     return tabs.length === tabsOf(p).length ? p : withTabs(p, tabs, p.sessionId)
   })
 }

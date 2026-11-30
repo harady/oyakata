@@ -121,6 +121,11 @@ const api: OyakataApi = {
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
+  onBrowserOpen: (cb) => {
+    const listener = (_e: unknown, url: string) => cb(url)
+    ipcRenderer.on('browser:open', listener)
+    return () => ipcRenderer.removeListener('browser:open', listener)
+  },
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
