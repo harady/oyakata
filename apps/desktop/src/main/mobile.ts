@@ -7,11 +7,12 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
 import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
+import { renameSyncInTime } from './fileInPlace'
 
 interface Device {
   id: string
@@ -75,7 +76,7 @@ function saveDevices(): void {
   try {
     mkdirSync(dirname(devicesFile), { recursive: true })
     writeFileSync(`${devicesFile}.tmp`, JSON.stringify(devices, null, 2), 'utf8')
-    renameSync(`${devicesFile}.tmp`, devicesFile)
+    renameSyncInTime(`${devicesFile}.tmp`, devicesFile)
   } catch {
     // The phones stay paired for this run; the next start asks for pairing again.
   }

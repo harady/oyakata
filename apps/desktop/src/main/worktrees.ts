@@ -15,11 +15,12 @@
 // tool or for another session.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { cleanBranchPrefix, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import { renameSyncInTime } from './fileInPlace'
 
 interface GitResult {
   ok: boolean
@@ -377,7 +378,7 @@ function saveMade(): void {
   try {
     const tmp = `${madeFile}.tmp`
     writeFileSync(tmp, JSON.stringify(made, null, 2), 'utf8')
-    renameSync(tmp, madeFile)
+    renameSyncInTime(tmp, madeFile)
   } catch {
     // Kept in memory; written with the next change.
   }

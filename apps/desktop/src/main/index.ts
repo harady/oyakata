@@ -2,8 +2,8 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
@@ -120,6 +120,7 @@ import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOpt
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
@@ -1890,7 +1891,7 @@ async function writeStateInTime(): Promise<void> {
   try {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    if (n === stateWrites) await rename(tmp, file)
+    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
     else await unlink(tmp)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
@@ -1909,7 +1910,8 @@ function writeStateNow(): void {
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
     writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    renameSync(tmp, file)
+    // No later write comes after this one: a busy file is waited for.
+    renameSyncInTime(tmp, file)
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
   }

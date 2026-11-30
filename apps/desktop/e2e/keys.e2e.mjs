@@ -52,6 +52,20 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const mainPane = () => saved().workbenches[0].layout
 const panes = (n) => (n.kind === 'pane' ? [n] : n.children.flatMap(panes))
 const settle = (page) => page.waitForTimeout(700)
+// The state reaches its file a moment after a change, later when the machine is busy:
+// wait for the change looked for, up to a limit, rather than for a fixed time.
+const until = async (ok, ms = 10_000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    try {
+      if (ok()) return true
+    } catch {
+      // Not written yet.
+    }
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 100))
+  }
+}
 
 const app = await electron.launch({
   executablePath: electronPath,
@@ -76,41 +90,39 @@ try {
   await settle(page)
 
   // Tabs (alpha, beta, Agent work): next, previous, and back to the one shown before.
-  const shown = async (key) => {
+  const shown = async (key, want) => {
     await page.keyboard.press(key)
-    await settle(page)
+    await until(() => mainPane().sessionId === want)
     return mainPane().sessionId
   }
-  let at = await shown('Control+Tab')
+  let at = await shown('Control+Tab', 's_beta')
   check('with no tab shown before yet, Ctrl+Tab shows the next one', at === 's_beta', at)
-  at = await shown('Control+Shift+Tab')
+  at = await shown('Control+Shift+Tab', 's_alpha')
   check('Ctrl+Shift+Tab shows the previous tab', at === 's_alpha', at)
-  at = await shown('Control+Shift+BracketLeft')
+  at = await shown('Control+Shift+BracketLeft', 's_claude')
   check('Ctrl+Shift+[ shows the previous tab, round to the last', at === 's_claude', at)
-  at = await shown('Control+Shift+BracketRight')
+  at = await shown('Control+Shift+BracketRight', 's_alpha')
   check('Ctrl+Shift+] shows the next tab, round to the first', at === 's_alpha', at)
-  await shown('Control+Shift+BracketRight')
-  at = await shown('Control+Tab')
+  await shown('Control+Shift+BracketRight', 's_beta')
+  at = await shown('Control+Tab', 's_alpha')
   check('Ctrl+Tab goes back to the tab shown before, not the next one', at === 's_alpha', at)
-  at = await shown('Control+Tab')
+  at = await shown('Control+Tab', 's_beta')
   check('and again to the one before that', at === 's_beta', at)
 
   // Panes: split right and down, close the focused one.
   await page.keyboard.press('Control+Backslash')
+  check('Ctrl+\\ splits the pane right', await until(() => panes(mainPane()).length === 2 && mainPane().direction === 'row'))
   await settle(page)
-  check('Ctrl+\\ splits the pane right', panes(mainPane()).length === 2 && mainPane().direction === 'row')
   await page.keyboard.press('Control+Shift+Backslash')
-  await settle(page)
   // The new pane took the focus, so it is the one split.
-  check('Ctrl+Shift+\\ splits the focused pane down', panes(mainPane()).length === 3 && mainPane().children[1]?.direction === 'column')
+  check('Ctrl+Shift+\\ splits the focused pane down', await until(() => panes(mainPane()).length === 3 && mainPane().children[1]?.direction === 'column'))
+  await settle(page)
   // The newest pane has the focus, so it is the one closed.
   await page.keyboard.press('Control+Shift+KeyW')
-  await settle(page)
-  check('Ctrl+Shift+W closes the focused pane', panes(mainPane()).length === 2 && panes(mainPane())[0].sessionId === 's_beta')
+  check('Ctrl+Shift+W closes the focused pane', await until(() => panes(mainPane()).length === 2 && panes(mainPane())[0].sessionId === 's_beta'))
   await page.locator('.pane').nth(1).click({ position: { x: 40, y: 80 } })
   await page.keyboard.press('Control+Shift+KeyW')
-  await settle(page)
-  check('until one is left', panes(mainPane()).length === 1 && mainPane().sessionId === 's_beta')
+  check('until one is left', await until(() => panes(mainPane()).length === 1 && mainPane().sessionId === 's_beta'))
   await page.keyboard.press('Control+Shift+KeyW')
   await settle(page)
   check('the last pane stays', panes(mainPane()).length === 1)
@@ -124,12 +136,14 @@ try {
   await settle(page)
   check('Ctrl+W closes it', (await page.locator('.new-page').count()) === 0)
   await page.locator('.pane .tab', { hasText: 'Shell beta' }).click()
+  await until(() => mainPane().sessionId === 's_beta')
   await settle(page)
   // Held down: the key repeats, but only one tab closes.
   await page.keyboard.down('Control')
   for (let i = 0; i < 4; i++) await page.keyboard.down('KeyW')
   await page.keyboard.up('KeyW')
   await page.keyboard.up('Control')
+  await until(() => !(mainPane().tabs ?? [mainPane().sessionId]).includes('s_beta'))
   await settle(page)
   const left = mainPane().tabs ?? [mainPane().sessionId]
   check('Ctrl+W closes the tab; the session stays', !left.includes('s_beta') && saved().sessions.some((s) => s.id === 's_beta'), left.join(','))
@@ -196,13 +210,12 @@ try {
   check('typing finds a session, saying where it is', rows.length === 1 && rows[0].includes('Shell gamma') && rows[0].includes('Docs'), rows.join(' | '))
   await shot('keys-2-jump.png')
   await page.keyboard.press('Enter')
-  await settle(page)
+  await until(() => saved().activeWorkbenchId === 'wb_docs')
   check('Enter shows it, switching workbench', saved().activeWorkbenchId === 'wb_docs' && (await palette.count()) === 0, saved().activeWorkbenchId)
   await page.keyboard.press('Control+Shift+KeyJ')
   await palette.locator('input').fill('Agent work')
   await page.keyboard.press('Enter')
-  await settle(page)
-  check('and back to a session in the first workbench', saved().activeWorkbenchId === 'wb_main' && mainPane().sessionId === 's_claude')
+  check('and back to a session in the first workbench', await until(() => saved().activeWorkbenchId === 'wb_main' && mainPane().sessionId === 's_claude'))
 
   // The tab menu: close the pane's other tabs.
   await page.locator('.pane .tab.on').click({ button: 'right' })
@@ -213,8 +226,7 @@ try {
     items.join(','),
   )
   await page.locator('.tab-menu .menu-item', { hasText: 'Close tabs to the left' }).click()
-  await settle(page)
-  check('which leaves this one', (mainPane().tabs ?? [mainPane().sessionId]).join(',') === 's_claude')
+  check('which leaves this one', await until(() => (mainPane().tabs ?? [mainPane().sessionId]).join(',') === 's_claude'))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
