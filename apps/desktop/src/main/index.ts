@@ -84,6 +84,7 @@ import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwat
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, createWorktreeForPullRequest, madeWorktree, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { guardWebviews } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -1602,6 +1603,8 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
       contextIsolation: true,
       // A hidden window must keep rendering and running timers at full speed.
       backgroundThrottling: !hiddenWindow,
+      // The app's own browser shows pages in <webview>s, each kept apart from the app (see browser.ts).
+      webviewTag: true,
     },
   })
   const page = w.webContents
@@ -1643,6 +1646,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   }
   page.on('render-process-gone', pageGone)
   page.on('did-start-loading', pageGone)
+
+  // A page of the app's browser that opens a window opens a tab of it instead.
+  guardWebviews(page, (url) => page.send('browser:open', url))
 
   // Open links from terminals in the user's browser, never inside the app.
   page.setWindowOpenHandler(({ url }) => {

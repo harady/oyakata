@@ -221,7 +221,7 @@ try {
   await page.mouse.click(urlPoint.x, urlPoint.y, { button: 'right' })
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('a web address too', urlItems.join(',') === 'Open link,Copy link', urlItems.join(','))
+  check('a web address too (and opens in the app’s browser)', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link', urlItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
   check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
   // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.

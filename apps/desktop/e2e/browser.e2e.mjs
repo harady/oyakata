@@ -1,0 +1,206 @@
+// End-to-end check of the app's own browser: web pages as tabs of panes, driving a build of the
+// app with Playwright.
+//
+//   pnpm build && pnpm e2e browser
+//
+// Runs hidden like layout.e2e.mjs. The pages come from a small server this check runs on
+// 127.0.0.1, and an HTML file in a test folder; the session is a stand-in that prints where they are.
+
+import { _electron as electron } from 'playwright-core'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(appDir, '../..')
+const shotsDir = join(root, '.scratch', 'e2e')
+const userData = tempFolder()
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+// The pages.
+const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`
+const server = createServer((req, res) => {
+  const pages = {
+    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a>'),
+    '/second': page('Second page', ''),
+    '/opened': page('Opened page', ''),
+  }
+  const html = pages[req.url ?? '/']
+  res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' })
+  res.end(html ?? 'not found')
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const port = server.address().port
+const home = `http://127.0.0.1:${port}/`
+
+const folder = join(userData, 'site')
+mkdirSync(folder)
+writeFileSync(join(folder, 'report.html'), page('Report', '<p>made by the agent</p>'))
+// The session: prints where the pages are, then waits.
+const stand = join(userData, 'stand-in.mjs')
+writeFileSync(stand, `process.stdout.write('Docs at ${home} and ./report.html\\r\\n> ')\nprocess.stdin.resume()\n`)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [{ id: 's_1', vendor: 'claude', cwd: folder, title: 'Site work', createdAt: 1 }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_1' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${stand}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const until = async (page, fn, timeout = 15000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+  return false
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
+})
+const win = await app.firstWindow()
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+/** The app's browser pages: their addresses, and whether they are kept apart from the app. */
+const guests = () =>
+  app.evaluate(({ webContents, session }) =>
+    webContents
+      .getAllWebContents()
+      .filter((w) => w.getType() === 'webview' && !w.isDestroyed())
+      .map((w) => ({ url: w.getURL(), apart: w.session.storagePath !== null && w.session.storagePath === session.fromPartition('persist:oyakata-browser').storagePath })),
+  )
+/** Runs a script in the page at an address (its first), as a person's doing (a click counts), and gives back what it gives. */
+const inPage = (url, script) =>
+  app.evaluate(({ webContents }, [url, script]) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.executeJavaScript(script, true), [url, script])
+// Where a piece of the session's first line is drawn.
+const pointAt = (needle) =>
+  win.evaluate((needle) => {
+    const row = [...document.querySelectorAll('.pane .xterm-rows > div')].find((d) => d.textContent.includes('Docs at'))
+    if (!row) return null
+    let offset = row.textContent.indexOf(needle) + 2
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (offset < n.textContent.length) {
+        const range = document.createRange()
+        range.setStart(n, offset)
+        range.setEnd(n, offset + 1)
+        const b = range.getBoundingClientRect()
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+      }
+      offset -= n.textContent.length
+    }
+    return null
+  }, needle)
+const linkMenu = win.locator('.link-menu')
+const openFromTerminal = async (needle) => {
+  await win.locator('.pane .tab', { hasText: 'Site work' }).click()
+  await until(win, async () => (await pointAt(needle)) !== null)
+  const at = await pointAt(needle)
+  await win.mouse.move(at.x, at.y)
+  await win.waitForTimeout(500)
+  await win.mouse.click(at.x, at.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 5000 })
+  return linkMenu
+}
+
+try {
+  await win.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Docs at'), null, { timeout: 30_000 })
+
+  // A web address in the output: its menu opens it in the app too.
+  const menu = await openFromTerminal('127.0.0.1')
+  const items = await menu.locator('.mi-label').allInnerTexts()
+  check('a web address’s menu offers to open it in the app, beside the browser', items.join(',') === 'Open link,Open in Oyakata,Copy link', items.join(','))
+  await menu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
+  const webTab = win.locator('.pane .tab.web-tab')
+  check('it opens as a tab of the pane in use, named by the page', await until(win, async () => (await webTab.count()) === 1 && (await webTab.innerText()).includes('Home page')), await webTab.allInnerTexts().then((t) => t.join('|')))
+  const address = win.getByRole('textbox', { name: 'Address' })
+  check('its bar shows where it is', (await address.inputValue()) === home, await address.inputValue())
+  check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
+  await shot('browser-1-page.png')
+
+  // Going somewhere, and back.
+  await inPage(home, `document.getElementById('next').click()`)
+  check('a link followed: the tab and the bar follow', await until(win, async () => (await webTab.innerText()).includes('Second page') && (await address.inputValue()) === `${home}second`))
+  await win.getByRole('button', { name: 'Back' }).click()
+  check('Back goes back', await until(win, async () => (await webTab.innerText()).includes('Home page')))
+  // Kept as it is: switching tabs and splitting the pane do not load it again.
+  await inPage(home, 'window.mark = 42')
+  await win.locator('.pane .tab', { hasText: 'Site work' }).click()
+  await webTab.click()
+  check('switching tabs keeps the page as it was', (await inPage(home, 'window.mark')) === 42)
+  await win.locator('.pane').first().getByRole('button', { name: 'Split right' }).click().catch(() => {})
+  await win.waitForTimeout(500)
+  check('so does splitting the pane', (await inPage(home, 'window.mark')) === 42)
+  check('and its address is kept with the state, to open it again', await until(win, async () => (saved().browserPages ?? []).some((p) => p.url === home && p.title === 'Home page')), JSON.stringify(saved().browserPages))
+
+  // A page opening a window opens a tab instead.
+  await inPage(home, `document.getElementById('away').click()`)
+  check('a page opening a window opens a tab of the browser', await until(win, async () => (await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).count()) === 1))
+  // An address typed: a host and port on http; something else is refused.
+  await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).first().click()
+  // The pane split above shows a page too: the bar of the pane showing this one.
+  const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('textbox', { name: 'Address' })
+  await bar.fill('javascript:alert(1)')
+  await bar.press('Enter')
+  check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
+  await bar.fill(`127.0.0.1:${port}/second`)
+  await bar.press('Enter')
+  check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
+
+  // An HTML file the agent made: from its link, in the app's browser.
+  const fileMenu = await openFromTerminal('report.html')
+  await fileMenu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
+  // By its title, which only the file loaded gives (its address names the file too).
+  check('an HTML file the output names opens too, as a file', await until(win, async () => (await win.locator('.pane .tab.web-tab .tab-title').allInnerTexts()).includes('Report') && (await guests()).some((g) => g.url.startsWith('file:') && g.url.endsWith('/report.html'))), JSON.stringify([await guests(), saved().browserPages]))
+
+  // A tab closed lets its page go.
+  const before = (await guests()).length
+  const reportTab = win.locator('.pane .tab.web-tab', { hasText: 'Report' })
+  await reportTab.locator('.tab-x').click()
+  check('closing its tab lets the page go', await until(win, async () => (await guests()).length === before - 1 && !(saved().browserPages ?? []).some((p) => p.url.endsWith('/report.html'))))
+
+  // A new tab from the View menu: an address to type.
+  await win.locator('.app-menu-button').click()
+  await win.getByRole('menuitem', { name: 'View' }).click()
+  await win.locator('.app-menu-sub').getByRole('menuitem', { name: /New browser tab/ }).click()
+  check('View › New browser tab opens an empty page, its address to type', await until(win, async () => (await win.locator('.pane .tab.web-tab', { hasText: 'New tab' }).count()) === 1 && (await win.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Address'))
+  await win.waitForTimeout(1500)
+  check('and is still called a new tab once its empty page has loaded', (await win.locator('.pane .tab.web-tab .tab-title').allInnerTexts()).includes('New tab'), (await win.locator('.pane .tab.web-tab .tab-title').allInnerTexts()).join('|'))
+  await shot('browser-2-tabs.png')
+
+  // Loaded again (as when a window let go of comes back): the pages are opened again where they were.
+  await win.reload()
+  await win.waitForSelector('.pane')
+  check('after the page is loaded again, the pages are there again, where they were', await until(win, async () => (await guests()).some((g) => g.url === home) && (await win.locator('.pane .tab.web-tab', { hasText: 'Home page' }).count()) === 1, 20000))
+} finally {
+  await app.close()
+  server.close()
+  try {
+    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
+  } catch {
+    // Windows may still hold a file a moment.
+  }
+}
+if (failed) {
+  console.log(`${failed} failed`)
+  process.exitCode = 1
+} else console.log('all passed')

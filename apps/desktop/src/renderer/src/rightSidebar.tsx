@@ -8,6 +8,7 @@ import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
 import type { PastConversation } from '@oyakata/core'
+import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -112,6 +113,8 @@ export function RightSidebar(props: {
   onOpenFile: (path: string, keep: boolean) => void
   /** For the History tab (see HistoryView). */
   history: { workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; onResume: (c: PastConversation) => void }
+  /** Notes on the folder's changes, for an agent (the Changes tab). */
+  notes?: ChangesNotes
 }) {
   const s = useSide()
   const { folder } = props
@@ -142,7 +145,7 @@ export function RightSidebar(props: {
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
-          <ChangesView folder={folder} trigger={props.busy} />
+          <ChangesView folder={folder} trigger={props.busy} notes={props.notes} />
         )}
       </div>
     </aside>
