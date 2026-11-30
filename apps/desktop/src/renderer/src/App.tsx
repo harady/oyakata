@@ -5,6 +5,7 @@ import {
   handOffSession,
   continueInChat,
   continueInTerminal,
+  claudeStreamLiveChange,
   usesClaudeStream,
   newId,
   canResume,
@@ -729,8 +730,15 @@ export function App() {
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
+      const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
+      // A chat-only session takes a new model or permission mode as it runs; it is not started again.
+      const live = restart && usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, launch) : null
+      if (live) {
+        void window.oyakata.streamSetOptions(session.id, live).then((ok) => !ok && terminals.restart(next))
+        return
+      }
       // The stored conversation is kept, so the restart resumes it with the new options.
-      if (restart) terminals.restart(setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!)
+      if (restart) terminals.restart(next)
     },
     search,
     onCloseSearch: () => setSearch(null),

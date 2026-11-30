@@ -509,3 +509,30 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
 }
+
+// --- Changing a running session's options ---
+
+/**
+ * What of a change to a stream-mode session's options can go to it as it runs (`set_model`,
+ * `set_permission_mode`), so it is not started again. Null when something else changed (the
+ * effort, fast mode), which Claude Code takes only when it starts.
+ * `model: null` goes back to the default model.
+ */
+export function claudeStreamLiveChange(before: LaunchOptions | undefined, after: LaunchOptions | undefined): { model?: string | null; permission?: string } | null {
+  const a = before ?? {}
+  const b = after ?? {}
+  if ((a.effort ?? '') !== (b.effort ?? '') || a.fast !== b.fast) return null
+  const change: { model?: string | null; permission?: string } = {}
+  if ((a.model ?? '') !== (b.model ?? '')) change.model = b.model ?? null
+  // Unset is Claude Code's own default mode, which it takes as `default`.
+  if ((a.permission ?? '') !== (b.permission ?? '')) change.permission = b.permission ?? 'default'
+  return change
+}
+
+/** The lines that make the change, in order. */
+export function claudeStreamLiveChangeLines(change: { model?: string | null; permission?: string }, nextId: () => string): string[] {
+  const lines: string[] = []
+  if (change.model !== undefined) lines.push(JSON.stringify({ type: 'control_request', request_id: nextId(), request: { subtype: 'set_model', ...(change.model ? { model: change.model } : {}) } }))
+  if (change.permission && /^[A-Za-z]{1,40}$/.test(change.permission)) lines.push(claudeSetPermissionModeLine(nextId(), change.permission))
+  return lines
+}

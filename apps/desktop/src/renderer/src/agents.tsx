@@ -25,6 +25,8 @@ import {
   type Session,
   type SessionStatus,
   type VendorId,
+  claudeStreamLiveChange,
+  usesClaudeStream,
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { t } from './i18n'
@@ -210,7 +212,9 @@ export function SessionOptionsChips(props: {
   const running = RUNNING.includes(status)
   const apply = (next: LaunchOptions, permissionChosen = false) => {
     if (sameLaunchOptions(next, session.launch)) return true
-    if (running && BUSY.includes(status) && !confirm(t('The agent is in the middle of a turn. Restart it now with this change? The turn will stop.'))) {
+    // A chat-only session takes a new model or permission mode as it runs, so nothing is cut off.
+    const live = usesClaudeStream(session) && claudeStreamLiveChange(session.launch, next) !== null
+    if (running && !live && BUSY.includes(status) && !confirm(t('The agent is in the middle of a turn. Restart it now with this change? The turn will stop.'))) {
       return false
     }
     props.onApply(next, running, permissionChosen)

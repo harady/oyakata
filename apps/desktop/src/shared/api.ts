@@ -282,6 +282,8 @@ export interface OyakataApi {
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
+  /** Changes a running stream-mode session's model or permission mode, without starting it again. */
+  streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
