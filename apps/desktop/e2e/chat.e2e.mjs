@@ -47,7 +47,7 @@ writeFileSync(template, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { exec } from 'node:child_process'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -120,7 +120,7 @@ process.stdin.setEncoding('utf8')
 // A busy turn ends early on Esc, and what was queued is taken in at once, as Claude Code does.
 let busyTimer = null
 function endBusy(how) {
-  clearTimeout(busyTimer)
+  clearInterval(busyTimer)
   // Esc stops the turn, which Claude Code records as interrupted, with the time.
   if (how === 'Steered in') {
     appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'i' + ++n, timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }) + '\\n')
@@ -311,12 +311,20 @@ process.stdin.on('data', (d) => {
       continue
     }
     // 'busy' starts a turn that takes a while. What is sent meanwhile is held, then taken
-    // in mid-turn and recorded as Claude Code does: an attachment, not a user turn.
+    // in mid-turn and recorded as Claude Code does: an attachment, not a user turn. It goes on
+    // until stopped (Esc) or the check says it is done (a busy-done file): not after a set time, which
+    // a busy computer can use up before the check has looked at the working turn.
     if (text === 'busy') {
       busy = true
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
       void post('UserPromptSubmit', { prompt: text })
-      busyTimer = setTimeout(() => endBusy('Took in'), 6000)
+      const done = join(process.env.CLAUDE_CONFIG_DIR, 'busy-done')
+      const started = Date.now()
+      busyTimer = setInterval(() => {
+        if (existsSync(done)) rmSync(done, { force: true })
+        else if (Date.now() - started < 120000) return
+        endBusy('Took in')
+      }, 100)
       continue
     }
     if (busy) {
@@ -495,6 +503,8 @@ try {
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
+  // The turn ends now (the stand-in looks for busy-done), taking in what was queued.
+  writeFileSync(join(claudeConfig, 'busy-done'), '')
   await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
   check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))
@@ -525,7 +535,7 @@ try {
   check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
   await shot('chat-26-sent-now.png')
 
-  // Esc in the chat stops the agent while it works (its turn would take 4 seconds).
+  // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
@@ -1422,7 +1432,11 @@ try {
   await draft.getByRole('button', { name: /Start chat/ }).click()
   // The message shows the moment it is sent, waiting for the agent to start: not an empty chat.
   const firstCard = page.locator('.pane .chat-sent-card', { hasText: 'Look at this' })
-  check('the first message shows the moment the chat starts, waiting to be sent', await firstCard.waitFor({ timeout: 1_000 }).then(() => true, () => false), `${Date.now() - startedAt}ms`)
+  // Shown before the agent has started (still waiting to be sent), rather than within a set time,
+  // which a busy computer can use up.
+  const firstShown = await firstCard.waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  const firstState = await firstCard.locator('.chat-sent-state').innerText().catch(() => '')
+  check('the first message shows the moment the chat starts, waiting to be sent', firstShown && /^Sending/.test(firstState), `${firstState || 'not shown'} after ${Date.now() - startedAt}ms`)
   check('with its file counted', (await firstCard.textContent().catch(() => '')).includes('1 attached'), await firstCard.textContent().catch(() => ''))
   const emptyLine = (await page.locator('.pane .chat-empty').textContent().catch(() => '')) ?? ''
   check('and the chat says the agent is starting, not that there are no messages', !emptyLine.includes('No messages yet'), emptyLine)
