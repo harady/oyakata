@@ -136,6 +136,7 @@ const api: OyakataApi = {
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
+  copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),

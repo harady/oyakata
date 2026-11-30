@@ -1,6 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { markFor, parseFileMarks, sortEntries } from './index.ts'
+import { copyName, markFor, parseFileMarks, sortEntries } from './index.ts'
+
+test('a copy takes the name file managers give copies, a dotfile kept whole', () => {
+  assert.equal(copyName('notes.md', 0), 'notes.md')
+  assert.equal(copyName('notes.md', 1), 'notes copy.md')
+  assert.equal(copyName('notes.md', 2), 'notes copy 2.md')
+  assert.equal(copyName('archive.tar.gz', 1), 'archive.tar copy.gz')
+  assert.equal(copyName('.env', 1), '.env copy')
+  assert.equal(copyName('src', 3), 'src copy 3')
+})
 
 const status = [' M src/app.ts', 'A  src/new.ts', ' D old.ts', 'UU src/both.ts', '?? notes/', '?? scratch.txt', '!! node_modules/', '!! src/gen/out.js', ''].join('\0')
 
