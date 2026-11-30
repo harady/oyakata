@@ -11,7 +11,7 @@
 //
 // Elsewhere, and for a command that needs neither, it is a plain child process.
 
-import { spawn as spawnChild } from 'node:child_process'
+import { spawnHidden } from '../shared/hiddenChild'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { EventEmitter } from 'node:events'
@@ -85,7 +85,7 @@ export function runHidden(commandLine: string, options: HiddenRunOptions = {}): 
 
 function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   const events = new EventEmitter()
-  const child = spawnChild(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${commandLine}`], {
+  const child = spawnHidden(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${commandLine}`], {
     cwd: options.cwd,
     env: options.env,
     stdio: [options.input ? 'pipe' : 'ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'],

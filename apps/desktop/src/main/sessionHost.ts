@@ -18,7 +18,8 @@
 // gives each session its addresses from the keys the host gives it (`hostHookKeys`), and what
 // comes there reaches the app's handlers (`setHostHookHandlers`) as if its own endpoint had it.
 
-import { spawn as spawnProcess, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { spawnHidden } from '../shared/hiddenChild'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
@@ -650,11 +651,10 @@ async function startHost(): Promise<HostConnection | null> {
     const env: NodeJS.ProcessEnv = { ...process.env, [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe }
     if (how.asNode) env.ELECTRON_RUN_AS_NODE = '1'
     else delete env.ELECTRON_RUN_AS_NODE
-    const child = spawnProcess(how.exe, [how.script, dataDir], {
+    const child = spawnHidden(how.exe, [how.script, dataDir], {
       env,
       ...(how.cwd ? { cwd: how.cwd } : {}),
       stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
       detached: true,
     })
     hostExe = how.exe

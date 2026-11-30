@@ -4,7 +4,7 @@
 // `agy models`), in the same shell the sessions use, so PATH resolves the
 // same way.
 
-import { spawn } from 'node:child_process'
+import { spawnHidden } from '../shared/hiddenChild'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -143,7 +143,7 @@ function runInShell(commandLine: string): Promise<{ output: string; code: number
     let output = ''
     let timedOut = false
     // stdin is closed, so a CLI that would ask a question gets EOF instead of waiting.
-    const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, NO_COLOR: '1' } })
+    const child = spawnHidden(file, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1' } })
     const timer = setTimeout(() => {
       timedOut = true
       child.kill()
@@ -151,8 +151,8 @@ function runInShell(commandLine: string): Promise<{ output: string; code: number
     const take = (chunk: Buffer) => {
       if (output.length < 64_000) output += chunk.toString('utf8')
     }
-    child.stdout.on('data', take)
-    child.stderr.on('data', take)
+    child.stdout?.on('data', take)
+    child.stderr?.on('data', take)
     child.on('error', () => {
       clearTimeout(timer)
       resolve({ output, code: 127, timedOut })

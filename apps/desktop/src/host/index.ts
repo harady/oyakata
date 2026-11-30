@@ -16,7 +16,6 @@
 // comes. With no app, a permission prompt is left to the agent's own screen and a command is told
 // the app is not open; the last status of each session is kept, for the app when it comes back.
 
-import { spawn as spawnChild, spawnSync } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
@@ -37,6 +36,7 @@ import type { AgentEvent } from '../shared/api'
 import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { StatusTracker } from '../shared/statusTracker'
+import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
 import {
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
@@ -194,7 +194,7 @@ function send(message: FromHost): void {
 function endTrees(pids: number[]): void {
   if (!pids.length) return
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', windowsHide: true, timeout: 10_000 })
+    spawnSyncHidden('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', timeout: 10_000 })
     return
   }
   for (const pid of pids) {
@@ -279,13 +279,12 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
  * the end of it is kept, and told with its end when it fails, to say why.
  */
 function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
-  let child: ReturnType<typeof spawnChild>
+  let child: ReturnType<typeof spawnHidden>
   try {
-    child = spawnChild(spawn.file, spawn.args, {
+    child = spawnHidden(spawn.file, spawn.args, {
       cwd: spawn.cwd,
       env: spawn.env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
       // Elsewhere it leads a group of its own, so that ending it ends what it started (endTrees).
       detached: process.platform !== 'win32',
     })

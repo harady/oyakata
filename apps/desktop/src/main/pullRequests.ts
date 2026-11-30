@@ -4,7 +4,7 @@
 // are none to show; a lookup that fails keeps what was found before and is not tried again
 // for a while. The app only reads: it never changes a pull request.
 
-import { execFile } from 'node:child_process'
+import { execFileHidden } from '../shared/hiddenChild'
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { parsePullRequests, PULL_REQUEST_FIELDS, type PullRequest } from '@oyakata/core'
@@ -23,11 +23,11 @@ function listOf(root: string): Promise<string> {
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
   if (stand) return Promise.resolve(readFileSync(stand, 'utf8'))
   return new Promise((resolve, reject) =>
-    execFile(
+    execFileHidden(
       'gh',
       ['pr', 'list', '--state', 'all', '--limit', '100', '--json', PULL_REQUEST_FIELDS],
       // gh runs git in the repository to find it on GitHub: no command its configuration names runs.
-      { cwd: root, timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV } },
+      { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV } },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     ),
   )
