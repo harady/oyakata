@@ -1,0 +1,65 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  CLI_HELP,
+  CODEX_GUIDE_POINTER,
+  claudeGuidePluginFiles,
+  claudeStreamArgs,
+  codexGuideConfig,
+  codexSetsDeveloperInstructions,
+  GUIDE_SKILL_DESCRIPTION,
+  OYAKATA_GUIDE,
+  parseCliArgs,
+} from './index.ts'
+
+test('oyakata guide prints the guide, and help points to it', () => {
+  const guide = parseCliArgs(['guide'])
+  assert.ok('ok' in guide && guide.ok)
+  assert.match(guide.message, /^# Working with other sessions in Oyakata\n/)
+  for (const command of ['session list', 'session send --to', 'session read', 'session watch', 'session new --agent', 'oyakata ask --agent', 'session note']) {
+    assert.ok(guide.message.includes(command), command)
+  }
+  assert.match(CLI_HELP, /\n {2}guide {21}How to work with the other sessions/)
+})
+
+test('the Claude Code plugin: a manifest named oyakata and one skill, its description short', () => {
+  const files = new Map(claudeGuidePluginFiles().map((f) => [f.path, f.content]))
+  assert.deepEqual([...files.keys()], ['.claude-plugin/plugin.json', 'skills/sessions/SKILL.md'])
+  assert.equal(JSON.parse(files.get('.claude-plugin/plugin.json')!).name, 'oyakata')
+  const skill = files.get('skills/sessions/SKILL.md')!
+  const front = /^---\n([\s\S]*?)\n---\n\n/.exec(skill)
+  assert.ok(front, 'frontmatter first')
+  assert.match(front[1]!, /^name: sessions$/m)
+  // The description is a JSON string, which YAML reads as a double-quoted one.
+  const description = JSON.parse(/^description: (.*)$/m.exec(front[1]!)![1]!)
+  assert.equal(description, GUIDE_SKILL_DESCRIPTION)
+  // Claude Code cuts a skill's description in its listing at 1,536 characters.
+  assert.ok(GUIDE_SKILL_DESCRIPTION.length < 1536, String(GUIDE_SKILL_DESCRIPTION.length))
+  assert.ok(skill.endsWith(OYAKATA_GUIDE))
+})
+
+test('the Codex pointer goes through a TOML literal string and a shell as it is', () => {
+  // One line, plain ASCII, nothing a literal string or a shell's quoting would take apart.
+  assert.match(CODEX_GUIDE_POINTER, /^[\x20-\x7e]+$/)
+  assert.doesNotMatch(CODEX_GUIDE_POINTER, /['"\\`$]/)
+  assert.match(CODEX_GUIDE_POINTER, /Run oyakata guide before you use it\./)
+  assert.equal(codexGuideConfig(), `developer_instructions='${CODEX_GUIDE_POINTER}'`)
+  // Kept short: it is in every turn of the conversation.
+  assert.ok(CODEX_GUIDE_POINTER.length < 600, String(CODEX_GUIDE_POINTER.length))
+})
+
+test('Codex settings with developer instructions of their own are left to them', () => {
+  assert.equal(codexSetsDeveloperInstructions('model = "gpt"\n'), false)
+  assert.equal(codexSetsDeveloperInstructions('developer_instructions = "Be terse."\n'), true)
+  assert.equal(codexSetsDeveloperInstructions('[profiles.work]\n  developer_instructions = """\nBe terse.\n"""\n'), true)
+  assert.equal(codexSetsDeveloperInstructions('# developer_instructions = "off"\n'), false)
+  assert.equal(codexSetsDeveloperInstructions(''), false)
+})
+
+test('a Claude Code chat loads the plugin for its session alone', () => {
+  const args = claudeStreamArgs({ settingsFile: '/s.json', pluginDir: '/data/agent-guide/claude-plugin' })
+  const at = args.indexOf('--plugin-dir')
+  assert.ok(at > 0)
+  assert.equal(args[at + 1], '/data/agent-guide/claude-plugin')
+  assert.ok(!claudeStreamArgs({}).includes('--plugin-dir'))
+})
