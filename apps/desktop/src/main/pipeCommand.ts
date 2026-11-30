@@ -16,7 +16,10 @@ const isFile = (path: string): boolean => {
 /** A program on PATH (with PATHEXT's endings on Windows), or the path itself when one is given. */
 function findProgram(name: string, env: NodeJS.ProcessEnv): string | null {
   const windows = process.platform === 'win32'
-  const endings = windows ? ['', ...(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)] : ['']
+  // On Windows a name with no ending is found with one of PATHEXT's, as the shell finds it: npm
+  // puts a shell script with no ending beside its .cmd file, which Windows cannot run.
+  const pathExt = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+  const endings = !windows ? [''] : /\.[^\\/.]+$/.test(name) ? [''] : pathExt
   if (isAbsolute(name) || /[\\/]/.test(name)) return endings.map((e) => name + e).find(isFile) ?? null
   const folders = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean)
   for (const folder of folders) {

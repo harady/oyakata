@@ -105,8 +105,9 @@ export interface Session {
   /** 'chat' when the pane shows the conversation as a chat. Unset means the terminal. */
   view?: SessionView
   /**
-   * Runs as a chat with no terminal: Claude Code in its stream mode (see claudeStream.ts), which
-   * has no terminal to show. Unset runs the agent in a terminal, which the pane shows or reads.
+   * Runs as a chat with no terminal: Claude Code in its stream mode (see claudeStream.ts), Codex
+   * through its app-server (codexAppServer.ts). Unset runs the agent in a terminal, which the pane
+   * shows or reads.
    */
   chatOnly?: true
   /**
@@ -637,7 +638,7 @@ export function parseState(raw: unknown): AppState | null {
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
-    if (chatOnly === true && out.vendor === 'claude') out.chatOnly = true
+    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex')) out.chatOnly = true
     if (out.vendor === 'claude' && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
     return out
   })

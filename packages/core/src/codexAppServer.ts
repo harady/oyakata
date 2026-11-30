@@ -209,6 +209,11 @@ export function codexServerDeclineLine(id: RpcId, method: string): string {
   return JSON.stringify({ id, error: { code: -32601, message: `Oyakata does not answer ${method}` } })
 }
 
+/** Whether a session runs Codex through its app-server: a Codex session started as a chat with no terminal. */
+export function usesCodexAppServer(session: { vendor: string; chatOnly?: true }): boolean {
+  return session.vendor === 'codex' && session.chatOnly === true
+}
+
 // --- What the app sends ---
 
 /** How the app asks: an ID for each request, to match its answer. */

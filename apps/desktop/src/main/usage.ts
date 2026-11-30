@@ -79,6 +79,22 @@ export function recordClaudeStatusLine(payload: unknown): void {
 }
 
 /**
+ * Codex's limits, as a running app-server says them after a turn (`account/rateLimits/updated`):
+ * kept like the ones it is asked for, so the bar shows the newest. Its plan, which this does not
+ * say, stays as it was read.
+ */
+export function recordCodexRateLimits(rateLimits: unknown): void {
+  const u = parseCodexRateLimits({ rateLimits }, null, Date.now())
+  if (u.state !== 'ok') return
+  const old = readings.get('codex')
+  if (old && old.state === 'ok' && JSON.stringify(old.windows) === JSON.stringify(u.windows)) {
+    old.readAt = u.readAt
+    return
+  }
+  store(old?.plan ? { ...u, plan: old.plan } : u)
+}
+
+/**
  * The readings for the bar. Codex is asked again when its reading is old (or
  * on `force`); `commands` says how each CLI is started, and a vendor without
  * a command is not asked. A fixture file can stand in for live readings

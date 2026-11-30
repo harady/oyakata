@@ -75,7 +75,7 @@ import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention,
 import { cliAnswered, handleCli, installCli } from './cli'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
-import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
+import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { keepWindowPlace, savedWindowPlace } from './windowPlace'
 import { registerFileIpc } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -102,6 +102,7 @@ import {
 import { shippedRuntime } from './hostFiles'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
+import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
 import type { TrackedStatus } from '../shared/statusTracker'
 
 const ptys = new Map<string, Terminal>()
@@ -868,7 +869,8 @@ function registerIpc(): void {
    */
   async function startStream(req: SpawnRequest): Promise<SpawnReply> {
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
-    if (req.vendor !== 'claude' || !req.stream) return { ok: false, error: 'Only Claude Code runs as a chat' }
+    if (!req.stream || (req.vendor !== 'claude' && req.vendor !== 'codex')) return { ok: false, error: 'Only Claude Code and Codex run as a chat' }
+    if (req.vendor === 'codex') return startCodexServer(req)
     await oldSettingsCleared
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
@@ -899,11 +901,61 @@ function registerIpc(): void {
   }
 
   /**
-   * A session's process, started or taken up: what it prints goes to the page, and its end too.
-   * A stream-mode session's output is read here instead (see claudeStreamSessions.ts).
+   * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
+   * the session host, its status read from the protocol itself, and no shell in between.
    */
-  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource): void {
-      const streamed = req.stream ? streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId)) : null
+  async function startCodexServer(req: SpawnRequest): Promise<SpawnReply> {
+    const base = req.command.trim() || 'codex'
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    try {
+      const { file, args } = pipeCommand(base, env)
+      const p = await spawnPipe(req.sessionId, {
+        file,
+        args: [...args, 'app-server'],
+        cols: 0,
+        rows: 0,
+        cwd: req.cwd,
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        statusSource: 'hooks',
+        protocol: 'codex-app-server',
+      })
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, 'hooks', { cwd: req.cwd, ...(req.stream?.options ? { options: req.stream.options } : {}), ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      return { ok: true, statusSource: 'hooks' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** Why a Codex session's app-server was let go of, to say with its end. */
+  const codexFailures = new Map<string, string>()
+
+  /**
+   * A session's process, started or taken up: what it prints goes to the page, and its end too.
+   * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
+   * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
+   */
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null): void {
+      const streamed = !req.stream
+        ? null
+        : req.vendor === 'codex'
+          ? codexServerStarted(
+              req.sessionId,
+              p,
+              send,
+              codexStart,
+              (threadId) => send('agent:vendor-session', req.sessionId, threadId),
+              (rateLimits) => recordCodexRateLimits(rateLimits),
+              (message) => {
+                codexFailures.set(req.sessionId, message)
+                p.kill()
+              },
+            )
+          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId))
       ptys.set(req.sessionId, p)
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
@@ -932,8 +984,11 @@ function registerIpc(): void {
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
       })
-      p.onExit(({ exitCode, error }) => {
-        if (streamed) streamEnded(req.sessionId, p)
+      p.onExit(({ exitCode, error: printed }) => {
+        const error = printed ?? codexFailures.get(req.sessionId)
+        codexFailures.delete(req.sessionId)
+        if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
+        else if (streamed) streamEnded(req.sessionId, p)
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
@@ -964,16 +1019,17 @@ function registerIpc(): void {
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
-    if (!isStreamSession(sessionId)) ptys.get(sessionId)?.write(data)
+    if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId)) ptys.get(sessionId)?.write(data)
   })
   ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string') return false
     const files = Array.isArray(attachments)
       ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
       : []
-    return streamSend(sessionId, text, files.map((a) => ({ path: a.path, image: a.image === true })))
+    const clean = files.map((a) => ({ path: a.path, image: a.image === true }))
+    return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
   })
-  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && streamInterrupt(sessionId))
+  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
     const c = change as { model?: unknown; permission?: unknown }

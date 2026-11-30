@@ -24,7 +24,9 @@ import {
   conversationIdFromHook,
   claudeStreamPlan,
   planLaunch,
-  usesClaudeStream,
+  isValidVendorSessionId,
+  runsChatOnly,
+  usesCodexAppServer,
   sameLaunchOptions,
   startLaunchOptions,
   type LaunchOptions,
@@ -378,13 +380,13 @@ function ensure(session: Session): Entry {
     },
     true,
   )
-  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0, stream: usesClaudeStream(session) }
+  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0, stream: runsChatOnly(session) }
   entries.set(session.id, e)
   return e
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
-  e.stream = usesClaudeStream(session)
+  e.stream = runsChatOnly(session)
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
@@ -453,10 +455,18 @@ async function start(session: Session, e: Entry): Promise<void> {
   }
 }
 
-/** Starts a session in Claude Code's stream mode: its conversation, continued or given an ID now. */
+/**
+ * Starts a chat-only session: Claude Code in its stream mode, its conversation continued or given
+ * an ID now; or Codex through its app-server, its conversation continued or one it names.
+ */
 async function startStream(session: Session, e: Entry): Promise<void> {
-  const plan = claudeStreamPlan(session, crypto.randomUUID())
-  if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
+  const codex = usesCodexAppServer(session)
+  const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  const options = startLaunchOptions(session)
+  const plan = codex
+    ? { start: { ...(conversation ? { resume: conversation } : {}), ...(options ? { options } : {}) }, resumed: !!conversation }
+    : claudeStreamPlan(session, crypto.randomUUID())
+  if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
