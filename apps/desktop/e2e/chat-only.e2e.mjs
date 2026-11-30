@@ -210,6 +210,17 @@ try {
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   check('the usage bar shows the limits', await until(async () => /5h\s*12%/.test(await claudeUsage.innerText()) && /Week\s*38%/.test(await claudeUsage.innerText())), await claudeUsage.innerText().catch(() => 'none'))
 
+  // The / picker offers no command that opens Claude Code's own screen: there is none to answer in.
+  await box.click()
+  await box.type('/')
+  const picker = page.locator('.chat .picker')
+  await picker.waitFor({ timeout: 15000 }).catch(() => {})
+  const listed = await picker.locator('.picker-label').allInnerTexts().catch(() => [])
+  check('/ offers the commands that work in a chat', listed.includes('/compact'), listed.join(' '))
+  check('and none that opens its own screen (the chips do those)', !listed.includes('/model') && !listed.includes('/config') && !listed.includes('/permissions'), listed.join(' '))
+  // Emptied, the box closes the picker (Esc would also stop the agent).
+  await box.fill('')
+
   // A new model or permission mode goes to it as it runs: it is not started again.
   const controls = () => (existsSync(join(userData, 'controls.log')) ? readFileSync(join(userData, 'controls.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
   const started = launches().length
