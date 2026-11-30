@@ -109,7 +109,7 @@ import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agen
 import { NewSessionPage } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
-import { JumpPalette, ShortcutSheet } from './palettes'
+import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
@@ -220,7 +220,7 @@ export function App() {
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
-  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | null>(null)
+  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
@@ -831,6 +831,10 @@ export function App() {
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
     jump: () => setOverlay('jump'),
+    // The files of the folder of the pane in use (none while it shows no session).
+    quickOpen: () => {
+      if (sideFolder) setOverlay('files')
+    },
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     closeTab: () => {
@@ -884,6 +888,7 @@ export function App() {
         setShowSettings={setShowSettings}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
+        onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
         onShortcuts={() => setOverlay('shortcuts')}
       />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
@@ -930,6 +935,7 @@ export function App() {
       {overlay === 'jump' && (
         <JumpPalette state={state} statusOf={paneProps.statusOf} currentSessionId={shownHere} onJump={jumpTo} onClose={() => setOverlay(null)} />
       )}
+      {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
     </div>
   )
 }
@@ -1233,6 +1239,8 @@ function TopBar(props: {
   setShowSettings: (show: boolean) => void
   onNewSession: () => void
   onJump: () => void
+  /** Unset while the pane in use shows no session's folder. */
+  onQuickOpen?: () => void
   onShortcuts: () => void
 }) {
   const { state, update, showSettings, setShowSettings } = props
@@ -1242,6 +1250,7 @@ function TopBar(props: {
       <AppMenu
         onNewSession={props.onNewSession}
         onJump={props.onJump}
+        onQuickOpen={props.onQuickOpen}
         onShortcuts={props.onShortcuts}
         onSettings={() => setShowSettings(true)}
         onCheckForUpdates={() => {
