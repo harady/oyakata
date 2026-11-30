@@ -3,6 +3,8 @@
 // on the clipboard, an image dragged out of a web page) is saved first.
 
 import { isImageFile, type ChatAttachment } from '@oyakata/core'
+import { useEffect, useState } from 'react'
+import { t } from './i18n'
 
 const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
@@ -109,7 +111,42 @@ export function watchFolder(folder: string, changed: () => void): () => void {
   }
 }
 
-/** Shows a file the chat or a terminal names in its folder, or opens it in VS Code. Resolves to why it could not, or ''. */
-export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor'): Promise<string> {
+/** Shows a file the chat or a terminal names in its folder, or opens it in an editor. Resolves to why it could not, or ''. */
+export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor' | `editor:${string}`): Promise<string> {
   return window.oyakata.openFile(path, cwd, how)
+}
+
+export interface EditorChoice {
+  id: string
+  label: string
+}
+
+/** The editors installed here, asked once: they rarely change while the app runs. */
+let editorsAsked: Promise<EditorChoice[]> | null = null
+let editorsKnown: EditorChoice[] | null = null
+function askEditors(): Promise<EditorChoice[]> {
+  editorsAsked ??= window.oyakata.editors().then(
+    (list) => (editorsKnown = list),
+    () => (editorsKnown = []),
+  )
+  return editorsAsked
+}
+
+/** The code editors installed here; empty until known. */
+export function useEditors(): readonly EditorChoice[] {
+  const [list, setList] = useState<readonly EditorChoice[]>(editorsKnown ?? [])
+  useEffect(() => {
+    let live = true
+    void askEditors().then((l) => live && setList(l))
+    return () => {
+      live = false
+    }
+  }, [])
+  return list
+}
+
+/** The system's file manager, by its own name. */
+export function fileManagerName(): string {
+  const platform = window.oyakata.platform
+  return platform === 'win32' ? t('File Explorer') : platform === 'darwin' ? 'Finder' : t('File manager')
 }

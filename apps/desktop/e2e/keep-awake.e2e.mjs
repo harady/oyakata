@@ -50,6 +50,8 @@ setInterval(() => {
   if (what === 'stop') void hook('Stop')
   // It ends, as Claude Code does, saying so first.
   if (what === 'exit') void Promise.resolve(hook('SessionEnd', { reason: 'other' })).then(() => process.exit(0))
+  // It goes without saying so (it crashed).
+  if (what === 'crash') process.exit(1)
 }, 150)
 process.stdin.resume()
 `,
@@ -116,6 +118,10 @@ const pick = async (label) => {
 const working = () => cue('work')
 const asking = () => cue('ask')
 const done = () => cue('stop')
+const until = async (fn, ms = 5000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(150)) if (await fn()) return true
+  return false
+}
 
 try {
   await page.waitForSelector('.pane .xterm-rows')
@@ -180,9 +186,11 @@ try {
   await page.waitForTimeout(600)
   check('Agent is stored, as it is not the default', saved().settings?.keepAwake === 'agent', JSON.stringify(saved().settings))
 
-  // A session whose agent ends while it works no longer counts.
-  cue('exit')
-  check('a working session that exits releases the hold', await activeIs(false))
+  // A session whose agent goes while it works no longer counts, also when it goes without saying
+  // so (it crashed): the shell it ran in says it has ended.
+  cue('crash')
+  check('a working session whose agent goes, even without saying so, releases the hold', await activeIs(false))
+  check('and reads as exited', await until(async () => (await page.locator('.sidebar .session', { hasText: 'Agent' }).innerText()).includes('Exited')), await page.locator('.sidebar .session', { hasText: 'Agent' }).innerText())
 
   // Started again with On saved: held from the start, before anything is chosen.
   await app.close()
