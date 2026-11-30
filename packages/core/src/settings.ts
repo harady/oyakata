@@ -105,6 +105,8 @@ export interface AppSettings {
   terminalCursor?: 'bar' | 'underline'
   /** The terminals' cursor blinks unless turned off; only `false` is stored. */
   terminalCursorBlink?: false
+  /** The file editor wraps long lines unless turned off (Alt+Z in it); only `false` is stored. */
+  editorWordWrap?: false
   /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
   terminalScrollback?: number
   /**
@@ -236,6 +238,11 @@ function cleanLineHeight(value: unknown): number | undefined {
   return Math.round(Math.min(TERMINAL_LINE_HEIGHT.max, Math.max(TERMINAL_LINE_HEIGHT.min, value)) * 10) / 10
 }
 
+/** Whether the file editor wraps long lines (see AppSettings.editorWordWrap). */
+export function editorWordWrap(settings: AppSettings | undefined): boolean {
+  return settings?.editorWordWrap !== false
+}
+
 /** Whether a program in a terminal may put text on the clipboard (see AppSettings.terminalClipboardWrites). */
 export function terminalClipboardWrites(settings: AppSettings | undefined): boolean {
   return settings?.terminalClipboardWrites !== false
@@ -271,6 +278,7 @@ export function updateSettings(
     terminalLineHeight?: number
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
+    editorWordWrap?: boolean
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean
     terminalClipboardWrites?: boolean
@@ -315,6 +323,10 @@ export function updateSettings(
   if ('terminalCursor' in patch) {
     if (patch.terminalCursor === 'bar' || patch.terminalCursor === 'underline') next.terminalCursor = patch.terminalCursor
     else delete next.terminalCursor
+  }
+  if ('editorWordWrap' in patch) {
+    if (patch.editorWordWrap === false) next.editorWordWrap = false
+    else delete next.editorWordWrap
   }
   if ('terminalCursorBlink' in patch) {
     if (patch.terminalCursorBlink === false) next.terminalCursorBlink = false
@@ -513,6 +525,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) settings.terminalLineHeight = height
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
+  if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   const folder = cleanFolder(r.updateFolder)

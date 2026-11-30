@@ -67,6 +67,8 @@ import {
   terminalFontSize,
   terminalScrollback,
   terminalLook,
+  editorWordWrap,
+  updateSettings,
   themeSetting,
   vendorCommand,
   worktreeOptions,
@@ -141,7 +143,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { FileEditor } from './fileEditor'
+import { FileEditor, setEditorLook } from './fileEditor'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -420,6 +422,12 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // The file editors take the terminals' font, and wrap long lines unless turned off (Alt+Z).
+  const editorFont = terminalLook(state?.settings).fontFamily
+  const editorWrap = editorWordWrap(state?.settings)
+  useEffect(() => {
+    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
+  }, [editorFont, editorWrap, update])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
   // those the person can see, with the window in front, and notifies only of the others.
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
