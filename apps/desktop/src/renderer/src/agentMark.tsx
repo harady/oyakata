@@ -15,6 +15,7 @@ export const STATUS_ICON: Record<SessionStatus, string> = {
   'not-started': '○',
   running: '●',
   working: '◐',
+  background: '◐',
   'needs-approval': '?',
   waiting: '✓',
   quiet: '✓',

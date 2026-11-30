@@ -31,12 +31,22 @@ interface Watch {
   /** The end of the last read when it stopped in the middle of a line, as bytes (a character may be cut). */
   partial: Buffer
   timer: ReturnType<typeof setInterval>
+  /** The session's folder, when known: where Claude Code will write its conversation. */
+  folder?: () => string | undefined
 }
 
 const watches = new Map<string, Watch>()
 
 function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+}
+
+/**
+ * Where Claude Code keeps the conversations of a folder: under its projects, the folder's path
+ * with every character other than a letter or a digit made a dash.
+ */
+function claudeProjectFile(cwd: string, vendorSessionId: string): string {
+  return join(claudeConfigDir(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`)
 }
 
 function findClaudeTranscript(vendorSessionId: string): string | null {
@@ -90,6 +100,14 @@ function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
 
 /** Reads what was added since the last read. `reset` is true when the file was replaced or shortened. */
 function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
+  // A new conversation's file appears once its first message is taken. Where it will be is
+  // known from the session's folder: looked at on every poll (one file), so the message shows
+  // at once; the search of every folder stays as slow as before.
+  if (!w.path && w.vendor === 'claude') {
+    const cwd = w.folder?.()
+    const expected = cwd ? claudeProjectFile(cwd, w.vendorSessionId) : null
+    if (expected && existsSync(expected)) w.path = expected
+  }
   if (!w.path && Date.now() - w.lookedAt >= LOOK_MS) {
     w.lookedAt = Date.now()
     w.path = findConversation(w.vendor, w.vendorSessionId)
@@ -134,13 +152,18 @@ function readNew(w: Watch): { entries: ChatEntry[]; reset: boolean } {
 
 /**
  * Starts following a session's conversation and sends what is read through
- * `send`. The first send holds everything so far.
+ * `send`, with where the reading has got to (the end of the last whole line).
+ * The first send holds everything so far, or, given where an earlier reading
+ * stopped (`from`, for a chat shown again), what came after it: a file that is
+ * shorter than that now is read again from its start.
  */
 export function watchChat(
   sessionId: string,
   vendor: ChatVendor,
   vendorSessionId: string,
-  send: (entries: ChatEntry[], reset: boolean) => void,
+  send: (entries: ChatEntry[], reset: boolean, at: number) => void,
+  from = 0,
+  folder?: () => string | undefined,
 ): boolean {
   unwatchChat(sessionId)
   if (!isValidVendorSessionId(vendorSessionId)) return false
@@ -149,22 +172,24 @@ export function watchChat(
     vendorSessionId,
     path: null,
     lookedAt: 0,
-    offset: 0,
+    offset: Number.isSafeInteger(from) && from > 0 ? from : 0,
     partial: Buffer.alloc(0),
     timer: setInterval(() => tick(), POLL_MS),
+    folder,
   }
+  const at = () => w.offset - w.partial.length
   const tick = () => {
     try {
       const { entries, reset } = readNew(w)
-      if (entries.length || reset) send(entries, reset)
+      if (entries.length || reset) send(entries, reset, at())
     } catch {
       // A file being written can fail to read for a moment; the next poll tries again.
     }
   }
   watches.set(sessionId, w)
-  // Everything so far, at once, marked as a fresh start.
+  // Everything so far (or since `from`), at once; from the start, it is marked as a fresh start.
   const first = readNew(w)
-  send(first.entries, true)
+  send(first.entries, w.offset === 0 || first.reset || from === 0, at())
   return true
 }
 
