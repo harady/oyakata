@@ -5,6 +5,18 @@ import {
   claudeAllowLine,
   claudeDenyLine,
   claudeInterruptLine,
+  claudePlanAnswerLine,
+  claudeStreamAnswerLine,
+  claudeStreamApproval,
+  continueInChat,
+  continueInTerminal,
+  pane,
+  parseState,
+  permissionReply,
+  planLaunch,
+  type AppState,
+  claudeStreamPlan,
+  usesClaudeStream,
   claudeQuestionAnswerLine,
   claudeStreamArgs,
   claudeStreamStatusEvent,
@@ -17,6 +29,7 @@ import {
   reduceStreamingReply,
   streamingReplyText,
   type ChatItem,
+  type Session,
   type ClaudeStreamEvent,
 } from './index.ts'
 
@@ -257,4 +270,92 @@ test('a streamed reply does not grow without bound', () => {
   const chunk = 'x'.repeat(STREAMING_REPLY_LIMIT / 2 + 1)
   for (let i = 0; i < 3; i++) reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 0, text: chunk })
   assert.equal(reply.blocks[0]!.text.length, STREAMING_REPLY_LIMIT)
+})
+
+const PLAN =
+  '{"type":"control_request","request_id":"r-plan","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","display_name":"ExitPlanMode","input":{"plan":"# Plan\\n1. Write hello.txt"},"tool_use_id":"toolu_p"}}'
+
+test('reads the agent’s plan, and answers it', () => {
+  const plan = one(PLAN)
+  assert.equal(plan.kind, 'plan')
+  if (plan.kind !== 'plan') return
+  assert.equal(plan.plan, '# Plan\n1. Write hello.txt')
+  assert.deepEqual(claudeStreamStatusEvent(plan), { name: 'Notification', notificationType: 'elicitation_dialog' })
+  assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: true, mode: 'acceptEdits' })).response.response, {
+    behavior: 'allow',
+    updatedInput: plan.input,
+    updatedPermissions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+  })
+  assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: true })).response.response, { behavior: 'allow', updatedInput: plan.input })
+  assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: false, feedback: ' Use a.txt ' })).response.response, { behavior: 'deny', message: 'Use a.txt' })
+})
+
+test('what the stream asks becomes the chat’s approval, and its answer goes back to the stream', () => {
+  const ask = one(ASK)
+  const plan = one(PLAN)
+  const bash = one(CAN_USE_BASH)
+  if (ask.kind !== 'question' || plan.kind !== 'plan' || bash.kind !== 'permission') throw new Error('kinds')
+  const q = claudeStreamApproval('a1', 's_1', ask)!
+  assert.equal(q.viaStream, true)
+  assert.equal(q.answerInTerminal, false)
+  assert.equal(q.questions?.[0]?.question, 'Which color?')
+  assert.deepEqual(JSON.parse(claudeStreamAnswerLine(ask, q, { behavior: 'answer', selections: [{ indices: [1] }] })).response.response.updatedInput.answers, {
+    'Which color?': 'Blue',
+  })
+  const p = claudeStreamApproval('a2', 's_1', plan)!
+  assert.equal(p.plan, '# Plan\n1. Write hello.txt')
+  assert.equal(JSON.parse(claudeStreamAnswerLine(plan, p, { behavior: 'plan', approve: false, feedback: 'No' })).response.response.behavior, 'deny')
+  const b = claudeStreamApproval('a3', 's_1', bash)!
+  assert.equal(b.toolName, 'Bash')
+  assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
+  // No answer (the app went, the turn ended) declines, so the agent does not wait.
+  assert.equal(JSON.parse(claudeStreamAnswerLine(bash, b, null)).response.response.behavior, 'deny')
+  // The hook's reply says nothing for these: the stream gets the answer.
+  assert.equal(permissionReply(q, { behavior: 'answer', selections: [] }), '{}')
+})
+
+test('a chat-only conversation continues in a terminal as a copy, and a terminal one in a chat', () => {
+  const conv = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const chat: Session = { id: 's_chat', vendor: 'claude', cwd: '/w', title: 'Work', createdAt: 0, chatOnly: true, view: 'chat', vendorSessionId: conv, launch: { model: 'opus' } }
+  const state: AppState = { version: 2, sessions: [chat], workbenches: [{ id: 'w', name: 'W', layout: pane('s_chat') }], activeWorkbenchId: 'w' }
+  const moved = continueInTerminal(state, 's_chat', 's_term')!
+  assert.deepEqual(
+    { ...moved.session, createdAt: 0 },
+    { id: 's_term', vendor: 'claude', cwd: '/w', title: 'Work', createdAt: 0, forkOf: conv, launch: { model: 'opus' } },
+  )
+  // A tab beside it, shown; the chat stays.
+  const layout = moved.state.workbenches[0]!.layout
+  assert.equal(layout.kind === 'pane' && layout.sessionId, 's_term')
+  assert.deepEqual(layout.kind === 'pane' && layout.tabs, ['s_chat', 's_term'])
+  assert.equal(moved.state.sessions.find((s) => s.id === 's_chat')?.chatOnly, true)
+  // It starts from a copy of the conversation, until its own is known.
+  assert.equal(planLaunch(moved.session, 'x').command, `claude --resume ${conv} --fork-session --model 'opus'`)
+  assert.equal(planLaunch({ ...moved.session, vendorSessionId: 'aaaaaaaa-375c-4363-ab0a-9f192e0a26f5' }, 'x').command, "claude --resume aaaaaaaa-375c-4363-ab0a-9f192e0a26f5 --model 'opus'")
+  // Nothing to copy yet, or not a chat-only session: nothing happens.
+  assert.equal(continueInTerminal({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, 's_chat'), null)
+  assert.equal(continueInTerminal({ ...state, sessions: [{ ...chat, chatOnly: undefined }] }, 's_chat'), null)
+
+  const term: Session = { id: 's_t', vendor: 'claude', cwd: '/w', title: 'T', createdAt: 0, vendorSessionId: conv }
+  const asChat = continueInChat({ ...state, sessions: [term] }, 's_t').sessions[0]!
+  assert.equal(asChat.chatOnly, true)
+  assert.equal(asChat.view, 'chat')
+  assert.equal(continueInChat({ ...state, sessions: [{ ...term, vendor: 'codex' }] }, 's_t').sessions[0]!.chatOnly, undefined)
+})
+
+test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {
+  const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 0 }
+  assert.equal(usesClaudeStream({ ...base, chatOnly: true }), true)
+  // A chat view over a terminal still runs the terminal.
+  assert.equal(usesClaudeStream({ ...base, view: 'chat' } as Session), false)
+  assert.equal(usesClaudeStream(base), false)
+  assert.equal(usesClaudeStream({ ...base, vendor: 'codex', chatOnly: true }), false)
+  // Kept through a save and load, for Claude only.
+  const saved = (s: object) => parseState({ version: 2, sessions: [s], workbenches: [{ id: 'w', name: 'W', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'w' })!.sessions[0]!
+  assert.equal(saved({ ...base, chatOnly: true }).chatOnly, true)
+  assert.equal(saved({ ...base, chatOnly: 'yes' }).chatOnly, undefined)
+  assert.equal(saved({ ...base, vendor: 'codex', chatOnly: true }).chatOnly, undefined)
+  const id = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  assert.deepEqual(claudeStreamPlan({ ...base, view: 'chat', vendorSessionId: id }, 'x'), { start: { resume: id }, resumed: true })
+  const fresh = claudeStreamPlan({ ...base, view: 'chat', launch: { model: 'opus' } }, id)
+  assert.deepEqual(fresh, { start: { sessionId: id, options: { model: 'opus' } }, resumed: false, assignedId: id })
 })
