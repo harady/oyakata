@@ -111,6 +111,9 @@ export const ja: Readonly<Record<string, string>> = {
   'In another window': '別のウィンドウで開いています',
   'Open in another window. Click to go to it.': '別のウィンドウで開いています。押すとそのウィンドウへ移ります。',
   'Its sessions keep running': 'セッションは動き続けます',
+  Sleep: 'スリープ',
+  'Stops its sessions to free memory and CPU. Opening it wakes it.': 'セッションを止めて、メモリと CPU を空けます。開くと起きます。',
+  Sleeping: 'スリープ中',
   Phone: 'スマホ',
   'See your sessions on your phone, from its browser. Kept on its home screen, it opens like an app.':
     'スマホのブラウザで、セッションを見られます。ホーム画面に置くと、アプリのように開けます。',
@@ -310,6 +313,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Scheduled: {name}': '予定：{name}',
   'Started in {folder}': '{folder} で始めました',
   'Started by {name}': '「{name}」が始めたセッション',
+  'Note: {note}': 'メモ：{note}',
   'Next start: {mode}': '次の起動は {mode}',
   'It is never started looser than the mode chosen for it': '選んだ権限より緩い権限では起動しません',
   'Show changes': '変更を見る',

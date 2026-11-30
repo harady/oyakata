@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 const userData = tempFolder('send-')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const out = (who, what) => join(userData, `${who}.${what}.txt`)
@@ -186,6 +187,16 @@ const run = async (command) => {
 }
 /** A session's status as its row in the sidebar says it (Working, Done, Idle…). */
 const statusOf = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
+/** A picture of the window, taken from Electron (the window is hidden). */
+const shot = async (file) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(file, Buffer.from(b64, 'base64'))
+}
 
 try {
   await page.waitForFunction(() => [...document.querySelectorAll('.pane .xterm-rows')].map((r) => r.textContent).join('|').includes('codex stand-in ready'), null, { timeout: 30_000 })
@@ -203,6 +214,24 @@ try {
   const command = (...args) =>
     fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
   const send = (...args) => command('session', 'send', ...args)
+
+  // What a session is doing now, as it says: a mark on its row, the words in the row's tooltip and the list.
+  await run('oyakata session note "Reproducing the bug; trying a fix next"')
+  check('session note says it noted', await waitForConsole(/Noted on "Console": Reproducing the bug; trying a fix next/), (await consoleText()).slice(-300))
+  const consoleRow = page.locator('.sidebar .session', { hasText: 'Console' }).first()
+  check(
+    'the row shows a note mark, and the note in its tooltip',
+    (await until(async () => (await consoleRow.locator('.s-note').count()) === 1)) && /\nNote: Reproducing the bug; trying a fix next\n/.test((await consoleRow.getAttribute('title')) ?? ''),
+    await consoleRow.getAttribute('title'),
+  )
+  mkdirSync(shotsDir, { recursive: true })
+  await shot(join(shotsDir, 'session-note.png'))
+  const withNote = await command('session', 'list')
+  check('the list shows it under the session', withNote.ok && withNote.message.includes('(this session; a shell: cannot be sent to)\n      Reproducing the bug; trying a fix next'), withNote.message)
+  const savedNote = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_console')?.note
+  check('it is kept with the session', await until(() => savedNote() === 'Reproducing the bug; trying a fix next'), String(savedNote()))
+  await run('oyakata session note --clear')
+  check('--clear takes it away', await until(async () => (await consoleRow.locator('.s-note').count()) === 0) && (await until(() => savedNote() === undefined)))
 
   // Reading another session's conversation: its latest turns, the oldest first.
   const lead = await command('session', 'read', 'Lead', '--last', '3')
