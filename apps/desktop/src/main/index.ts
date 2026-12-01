@@ -12,6 +12,7 @@ import {
   type StatePatch,
   type WindowPlace,
   parseState,
+  withoutDrafts,
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
@@ -1857,7 +1858,8 @@ function appState(): unknown {
   if (stateNow === undefined) {
     let read: unknown = null
     try {
-      read = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+      // New session pages written before are not opened again: nothing was started on them.
+      read = withoutDrafts(existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null)
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }
