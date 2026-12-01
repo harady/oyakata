@@ -108,6 +108,26 @@ test('over KEPT_MAIL_MAX, the oldest sent go, whichever session they are for; ea
   assert.equal(read.kept.filter((m) => m.to === 's_b')[0]!.text, 'B 1')
 })
 
+test('one read twice (the file and a file beside it) is taken once; two sent alike at once stay two', () => {
+  const at = NOW - 1_000
+  const twins = [
+    { to: 's_a', from: { id: 's_b', title: 'B' }, text: 'same', at, id: 'r1-1' },
+    { to: 's_a', from: { id: 's_b', title: 'B' }, text: 'same', at, id: 'r1-2' },
+  ]
+  const read = readKeptMail({ messages: [...twins, twins[0], { to: 's_a', text: 'no name', at }, { to: 's_a', text: 'no name', at }] }, NOW)
+  assert.deepEqual(
+    read.kept.map((m) => [m.text, m.id]),
+    [
+      ['same', 'r1-1'],
+      ['same', 'r1-2'],
+      ['no name', undefined],
+      ['no name', undefined],
+    ],
+  )
+  // The name is kept in the file.
+  assert.equal(readKeptMail(JSON.parse(keptMailFile(twins)), NOW).kept[1]!.id, 'r1-2')
+})
+
 test('a clock put back never turns a session’s messages round', () => {
   const read = readKeptMail(JSON.parse(keptMailFile([mail('s_a', 'first', 1_000), mail('s_a', 'second', 5_000), mail('s_b', 'other', 3_000)])), NOW)
   assert.deepEqual(read.kept.filter((m) => m.to === 's_a').map((m) => m.text), ['first', 'second'])

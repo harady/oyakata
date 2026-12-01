@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import {
   defaultVendor,
+  defaultSessionView,
   hasLaunchOptions,
   installsUpdatesOnQuit,
   notifies,
@@ -48,6 +49,7 @@ import {
   type AppSettings,
   type AppState,
   type LaunchOptions,
+  type SessionView,
   type VendorId,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
@@ -369,7 +371,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
   return (
     <>
       <h2>{t('New sessions')}</h2>
-      <p className="hint">{t('What the New session page starts with. You can still change it there for each session.')}</p>
+      <p className="hint">{t('Choose how new sessions start. Agents that only support a terminal always use it.')}</p>
       <div className="setting">
         <label className="setting-name" htmlFor="default-agent">
           {t('Agent')}
@@ -384,6 +386,17 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
               {v.label}
             </option>
           ))}
+        </select>
+      </div>
+      <div className="setting">
+        <label className="setting-name" htmlFor="default-session-view">{t('Start sessions in')}</label>
+        <select
+          id="default-session-view"
+          value={defaultSessionView(props.settings)}
+          onChange={(e) => props.update((s) => updateSettings(s, { defaultSessionView: e.target.value as SessionView }))}
+        >
+          <option value="chat">{t('Chat')}</option>
+          <option value="terminal">{t('Terminal')}</option>
         </select>
       </div>
       {AGENT_VENDORS.map((v) => (

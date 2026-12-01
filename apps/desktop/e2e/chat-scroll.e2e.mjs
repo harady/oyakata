@@ -1,6 +1,6 @@
-// End-to-end check of a long conversation in the chat: only its end is on the page, older parts
-// come in as the person scrolls up, the view keeps to what is being read, and a button brings it
-// back to the latest. Drives a build of the app with Playwright.
+// End-to-end check of a long conversation in the chat: the scrollbar spans the whole history
+// while only a window of it is on the page. The view keeps to what is being read, and a button
+// brings it back to the latest. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e
 //
@@ -64,7 +64,8 @@ for (let t = 0; t < TURNS; t++) {
     text += line({ type: 'assistant', uuid: `c${t}`, message: { content: [{ type: 'tool_use', id: `tool_${t}`, name: 'Read', input: { file_path: `src/step${t}.ts` } }] } })
     text += line({ type: 'user', uuid: `r${t}`, message: { content: [{ type: 'tool_result', tool_use_id: `tool_${t}`, content: 'a line of the file as it was read\n'.repeat(40) + `END-OF-RESULT-${t}` }] } })
   }
-  text += line({ type: 'assistant', uuid: `a${t}`, message: { content: [{ type: 'text', text: `Answer ${t}.\n\nA second paragraph, so that each answer takes some room on the page.` }] } })
+  const extra = t % 17 === 0 ? '\n\nA few more lines in this answer.'.repeat(4) : ''
+  text += line({ type: 'assistant', uuid: `a${t}`, message: { content: [{ type: 'text', text: `Answer ${t}.\n\nA second paragraph, so that each answer takes some room on the page.${extra}` }] } })
 }
 writeFileSync(transcript, text)
 writeFileSync(
@@ -110,11 +111,14 @@ const shot = async (name) => {
 try {
   const list = page.locator('.chat-list')
   await list.getByText(`Answer ${TURNS - 1}.`).waitFor({ timeout: 30000 })
-  const onPage = () => page.evaluate(() => document.querySelector('.chat-list').children.length)
+  const onPage = () => list.locator('> :not(.chat-history-space)').count()
+  const scrollHeight = () => list.evaluate((el) => el.scrollHeight)
   const scroll = (to) =>
-    page.evaluate((to) => {
-      const el = document.querySelector('.chat-list')
-      el.scrollTop = to === 'top' ? 0 : to === 'end' ? el.scrollHeight : el.scrollTop + to
+    list.evaluate((el, to) => {
+      if (to === 'top') el.scrollTop = 0
+      else if (to === 'end') el.scrollTop = el.scrollHeight
+      else if (typeof to === 'number') el.scrollTop += to
+      else el.scrollTop = (el.scrollHeight - el.clientHeight) * to.fraction
       el.dispatchEvent(new Event('scroll'))
     }, to)
   const atEnd = () => page.evaluate(() => {
@@ -122,50 +126,86 @@ try {
     return el.scrollHeight - el.scrollTop - el.clientHeight < 60
   })
   // The block at the top of the view: its text and how far down the view it starts.
-  const topBlock = () =>
-    page.evaluate(() => {
-      const el = document.querySelector('.chat-list')
-      for (const c of el.children) if (c.offsetTop + c.offsetHeight > el.scrollTop) return { text: c.textContent.slice(0, 40), top: Math.round(c.offsetTop - el.scrollTop) }
-      return null
+  const topBlock = (target = list) =>
+    target.evaluate((el) => {
+      const c = [...el.children].find((row) =>
+        !row.classList.contains('chat-history-space') && row.offsetTop + row.offsetHeight > el.scrollTop && row.offsetTop < el.scrollTop + el.clientHeight,
+      )
+      return c ? { text: c.textContent.slice(0, 40), top: Math.round(c.offsetTop - el.scrollTop) } : null
+    })
+  const firstQuestionInView = () =>
+    list.evaluate((el) => {
+      const row = [...el.querySelectorAll(':scope > .chat-user')].find((c) =>
+        c.offsetTop + c.offsetHeight > el.scrollTop && c.offsetTop < el.scrollTop + el.clientHeight,
+      )
+      return row ? Number(row.textContent.match(/^Question (\d+)$/)?.[1]) : null
     })
   const button = page.getByRole('button', { name: 'Jump to the latest' })
 
   check('a long conversation opens at its end', await atEnd())
   const kept = await onPage()
   check('with only its end on the page', kept <= 90 && kept >= 40, String(kept))
+  const fullHeight = await scrollHeight()
+  const drawnHeight = await list.evaluate((el) => {
+    const rows = [...el.children].filter((child) => !child.classList.contains('chat-history-space'))
+    return rows.at(-1).offsetTop + rows.at(-1).offsetHeight - rows[0].offsetTop
+  })
+  const rangeIsStable = (height) => Math.abs(height - fullHeight) <= fullHeight * 0.08
+  check('the initial scrollbar already accounts for the history above', fullHeight > drawnHeight * 8, `${fullHeight}px for ${drawnHeight}px drawn`)
   check('and no button to the latest while at it', (await button.count()) === 0)
   const box = page.locator('.chat').getByRole('textbox')
   await box.click()
   await box.pressSequentially('half a thought')
 
-  // Up to the top of what is on the page: the blocks before come in, and the view stays on what was read.
-  await scroll('top')
-  await page.waitForTimeout(300)
+  // Up to the start of the drawn window: earlier rows appear around the same reading anchor.
+  const before = await list.evaluate((el) => {
+    const rows = [...el.children].filter((child) => !child.classList.contains('chat-history-space'))
+    const row = rows[5]
+    el.scrollTop = row.offsetTop + 7
+    const anchor = { text: row.textContent.slice(0, 40), top: row.offsetTop - el.scrollTop }
+    el.dispatchEvent(new Event('scroll'))
+    return anchor
+  })
+  await button.waitFor()
   check('scrolled up, a button to the latest shows', await button.isVisible())
-  const before = await topBlock()
-  await until(page, async () => (await onPage()) > kept)
-  check('the blocks before come in near the top', (await onPage()) > kept, `${kept} → ${await onPage()}`)
-  const after = await page.evaluate((t) => {
-    const el = document.querySelector('.chat-list')
-    for (const c of el.children) if (c.textContent.startsWith(t)) return Math.round(c.offsetTop - el.scrollTop)
-    return null
-  }, before.text)
-  check('and the view stays on the block that was being read', after !== null && Math.abs(after - before.top) <= 2, `${before.top} → ${after}`)
+  const after = await topBlock()
+  check('replacing the window keeps the visible row and its offset', after?.text === before.text && Math.abs(after.top - before.top) <= 2, `${JSON.stringify(before)} → ${JSON.stringify(after)}`)
+
+  // A thumb jump into either spacer draws the part it lands on. Several more passes upward
+  // should neither accumulate rows nor extend the scrollbar by pages.
+  await scroll({ fraction: 0.5 })
+  let questionAt = await firstQuestionInView()
+  check('one scrollbar jump reaches the middle', questionAt > TURNS * 0.4 && questionAt < TURNS * 0.6, String(questionAt))
+  const heights = [await scrollHeight()]
+  const questions = [questionAt]
+  const counts = [await onPage()]
+  for (let i = 0; i < 4; i++) {
+    await scroll(-2400)
+    questionAt = await firstQuestionInView()
+    heights.push(await scrollHeight())
+    counts.push(await onPage())
+    questions.push(questionAt)
+  }
+  check('scrolling up through several windows keeps reaching earlier questions', questions.every((q, i) => Number.isFinite(q) && (i === 0 || q < questions[i - 1])), questions.join(' → '))
+  check('the scroll range stays close to its initial size', heights.every(rangeIsStable), [fullHeight, ...heights].join(' → '))
+  check('reading further never accumulates more history rows on the page', counts.every((count) => count <= kept + 1), counts.join(' → '))
+  await scroll({ fraction: 0.7 })
+  questionAt = await firstQuestionInView()
+  check('a jump into the space below also draws the right part', questionAt > TURNS * 0.6 && questionAt < TURNS * 0.8, String(questionAt))
   await shot('chat-scroll-1-reading.png')
 
   // New messages while reading above: the view does not move.
-  await scroll(400)
-  await page.waitForTimeout(200)
+  const beforeAppend = await scrollHeight()
   const reading = await topBlock()
   appendFileSync(transcript, line({ type: 'assistant', uuid: 'new1', message: { content: [{ type: 'text', text: 'A new answer arrives.' }] } }))
-  await list.getByText('A new answer arrives.').waitFor({ timeout: 10000 })
-  await page.waitForTimeout(200)
+  check('an incoming message extends the scroll range', await until(page, async () => (await scrollHeight()) > beforeAppend))
   const still = await topBlock()
-  check('a new message does not move the view while reading above', still?.text === reading?.text && Math.abs(still.top - reading.top) <= 2, `${JSON.stringify(reading)} → ${JSON.stringify(still)}`)
+  check('a new message keeps the view on the row being read', reading && still?.text === reading.text && Math.abs(still.top - reading.top) <= 2, `${JSON.stringify(reading)} → ${JSON.stringify(still)}`)
   check('nor bring the button away', await button.isVisible())
 
   // The button: back to the latest, following again, the keyboard left in the box.
   await button.click()
+  await list.getByText('A new answer arrives.').waitFor()
   check('the button brings the view back to the latest', await until(page, atEnd))
   check('and goes', await until(page, async () => (await button.count()) === 0))
   check('the older blocks leave the page again', await until(page, async () => (await onPage()) <= kept + 1), String(await onPage()))
@@ -175,7 +215,7 @@ try {
   check('and new messages are followed again', await until(page, atEnd))
 
   // Scrolling all the way down by hand follows again too.
-  await scroll(-1500)
+  await scroll({ fraction: 0.14 })
   await page.waitForTimeout(200)
   await scroll('end')
   check('scrolled back to the end by hand, the button goes', await until(page, async () => (await button.count()) === 0))
@@ -234,7 +274,9 @@ With a second paragraph about it.` }] } })
   if (await button.isVisible()) await button.click()
   await until(page, atEnd)
   await scroll('top')
-  await until(page, async () => (await onPage()) > kept)
+  const firstMessage = list.getByText('Question 0', { exact: true })
+  await firstMessage.waitFor()
+  check('one jump to the top reaches the first message', (await list.evaluate((el) => el.scrollTop)) === 0 && (await firstQuestionInView()) === 0)
   const opened = await page.evaluate(() => {
     const row = document.querySelector('.chat-list .turn-steps')
     if (!row) return null
@@ -250,17 +292,10 @@ With a second paragraph about it.` }] } })
       return null
     }, opened)
   check('it leaves the page back at the latest', (await rowFor()) === null)
-  for (let i = 0; i < 6 && (await rowFor()) === null; i++) {
-    await scroll('top')
-    await page.waitForTimeout(400)
-  }
-  check('and comes back still open', (await rowFor()) === true, String(await rowFor()))
+  await scroll('top')
+  check('and comes back still open', await until(page, async () => (await rowFor()) === true), String(await rowFor()))
 
   // The oldest call, far back: kept short on the page, it is read again from the file as it opens.
-  for (let i = 0; i < 12 && !(await page.locator('.chat-list .chat-user-text', { hasText: /^Question 10$/ }).count()); i++) {
-    await scroll('top')
-    await page.waitForTimeout(400)
-  }
   const oldest = await page.evaluate(() => {
     const user = [...document.querySelectorAll('.chat-list .chat-user')].find((u) => u.textContent.trim() === 'Question 10')
     let row = user?.nextElementSibling
@@ -345,7 +380,7 @@ With a second paragraph about it.` }] } })
   await page.evaluate(() => {
     document.querySelector('.chat-list').children[document.querySelector('.chat-list').children.length - 1].style.paddingBottom = ''
   })
-  await scroll(-4000)
+  await scroll({ fraction: 0.31 })
   await page.waitForTimeout(400)
   const beforeFold = await topBlock()
   await box.fill('kept while folded')
@@ -363,12 +398,7 @@ With a second paragraph about it.` }] } })
   const again = await reopened
   await again.locator('.chat-list').getByText(beforeFold?.text ?? '').first().waitFor({ timeout: 30000 }).catch(() => {})
   await again.waitForTimeout(800)
-  const afterFold = await again.evaluate(() => {
-    const el = document.querySelector('.chat-list')
-    if (!el) return null
-    for (const c of el.children) if (c.offsetTop + c.offsetHeight > el.scrollTop) return { text: c.textContent.slice(0, 40), top: Math.round(c.offsetTop - el.scrollTop) }
-    return null
-  })
+  const afterFold = await topBlock(again.locator('.chat-list'))
   check('opened again, the chat is read where it was', afterFold?.text === beforeFold?.text && Math.abs(afterFold.top - beforeFold.top) <= 2, `${JSON.stringify(beforeFold)} → ${JSON.stringify(afterFold)}`)
   check('and the message box holds what was typed', (await again.locator('.chat').getByRole('textbox').inputValue()) === 'kept while folded')
 } finally {
