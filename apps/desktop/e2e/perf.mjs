@@ -7,8 +7,10 @@
 // The situation: 20 stand-in agent sessions in one pane, one of them a very long conversation shown
 // as a chat. Measured: the time to start, the memory of all the app's processes (its session host
 // among them), the CPU while nothing happens, the time to open the long conversation, and how soon
-// a key typed in the chat's box shows. Of three runs, a time is the fastest and the rest the middle. A time fails only past
-// its limit, as times swing with other work on the computer (see METRICS); run it alone. Runs
+// a key typed in the chat's box shows. Also measures opening 3,000 conversations' history,
+// main-process responsiveness during that load, starting a session and switching to a loaded tab.
+// Regular times take the fastest run, responsiveness the worst stall, and memory and CPU the
+// middle. A time fails only past its limit, as times swing with other work (see METRICS); run it alone. Runs
 // hidden like layout.e2e.mjs. The numbers depend on the computer, so the baseline is of the one the
 // checks run on.
 
@@ -27,8 +29,10 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const save = process.argv.includes('--save')
 const RUNS = 3
 const SESSIONS = 20
+const HISTORY_FILES = 3_000
 // The long conversation's turns (OYAKATA_PERF_TURNS sets another number, to compare).
 const TURNS = Number(process.env.OYAKATA_PERF_TURNS) || 1500
+const conversationId = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
 
 /**
  * What is measured: its unit, its fixed limit, the least change that counts as heavier (below it is
@@ -44,6 +48,10 @@ const METRICS = {
   openLongMs: { label: 'Time to open the long conversation', unit: 'ms', limit: 6_000, noise: 150, compared: false },
   keyMs: { label: 'Time for a typed key to show (the middle of the keys)', unit: 'ms', limit: 150, noise: 8, compared: false },
   resizeFrameMs: { label: 'A frame while dragging the border of the pane of the long conversation (90th percentile)', unit: 'ms', limit: 100, noise: 8, compared: false },
+  historyOpenMs: { label: 'Time to open History with 3,000 conversation files', unit: 'ms', limit: 2_500, noise: 150, compared: false },
+  historyStallMs: { label: 'Longest main-process stall while opening History', unit: 'ms', limit: 150, noise: 16, compared: false },
+  newSessionMs: { label: 'Time from opening New session to its terminal starting', unit: 'ms', limit: 4_000, noise: 150, compared: false },
+  switchTabMs: { label: 'Time to switch to a loaded conversation tab', unit: 'ms', limit: 500, noise: 32, compared: false },
 }
 /** Heavier than the baseline by more than this share fails (or, for a time, is warned of). */
 const WORSE = 0.2
@@ -75,22 +83,43 @@ function hostUse(userData) {
 }
 const round = (x, digits = 0) => Number(x.toFixed(digits))
 
-function setUp() {
-  const userData = tempFolder('perf-')
-  const claudeConfig = join(userData, 'claude-config')
+/** Seed both history formats. Every tenth file has about 300 KiB of tool output. */
+function seedHistory(project, codexHome, work) {
+  // The long conversation already exists under the same Claude project.
+  const claudeCount = HISTORY_FILES / 2 - 1
+  const codexCount = HISTORY_FILES / 2
+  const toolOutput = 'A line of tool output from reading a source file.\n'.repeat(6_400)
+  const timestamp = new Date().toISOString()
+  for (let i = 0; i < codexCount; i++) {
+    const id = conversationId(i + SESSIONS)
+    const line = (value) => JSON.stringify(value) + '\n'
+    const large = i % 10 === 0
+    if (i < claudeCount) {
+      const prompt = { type: 'user', uuid: `u${i}`, sessionId: id, cwd: work, timestamp, message: { role: 'user', content: `Review change ${i}` } }
+      const output = { type: 'user', uuid: `r${i}`, sessionId: id, cwd: work, timestamp, message: { role: 'user', content: [{ type: 'tool_result', content: toolOutput }] } }
+      const answer = { type: 'assistant', uuid: `a${i}`, sessionId: id, cwd: work, timestamp, message: { role: 'assistant', content: [{ type: 'text', text: 'Review finished.' }] } }
+      writeFileSync(join(project, `${id}.jsonl`), line(prompt) + (large ? line(output) : '') + line(answer))
+    }
+    const day = String(1 + Math.floor(i / 100)).padStart(2, '0')
+    const dir = join(codexHome, 'sessions', '2026', '01', day)
+    if (i % 100 === 0) mkdirSync(dir, { recursive: true })
+    const record = (type, payload) => line({ timestamp, type, payload })
+    const meta = record('session_meta', { id, cwd: work, timestamp, source: 'cli', originator: 'codex-tui' })
+    const prompt = record('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `Check change ${i}` }] })
+    const output = record('response_item', { type: 'function_call_output', call_id: `call_${i}`, output: toolOutput })
+    const answer = record('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Check finished.' }] })
+    writeFileSync(join(dir, `rollout-2026-01-${day}T12-00-00-${id}.jsonl`), meta + prompt + (large ? output : '') + answer)
+  }
+}
+
+/** The same read-only conversations for all runs, each with a fresh app and history cache. */
+function setUpHistory(fixture) {
+  const claudeConfig = join(fixture, 'claude-config')
+  const codexHome = join(fixture, 'codex-home')
   const project = join(claudeConfig, 'projects', 'perf-project')
   mkdirSync(project, { recursive: true })
-  const work = join(userData, 'work')
+  const work = join(fixture, 'work')
   mkdirSync(work)
-  // A stand-in agent: it shows a box and waits.
-  const fake = join(userData, 'fake-agent.mjs')
-  // A stand-in agent: it shows a box and waits, and draws its whole screen again when the
-  // terminal is resized, as Claude Code does.
-  writeFileSync(
-    fake,
-    "const draw = () => { let s = '\\x1b[2J\\x1b[H'; for (let i = 0; i < (process.stdout.rows || 40); i++) s += 'stand-in agent screen line ' + i + ' ' + '='.repeat(Math.max(0, (process.stdout.columns || 80) - 40)) + '\\r\\n'; process.stdout.write(s + '> ') }\ndraw()\nprocess.stdout.on('resize', draw)\nprocess.stdin.resume()\n",
-  )
-  const id = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
   // The long conversation: many turns, each a question, a tool call and its result, and an answer
   // with a paragraph and some code, as a long working session leaves.
   const lines = []
@@ -101,7 +130,19 @@ function setUp() {
     const end = t === TURNS - 1 ? '\n\nEND-OF-LONG' : ''
     lines.push({ type: 'assistant', uuid: `a${t}`, message: { content: [{ type: 'text', text: `Step ${t} done. I moved the helper into **its own file** and kept the names.\n\n\`\`\`ts\nexport function helper${t}(a: number, b: number) {\n  return a + b\n}\n\`\`\`${end}` }] } })
   }
-  writeFileSync(join(project, `${id(0)}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  writeFileSync(join(project, `${conversationId(0)}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  seedHistory(project, codexHome, work)
+  return { work, claudeConfig, codexHome }
+}
+
+function setUp(userData, work) {
+  const fake = join(userData, 'fake-agent.mjs')
+  // A stand-in agent: it shows a box and waits, and draws its whole screen again when the
+  // terminal is resized, as Claude Code does.
+  writeFileSync(
+    fake,
+    "const draw = () => { let s = '\\x1b[2J\\x1b[H'; for (let i = 0; i < (process.stdout.rows || 40); i++) s += 'stand-in agent screen line ' + i + ' ' + '='.repeat(Math.max(0, (process.stdout.columns || 80) - 40)) + '\\r\\n'; process.stdout.write(s + '> ') }\ndraw()\nprocess.stdout.on('resize', draw)\nprocess.stdin.resume()\n",
+  )
   const sessions = Array.from({ length: SESSIONS }, (_, i) => ({
     id: `s${i}`,
     vendor: 'claude',
@@ -109,13 +150,14 @@ function setUp() {
     title: i === 0 ? 'Long conversation' : `Session ${i}`,
     createdAt: i + 1,
     lastActiveAt: i + 1,
-    vendorSessionId: id(i),
+    vendorSessionId: conversationId(i),
     ...(i === 0 ? { view: 'chat' } : {}),
   }))
   writeFileSync(
     join(userData, 'state.json'),
     JSON.stringify({
       version: 2,
+      chosenPermissions: true,
       sessions,
       // The long conversation's pane, and beside it a terminal, with a border to drag between them.
       workbenches: [
@@ -138,18 +180,85 @@ function setUp() {
       settings: { commands: { claude: `node '${fake}'` } },
     }),
   )
-  return { userData, claudeConfig }
 }
 
-async function measureOnce() {
-  const { userData, claudeConfig } = setUp()
-  const started = Date.now()
-  const app = await electron.launch({
-    executablePath: electronPath,
-    args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
+async function measureHistory(app, page) {
+  await page.locator('.topbar .side-toggle').click()
+  const side = page.locator('.right-side')
+  const tab = side.getByRole('tab', { name: 'History' })
+  await tab.waitFor()
+  await app.evaluate(() => {
+    // Sample the main loop, not the page's frames. Take out the interval itself.
+    const interval = 10
+    let last = performance.now()
+    let longest = 0
+    const sample = () => {
+      const now = performance.now()
+      longest = Math.max(longest, now - last - interval)
+      last = now
+    }
+    const timer = setInterval(sample, interval)
+    globalThis.__stopHistoryPerf = () => {
+      clearInterval(timer)
+      sample()
+      return longest
+    }
   })
+  let historyOpenMs
+  let historyStallMs
   try {
+    const started = performance.now()
+    await tab.click({ force: true })
+    await side.locator('.history-list[aria-busy="false"] .history-row').first().waitFor({ timeout: 30_000 })
+    historyOpenMs = performance.now() - started
+  } finally {
+    historyStallMs = await app.evaluate(() => {
+      const result = globalThis.__stopHistoryPerf()
+      delete globalThis.__stopHistoryPerf
+      return result
+    })
+  }
+  await page.locator('.topbar .side-toggle').click()
+  return { historyOpenMs, historyStallMs }
+}
+
+async function measureNewSession(page, pane) {
+  const add = pane.getByRole('button', { name: 'New session in this pane' })
+  const start = pane.getByRole('button', { name: 'Start in the terminal' })
+  await add.waitFor()
+  const started = performance.now()
+  await add.click({ force: true })
+  await start.click()
+  await pane.locator('.tab.on').filter({ hasText: 'Claude · work' }).waitFor({ timeout: 30_000 })
+  await pane.locator('.xterm-rows').getByText(/stand-in agent screen line/).first().waitFor({ timeout: 30_000 })
+  return performance.now() - started
+}
+
+async function measureTabSwitch(page, pane) {
+  const long = pane.getByRole('tab', { name: /Long conversation/ })
+  await pane.getByRole('tab', { name: /^Session 1(?:\s|$)/ }).click()
+  await pane.locator('.tab.on .tab-title').filter({ hasText: /^Session 1$/ }).waitFor()
+  const started = performance.now()
+  await long.click({ force: true })
+  await page.waitForFunction(() => {
+    const tab = [...document.querySelectorAll('.pane .tab.on')].find((el) => el.querySelector('.tab-title')?.textContent === 'Long conversation')
+    const chat = tab?.closest('.pane')?.querySelector('.chat')
+    return chat?.textContent.includes('END-OF-LONG')
+  }, null, { timeout: 30_000 })
+  return performance.now() - started
+}
+
+async function measureOnce({ work, claudeConfig, codexHome }) {
+  const userData = tempFolder('perf-')
+  let app
+  try {
+    setUp(userData, work)
+    const started = Date.now()
+    app = await electron.launch({
+      executablePath: electronPath,
+      args: [appDir],
+      env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') },
+    })
     const page = await app.firstWindow()
     await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
     const startMs = Date.now() - started
@@ -218,9 +327,13 @@ async function measureOnce() {
     })
     const sortedFrames = [...frames].sort((a, b) => a - b)
     const resizeFrameMs = sortedFrames.length ? sortedFrames[Math.floor(sortedFrames.length * 0.9)] : Infinity
-    return { startMs, memoryMb, idleCpu, openLongMs, keyMs, resizeFrameMs }
+    const pane = page.locator('.pane').filter({ has: page.getByRole('tab', { name: /Long conversation/ }) })
+    const switchTabMs = await measureTabSwitch(page, pane)
+    const history = await measureHistory(app, page)
+    const newSessionMs = await measureNewSession(page, pane)
+    return { startMs, memoryMb, idleCpu, openLongMs, keyMs, resizeFrameMs, ...history, newSessionMs, switchTabMs }
   } finally {
-    await app.close()
+    await app?.close()
     rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
@@ -228,14 +341,18 @@ async function measureOnce() {
 const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')) : null
 // Times take the fastest run: other work on the computer only ever makes them slower. Memory and
 // CPU take the middle one.
-const TIMES = new Set(['startMs', 'openLongMs', 'keyMs', 'resizeFrameMs'])
-const summarize = (runs) => Object.fromEntries(Object.keys(METRICS).map((k) => [k, round((TIMES.has(k) ? (xs) => Math.min(...xs) : median)(runs.map((r) => r[k])), k === 'idleCpu' ? 2 : 0)]))
+const TIMES = new Set(['startMs', 'openLongMs', 'keyMs', 'resizeFrameMs', 'historyOpenMs', 'newSessionMs', 'switchTabMs'])
+const summarize = (runs) => Object.fromEntries(Object.keys(METRICS).map((key) => {
+  const values = runs.map((r) => r[key])
+  const value = key === 'historyStallMs' ? Math.max(...values) : TIMES.has(key) ? Math.min(...values) : median(values)
+  return [key, round(value, key === 'idleCpu' ? 2 : 0)]
+}))
 /** Each measure's verdict: over its limit, or heavier than the baseline beyond the noise. */
 const judge = (result) =>
   Object.entries(METRICS).map(([key, m]) => {
     const now = result[key]
     const before = baseline?.numbers?.[key]
-    const overLimit = now > m.limit
+    const overLimit = !Number.isFinite(now) || now > m.limit
     const heavier = typeof before === 'number' && now > before * (1 + WORSE) && now - before > m.noise
     const worse = heavier && m.compared
     return { key, m, now, before, overLimit, worse, warn: heavier && !m.compared, ok: !overLimit && !worse }
@@ -246,15 +363,23 @@ const judge = (result) =>
 const ROUNDS = 3
 const runs = []
 let verdicts = []
-for (let round_ = 1; round_ <= ROUNDS; round_++) {
-  for (let i = 0; i < RUNS; i++) {
-    const r = await measureOnce()
-    runs.push(r)
-    console.log(`run ${runs.length}: ${JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, round(v, k === 'idleCpu' ? 2 : 0)])))}`)
+const fixture = tempFolder('perf-history-')
+try {
+  const history = setUpHistory(fixture)
+  for (let round_ = 1; round_ <= ROUNDS; round_++) {
+    for (let i = 0; i < RUNS; i++) {
+      const r = await measureOnce(history)
+      runs.push(r)
+      console.log(`run ${runs.length}: ${JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, round(v, k === 'idleCpu' ? 2 : 0)])))}`)
+    }
+    verdicts = judge(summarize(runs))
+    // A longest stall already over the limit cannot be reduced by more samples.
+    const stalled = verdicts.some(({ key, overLimit }) => key === 'historyStallMs' && overLimit)
+    if (save || stalled || verdicts.every((v) => v.ok)) break
+    if (round_ < ROUNDS) console.log(`heavier than expected (${verdicts.filter((v) => !v.ok).map((v) => v.key).join(', ')}): measuring again`)
   }
-  verdicts = judge(summarize(runs))
-  if (save || verdicts.every((v) => v.ok)) break
-  if (round_ < ROUNDS) console.log(`heavier than expected (${verdicts.filter((v) => !v.ok).map((v) => v.key).join(', ')}): measuring again`)
+} finally {
+  rmSync(fixture, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 const result = summarize(runs)
 let failed = 0
@@ -266,13 +391,15 @@ for (const { m, now, before, overLimit, worse, warn, ok } of verdicts) {
 }
 // A line for the record of each version's weight, tab-separated.
 console.log(`TSV\t${Object.keys(METRICS).map((k) => result[k]).join('\t')}`)
-if (save) {
+const hardFailure = verdicts.some((v) => v.overLimit)
+if (save && !hardFailure) {
   const version = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8')).version
   writeFileSync(baselineFile, JSON.stringify({ version, measuredAt: new Date().toISOString().slice(0, 10), numbers: result }, null, 2) + '\n')
   console.log(`saved as the baseline (${version})`)
 }
 console.log(failed ? `${failed} failed` : 'all passed')
+if (save && hardFailure) process.exit(1)
 // Then the weight of long working sessions shown as chats (see perf-load.mjs), with the same options.
 console.log('\nLong working sessions shown as chats:')
 const load = spawnSync(process.execPath, [join(appDir, 'e2e', 'perf-load.mjs'), ...process.argv.slice(2)], { stdio: 'inherit' })
-process.exit((failed || load.status !== 0) && !save ? 1 : 0)
+process.exit(hardFailure || ((failed || load.status !== 0) && !save) ? 1 : 0)
