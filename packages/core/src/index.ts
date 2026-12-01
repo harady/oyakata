@@ -178,6 +178,7 @@ export * from './composerPicker.ts'
 export * from './compaction.ts'
 export * from './signIn.ts'
 export * from './worktreeSetup.ts'
+export * from './quickCommands.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
@@ -386,16 +387,19 @@ export function handOffSession(
 }
 
 /**
- * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
- * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
- * session.
+ * A shell for a session, in its folder: in a pane or tab beside it, else among the sessions only.
+ * Null when there is no such session.
  */
-export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s'), placement: 'pane' | 'tab' = 'pane'): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => {
+    const holder = paneHolding(l, from.id)
+    if (!holder) return l
+    return placement === 'tab' ? setPaneSession(l, holder.id, session.id) : placeBeside(l, from.id, session.id)
+  }), session }
 }
 
 /**

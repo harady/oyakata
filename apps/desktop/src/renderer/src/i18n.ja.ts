@@ -4,6 +4,17 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Quick commands': '定型コマンド',
+  'Quick commands…': '定型コマンド…',
+  'Add command…': 'コマンドを追加…',
+  'Shell command': 'シェルコマンド',
+  Delete: '削除',
+  'Run {name}': '{name}を実行',
+  'Insert {name}': '{name}を端末に入力',
+  'Edit {name}': '{name}を編集',
+  'Delete {name}': '{name}を削除',
+  'Delete the quick command "{name}"?': '定型コマンド「{name}」を削除しますか？',
+  'This terminal is unavailable.': 'このターミナルは使用できません。',
   // Agents, model and permission choices
   'Checking {agent}': '{agent} を確認しています',
   '{command} was not found. Install {agent}, or set its command in Settings.': '{command} が見つかりません。{agent} を入れるか、設定でコマンドを指定してください。',

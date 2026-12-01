@@ -433,9 +433,13 @@ function ensure(session: Session): Entry {
     return true
   })
   host.addEventListener('contextmenu', (ev) => {
-    if (hovered?.sessionId !== session.id) return
     ev.preventDefault()
-    window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, x: ev.clientX, y: ev.clientY } }))
+    const at = { x: ev.clientX, y: ev.clientY }
+    if (hovered?.sessionId === session.id) {
+      window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, ...at, terminalSessionId: session.id } }))
+    } else {
+      window.dispatchEvent(new CustomEvent(TERMINAL_MENU_EVENT, { detail: { sessionId: session.id, ...at } }))
+    }
   })
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
@@ -528,6 +532,8 @@ async function start(session: Session, e: Entry): Promise<void> {
   if (plan.resumed && (await wasInterrupted(session.id))) {
     sendWhenReady(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'))
   }
+  const commandShell = commandShells.get(session.id)
+  commandShells.delete(session.id)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -542,7 +548,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? (setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
+    shell: session.vendor === 'shell' ? (commandShell ?? setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
@@ -680,7 +686,15 @@ export function startInTurn(sessions: readonly Session[]): void {
 const held = new Set<string>()
 /** The shells that run a setup command in place of a shell. */
 const setupShells = new Map<string, { file: string; args: string[] }>()
+const commandShells = new Map<string, { file: string; args: string[] }>()
 const setupDoneListeners = new Set<(shellId: string) => void>()
+
+export const TERMINAL_MENU_EVENT = 'oyakata:terminal-menu'
+
+/** The new tab uses this launch once; a later restart opens an ordinary shell. */
+export function prepareCommandShell(id: string, launch: { file: string; args: string[] }): void {
+  commandShells.set(id, launch)
+}
 
 /** Told when a setup command succeeded, so its shell can go. */
 export function onSetupDone(listener: (shellId: string) => void): () => void {

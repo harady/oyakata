@@ -113,7 +113,7 @@ export function revealLabel(): string {
 
 /** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
 /** `chatSession`: the session whose chat a file can be attached to (the one it was printed in, or for the file tree, the one in use). */
-export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; chatSession: string | null; onClose: () => void }) {
+export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; chatSession: string | null; onQuickCommands?: () => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
   // Kept inside the window by its size as drawn (its items depend on the link), before it shows.
@@ -182,6 +182,7 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
         ) : (
           <MenuItem label={t('Copy link')} onPick={pick(() => window.oyakata.copyText(link.target))} />
         )}
+        {props.onQuickCommands && <><hr /><MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} /></>}
       </MenuList>
     </div>
   )

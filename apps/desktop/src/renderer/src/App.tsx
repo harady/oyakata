@@ -7,6 +7,8 @@ import {
   worktreeSetup,
   setupLaunch,
   shellLaunch,
+  quickCommandsFor,
+  setQuickCommand,
   removeTaskShell,
   continueInChat,
   continueInTerminal,
@@ -171,6 +173,7 @@ import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
+import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { fileManagerName, openFileWith, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
@@ -319,7 +322,8 @@ export function App() {
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
-  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
+  const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // The app is about to quit, which stops every agent: asked once when some are working.
   useEffect(
     () =>
@@ -331,11 +335,20 @@ export function App() {
     [],
   )
   useEffect(() => {
-    const onMenu = (e: Event) => setLinkMenu((e as CustomEvent<{ link: terminals.TerminalLink; x: number; y: number }>).detail)
+    const onMenu = (e: Event) => setLinkMenu((e as CustomEvent<NonNullable<typeof linkMenu>>).detail)
+    const onTerminalMenu = (e: Event) => {
+      const target = (e as CustomEvent<Omit<QuickCommandsTarget, 'mode'>>).detail
+      setQuickCommandsTarget({ ...target, mode: 'insert' })
+    }
     window.addEventListener(terminals.LINK_MENU_EVENT, onMenu)
-    return () => window.removeEventListener(terminals.LINK_MENU_EVENT, onMenu)
+    window.addEventListener(terminals.TERMINAL_MENU_EVENT, onTerminalMenu)
+    return () => {
+      window.removeEventListener(terminals.LINK_MENU_EVENT, onMenu)
+      window.removeEventListener(terminals.TERMINAL_MENU_EVENT, onTerminalMenu)
+    }
   }, [])
   const closeLinkMenu = useCallback(() => setLinkMenu(null), [])
+  const closeQuickCommands = useCallback(() => setQuickCommandsTarget(null), [])
   // What each keyboard shortcut does now; filled in below once the state is loaded.
   const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
   useAppShortcuts(shortcutActions)
@@ -887,6 +900,9 @@ export function App() {
 
   const wb = activeWorkbench(state)
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
+  const quickCommandsSession = quickCommandsTarget && sessionsById.get(quickCommandsTarget.sessionId)
+  const quickCommandsFolder = quickCommandsSession && !quickCommandsSession.draft && projectFolder(quickCommandsSession)
+  const linkTerminalId = linkMenu?.terminalSessionId
   // The app's browser: its pages, and those whose tab is in this window's workbench (the ones it shows).
   const pagesById = new Map((state.browserPages ?? []).map((p) => [p.id, p]))
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
@@ -1163,6 +1179,7 @@ export function App() {
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
+    onQuickCommands: (sessionId: string, at: { x: number; y: number }) => setQuickCommandsTarget({ sessionId, ...at, mode: 'run' }),
     onSignIn: (session: Session) => {
       if (!runsChatOnly(session)) {
         update((s) => setSessionView(s, session.id, 'terminal'))
@@ -1482,7 +1499,37 @@ export function App() {
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
-      {linkMenu && <TerminalLinkMenu {...linkMenu} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
+      {linkMenu && <TerminalLinkMenu
+        {...linkMenu}
+        chatSession={linkMenu.link.sessionId || shownHere}
+        onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
+        onClose={closeLinkMenu}
+      />}
+      {quickCommandsTarget && quickCommandsSession && quickCommandsFolder && (
+        <QuickCommandsMenu
+          key={`${quickCommandsSession.id}:${quickCommandsFolder}:${quickCommandsTarget.mode}`}
+          target={quickCommandsTarget}
+          folder={quickCommandsFolder}
+          commands={quickCommandsFor(state.settings, quickCommandsFolder, window.oyakata.platform)}
+          onUse={(command) => {
+            const sessionId = quickCommandsSession.id
+            if (quickCommandsTarget.mode === 'insert') return terminals.pasteWithoutSending(sessionId, command.command)
+            const pane = paneHolding(wb.layout, sessionId)
+            if (!pane) return false
+            const id = newId('s')
+            terminals.prepareCommandShell(id, setupLaunch(command.command, window.oyakata.platform, shellLaunch(state.settings)))
+            update((s) => shellBeside(s, sessionId, command.name, id, 'tab')?.state ?? s)
+            setFocusedPaneId(pane.id)
+            return true
+          }}
+          onSave={(existingId, command) => {
+            const id = existingId ?? newId('quick')
+            update((s) => existingId && !s.settings?.quickCommands?.[id] ? s : setQuickCommand(s, id, command))
+          }}
+          onDelete={(id) => update((s) => setQuickCommand(s, id))}
+          onClose={closeQuickCommands}
+        />
+      )}
       {overlay === 'jump' && (
         <JumpPalette
           state={state}
@@ -1539,6 +1586,7 @@ type PaneProps = {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -1620,6 +1668,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onSignIn={props.onSignIn}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
+        onQuickCommands={props.onQuickCommands}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
@@ -2628,6 +2677,7 @@ function TabMenu(props: {
   onEvenPanes?: () => void
   /** Shows the session's changes in the right sidebar. */
   onShowChanges: () => void
+  onQuickCommands?: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -2715,6 +2765,7 @@ function TabMenu(props: {
           </>
         )}
         {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(props.onShowChanges)} />}
+        {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
         {props.session.worktree?.branch && (
           <>
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
@@ -2921,6 +2972,7 @@ function Pane(props: {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -3329,6 +3381,7 @@ function Pane(props: {
                   props.onSetView(menuSession, view)
                 }}
                 onContinueIn={(form) => props.onContinueIn(menuSession, form)}
+                onQuickCommands={menuSession.draft ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
                 onShowChanges={() => {
                   if (menuSession.id !== session.id) props.onActivate(menuSession.id)
                   showSideTab('changes')
