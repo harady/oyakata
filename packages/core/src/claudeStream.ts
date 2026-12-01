@@ -43,6 +43,7 @@ export type ClaudeStreamEvent =
   /** An explicit Codex compaction requested by the user. */
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
+  | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }

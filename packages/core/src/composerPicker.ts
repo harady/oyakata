@@ -88,6 +88,7 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
   codex: [
     { name: 'new', description: 'Start a new conversation', kind: 'command' },
     { name: 'compact', description: 'Summarize the conversation to free up context', kind: 'command' },
+    { name: 'plan', description: 'Switch between planning and implementation', kind: 'command' },
     { name: 'init', description: 'Write an AGENTS.md for this folder', kind: 'command' },
     { name: 'review', description: 'Review the current changes', kind: 'command', opensInTerminal: true },
     { name: 'diff', description: 'Show the changes', kind: 'command', opensInTerminal: true },
