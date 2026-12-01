@@ -3,7 +3,11 @@
 // draws its terminal (one made again, unseen, if the window was folded), only while that agent is
 // at rest. Until then it is held here, in order, one session's after another's: a message held is
 // typed once the agent's turn ends, and the next once the turn that one started has ended too.
-// One whose receiver stops first is not delivered, and its sender is told so the same way.
+// Several held for one session go in together, as one message, and a sender told its message was
+// held is told once it goes in. A Codex chat (run through its app-server) takes a message in the
+// middle of its turn, as its chat does: there it goes in at once, as Codex works, not once the
+// turn is over. One whose receiver stops first is not delivered, and its sender is told so the
+// same way.
 //
 // What is held is kept in a file in the app's data folder as it changes (see heldMail.ts in
 // @oyakata/core), and left as it is when the app goes: a restart (an update, say) does not lose it.
@@ -11,7 +15,8 @@
 // before. One for a session not running again yet (the app quit, stopping it) waits for it to
 // start; one sent over an hour before is dropped, and its sender told.
 
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
@@ -21,6 +26,9 @@ import {
   keptMailFile,
   readKeptMail,
   sessionListText,
+  sessionMailBatch,
+  sessionMailBundleText,
+  sessionMailDeliveredText,
   sessionMailLostText,
   sessionMailText,
   sessionMailTooOldText,
@@ -42,6 +50,7 @@ import {
   type SessionSendRequest,
   type SessionStatus,
 } from '@oyakata/core'
+import { defaultPermission } from './agentCheck'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import { lastAnswer, readSession } from './sessionRead'
 
@@ -54,16 +63,24 @@ export interface MailParts {
   agentEnded(sessionId: string): boolean
   /** Types a message into a session's agent and sends it, if it is at rest at its prompt now. */
   type(sessionId: string, text: string): Promise<boolean>
+  /** Whether the session's agent takes a message in the middle of its turn now (a Codex chat, through its app-server, with a turn under way). */
+  midTurn?(sessionId: string): boolean
+  /** Gives the agent a message in the middle of its turn; whether it took it. */
+  steer?(sessionId: string, text: string): Promise<boolean>
 }
 
 interface Held {
+  /** Its own name (see KeptMail.id), kept with it in the file. */
+  id: string
   /** The session it came from; unset for the app's own word (a message that could not be delivered). */
   from?: { id: string; title: string }
   text: string
   /** When it was sent (milliseconds since 1970). */
   at: number
-  /** Called once it is typed in. */
-  typed?: () => void
+  /** Its sender was told it is held (the command did not wait for it to go in): it is told again once it does. */
+  toldHeld?: boolean
+  /** Called once it is typed in; `steered`: into the turn under way. */
+  typed?: (steered: boolean) => void
 }
 
 /** How long to wait before trying again, when the agent was at rest but could not take it yet (someone typing there, its screen still drawing). */
@@ -115,6 +132,8 @@ let changed = false
  */
 const waitsForStart = new Set<string>()
 let expiry: ReturnType<typeof setTimeout> | undefined
+/** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
+const noSteer = new Set<string>()
 
 /** A session started with `oyakata session new --report`: it reports to the one that started it. */
 export function reportTo(startedId: string, callerId: string): void {
@@ -169,42 +188,54 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   const found = findSession(state, request.to)
   if ('error' in found) return { ok: false, message: found.error }
   const target = found.session
+  // Each one's agent runs in the default its settings set, when none is passed to it.
+  const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd), defaultPermission(target.vendor, target.cwd)])
   const refusal =
     sessionSendRefusal(caller, target, p.status(target.id), p.agentEnded(target.id)) ??
-    sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited') ??
+    sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
     sessionSendRateRefusal(recent, callerId, Date.now())
   if (refusal) return { ok: false, message: refusal }
   const at = Date.now()
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
   const queue = held.get(target.id) ?? []
   const ahead = queue.length
-  let typed = false
+  let typed: 'at rest' | 'mid-turn' | null = null
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
-  queue.push({ from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, typed: () => ((typed = true), answer()) })
+  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
+  queue.push(mail)
   held.set(target.id, queue)
   keep()
-  // To an agent at rest it is typed at once, or after a moment (its screen still drawing, say):
-  // waited for a while, so the answer says what happened.
+  // To an agent at rest it is typed at once, or after a moment (its screen still drawing, say); to
+  // one that takes it mid-turn, as soon as it says it took it: waited for a while, so the answer
+  // says what happened.
   void deliver(target.id)
-  if (ahead === 0 && atRest(p.status(target.id)) && !started.has(target.id)) {
+  const status = p.status(target.id)
+  if (ahead === 0 && ((atRest(status) && !started.has(target.id)) || (status === 'working' && p.midTurn?.(target.id)))) {
     await Promise.race([typedSoon, new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS))])
   }
+  if (typed === 'mid-turn') return { ok: true, message: `Sent to "${target.title}", into the turn it is working on` }
   if (typed) return { ok: true, message: `Sent to "${target.title}"` }
+  // Told it is held: an agent is told again once it goes in (a shell is not: it would run as a command).
+  mail.toldHeld = true
   const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), started.has(target.id))
-  return { ok: true, message: `Held for "${target.title}": typed in ${why}` }
+  return { ok: true, message: `Held for "${target.title}": typed in ${why}${caller.vendor === 'shell' ? '' : '; this session is told when it is'}` }
 }
 
 function waitingFor(status: SessionStatus | undefined, justTyped: boolean): string {
   if (status === 'working') return 'once its turn is over'
   if (status === 'needs-approval') return 'once its question is answered and its turn is over'
   if (justTyped) return 'once it has taken the message typed in before'
+  // At rest, and still not taken: say what may be holding it.
+  if (atRest(status)) return 'once its prompt is free (a draft in its input, an open menu or its screen still drawing holds it back)'
   return 'once it is ready'
 }
 
 /**
- * Types the first message held for a session, if it may be now; whether it was typed. Looked at
- * again when its status changes, and a moment later when it was at rest but could not take it.
+ * Types what is held for a session, if it may be now: the first message, with those after it that
+ * fit, as one (see sessionMailBatch); whether it was typed. To an agent that takes a message in the
+ * middle of its turn (a Codex chat), it goes in as it works; to any other, once it is at rest.
+ * Looked at again when its status changes, and a moment later when it could not take it yet.
  */
 async function deliver(sessionId: string): Promise<boolean> {
   const p = parts
@@ -218,31 +249,58 @@ async function deliver(sessionId: string): Promise<boolean> {
     lost(sessionId)
     return false
   }
-  if (!atRest(status)) return false
-  const last = started.get(sessionId)
-  if (last && !last.left) {
-    const wait = TURN_START_MS - (Date.now() - last.at)
-    if (wait > 0) {
-      later(sessionId, wait)
-      return false
+  // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
+  const midTurn = status === 'working' && !noSteer.has(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
+  if (!atRest(status) && !midTurn) return false
+  if (!midTurn) {
+    const last = started.get(sessionId)
+    if (last && !last.left) {
+      const wait = TURN_START_MS - (Date.now() - last.at)
+      if (wait > 0) {
+        later(sessionId, wait)
+        return false
+      }
     }
+    started.delete(sessionId)
   }
-  started.delete(sessionId)
   typing.add(sessionId)
-  const next = queue[0]!
-  const typed = await p.type(sessionId, next.text).catch(() => false)
+  const batch = queue.slice(0, sessionMailBatch(queue.map((m) => m.text)))
+  const text = sessionMailBundleText(batch.map((m) => m.text))
+  const typed = await (midTurn ? p.steer!(sessionId, text) : p.type(sessionId, text)).catch(() => false)
   typing.delete(sessionId)
   if (typed) {
-    // Taken from what is held as it is now (a word told meanwhile makes it anew), not as it was.
-    const rest = (held.get(sessionId) ?? []).filter((m) => m !== next)
-    if (rest.length) held.set(sessionId, rest)
-    else held.delete(sessionId)
-    keep()
-    started.set(sessionId, { at: Date.now(), left: false })
-    next.typed?.()
+    if (!midTurn) started.set(sessionId, { at: Date.now(), left: false })
+    settle(sessionId, batch, midTurn)
+  } else if (midTurn) {
+    // Not taken mid-turn (the turn ended meanwhile, say): it goes once the turn is over.
+    noSteer.add(sessionId)
   }
-  if (held.has(sessionId)) later(sessionId, typed ? TURN_START_MS : AGAIN_MS)
+  if (held.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : AGAIN_MS)
   return typed
+}
+
+/**
+ * What was typed in goes from what is held (as it is now: a word told meanwhile may have joined),
+ * each command waiting for its message is answered, and each sender told it was held is told it
+ * went in, once for all of its own.
+ */
+function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): void {
+  const rest = (held.get(sessionId) ?? []).filter((m) => !batch.includes(m))
+  if (rest.length) held.set(sessionId, rest)
+  else held.delete(sessionId)
+  keep()
+  for (const m of batch) m.typed?.(midTurn)
+  const bySender = new Map<string, Held[]>()
+  for (const m of batch) if (m.from && m.toldHeld && m.from.id !== sessionId) bySender.set(m.from.id, [...(bySender.get(m.from.id) ?? []), m])
+  if (!bySender.size) return
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  for (const [from, mails] of bySender) tell(from, sessionMailDeliveredText(target, mails.length, clockTime(mails[0]!.at)))
+}
+
+/** A time as the computer's clock shows it, hours and minutes (13:05). */
+function clockTime(at: number): string {
+  const d = new Date(at)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 function later(sessionId: string, ms: number): void {
@@ -262,6 +320,8 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   lastStatus.set(sessionId, status)
   // Running again (or ended at once): what waited for it goes as usual.
   if (status !== 'not-started' && waitsForStart.delete(sessionId)) expireLater()
+  // A turn over: the next may take a message mid-turn again.
+  if (status !== 'working') noSteer.delete(sessionId)
   const last = started.get(sessionId)
   if (last && !atRest(status)) last.left = true
   if (status === 'exited') started.delete(sessionId)
@@ -291,7 +351,7 @@ function tell(to: string, text: string): void {
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
   if (!waitsForStart.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
-  held.set(to, [...(held.get(to) ?? []), { text, at: Date.now() }])
+  held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now() }])
   keep()
   void deliver(to)
 }
@@ -303,6 +363,7 @@ export function mailSessionStopped(sessionId: string): void {
   started.delete(sessionId)
   lastStatus.delete(sessionId)
   waitsForStart.delete(sessionId)
+  noSteer.delete(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
   const watchers = watches.get(sessionId)
   watches.delete(sessionId)
@@ -333,18 +394,46 @@ function lost(sessionId: string): void {
 
 /** What is held, as kept in its file. */
 function keptNow(): KeptMail[] {
-  return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at })))
+  return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id })))
 }
 
-/** When this run of the app started, which names its own file beside the file (see sideFileOf). */
-const startedAt = Date.now()
+/** This run of the app, as the names of its messages say it (see newMailId): never the same as another's, whatever the clock says. */
+const thisRun = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+let mails = 0
+
+/** A name for a message held, its own among all runs of the app (see KeptMail.id). */
+function newMailId(): string {
+  return `${thisRun}-${(mails++).toString(36)}`
+}
+
+/** The number of this run's own file beside the file (see sideFileOf), once it is first wanted. */
+let sideNumber: number | null = null
+
+/** The number in the name of a file beside the file, or null when it is no such file. */
+function sideNumberOf(name: string, file: string): number | null {
+  const prefix = `${basename(file)}.more-`
+  if (!name.startsWith(prefix) || !name.endsWith('.json')) return null
+  const n = Number(name.slice(prefix.length, -'.json'.length))
+  return Number.isSafeInteger(n) && n >= 0 ? n : null
+}
 
 /**
  * Where what is held goes while the file cannot be read (it is never written over then): a file
- * of this run's own beside it, taken in with the file at the next start (see readAllKept).
+ * of this run's own beside it, taken in with the file at the next start (see readAllKept). Its
+ * number comes after those of the files beside it from earlier runs, so it is read after them:
+ * counted, not the time it was made (a clock put back would put it first).
  */
 function sideFileOf(file: string): string {
-  return `${file}.more-${startedAt}.json`
+  if (sideNumber === null) {
+    let last = 0
+    try {
+      for (const name of readdirSync(dirname(file))) last = Math.max(last, sideNumberOf(name, file) ?? 0)
+    } catch {
+      // No folder yet: the first.
+    }
+    sideNumber = last + 1
+  }
+  return `${file}.more-${sideNumber}.json`
 }
 
 /**
@@ -446,13 +535,19 @@ function messagesOf(data: unknown): unknown[] {
   return Array.isArray(messages) ? [...messages] : []
 }
 
-/** The files beside the file that earlier runs wrote (see sideFileOf), the oldest first. */
+/** The files beside the file that earlier runs wrote (see sideFileOf), the first written first (by their numbers). */
 async function sidesOf(file: string): Promise<string[]> {
   const dir = dirname(file)
-  const name = `${basename(file)}.more-`
+  const own = sideFileOf(file)
   try {
-    const names = (await readdir(dir)).filter((n) => n.startsWith(name) && n.endsWith('.json')).sort()
-    return names.map((n) => join(dir, n)).filter((path) => path !== sideFileOf(file))
+    const sides = (await readdir(dir)).flatMap((name) => {
+      const n = sideNumberOf(name, file)
+      return n === null ? [] : [{ n, path: join(dir, name) }]
+    })
+    return sides
+      .sort((a, b) => a.n - b.n)
+      .map((s) => s.path)
+      .filter((path) => path !== own)
   } catch {
     return []
   }
@@ -476,32 +571,6 @@ async function readAllKept(file: string): Promise<{ messages: unknown[]; sides: 
   return { messages, sides }
 }
 
-/** What the file holds, read at once (as the app goes before it was read back); null when it cannot be read. */
-function keptInFileNow(file: string): KeptMail[] | null {
-  for (let tries = 0; ; tries++) {
-    let text: string
-    try {
-      text = readFileSync(file, 'utf8')
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return []
-      if (tries >= 3) return null
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * 2 ** tries)
-      continue
-    }
-    try {
-      const { kept, tooOld } = readKeptMail(JSON.parse(text), Date.now())
-      return [...tooOld, ...kept]
-    } catch {
-      try {
-        renameSync(file, `${file}.unreadable`)
-        return []
-      } catch {
-        return null
-      }
-    }
-  }
-}
-
 /**
  * The app is going (quitting, or restarting to update): what is held is left as it is in its
  * file, written now if a write is still on its way, for the next start to deliver. Nothing more is
@@ -521,13 +590,10 @@ export function keepMailForNextStart(): void {
       removeSidesNow(keptIn)
       return
     }
-    // Going before the file was read back (as the app starts, or while it could not be read): what
-    // it holds stays, ahead of what came since. One that cannot be read now is left as it is, and
-    // what came since goes to this run's own file beside it, taken in at the next start.
-    const before = keptInFileNow(keptIn)
-    if (!before) return writeNow(sideFileOf(keptIn), keptNow())
-    writeNow(keptIn, [...before, ...keptNow()])
-    if (sideWritten) unlinkSync(sideFileOf(keptIn))
+    // Going before the file was read back (as the app starts, or while it could not be read): it is
+    // left as it is, and the files beside it too; what came since goes to this run's own file
+    // beside it, taken in after them at the next start, so each session's stay in order.
+    if (keptNow().length || sideWritten) writeNow(sideFileOf(keptIn), keptNow())
   } catch (err) {
     console.warn('Oyakata could not keep the held messages:', err)
   }
@@ -583,17 +649,11 @@ function readLater(file: string): void {
  */
 function takeBack(messages: unknown[], sides: string[]): void {
   const sessions = parts?.state()?.sessions ?? []
-  const seen = new Set<string>()
-  const once = messages.filter((m) => {
-    const r = m && typeof m === 'object' ? (m as Record<string, unknown>) : {}
-    const key = JSON.stringify([r.to, (r.from as { id?: unknown } | undefined)?.id, r.text, r.at])
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-  const { kept, tooOld } = readKeptMail({ messages: once }, Date.now())
+  // Each one once, by its name (see readKeptMail).
+  const { kept, tooOld } = readKeptMail({ messages }, Date.now())
   const restoredFor = new Map<string, Held[]>()
-  for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at }])
+  // Its sender was told it is held (or the app quit before it could answer): told once it goes in.
+  for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).

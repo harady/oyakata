@@ -83,13 +83,11 @@ test('applyCliRequest renames the session and its workbench', () => {
   assert.equal(applyCliRequest(state, 'gone', { kind: 'session-rename', name: 'x' }, 5000).reply.ok, false)
 })
 
-test('the launchers hold no paths and are plain ASCII, so cmd reads them in any code page', () => {
-  const win = cliLauncherFiles('win32')
-  assert.deepEqual(win.map((f) => f.name), ['oyakata', 'oyakata.cmd'])
-  for (const f of win) assert.match(f.content, /^[\x00-\x7f]*$/)
-  assert.match(win[1]!.content, /"%OYAKATA_CLI_RUNTIME%" "%~dp0oyakata-cli\.js" %\*/)
-  assert.match(win[0]!.content, /MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='\*' exec "\$OYAKATA_CLI_RUNTIME" "\$script" "\$@"/)
-  assert.deepEqual(cliLauncherFiles('darwin').map((f) => f.name), ['oyakata'])
+test('the launcher script holds no paths, and no batch file is written', () => {
+  const files = cliLauncherFiles()
+  assert.deepEqual(files.map((f) => f.name), ['oyakata'])
+  assert.match(files[0]!.content, /^[\x00-\x7f]*$/)
+  assert.match(files[0]!.content, /MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='\*' exec "\$OYAKATA_CLI_RUNTIME" "\$script" "\$@"/)
 })
 
 test('withCliEnv adds the variables and puts the folder first on the existing PATH key', () => {
@@ -141,8 +139,18 @@ test('a session never starts one looser than itself', () => {
   assert.equal(sessionPermissionLevel({ vendor: 'claude', chosenPermission: 'auto', launch: { permission: 'bypassPermissions' } }), 3)
   assert.equal(sessionPermissionLevel({ vendor: 'claude', chosenPermission: 'bypassPermissions', launch: { permission: 'plan' } }), 0)
   assert.equal(sessionPermissionLevel({ vendor: 'claude', launch: { permission: 'bypassPermissions' } }), 1)
-  // None chosen counts as asking first, whatever the agent's own default (Codex's runs commands).
+  // None chosen, and none set in the agent's settings: asking first, whatever the agent's own
+  // default (Codex's runs commands).
   assert.equal(sessionPermissionLevel({ vendor: 'codex' }), 1)
+  // None chosen: the default the person set in the agent's own settings.
+  assert.equal(sessionPermissionLevel({ vendor: 'claude' }, { runs: 'bypassPermissions', own: 'bypassPermissions' }), 4)
+  assert.equal(sessionPermissionLevel({ vendor: 'codex' }, { runs: 'full-access', own: 'full-access' }), 4)
+  // A folder's settings came with the folder: they lower it, never raise it.
+  assert.equal(sessionPermissionLevel({ vendor: 'claude' }, { runs: 'bypassPermissions' }), 1)
+  assert.equal(sessionPermissionLevel({ vendor: 'claude' }, { runs: 'plan', own: 'bypassPermissions' }), 0)
+  // One chosen, or a mode passed to it, wins over the settings as before (and is not raised by them).
+  assert.equal(sessionPermissionLevel({ vendor: 'claude', chosenPermission: 'manual' }, { runs: 'bypassPermissions', own: 'bypassPermissions' }), 1)
+  assert.equal(sessionPermissionLevel({ vendor: 'claude', launch: { permission: 'acceptEdits' } }, { runs: 'bypassPermissions', own: 'bypassPermissions' }), 2)
   // A shell: anything may run in it, an agent started by hand among them.
   assert.equal(sessionPermissionLevel({ vendor: 'shell' }), 1)
   // Asked for: refused when looser, kept when not.
@@ -173,6 +181,19 @@ test('a session never starts one looser than itself', () => {
   assert.deepEqual(sessionNewPermission(claude('auto'), { agent: 'codex' }, {}), { permission: 'workspace-write' })
   assert.deepEqual(sessionNewPermission(claude('plan'), { agent: 'grok' }, {}), { permission: 'plan', note: 'in Plan mode, not the default Ask permissions, which would let it do more than this session may' })
   assert.ok('error' in sessionNewPermission(claude('plan'), { agent: 'codex' }, {}))
+  // A caller none chose a mode for, its agent set by the person to never ask: the agent's default,
+  // not brought down to read-only.
+  const ownBypass = { caller: { runs: 'bypassPermissions', own: 'bypassPermissions' } }
+  assert.deepEqual(sessionNewPermission({ vendor: 'claude' }, { agent: 'codex' }, {}, ownBypass), { permission: 'workspace-write' })
+  // The one started starts in the default its own settings set, as it would started by hand.
+  assert.deepEqual(sessionNewPermission({ vendor: 'claude' }, { agent: 'codex' }, {}, { ...ownBypass, started: { runs: 'full-access', own: 'full-access' } }), { permission: 'full-access' })
+  assert.deepEqual(sessionNewPermission({ vendor: 'claude' }, { agent: 'claude' }, {}, { ...ownBypass, started: ownBypass.caller }), { permission: 'bypassPermissions' })
+  // ... no looser than the caller, as before.
+  const startedDown = sessionNewPermission(claude('acceptEdits'), { agent: 'claude' }, {}, { started: { runs: 'bypassPermissions' } })
+  assert.ok('permission' in startedDown && startedDown.permission === 'acceptEdits' && startedDown.note?.includes('Bypass permissions'), JSON.stringify(startedDown))
+  // Set only in the caller's folder: as before, asking first.
+  const folderOnly = sessionNewPermission({ vendor: 'claude' }, { agent: 'codex' }, {}, { caller: { runs: 'bypassPermissions' } })
+  assert.ok('permission' in folderOnly && folderOnly.permission === 'read-only', JSON.stringify(folderOnly))
   // A shell runs its command unasked: only a caller a person let do anything gives it one.
   assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'shell' }, {}), {})
   assert.ok('error' in sessionNewPermission(claude('auto'), { agent: 'shell', message: 'npm test' }, {}))

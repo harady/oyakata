@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { KEPT_MAIL_MAX, KEPT_MAIL_MAX_AGE_MS, keptMailFile, readKeptMail, sessionMailTooOldText, type KeptMail } from './index.ts'
+import {
+  KEPT_MAIL_MAX,
+  KEPT_MAIL_MAX_AGE_MS,
+  MAIL_BUNDLE_MAX,
+  keptMailFile,
+  readKeptMail,
+  sessionMailBatch,
+  sessionMailBundleText,
+  sessionMailDeliveredText,
+  sessionMailTooOldText,
+  type KeptMail,
+} from './index.ts'
 
 const NOW = 1_800_000_000_000
 const mail = (to: string, text: string, ago: number, from?: KeptMail['from']): KeptMail => ({ to, ...(from ? { from } : {}), text, at: NOW - ago })
@@ -51,6 +62,34 @@ test('no more than KEPT_MAIL_MAX are kept, the oldest dropped', () => {
   assert.equal(read.kept[0]!.text, 'm5')
 })
 
+test('messages waiting for one session go in together, as many as fit, always the first', () => {
+  assert.equal(sessionMailBatch(['a', 'b', 'c']), 3)
+  assert.equal(sessionMailBatch(['x'.repeat(MAIL_BUNDLE_MAX - 10), 'y'.repeat(5), 'z'.repeat(10)]), 2)
+  assert.equal(sessionMailBatch(['x'.repeat(MAIL_BUNDLE_MAX + 5), 'y']), 1)
+  assert.equal(sessionMailBatch([]), 0)
+})
+
+test('together, they are typed in after a line saying so, in order; one goes as it is', () => {
+  const one = '[Oyakata: a message from the session "A" (Claude), another agent.]\n\nFirst'
+  const two = '[Oyakata: a message from the session "B" (Codex), another agent.]\n\nSecond'
+  assert.equal(sessionMailBundleText([one]), one)
+  assert.equal(
+    sessionMailBundleText([one, two]),
+    `[Oyakata: 2 messages for you, typed in together, in the order they were sent. Each starts with a line saying where it came from.]\n\n${one}\n\n---\n\n${two}`,
+  )
+})
+
+test('a sender told its message was held is told when it goes in', () => {
+  assert.equal(
+    sessionMailDeliveredText({ title: 'Lead' }, 1, '16:13'),
+    '[Oyakata: your message to the session "Lead" (sent at 16:13, held while it was busy) has been typed in there now. No need to send it again.]',
+  )
+  assert.equal(
+    sessionMailDeliveredText({ title: 'Lead' }, 3, '16:13'),
+    '[Oyakata: your 3 messages to the session "Lead" (the first sent at 16:13, held while it was busy) have been typed in there now, together. No need to send them again.]',
+  )
+})
+
 test('over KEPT_MAIL_MAX, the oldest sent go, whichever session they are for; each session’s stay in order', () => {
   // Held as the app holds them, one session's after another's: for A, one read back and two sent
   // since; for B, KEPT_MAIL_MAX - 1 in between.
@@ -67,6 +106,26 @@ test('over KEPT_MAIL_MAX, the oldest sent go, whichever session they are for; ea
     ['A new 1', 'A new 2'],
   )
   assert.equal(read.kept.filter((m) => m.to === 's_b')[0]!.text, 'B 1')
+})
+
+test('one read twice (the file and a file beside it) is taken once; two sent alike at once stay two', () => {
+  const at = NOW - 1_000
+  const twins = [
+    { to: 's_a', from: { id: 's_b', title: 'B' }, text: 'same', at, id: 'r1-1' },
+    { to: 's_a', from: { id: 's_b', title: 'B' }, text: 'same', at, id: 'r1-2' },
+  ]
+  const read = readKeptMail({ messages: [...twins, twins[0], { to: 's_a', text: 'no name', at }, { to: 's_a', text: 'no name', at }] }, NOW)
+  assert.deepEqual(
+    read.kept.map((m) => [m.text, m.id]),
+    [
+      ['same', 'r1-1'],
+      ['same', 'r1-2'],
+      ['no name', undefined],
+      ['no name', undefined],
+    ],
+  )
+  // The name is kept in the file.
+  assert.equal(readKeptMail(JSON.parse(keptMailFile(twins)), NOW).kept[1]!.id, 'r1-2')
 })
 
 test('a clock put back never turns a session’s messages round', () => {
