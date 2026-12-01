@@ -30,12 +30,18 @@ person may be watching them all.
     oyakata session list
 
 Each session by name, with its agent, status (Working, Done, Needs you, Idle), folder, ID, and
-the note it gave of what it is doing. Name a session by its name, or by its ID when two share one.
+the note it gave of what it is doing. Name a session by its name or by its ID (the ID is the
+easier one for a long name, and the only one when two share a name).
 
 ## Send another session a message
 
     oyakata session send --to "<name>" --message "<text>"
-    oyakata session send --to "<name>" --file <path>     (long messages, or quotes the shell mangles)
+    oyakata session send --to "<name>" --file <path>     (anything the shell may change)
+
+On Windows, PowerShell and cmd change text given as words: it is cut at its first line break,
+quotes are dropped, %NAME% is replaced and & | < > are read as the shell's own, which can run
+part of the message as a command. For anything but a plain line, write the message to a file and
+pass --file, or run the command from Git Bash.
 
 The message is typed into that agent's input and sent, after a line saying it came from this
 session, only once its turn is over; until then the app holds it. The answer says whether it

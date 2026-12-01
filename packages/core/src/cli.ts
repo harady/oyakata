@@ -117,6 +117,8 @@ export const CLI_HELP = [
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
   'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 5).',
+  'On Windows, PowerShell and cmd may change text given as words: cut at its first line break, quotes dropped,',
+  '%NAME% replaced, and & | < > read as theirs. Send such a message with --file, or run this from Git Bash.',
 ].join('\n')
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
@@ -125,6 +127,11 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (words.length !== args.length) return { ok: false, message: 'oyakata: arguments must be text' }
   const [target, action, ...rest] = words
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
+  // Asked about a command: the help, and nothing done (a session is never renamed "--help").
+  const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
+  if (asksHelp(action) || (rest.length === 1 && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench') && action === 'help' && !rest.length)) {
+    return { ok: true, message: CLI_HELP }
+  }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }

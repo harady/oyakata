@@ -66,7 +66,8 @@ export interface SessionWatchRequest {
 export const SESSION_WATCH_LIMITS = { perSession: 5, overall: 20 } as const
 
 export const SESSION_SEND_HELP = [
-  '  session list              List the sessions, with their names and statuses',
+  '  session list              List the sessions, with their names, statuses and IDs.',
+  '                            Where one is named below, its name or its ID will do',
   '  session send --to <name> <message>',
   '                            Send a message to another session\'s agent: typed into it',
   '                            once its turn is over, saying it came from this session',
@@ -79,22 +80,47 @@ export const SESSION_SEND_HELP = [
   '                            (with its answer) or waits for a person',
 ]
 
-/** Reads the words after `oyakata session watch`: the name, as words or after --name. */
-export function parseSessionWatch(rest: readonly string[]): SessionWatchRequest | { ok: false; message: string } {
-  const usage = 'as in: oyakata session watch "Docs"'
-  let name: string
-  if (rest[0] === '--name' || rest[0]?.startsWith('--name=')) {
-    const given = rest[0] === '--name' ? rest[1] : rest[0].slice('--name='.length)
-    if (given === undefined || rest.length > (rest[0] === '--name' ? 2 : 1)) return { ok: false, message: `oyakata: give the name once, ${usage}` }
-    name = given
-  } else {
-    const flag = rest.find((w) => w.startsWith('--'))
-    if (flag) return { ok: false, message: `oyakata: unknown option "${flag}" for session watch; ${usage}` }
-    name = rest.join(' ')
+type Refused = { ok: false; message: string }
+
+/**
+ * Reads the words of a command about one session: its name (or ID) as words, or after --to or
+ * --name, so what works for `send` works here too; and the command's own options (`options`).
+ */
+function readNamed(rest: readonly string[], command: 'read' | 'watch', usage: string, options: readonly string[]): { name: string; given: Map<string, string> } | Refused {
+  const given = new Map<string, string>()
+  const words: string[] = []
+  const named: string[] = []
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]!
+    // After --, everything is the name (one that starts with -- itself).
+    if (word === '--') {
+      words.push(...rest.slice(i + 1))
+      break
+    }
+    if (!word.startsWith('--')) {
+      words.push(word)
+      continue
+    }
+    const eq = word.indexOf('=')
+    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
+    const names = flag === 'to' || flag === 'name'
+    if (!names && !options.includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for session ${command}; ${usage}` }
+    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
+    if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
+    if (names) named.push(value)
+    else if (given.has(flag)) return { ok: false, message: `oyakata: give --${flag} once` }
+    else given.set(flag, value)
   }
-  name = name.trim()
-  if (!name) return { ok: false, message: `oyakata: give the session to watch (its name; see oyakata session list), ${usage}` }
-  return { kind: 'session-watch', name }
+  if (named.length + (words.length ? 1 : 0) > 1) return { ok: false, message: `oyakata: give the name once, ${usage}` }
+  const name = (named[0] ?? words.join(' ')).trim()
+  if (!name) return { ok: false, message: `oyakata: give the session to ${command} (its name or ID; see oyakata session list), ${usage}` }
+  return { name, given }
+}
+
+/** Reads the words after `oyakata session watch`: the name. */
+export function parseSessionWatch(rest: readonly string[]): SessionWatchRequest | Refused {
+  const read = readNamed(rest, 'watch', 'as in: oyakata session watch "Docs"', [])
+  return 'ok' in read ? read : { kind: 'session-watch', name: read.name }
 }
 
 /** Why `watcher` may not watch `target` now, or null when it may. `watching` is how many each session watches now. */
@@ -109,23 +135,11 @@ export function sessionWatchRefusal(watcher: Session, target: Session, status: S
 }
 
 /** Reads the words after `oyakata session read`: the name, and how many turns. */
-export function parseSessionRead(rest: readonly string[]): SessionReadRequest | { ok: false; message: string } {
-  const usage = 'as in: oyakata session read "Docs" --last 4'
-  const words: string[] = []
-  let last: string | undefined
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i]!
-    if (word === '--last' || word.startsWith('--last=')) {
-      if (last !== undefined) return { ok: false, message: 'oyakata: give --last once' }
-      last = word === '--last' ? rest[++i] : word.slice('--last='.length)
-      if (last === undefined) return { ok: false, message: `oyakata: --last needs a number, ${usage}` }
-      continue
-    }
-    if (word.startsWith('--')) return { ok: false, message: `oyakata: unknown option "${word}" for session read; ${usage}` }
-    words.push(word)
-  }
-  const name = words.join(' ').trim()
-  if (!name) return { ok: false, message: `oyakata: give the session to read (its name; see oyakata session list), ${usage}` }
+export function parseSessionRead(rest: readonly string[]): SessionReadRequest | Refused {
+  const read = readNamed(rest, 'read', 'as in: oyakata session read "Docs" --last 4', ['last'])
+  if ('ok' in read) return read
+  const { name, given } = read
+  const last = given.get('last')
   let turns = SESSION_READ_DEFAULT_TURNS
   if (last !== undefined) {
     const n = Number(last)
@@ -225,9 +239,26 @@ export function findSession(state: AppState, to: string): { session: Session } |
     return { error: `oyakata: ${found.length} sessions are named "${want}"; give one by its ID: ${found.map((s) => `--to ${s.id}`).join(' or ')}` }
   }
   const session = found[0]
-  if (!session) return { error: `oyakata: no session is named "${want}" (see oyakata session list)` }
+  if (!session) return { error: `oyakata: no session is named "${want}"${closeNames(candidates, want)} (see oyakata session list)` }
   if (session.archived) return { error: `oyakata: "${session.title}" is archived; bring it back first` }
   return { session }
+}
+
+/** The most sessions a name not found is answered with. */
+const CLOSE_NAMES_MAX = 5
+
+/**
+ * What to add when no session has a name: those whose name holds it, cut short as it may be
+ * ("…"), or without what it ends with in brackets, with their IDs. Never taken for the one meant:
+ * a message must not go to a session that was not named.
+ */
+function closeNames(candidates: readonly Session[], want: string): string {
+  const part = want.toLowerCase().replace(/(…|\.\.\.)$/, '').trim()
+  const holding = (p: string) => (p.length < 2 ? [] : candidates.filter((s) => !s.archived && s.title.toLowerCase().includes(p)))
+  let close = holding(part)
+  if (!close.length) close = holding(part.replace(/\s*[(（][^()（）]*[)）]$/, ''))
+  if (!close.length) return ''
+  return `; close to it: ${close.slice(0, CLOSE_NAMES_MAX).map((s) => `${JSON.stringify(s.title)} (${s.id})`).join(', ')}`
 }
 
 /** Why a message cannot go from `caller` to `target` now, apart from how loose each may be, or null. */
@@ -260,7 +291,7 @@ export function sessionMailText(from: Pick<Session, 'title' | 'vendor'>, message
   if (from.vendor === 'shell') return `[Oyakata: a message sent with oyakata session send from the shell session ${name}.]\n\n${message}`
   return (
     `[Oyakata: a message from the session ${name} (${vendorById(from.vendor).label}), another agent, not the person you work for. ` +
-    `Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to ${name} --message "..."]\n\n${message}`
+    `Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to ${name} --message "..." (more than a line: --file <path>)]\n\n${message}`
   )
 }
 
@@ -321,5 +352,5 @@ export function sessionListText(state: AppState, callerId: string, statusOf: (se
     // What it is doing now, as it said (oyakata session note), under it.
     return s.note ? [line, ...s.note.split('\n').map((l) => `      ${l}`)].join('\n') : line
   })
-  return [`${sessions.length} session${sessions.length === 1 ? '' : 's'} (send to one with: oyakata session send --to "<name>" --message "...")`, ...lines].join('\n')
+  return [`${sessions.length} session${sessions.length === 1 ? '' : 's'} (send to one with: oyakata session send --to "<name or ID>" --message "...")`, ...lines].join('\n')
 }
