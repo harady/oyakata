@@ -220,6 +220,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),

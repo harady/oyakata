@@ -4,6 +4,8 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Switch between planning and implementation': '計画と実装を切り替える',
+  'Could not change plan mode.': '計画モードを切り替えられませんでした。',
   // Agents, model and permission choices
   'Checking {agent}': '{agent} を確認しています',
   '{command} was not found. Install {agent}, or set its command in Settings.': '{command} が見つかりません。{agent} を入れるか、設定でコマンドを指定してください。',

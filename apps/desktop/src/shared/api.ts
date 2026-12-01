@@ -415,6 +415,7 @@ export interface OyakataApi {
   onExit(listener: (sessionId: string, exitCode: number, error?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */

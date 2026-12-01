@@ -58,6 +58,11 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  model?: string
+  effort: string | null
+  /** Unset until the user chooses a collaboration mode. */
+  mode?: 'plan' | 'default'
+  report: (event: ClaudeStreamEvent) => void
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -89,7 +94,7 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
 ): (data: string) => void {
-  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), startingTurns: 0, turnEvents: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {} }
+  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), startingTurns: 0, turnEvents: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {}, model: start?.options?.model, effort: start?.options?.effort ?? null, report }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
@@ -97,7 +102,9 @@ export function codexServerStarted(
     s.answers.set(id, then)
     write(codexRequestLine(id, method, params))
   }
-  const report = (event: ClaudeStreamEvent) => page('stream:event', sessionId, event)
+  function report(event: ClaudeStreamEvent): void {
+    page('stream:event', sessionId, event)
+  }
   const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
   function compact(): void {
     if (s.compaction) return
@@ -125,12 +132,15 @@ export function codexServerStarted(
     for (const line of s.queued.splice(0)) write(line.replace('"threadId":null', JSON.stringify({ threadId }).slice(1, -1)))
   }
   if (start) {
-    const [hello, ready] = codexInitializeLines(s.nextId++, start.version)
+    const [hello, ready] = codexInitializeLines(s.nextId++, start.version, true)
     write(hello!)
     write(ready!)
     const thread = codexThreadOptions(start.cwd, start.options)
     const then = (result: unknown, error?: string) => {
-      const id = (result as { thread?: { id?: unknown } } | undefined)?.thread?.id
+      const openedThread = result as { thread?: { id?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
+      const id = openedThread?.thread?.id
+      if (typeof openedThread?.model === 'string') s.model = openedThread.model
+      if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
       if (typeof id === 'string') opened(id)
       else onFailed(error ?? 'Codex did not open the conversation')
     }
@@ -208,6 +218,17 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   releaseSession(sessionId)
 }
 
+export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: boolean; error?: string } {
+  const s = sessions.get(sessionId)
+  const enabled = s?.mode === 'plan'
+  if (!toggle) return { enabled }
+  if (!s?.threadId || !s.model) return { enabled, error: 'Wait for Codex to open the conversation, then try again.' }
+  if (s.turnId || s.startingTurns || s.compaction) return { enabled, error: 'Wait for the current turn to finish, then try again.' }
+  s.mode = enabled ? 'default' : 'plan'
+  s.report({ kind: 'codex-plan-mode', enabled: !enabled })
+  return { enabled: !enabled }
+}
+
 /**
  * Sends a message from the chat: a new turn, or more for the turn under way. Images go by their
  * paths; other files are named at its top. False when the session does not run.
@@ -227,13 +248,23 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   const input = codexUserInput(body, images)
   const id = s.nextId++
   // A message joining the turn under way cannot change it; the options chosen go with the next.
-  const params = s.turnId ? { threadId: s.threadId, input, expectedTurnId: s.turnId } : { ...s.nextTurn, threadId: s.threadId, input }
+  const model = typeof s.nextTurn.model === 'string' ? s.nextTurn.model : s.model
+  const effort = typeof s.nextTurn.effort === 'string' ? s.nextTurn.effort : s.effort
+  // The mode's settings take precedence over separate model and effort fields.
+  const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
+  const params = s.turnId ? { threadId: s.threadId, input, expectedTurnId: s.turnId } : { ...s.nextTurn, threadId: s.threadId, input, collaborationMode }
   if (!s.turnId) {
     s.nextTurn = {}
     s.startingTurns++
     const turnEvents = s.turnEvents
-    s.answers.set(id, (result) => {
+    s.answers.set(id, (result, error) => {
       s.startingTurns--
+      if (error) {
+        if (collaborationMode) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
+        return
+      }
+      s.model = model ?? s.model
+      s.effort = effort
       const turn = (result as { turn?: { id?: unknown; status?: unknown } } | undefined)?.turn
       if (turnEvents === s.turnEvents && turn?.status === 'inProgress' && typeof turn.id === 'string') s.turnId ??= turn.id
     })
