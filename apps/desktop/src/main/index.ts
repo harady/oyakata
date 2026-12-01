@@ -1486,12 +1486,13 @@ function registerIpc(): void {
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
     const p = ptys.get(sessionId)
-    const ended = new Promise<void>((done) => {
-      if (!p) return done()
-      const timer = setTimeout(done, 5000)
+    // True once it has ended (or there was none); false if it had not after 5 s.
+    const ended = new Promise<boolean>((done) => {
+      if (!p) return done(true)
+      const timer = setTimeout(() => done(false), 5000)
       p.onExit(() => {
         clearTimeout(timer)
-        done()
+        done(true)
       })
     })
     killSession(sessionId)

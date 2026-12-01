@@ -1298,7 +1298,11 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       </button>
       {open && (
         <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
-          <p className="chat-rewind-note">{t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}</p>
+          <p className="chat-rewind-note">
+            {item.images.length
+              ? t('Go on from before this message. Its text is put back in the box, but not its pictures. The conversation as it is now stays in the history.')
+              : t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}
+          </p>
           {files.length > 0 && (
             <div className="chat-rewind-files">
               <p className="chat-rewind-note">{t('Putting the code back changes these files:')}</p>

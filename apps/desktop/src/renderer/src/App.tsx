@@ -1193,7 +1193,11 @@ export function App() {
       rewinding.current.add(session.id)
       try {
         if (req.mode !== 'conversation') {
-          await window.oyakata.stopProcess(session.id)
+          // Its files are put back only once it has really stopped: never under a running agent.
+          if (!(await window.oyakata.stopProcess(session.id))) {
+            void terminals.continueInChat(session)
+            return t('The session did not stop in time, so its files were not put back.')
+          }
           const settings = stateRef.current?.settings
           const res = await window.oyakata.rewindClaudeFiles({
             command: vendorCommand(settings, session.vendor),
