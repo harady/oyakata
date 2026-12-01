@@ -111,8 +111,24 @@ const children = new Set<ReturnType<typeof spawnHidden>>()
  * check, a usage reading that does not end when its input closes) would stay after the app.
  */
 export function stopHiddenRuns(): void {
-  for (const child of children) child.kill()
+  // Killed outright, with whatever they started (a wrapper's own programs): the app is going, and
+  // a killed process group is gone at once, with nothing to wait for.
+  for (const child of children) killGroup(child, 'SIGKILL')
   children.clear()
+}
+
+/**
+ * Ends a command and every program it started: each runs as its own process group (see
+ * runAsChild), so a wrapper (an npm shim, a script) does not leave its programs behind.
+ */
+function killGroup(child: ReturnType<typeof spawnHidden>, signal: NodeJS.Signals): void {
+  try {
+    if (child.pid) process.kill(-child.pid, signal)
+    else child.kill(signal)
+  } catch {
+    // Ended already, or its group is: the process itself, if it is still there.
+    child.kill(signal)
+  }
 }
 
 function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
@@ -121,6 +137,8 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
     cwd: options.cwd,
     env: options.env,
     stdio: [options.input ? 'pipe' : 'ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'],
+    // Its own process group, ended as one (see killGroup).
+    detached: true,
   })
   child.stdout?.on('data', (d: Buffer) => events.emit('data', d))
   child.stderr?.on('data', (d: Buffer) => events.emit(options.stderr === 'apart' ? 'error-data' : 'data', d))
@@ -139,7 +157,7 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
     onExit: (l) => void events.once('exit', l),
     write: (text) => void child.stdin?.write(text),
     end: () => void child.stdin?.end(),
-    kill: () => void child.kill(),
+    kill: () => killGroup(child, 'SIGTERM'),
   }
 }
 
