@@ -2445,25 +2445,37 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
     void approvals.answer(request, a).finally(() => setBusy(false))
   }
   const oneLine = request.detail === request.summary
+  const permissions = request.turnPermissions
+  const permissionTitle = t('{agent} requests additional permissions', { agent: label })
+  const detail = permissions
+    ? [
+        [
+          ...(permissions.network ? [t('Network access')] : []),
+          ...permissions.read.map((path) => t('Read access to {path}', { path })),
+          ...permissions.write.map((path) => t('Write access to {path}', { path })),
+        ].join('\n'),
+        ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
+      ].join('\n\n')
+    : request.detail
   // The bold tool name sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
-    <div className="approval" role="alertdialog" aria-label={t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
+    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           !
         </span>
-        <span>
+        {permissions ? <b>{permissionTitle}</b> : <span>
           {wantsBefore}
           <b>{request.toolName}</b>
           {wantsAfter}
           {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
-        </span>
+        </span>}
       </div>
-      {request.detail && <pre className="approval-detail">{request.detail}</pre>}
+      {detail && <pre className="approval-detail">{detail}</pre>}
       <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
-          {t('Yes')}
+          {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
         {request.suggestions.map((s, i) => (
           <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
