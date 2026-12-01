@@ -69,8 +69,22 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
       if (!text.includes('work long')) setTimeout(complete, 300)
+    } else if (m.method === 'thread/compact/start') {
+      // The conversation compacted as a turn of its own, lasting until the test says 'finish'.
+      out({ id: m.id, result: {} })
+      turn = 'compact-' + ++n
+      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
     } else if (m.method === 'turn/steer') {
-      if (text.includes('refuse') || m.params.expectedTurnId !== turn) out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } })
+      // Taken, or refused, but said only after 12 seconds.
+      if (text.includes('slow answer')) setTimeout(() => out({ id: m.id, result: { turnId: m.params.expectedTurnId } }), 12_000)
+      else if (text.includes('slow refusal') || text.includes('refused late')) setTimeout(() => out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } }), 12_000)
+      // Never answered: the app-server stops 7 seconds later.
+      else if (text.includes('never answered')) setTimeout(() => process.exit(0), 7_000)
+      // Neither taken nor refused, ever.
+      else if (text.includes('no answer')) {
+        /* nothing */
+      }
+      else if (text.includes('refuse') || m.params.expectedTurnId !== turn) out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } })
       else out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
@@ -193,12 +207,17 @@ const as = (id, ...args) =>
 const send = (from, to, message) => as(from, 'session', 'send', '--to', to, '--message', message)
 const pastes = (id) => read(id, 'paste').split('\n====\n').filter((p) => p.trim())
 
-const app = await electron.launch({
-  executablePath: electronPath,
-  args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
-})
-const page = await app.firstWindow()
+/** The app, started (again, on the same data folder: the sessions start anew). */
+const launch = () =>
+  electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
+  })
+let app = await launch()
+let page = await app.firstWindow()
+// Quitting while an agent works asks first: yes.
+page.on('dialog', (d) => void d.accept().catch(() => {}))
 const statusOf = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
 try {
   check('the stand-ins start', await until(() => ['s_lead', 's_helper', 's_other'].every((id) => read(id, 'url')) && sent().some((m) => m.method === 'thread/start'), 40_000))
@@ -271,6 +290,154 @@ try {
     read('s_other', 'paste').slice(-300),
   )
   check('the one that went in mid-turn tells its sender nothing more', !read('s_helper', 'paste').includes('"Codex chat"'), read('s_helper', 'paste').slice(-300))
+
+  // The limit on messages a minute: once a minute has passed, they go again.
+  await sleep(61_000)
+
+  // C. Codex slow to say it took one mid-turn: not given again once the turn is over, and its sender
+  // told it went in once Codex says so; slow to refuse one: given once more, as the next turn. While
+  // it compacts the conversation, none goes in mid-turn: it goes once, after.
+  const count = (method, words) => sent().filter((m) => m.method === method && textOf(m).includes(words)).length
+  const again = await send('s_lead', 'Codex chat', 'please work long again')
+  check('another turn starts', again.ok && again.message === 'Sent to "Codex chat"', JSON.stringify(again))
+  check('the Codex chat works again', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
+  const slow = await send('s_helper', 'Codex chat', 'slow answer please')
+  check('slow to say it took one: the command answers that it is held, for now', slow.ok && slow.message.startsWith('Held for "Codex chat"'), JSON.stringify(slow))
+  check(
+    'once Codex says it took it, its sender is told it went in',
+    await until(() => /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d, held while it was busy\) has been typed in there now\./.test(read('s_helper', 'paste')), 30_000),
+    read('s_helper', 'paste').slice(-300),
+  )
+  const refusedLate = await send('s_other', 'Codex chat', 'slow refusal please')
+  check('another, refused only after a while, is offered mid-turn', refusedLate.ok && (await until(() => count('turn/steer', 'slow refusal') === 1, 30_000)), JSON.stringify(refusedLate))
+  // Its refusal comes 12 seconds after it was offered; then the turn ends.
+  await sleep(14_000)
+  cue('codex', 'finish')
+  check('the one refused late goes once more, as the next turn', await until(() => count('turn/start', 'slow refusal') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
+  await sleep(4000)
+  check('the one taken late is never given again', count('turn/steer', 'slow answer') === 1 && count('turn/start', 'slow answer') === 0, `${count('turn/steer', 'slow answer')} ${count('turn/start', 'slow answer')}`)
+  check(
+    'nor offered mid-turn again once refused, nor given a third time',
+    count('turn/start', 'slow refusal') === 1 && count('turn/steer', 'slow refusal') === 1,
+    `turn/start ${count('turn/start', 'slow refusal')}, turn/steer ${count('turn/steer', 'slow refusal')}`,
+  )
+
+  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
+  await sleep(1000)
+  const box = page.locator('.composer textarea')
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('the conversation is compacted, as a turn of its own', await until(() => sent().some((m) => m.method === 'thread/compact/start')) && (await until(async () => (await statusOf('Codex chat')) === 'Working')), String(await statusOf('Codex chat')))
+  const whileCompacting = await send('s_lead', 'Codex chat', 'sent while compacting')
+  check('a message while it compacts is held, not given mid-turn', whileCompacting.ok && whileCompacting.message.startsWith('Held for "Codex chat"'), JSON.stringify(whileCompacting))
+  await sleep(2500)
+  check('nothing goes into the compacting turn', count('turn/steer', 'sent while compacting') === 0)
+  cue('codex', 'finish')
+  check('once compacting is over, it goes as the next turn, once', await until(() => count('turn/start', 'sent while compacting') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
+  await sleep(3000)
+  check('and only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
+
+  // The limit on messages a minute: once a minute has passed, they go again.
+  await sleep(61_000)
+
+  // D. Two taken mid-turn, then refused late, A first, then B: held again in the order they were
+  // sent. Then one Codex never answers for, its app-server stopping: its sender is told it was not
+  // delivered, never that it went in.
+  const longTurn = () => sent().filter((m) => m.method === 'turn/start' && textOf(m).includes('work long')).length
+  const longBefore = longTurn()
+  await send('s_lead', 'Codex chat', 'please work long once more')
+  check('a long turn starts once more', await until(() => longTurn() > longBefore) && (await until(async () => (await statusOf('Codex chat')) === 'Working')), String(await statusOf('Codex chat')))
+  const sentA = await send('s_helper', 'Codex chat', 'refused late A')
+  const sentB = await send('s_other', 'Codex chat', 'refused late B')
+  check('A and B are offered mid-turn, one after the other', sentA.ok && sentB.ok && (await until(() => count('turn/steer', 'refused late A') === 1 && count('turn/steer', 'refused late B') === 1, 40_000)))
+  // B's refusal comes 12 seconds after it was offered, A's before it; then the turn ends.
+  await sleep(14_000)
+  cue('codex', 'finish')
+  const both = () => sent().find((m) => m.method === 'turn/start' && textOf(m).includes('refused late A') && textOf(m).includes('refused late B'))
+  check(
+    'held again, they go in together once the turn is over, A first, as they were sent',
+    (await until(() => !!both(), 30_000)) && textOf(both()).indexOf('refused late A') < textOf(both()).indexOf('refused late B'),
+    JSON.stringify(sent().slice(-2)).slice(0, 400),
+  )
+
+  // E. One Codex says neither took nor refused: never said to have gone in, nor given again. The app
+  // going meanwhile, its sender is told at the next start that it may not have gone in. Its session
+  // stopping, likewise; and one given just before, unanswered when it stops, was not delivered.
+  const toldIn = () => (read('s_helper', 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
+  // The limit on messages a minute (5 among all): once a minute has passed, they go again.
+  await sleep(61_000)
+  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
+  await send('s_lead', 'Codex chat', 'please work long, before going')
+  check('a long turn before the app goes', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
+  const toldInBeforeQuit = toldIn()
+  const unansweredAtQuit = await send('s_helper', 'Codex chat', 'no answer at quit')
+  check('one never answered for is held, for now', unansweredAtQuit.ok && unansweredAtQuit.message.startsWith('Held for "Codex chat"'), JSON.stringify(unansweredAtQuit))
+  await until(() => count('turn/steer', 'no answer at quit') === 1)
+  await sleep(11_000)
+  check('not said to have gone in, though not refused either', toldIn() === toldInBeforeQuit, `${toldIn()} ${toldInBeforeQuit}`)
+  // Another, its answer not come yet (a moment after it was given, well within the while), as the app goes.
+  const goingSoon = send('s_other', 'Codex chat', 'no answer, the app going soon')
+  await until(() => count('turn/steer', 'no answer, the app going soon') === 1)
+  await sleep(2000)
+  const startedBefore = read('s_helper', 'url')
+  await app.close()
+  await goingSoon
+  const heldFile = join(userData, 'held-messages.json')
+  const keptAsGone = () => {
+    try {
+      return JSON.parse(readFileSync(heldFile, 'utf8')).messages
+    } catch {
+      return []
+    }
+  }
+  check(
+    'both kept, marked not known, as the app goes: the one past the while, and the one its answer not come yet',
+    ['no answer at quit', 'no answer, the app going soon'].every((words) => keptAsGone().some((m) => m.unsure === true && m.text.includes(words))),
+    JSON.stringify(keptAsGone().map((m) => [m.unsure, m.text.slice(-30)])),
+  )
+  // The first sent long ago (the app closed for over an hour, say): it may have gone in all the same.
+  writeFileSync(heldFile, JSON.stringify({ messages: keptAsGone().map((m) => (m.text.includes('no answer at quit') ? { ...m, at: Date.now() - 65 * 60_000 } : m)) }))
+  app = await launch()
+  page = await app.firstWindow()
+  page.on('dialog', (d) => void d.accept().catch(() => {}))
+  check('the app starts again, and the sessions with it', await until(() => read('s_helper', 'url') && read('s_helper', 'url') !== startedBefore, 40_000) || (await until(() => !!read('s_helper', 'url'), 5_000)))
+  const restartedNotice = /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d\) may not have gone in: Oyakata restarted before it said it took it\./
+  check(
+    'its sender is told it may not have gone in, as Oyakata restarted, though it was sent over an hour before',
+    await until(() => restartedNotice.test(read('s_helper', 'paste')), 60_000) && !read('s_helper', 'paste').includes('an hour passed before the session could take it'),
+    read('s_helper', 'paste').slice(-400),
+  )
+  check('so is the sender of the one its answer had not come for', await until(() => restartedNotice.test(read('s_other', 'paste')), 30_000), read('s_other', 'paste').slice(-400))
+  await sleep(3000)
+  check(
+    'and neither is given again',
+    ['no answer at quit', 'no answer, the app going soon'].every((words) => count('turn/start', words) === 0 && count('turn/steer', words) === 1),
+    ['no answer at quit', 'no answer, the app going soon'].map((words) => `${count('turn/start', words)}/${count('turn/steer', words)}`).join(' '),
+  )
+  check('nor said to have gone in', toldIn() === toldInBeforeQuit)
+
+  // Started anew: its session stops with one unanswered past the while, and one given just before.
+  await until(async () => !['Not started', 'Working', null].includes(await statusOf('Codex chat')), 30_000)
+  await send('s_lead', 'Codex chat', 'please work long, the last')
+  check('a long turn once more', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
+  const toldInBeforeStop = toldIn()
+  await send('s_helper', 'Codex chat', 'no answer, then it stops')
+  await until(() => count('turn/steer', 'no answer, then it stops') === 1)
+  await sleep(11_000)
+  // Given now, it is unanswered still when the app-server stops, 7 seconds on.
+  await send('s_other', 'Codex chat', 'never answered please')
+  check(
+    'one given just before its session stops, unanswered: its sender is told it was not delivered',
+    await until(() => read('s_other', 'paste').includes('[Oyakata: your message to the session "Codex chat" was not delivered: it stopped before it could take it.]'), 40_000),
+    read('s_other', 'paste').slice(-300),
+  )
+  check(
+    'one unanswered past the while: its sender is told it may not have gone in, as the session stopped',
+    await until(() => /may not have gone in: the session stopped before it said it took it/.test(read('s_helper', 'paste')), 20_000),
+    read('s_helper', 'paste').slice(-300),
+  )
+  await sleep(2000)
+  check('and never that it went in', toldIn() === toldInBeforeStop, `${toldIn()} ${toldInBeforeStop}`)
 } finally {
   await app.close()
   try {

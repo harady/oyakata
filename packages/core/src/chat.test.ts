@@ -43,6 +43,22 @@ test('a plain conversation becomes user and assistant messages', () => {
   ])
 })
 
+test('a typed message says where the conversation stood before it, to be taken back there', () => {
+  const items = read(
+    { type: 'user', uuid: 'u1', parentUuid: null, message: { role: 'user', content: 'First' } },
+    { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { content: [{ type: 'text', text: 'One' }] } },
+    { type: 'user', uuid: 'u2', parentUuid: 'a1', message: { role: 'user', content: 'Second' } },
+  )
+  const users = items.filter((i) => i.kind === 'user')
+  assert.deepEqual(
+    users.map((u) => (u.kind === 'user' ? u.after : 'x')),
+    [null, 'a1'],
+  )
+  // A file that does not say leaves it unset.
+  const [plain] = read({ type: 'user', uuid: 'u9', message: { role: 'user', content: 'Hi' } })
+  assert.ok(plain?.kind === 'user' && !('after' in plain))
+})
+
 test('a thought kept with no text (the agent not started to show it) shows nothing', () => {
   const items = read({ type: 'assistant', uuid: 'a1', message: { content: [{ type: 'thinking', thinking: '', signature: 'abc' }, { type: 'text', text: 'Done.' }] } })
   assert.deepEqual(items, [{ kind: 'text', id: 'a1:1', text: 'Done.' }])

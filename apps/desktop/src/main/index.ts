@@ -34,6 +34,8 @@ import {
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   claudeStreamArgs,
+  claudeRewindFilesArgs,
+  CLAUDE_FILE_CHECKPOINTS_ENV,
   claudeShowsThinking,
   isClaudeProgram,
   VENDORS,
@@ -167,8 +169,11 @@ import {
 } from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
+import { execFileHidden } from '../shared/hiddenChild'
 
 const ptys = new Map<string, Terminal>()
+/** Sessions' programs told to stop and not ended yet (see pty:stop), by session. */
+const ending = new Map<string, Promise<void>>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 const starting = new Map<string, Promise<SpawnReply>>()
 const stops = new Map<string, number>()
@@ -1363,7 +1368,20 @@ function registerIpc(): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const started = (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
+    const start = (): Promise<SpawnReply> => (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req))
+    // Its last run told to stop and not ended yet: started once that has, never beside it (its
+    // files may be being put back meanwhile).
+    const last = req.adopt ? undefined : ending.get(req.sessionId)
+    // Stopped while it waits: not started at all.
+    const stopsAt = stops.get(req.sessionId) ?? 0
+    const ended = last && Promise.race([last.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 10_000))])
+    const afterWait = (ok: boolean): Promise<SpawnReply> | SpawnReply =>
+      (stops.get(req.sessionId) ?? 0) !== stopsAt
+        ? { ok: false, error: 'Stopped before it started.' }
+        : ok
+          ? start()
+          : { ok: false, error: 'Its last run has not ended yet. Try again in a moment.' }
+    const started = (ended ? ended.then(afterWait) : start()).finally(() => starting.delete(req.sessionId))
     // Grok Build in a terminal: its status from its record of the conversation, as it grows.
     if (req.vendor === 'grok' && !req.stream && req.conversationId) {
       const conversation = req.conversationId
@@ -1516,7 +1534,8 @@ function registerIpc(): void {
         cols: 0,
         rows: 0,
         cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        // Its edits kept to be put back (Rewind to here), for this session only.
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...CLAUDE_FILE_CHECKPOINTS_ENV },
         statusSource,
       })
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -1807,16 +1826,42 @@ function registerIpc(): void {
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
     const p = ptys.get(sessionId)
-    const ended = new Promise<void>((done) => {
-      if (!p) return done()
-      const timer = setTimeout(done, 5000)
-      p.onExit(() => {
-        clearTimeout(timer)
-        done()
-      })
-    })
+    // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
+    // still waited for, not taken as gone.
+    if (p && !ending.has(sessionId)) {
+      ending.set(
+        sessionId,
+        new Promise<void>((done) =>
+          p.onExit(() => {
+            ending.delete(sessionId)
+            done()
+          }),
+        ),
+      )
+    }
+    const exit = ending.get(sessionId)
     killSession(sessionId)
-    return ended
+    // True once it has ended (or there was none); false if it had not after 5 s.
+    if (!exit) return true
+    return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
+  })
+  // A chat's files put back as they were before one of its messages, by Claude Code itself (its
+  // session stopped first: see the renderer's onRewind). What it said is returned.
+  ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+    const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
+    if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
+    const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
+    let program: { file: string; args: string[] }
+    try {
+      program = pipeCommand(req.command.trim() || 'claude', env)
+    } catch (err) {
+      return { ok: false, output: err instanceof Error ? err.message : String(err) }
+    }
+    return new Promise<{ ok: boolean; output: string }>((resolve) => {
+      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+        resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
+      )
+    })
   })
 }
 
