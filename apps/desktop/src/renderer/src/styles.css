@@ -1058,6 +1058,7 @@ button.p-branch:hover { text-decoration: underline; }
 .palette-title { flex-shrink: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .palette-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .palette-digit { margin-left: auto; flex-shrink: 0; }
+.palette-more { align-self: flex-start; margin: 0 16px 8px; }
 .palette-empty { padding: 10px 16px; color: var(--muted); }
 
 /* Finding text in a terminal (Ctrl+F): a box over its top right corner, right under the tabs. */

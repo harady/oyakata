@@ -33,6 +33,7 @@ writeFileSync(
       shell('beta', 2),
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 3, lastActiveAt: 103 },
       shell('gamma', 4),
+      ...Array.from({ length: 4 }, (_, i) => shell(`extra-${i}`, i + 5)),
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_alpha', tabs: ['s_alpha', 's_beta', 's_claude'] } },
@@ -204,8 +205,16 @@ try {
   await page.keyboard.press('Control+Shift+KeyJ')
   const palette = page.locator('.jump-palette')
   await palette.waitFor({ timeout: 5_000 })
-  check('with nothing typed, it lists recent sessions', (await palette.locator('.palette-list li[role="option"]').count()) > 0)
+  const recentRows = palette.getByRole('option')
+  check('with nothing typed, it lists six recent sessions', (await recentRows.count()) === 6)
+  await palette.getByRole('button', { name: 'Show more', exact: true }).click()
+  check('show more reveals the other sessions without adding digit shortcuts',
+    (await recentRows.count()) > 6 && (await palette.locator('kbd.palette-digit').count()) === 6)
+  await palette.getByRole('button', { name: 'Show less', exact: true }).click()
+  check('show less restores six rows and focuses the search', (await recentRows.count()) === 6 && (await palette.locator('input:focus').count()) === 1)
   await palette.locator('input').fill('gamma')
+  await page.keyboard.press('Control+1')
+  check('digit shortcuts do not jump from search results', (await palette.count()) === 1)
   const rows = await palette.locator('.palette-list li[role="option"]').allInnerTexts()
   check('typing finds a session, saying where it is', rows.length === 1 && rows[0].includes('Shell gamma') && rows[0].includes('Docs'), rows.join(' | '))
   await shot('keys-2-jump.png')
