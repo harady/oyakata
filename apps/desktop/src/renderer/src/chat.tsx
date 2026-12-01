@@ -1255,6 +1255,14 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const [failed, setFailed] = useState('')
   const { item } = props
   const files = useMemo(() => (open && rewind ? rewind.filesSince(item.id) : []), [open, rewind, item.id])
+  const busy = !!rewind?.busy
+  // A turn begun while the menu is open (a message sent, one from another session) closes it.
+  useEffect(() => {
+    if (busy && !doing) {
+      setOpen(false)
+      setFailed('')
+    }
+  }, [busy, doing])
   if (!rewind || item.after === undefined) return null
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const close = () => {
@@ -1271,7 +1279,7 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
     })
   }
   const choice = (mode: RewindRequest['mode'], label: string, first = false) => (
-    <button type="button" role="menuitem" autoFocus={first} disabled={doing} onClick={() => go(mode)}>
+    <button type="button" role="menuitem" autoFocus={first} disabled={doing || busy} onClick={() => go(mode)}>
       {label}
     </button>
   )

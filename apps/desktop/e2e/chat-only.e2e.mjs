@@ -483,6 +483,18 @@ try {
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
   check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
   check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
+
+  // A turn begun with the menu open closes it: what it offers is never done to a working chat.
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  const anyTyped = page.locator('.chat-user').last()
+  await anyTyped.hover()
+  await anyTyped.getByRole('button', { name: 'Rewind to here' }).click()
+  check('the menu is open again', await until(async () => (await rewindMenu.count()) === 1))
+  await box.fill('slow')
+  await box.press('Enter')
+  check('a turn begun meanwhile closes the menu', await until(async () => (await rewindMenu.count()) === 0 && (await page.locator('.composer .stop').count()) === 1))
+  check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
+  await page.locator('.composer .stop').click()
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

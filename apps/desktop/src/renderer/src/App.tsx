@@ -304,6 +304,8 @@ const SWEEP_EVERY_MS = 6 * 60 * 60_000
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
+  // Sessions a rewind is under way for (see onRewind): one at a time each.
+  const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
@@ -1183,29 +1185,39 @@ export function App() {
     onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
       const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
       if (!moved || moved === session || !session.vendorSessionId) return null
-      if (req.mode !== 'conversation') {
-        await window.oyakata.stopProcess(session.id)
-        const settings = stateRef.current?.settings
-        const res = await window.oyakata.rewindClaudeFiles({
-          command: vendorCommand(settings, session.vendor),
-          cwd: session.cwd,
-          env: vendorEnv(settings, session.vendor),
-          conversation: session.vendorSessionId,
-          messageId: req.messageId,
-        })
-        if (!res.ok) {
-          void terminals.continueInChat(session)
-          return res.output || t('The files could not be put back.')
+      // As things are now, not as when the menu opened: a turn begun since is never stopped by a
+      // rewind. And one rewind at a time for a session.
+      const now = terminals.statusOf(session.id)
+      if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
+      const conversation = session.vendorSessionId
+      rewinding.current.add(session.id)
+      try {
+        if (req.mode !== 'conversation') {
+          await window.oyakata.stopProcess(session.id)
+          const settings = stateRef.current?.settings
+          const res = await window.oyakata.rewindClaudeFiles({
+            command: vendorCommand(settings, session.vendor),
+            cwd: session.cwd,
+            env: vendorEnv(settings, session.vendor),
+            conversation,
+            messageId: req.messageId,
+          })
+          if (!res.ok) {
+            void terminals.continueInChat(session)
+            return res.output || t('The files could not be put back.')
+          }
+          if (req.mode === 'code') {
+            void terminals.continueInChat(session)
+            return null
+          }
         }
-        if (req.mode === 'code') {
-          void terminals.continueInChat(session)
-          return null
-        }
+        update((s) => rewindConversation(s, session.id, req.after))
+        if (req.text.trim()) addToChatDraft(session.id, req.text)
+        void terminals.continueInChat(moved)
+        return null
+      } finally {
+        rewinding.current.delete(session.id)
       }
-      update((s) => rewindConversation(s, session.id, req.after))
-      if (req.text.trim()) addToChatDraft(session.id, req.text)
-      void terminals.continueInChat(moved)
-      return null
     },
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
