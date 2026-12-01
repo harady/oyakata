@@ -9,6 +9,7 @@ import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
+import { muteReplayReplies } from './xtermReplayInput'
 import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import {
   chatPastes,
@@ -503,8 +504,9 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
+  const mutedReplies = muteReplayReplies(term, () => replaying(d))
   term.onData((data) => {
-    if (replaying(d)) return
+    if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
     lastInputAt.set(session.id, Date.now())
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where

@@ -100,15 +100,39 @@ try {
   await page.locator('.sidebar .session', { hasText: 'T1' }).locator('.status[title="Exited"]').waitFor({ state: 'attached' })
   await page.evaluate(() => window.oyakata.copyText('newer clipboard contents'))
 
-  const restoreStarted = performance.now()
+  // Delay the replay to give input a deterministic window before the output arrives.
+  await app.evaluate(({ BrowserWindow, ipcMain }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    const originalSend = contents.send
+    const seen = []
+    ipcMain.on('pty:write', (_event, id, data) => { if (id === 's_0') seen.push(data) })
+    globalThis.oyakataReplayInput = seen
+    contents.send = function (channel, ...args) {
+      if (channel === 'pty:data' && args[0] === 's_0' && args[2]) {
+        contents.send = originalSend
+        // Asking for the cursor position normally makes xterm write an answer to the terminal.
+        globalThis.oyakataResumeReplay = () => originalSend.call(contents, channel, args[0], args[1] + '\x1b[6n', true)
+      } else {
+        originalSend.call(contents, channel, ...args)
+      }
+    }
+  })
   await select(0)
+  await page.locator('.pane .xterm-helper-textarea').focus()
+  await page.keyboard.type('a')
+  await app.evaluate(async () => {
+    const timeout = Date.now() + 5_000
+    while (!globalThis.oyakataResumeReplay && Date.now() < timeout) await new Promise(resolve => setTimeout(resolve, 20))
+    globalThis.oyakataResumeReplay()
+  })
   await textHas(`printed while hidden from ${pids[0]}`)
-  console.log(`Tab click to replayed output: ${Math.round(performance.now() - restoreStarted)} ms`)
   assert.equal(await page.locator('.pane .xterm-rows').getByText(`printed while hidden from ${pids[0]}`).count(), 1)
   assert.equal(await app.evaluate(() => globalThis.oyakataTestClipboard), 'newer clipboard contents', 'replay must not copy again')
   await page.locator('.pane .xterm').click()
+  await page.keyboard.type('b')
   await page.keyboard.press('Enter')
   await textHas('received input')
+  assert.deepEqual(await app.evaluate(() => globalThis.oyakataReplayInput), ['a', 'b', '\\r'], 'keep real input in order without sending the answer to replayed output')
   assert.equal(readFileSync(pidFile(sessions[0]), 'utf8'), pids[0], 'the process did not restart')
 
   await select(1)
