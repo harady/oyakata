@@ -372,7 +372,7 @@ const READ_AGAIN_MS = 15_000
 
 /**
  * The file read: what it holds (null: there is none, or it made no sense and was put aside, as
- * `….unreadable`), or why it could not be read. One not read is never written over.
+ * the file's name with `.unreadable` added), or why it could not be read. One not read is never written over.
  */
 async function readKept(file: string): Promise<{ data: unknown } | { failed: unknown }> {
   let text: string
