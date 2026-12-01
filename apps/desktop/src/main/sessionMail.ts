@@ -15,8 +15,9 @@
 // before. One for a session not running again yet (the app quit, stopping it) waits for it to
 // start; one sent over an hour before is dropped, and its sender told.
 
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import {
   atRest,
   findSession,
@@ -113,6 +114,9 @@ let ready = false
  */
 let fileRead = false
 let readAgain: ReturnType<typeof setTimeout> | undefined
+/** The files beside the file that were taken in (see readAllKept), to go once it is written; and whether this run wrote its own. */
+let takenSides: string[] = []
+let sideWritten = false
 /** The app is going: what is held stays as it is in its file, for the next start. */
 let going = false
 /** A write of the file is on its way, and whether what is held has changed since it began. */
@@ -385,14 +389,26 @@ function keptNow(): KeptMail[] {
   return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at })))
 }
 
+/** When this run of the app started, which names its own file beside the file (see sideFileOf). */
+const startedAt = Date.now()
+
+/**
+ * Where what is held goes while the file cannot be read (it is never written over then): a file
+ * of this run's own beside it, taken in with the file at the next start (see readAllKept).
+ */
+function sideFileOf(file: string): string {
+  return `${file}.more-${startedAt}.json`
+}
+
 /**
  * What is held changed: written to its file (once more after a write on its way, if it changed
- * meanwhile). Not before what the file held has been read back (see restoreHeldMail): written then.
+ * meanwhile). Not before what the file held has been read back (see restoreHeldMail): written
+ * then; while the file cannot be read, to this run's own file beside it.
  */
 function keep(): void {
   if (!keptIn || going) return
   changed = true
-  if (fileRead && !writing) void writeKept(keptIn)
+  if (ready && !writing) void writeKept(keptIn)
 }
 
 async function writeKept(file: string): Promise<void> {
@@ -400,12 +416,16 @@ async function writeKept(file: string): Promise<void> {
   try {
     while (changed && !going) {
       changed = false
-      const part = `${file}.part`
+      const main = fileRead
+      const to = main ? file : sideFileOf(file)
+      const part = `${to}.part`
       try {
         await writeFile(part, keptMailFile(keptNow()), 'utf8')
         // The one written as the app goes is the last (see keepMailForNextStart).
         if (going) return void (await unlink(part).catch(() => {}))
-        await renameInTime(part, file, () => !going)
+        await renameInTime(part, to, () => !going)
+        if (main) await removeSides(file)
+        else sideWritten = true
       } catch (err) {
         // Not written: written with the next change, or as the app goes.
         changed = true
@@ -416,6 +436,35 @@ async function writeKept(file: string): Promise<void> {
   } finally {
     writing = false
   }
+}
+
+/** What is held is in its file: the files beside it that were taken in, and this run's own, go. */
+async function removeSides(file: string): Promise<void> {
+  const sides = [...takenSides, ...(sideWritten ? [sideFileOf(file)] : [])]
+  takenSides = []
+  sideWritten = false
+  // One left (held open a moment) is read again at the next start; the same message is taken once.
+  for (const side of sides) await unlink(side).catch(() => {})
+}
+
+/** As removeSides, at once (as the app goes). */
+function removeSidesNow(file: string): void {
+  for (const side of [...takenSides, ...(sideWritten ? [sideFileOf(file)] : [])]) {
+    try {
+      unlinkSync(side)
+    } catch {
+      // Read again at the next start; the same message is taken once.
+    }
+  }
+  takenSides = []
+  sideWritten = false
+}
+
+/** Writes messages to a file at once (as the app goes): under another name, then put in its place. */
+function writeNow(file: string, messages: readonly KeptMail[]): void {
+  const part = `${file}.last`
+  writeFileSync(part, keptMailFile(messages), 'utf8')
+  renameSyncInTime(part, file)
 }
 
 /** How long to wait before each try again to read a file that could not be read (held open a moment by a virus scanner, say). */
@@ -442,6 +491,42 @@ async function readKept(file: string): Promise<{ data: unknown } | { failed: unk
       (err: unknown) => ({ failed: err }),
     )
   }
+}
+
+/** The messages a file holds, as written (see keptMailFile); none when it holds none. */
+function messagesOf(data: unknown): unknown[] {
+  const messages = data && typeof data === 'object' ? (data as { messages?: unknown }).messages : undefined
+  return Array.isArray(messages) ? [...messages] : []
+}
+
+/** The files beside the file that earlier runs wrote (see sideFileOf), the oldest first. */
+async function sidesOf(file: string): Promise<string[]> {
+  const dir = dirname(file)
+  const name = `${basename(file)}.more-`
+  try {
+    const names = (await readdir(dir)).filter((n) => n.startsWith(name) && n.endsWith('.json')).sort()
+    return names.map((n) => join(dir, n)).filter((path) => path !== sideFileOf(file))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * What was held when the app last went: the messages in the file, then those in the files beside it
+ * (see sideFileOf), with the files they were in; or why one of them could not be read.
+ */
+async function readAllKept(file: string): Promise<{ messages: unknown[]; sides: string[] } | { failed: unknown }> {
+  const main = await readKept(file)
+  if ('failed' in main) return main
+  const messages = messagesOf(main.data)
+  const sides: string[] = []
+  for (const side of await sidesOf(file)) {
+    const read = await readKept(side)
+    if ('failed' in read) return read
+    messages.push(...messagesOf(read.data))
+    sides.push(side)
+  }
+  return { messages, sides }
 }
 
 /** What the file holds, read at once (as the app goes before it was read back); null when it cannot be read. */
@@ -483,17 +568,19 @@ export function keepMailForNextStart(): void {
   clearTimeout(expiry)
   clearTimeout(readAgain)
   if (!keptIn || !(changed || writing)) return
-  // Going before the file was read back (as the app starts, or while it could not be read): what
-  // it holds stays, ahead of what came since. One that cannot be read now is left as it is.
-  const before = fileRead ? [] : keptInFileNow(keptIn)
-  if (!before) {
-    console.warn('Oyakata left the held messages as they were: their file could not be read')
-    return
-  }
   try {
-    const part = `${keptIn}.last`
-    writeFileSync(part, keptMailFile([...before, ...keptNow()]), 'utf8')
-    renameSyncInTime(part, keptIn)
+    if (fileRead) {
+      writeNow(keptIn, keptNow())
+      removeSidesNow(keptIn)
+      return
+    }
+    // Going before the file was read back (as the app starts, or while it could not be read): what
+    // it holds stays, ahead of what came since. One that cannot be read now is left as it is, and
+    // what came since goes to this run's own file beside it, taken in at the next start.
+    const before = keptInFileNow(keptIn)
+    if (!before) return writeNow(sideFileOf(keptIn), keptNow())
+    writeNow(keptIn, [...before, ...keptNow()])
+    if (sideWritten) unlinkSync(sideFileOf(keptIn))
   } catch (err) {
     console.warn('Oyakata could not keep the held messages:', err)
   }
@@ -509,20 +596,22 @@ export async function restoreHeldMail(): Promise<void> {
   const file = keptIn
   if (!file || restored || going) return
   restored = true
-  let read = await readKept(file)
+  let read = await readAllKept(file)
   for (const wait of READ_TRIES_MS) {
     if (!('failed' in read) || going) break
     await new Promise((r) => setTimeout(r, wait))
-    read = await readKept(file)
+    read = await readAllKept(file)
   }
   if (going) return
   // Read back, or not readable for now: what is held is typed in from now on, all of it. The file
-  // is written once it has been read (tried again every little while till then).
+  // is written once it has been read (tried again every little while till then); meanwhile what
+  // is held goes to this run's own file beside it.
   ready = true
   if ('failed' in read) {
     console.warn('Oyakata could not read the held messages; trying again later:', read.failed)
     readLater(file)
-  } else takeBack(read.data)
+    if (changed) keep()
+  } else takeBack(read.messages, read.sides)
   for (const to of [...held.keys()]) void deliver(to)
   expireLater()
 }
@@ -531,20 +620,31 @@ export async function restoreHeldMail(): Promise<void> {
 function readLater(file: string): void {
   clearTimeout(readAgain)
   readAgain = setTimeout(() => {
-    void readKept(file).then((read) => {
+    void readAllKept(file).then((read) => {
       if (going || fileRead) return
       if ('failed' in read) return readLater(file)
-      takeBack(read.data)
+      takeBack(read.messages, read.sides)
       for (const to of [...held.keys()]) void deliver(to)
       expireLater()
     })
   }, READ_AGAIN_MS)
 }
 
-/** What the file held, taken back, ahead of what was sent since; the file is written from now on. */
-function takeBack(data: unknown): void {
+/**
+ * What the file held (and the files beside it), taken back, ahead of what was sent since, each
+ * message once; the file is written from now on, and the files beside it go once it is.
+ */
+function takeBack(messages: unknown[], sides: string[]): void {
   const sessions = parts?.state()?.sessions ?? []
-  const { kept, tooOld } = readKeptMail(data, Date.now())
+  const seen = new Set<string>()
+  const once = messages.filter((m) => {
+    const r = m && typeof m === 'object' ? (m as Record<string, unknown>) : {}
+    const key = JSON.stringify([r.to, (r.from as { id?: unknown } | undefined)?.id, r.text, r.at])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const { kept, tooOld } = readKeptMail({ messages: once }, Date.now())
   const restoredFor = new Map<string, Held[]>()
   // Its sender was told it is held (or the app quit before it could answer): told once it goes in.
   for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at }])
@@ -560,9 +660,10 @@ function takeBack(data: unknown): void {
     awaitStart(m.from.id)
     tell(m.from.id, sessionMailTooOldText(sessions.find((s) => s.id === m.to) ?? { title: m.to }))
   }
-  // Read: the file is written from now on, with all that is held.
+  // Read: the file is written from now on, with all that is held; the files beside it go then.
+  takenSides.push(...sides)
   fileRead = true
-  if (changed || data !== null) keep()
+  if (changed || messages.length || sides.length || sideWritten) keep()
 }
 
 /** A session read back as one to deliver to, not running now: what is held for it waits for it to start (an agent in the app, not put away). */
