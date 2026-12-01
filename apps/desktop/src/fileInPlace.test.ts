@@ -25,12 +25,13 @@ test('a file busy for a moment is put in place once it is free', async () => {
   assert.equal(s.calls(), 3)
 })
 
-test('a file that stays busy is given up on, and another failure at once', async () => {
+test('a file that stays busy is given up on, and another failure at once', async (t) => {
   const stays = busyFor(Infinity)
-  const started = Date.now()
+  const wait = t.mock.method(Atomics, 'wait', () => 'timed-out' as const)
   assert.throws(() => renameSyncInTime('a', 'b', () => stays.once()), /busy/)
-  // The caller waits about a second, no more.
-  assert.ok(Date.now() - started < 2000)
+  assert.equal(stays.calls(), 6)
+  // Check the requested backoff independently of how long the test runner gets suspended.
+  assert.deepEqual(wait.mock.calls.map((call) => call.arguments[3]), [30, 60, 120, 240, 480])
   const missing = busyFor(0)
   await assert.rejects(
     renameInTime('a', 'b', () => true, async () => {

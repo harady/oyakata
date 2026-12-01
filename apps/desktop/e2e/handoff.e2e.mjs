@@ -5,8 +5,7 @@
 //
 // Runs hidden like layout.e2e.mjs. No real agent is started: a Claude Code
 // conversation file is written in a temporary CLAUDE_CONFIG_DIR, and both
-// vendor commands are set to a small stand-in that draws a prompt and writes
-// down what is pasted into it.
+// vendor commands are set to a stand-in for the source terminal and the new chat.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -36,14 +35,29 @@ const lines = [
 ]
 writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
 
-// The stand-in: draws a prompt, then writes what it receives (paste markers removed) to a file named after its vendor.
+// The source draws a prompt. The destination writes down the prompt it receives over app-server.
 const fake = join(userData, 'fake-agent.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 const who = process.argv[2]
 const out = join(process.env.OYAKATA_E2E_OUT, who + '.txt')
+if (process.argv.includes('app-server')) {
+  const thread = '12345678-1111-4222-8333-0123456789ab'
+  const reply = (value) => console.log(JSON.stringify(value))
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const request = JSON.parse(line)
+    if (request.method === 'initialize') reply({ id: request.id, result: { userAgent: 'stand-in' } })
+    else if (request.method === 'thread/start') reply({ id: request.id, result: { thread: { id: thread, cwd: request.params.cwd } } })
+    else if (request.method === 'turn/start') {
+      appendFileSync(out, request.params.input.map((input) => input.text ?? '').join(''))
+      reply({ id: request.id, result: { turn: { id: 'turn', status: 'inProgress' } } })
+      reply({ method: 'turn/completed', params: { threadId: thread, turn: { id: 'turn', status: 'completed' } } })
+    }
+  })
+} else {
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n> ')
 let buf = ''
 process.stdin.setRawMode?.(true)
@@ -59,6 +73,7 @@ process.stdin.on('data', (d) => {
     process.stdout.write('\\r\\ngot ' + text.length + ' characters\\r\\n')
   }
 })
+}
 `,
 )
 writeFileSync(
@@ -82,7 +97,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_OUT: userData },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -123,7 +138,7 @@ try {
   check('Claude Code was not sent anything', !existsSync(join(userData, 'claude.txt')))
   await page.waitForTimeout(600)
   const sessions = saved().sessions
-  check('the new session is saved in the same folder', sessions.length === 2 && sessions[1].vendor === 'codex' && sessions[1].cwd === repo)
+  check('the new session is saved as a chat in the same folder', sessions.length === 2 && sessions[1].vendor === 'codex' && sessions[1].cwd === repo && sessions[1].chatOnly === true)
   check('the source conversation file is untouched', readFileSync(transcript, 'utf8') === lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
   await shot('handoff-2-beside.png')
 } finally {
