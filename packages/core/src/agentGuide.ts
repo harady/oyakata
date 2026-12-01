@@ -56,6 +56,15 @@ The next time it finishes its turn (with its answer) or waits for a person, this
 told once. Send first, then watch, to hear back when it is done. End your turn after that: the
 word arrives as a message.
 
+## Compact another session's conversation
+
+    oyakata session compact "<name>" "<what the summary should keep>"
+
+Its conversation is made short, its gist kept, as /compact typed there does (Claude Code and
+Codex sessions; Codex takes no "what to keep"). Done once it is at rest: if it is at work, once
+its turn is over, and you are told when it begins. Only compacting: a message you send never
+runs as its command.
+
 ## Start another session
 
     oyakata session new --agent <claude|codex|grok|shell> [--cwd <folder>] [--name <name>]

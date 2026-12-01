@@ -18,6 +18,7 @@ import {
   type MobileSnapshot,
   type MobileAct,
   type SessionMailAct,
+  type SessionCommandAct,
   type AppState,
   claudeHookSettings,
   acpAgentArgs,
@@ -699,7 +700,7 @@ const phoneChats = new Map<string, string[]>()
  * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
  * take it (phone:acts), each with what to call once it is done.
  */
-const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct }[]>()
+const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>()
 const phoneDone = new Map<number, (ok: boolean) => void>()
 let phoneActs = 0
 /** How long a phone's act may take before it counts as not done. */
@@ -721,7 +722,7 @@ function windowForPhone(sessionId: string): AppWindow | null {
 }
 
 /** Does what a phone asked in a session's terminal, through a window's page; whether it was done. */
-function phoneAct(sessionId: string, act: MobileAct | SessionMailAct): Promise<boolean> {
+function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct): Promise<boolean> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
@@ -2435,6 +2436,7 @@ app.whenReady().then(async () => {
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+      command: (id, text) => phoneAct(id, { kind: 'command', text }),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
       midTurn: codexServerTurnUnderWay,
       steer: codexServerSteer,
