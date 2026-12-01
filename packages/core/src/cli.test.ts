@@ -83,13 +83,11 @@ test('applyCliRequest renames the session and its workbench', () => {
   assert.equal(applyCliRequest(state, 'gone', { kind: 'session-rename', name: 'x' }, 5000).reply.ok, false)
 })
 
-test('the launchers hold no paths and are plain ASCII, so cmd reads them in any code page', () => {
-  const win = cliLauncherFiles('win32')
-  assert.deepEqual(win.map((f) => f.name), ['oyakata', 'oyakata.cmd'])
-  for (const f of win) assert.match(f.content, /^[\x00-\x7f]*$/)
-  assert.match(win[1]!.content, /"%OYAKATA_CLI_RUNTIME%" "%~dp0oyakata-cli\.js" %\*/)
-  assert.match(win[0]!.content, /MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='\*' exec "\$OYAKATA_CLI_RUNTIME" "\$script" "\$@"/)
-  assert.deepEqual(cliLauncherFiles('darwin').map((f) => f.name), ['oyakata'])
+test('the launcher script holds no paths, and no batch file is written', () => {
+  const files = cliLauncherFiles()
+  assert.deepEqual(files.map((f) => f.name), ['oyakata'])
+  assert.match(files[0]!.content, /^[\x00-\x7f]*$/)
+  assert.match(files[0]!.content, /MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='\*' exec "\$OYAKATA_CLI_RUNTIME" "\$script" "\$@"/)
 })
 
 test('withCliEnv adds the variables and puts the folder first on the existing PATH key', () => {

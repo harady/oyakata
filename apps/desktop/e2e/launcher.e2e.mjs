@@ -6,10 +6,11 @@
 //   pnpm build && pnpm e2e launcher
 
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { installWindowsLauncher } from '../src/shared/windowsLauncher.ts'
 
 if (process.platform !== 'win32') {
   console.log('PASS nothing to check: the launcher is for Windows')
@@ -84,6 +85,27 @@ for (const shell of ['powershell', 'pwsh']) {
   check(`${shell}: the exit code comes back`, /exit=3/.test(result.stdout), result.stdout)
   // Windows PowerShell drops double quotes inside an argument it hands any program.
   if (shell === 'pwsh') check('pwsh: double quotes inside an argument are kept', same(quoted?.args, ['say "hi" now']), result.stdout)
+}
+
+// Where the program could not be put: no batch file stands in, and PowerShell is told why, with
+// nothing of what it was given run.
+const bare = join(folder, 'bare')
+mkdirSync(bare)
+// The POSIX script of the same name is there too, as in the app's folder.
+writeFileSync(join(bare, 'oyakata'), '#!/bin/sh\n')
+writeFileSync(join(bare, 'oyakata.cmd'), '@echo off\r\n')
+installWindowsLauncher(bare, join(bare, 'not-built.exe'))
+const without = join(folder, 'without.ps1')
+writeFileSync(without, `oyakata 'A&ver' "first & ver\`nsecond"\n"exit=$LASTEXITCODE"\n`)
+const bareEnv = { ...env, [pathKey]: `${bare};${process.env[pathKey] ?? ''}` }
+for (const shell of ['powershell', 'pwsh']) {
+  const result = run(shell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', without], { env: bareEnv })
+  if (result.error?.code === 'ENOENT') continue
+  check(
+    `${shell}: without the program, it says why, fails, and runs nothing of what it was given`,
+    /could not write its oyakata\.exe/.test(result.stderr) && /exit=1/.test(result.stdout) && !/Microsoft Windows \[/.test(result.stdout) && !existsSync(join(bare, 'oyakata.cmd')),
+    result.stdout + result.stderr,
+  )
 }
 
 // cmd: inside quotes, what it would otherwise take as its own stays text.

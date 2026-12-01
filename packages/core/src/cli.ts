@@ -431,20 +431,16 @@ req.end(body)
 export const CLI_SCRIPT_NAME = 'oyakata-cli.js'
 
 /**
- * The launcher files for the folder put on each session's PATH: `oyakata`
- * for POSIX shells (also Git Bash on Windows) and `oyakata.cmd` for Windows
- * shells. They run `CLI_SCRIPT_NAME` from their own folder with the app's
- * executable (`OYAKATA_CLI_RUNTIME`) as Node, through ELECTRON_RUN_AS_NODE.
- * On Windows the app puts its own `oyakata.exe` there instead of the `.cmd`,
- * which is written only where that program cannot be: cmd reads a batch file's
- * arguments again (see the desktop app's launcher/oyakata.cs).
- *
- * No path is written into them: cmd reads a .cmd file in the console's code
- * page, so a path with, say, Japanese characters written as UTF-8 would not be found.
+ * The launcher files for the folder put on each session's PATH: `oyakata` for
+ * POSIX shells (also Git Bash on Windows). It runs `CLI_SCRIPT_NAME` from its
+ * own folder with the app's executable (`OYAKATA_CLI_RUNTIME`) as Node, through
+ * ELECTRON_RUN_AS_NODE. Windows shells run the app's own `oyakata.exe` (see the
+ * desktop app's launcher/oyakata.cs); never a batch file, as cmd reads what one
+ * is given as its own commands. No path is written into the script.
  */
-export function cliLauncherFiles(platform: string): { name: string; content: string }[] {
+export function cliLauncherFiles(): { name: string; content: string }[] {
   const outside = 'oyakata: run this inside a session started by Oyakata'
-  const files = [
+  return [
     {
       name: 'oyakata',
       content: [
@@ -459,20 +455,6 @@ export function cliLauncherFiles(platform: string): { name: string; content: str
       ].join('\n'),
     },
   ]
-  if (platform === 'win32') {
-    files.push({
-      name: 'oyakata.cmd',
-      content: [
-        '@echo off',
-        'setlocal',
-        `if not defined ${CLI_RUNTIME_VAR} (echo ${outside} 1>&2& exit /b 1)`,
-        'set ELECTRON_RUN_AS_NODE=1',
-        `"%${CLI_RUNTIME_VAR}%" "%~dp0${CLI_SCRIPT_NAME}" %*`,
-        '',
-      ].join('\r\n'),
-    })
-  }
-  return files
 }
 
 /**
