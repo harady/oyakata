@@ -28,7 +28,7 @@ export interface Picker {
   opensInTerminal: (text: string) => boolean
 }
 
-export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>): Picker {
+export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>, localCodex: boolean): Picker {
   const [caret, setCaret] = useState(text.length)
   // Null until one is moved to: the list's preferred one is highlighted.
   const [index, setIndex] = useState<number | null>(null)
@@ -61,7 +61,11 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const chatOnly = runsChatOnly(session)
     // The app describes the built-in commands, in the user's language; the user's own commands
     // and skills say what they do in their authors' words.
-    const builtIn = builtInCommands(session.vendor).map((c) => (c.description ? { ...c, description: t(c.description) } : c))
+    const builtIn = builtInCommands(session.vendor).map((c) => ({
+      ...c,
+      description: c.description ? t(c.description) : undefined,
+      opensInTerminal: localCodex && c.name === 'status' ? false : c.opensInTerminal,
+    }))
     const all = [...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
     // After a space, `/` is for a skill; a command only works at the start of a message.
     const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')

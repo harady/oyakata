@@ -4,6 +4,18 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Context usage has not been reported yet': 'コンテキスト使用量はまだ報告されていません',
+  'Copy conversation ID': '会話IDをコピー',
+  'Conversation ID has not been assigned yet': '会話IDはまだ割り当てられていません',
+  'Reading usage…': '利用枠を読み込み中…',
+  '{label} · {percent}% used': '{label} · {percent}% 使用',
+  'Queued follow-ups': '予約した指示',
+  'Edit queued message': '予約した指示を編集',
+  'Move queued message up': '予約した指示を上へ',
+  'Move queued message down': '予約した指示を下へ',
+  'Could not update the queued follow-up.': '予約した指示を更新できませんでした。',
+  'Queue for the next turn': '次のターンに予約',
+  Queue: '予約',
   'Switch between planning and implementation': '計画と実装を切り替える',
   'Could not change plan mode.': '計画モードを切り替えられませんでした。',
   'Show uncommitted changes': '未コミットの変更の表示範囲',
