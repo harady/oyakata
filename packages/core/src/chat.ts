@@ -720,15 +720,17 @@ export interface SentMessage {
   lost?: boolean
   /** The agent has begun on it (a compaction asked for): no longer waiting to be taken. */
   begun?: boolean
+  /** When it was sent (ms since 1970); unset for one whose time was not noted. */
+  at?: number
 }
 
 /**
- * The sent messages once a compaction asked for has begun: the /compact that asked is no longer
- * waiting. Claude Code records it only when the compaction is done. The same list when there is
- * none to mark.
+ * The sent messages once a compaction asked for has begun (at `since`): the /compact that asked
+ * is no longer waiting. Claude Code records it only when the compaction is done. One sent after
+ * it began did not ask for it, and waits for its turn. The same list when there is none to mark.
  */
-export function beginCompaction(sent: readonly SentMessage[]): SentMessage[] {
-  const asked = sent.find((m) => !m.lost && isCompactCommand(m.text))
+export function beginCompaction(sent: readonly SentMessage[], since: number): SentMessage[] {
+  const asked = sent.find((m) => !m.lost && isCompactCommand(m.text) && (m.at ?? 0) <= since)
   if (!asked || asked.begun) return sent as SentMessage[]
   return sent.map((m) => (m === asked ? { ...m, begun: true } : m))
 }
