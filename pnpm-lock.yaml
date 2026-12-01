@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   node-pty@1.1.0:
-    hash: d2f2862a9595d1822b41452813411fa5cf5302eab1b487b48cf8ca381e2b1377
+    hash: c456a6dce5e4f98464ec2bffcc7476a8882fd5729736831d2995adee3e8025a3
     path: patches/node-pty@1.1.0.patch
 
 importers:
@@ -23,7 +23,7 @@ importers:
         version: 6.8.12
       node-pty:
         specifier: 1.1.0
-        version: 1.1.0(patch_hash=d2f2862a9595d1822b41452813411fa5cf5302eab1b487b48cf8ca381e2b1377)
+        version: 1.1.0(patch_hash=c456a6dce5e4f98464ec2bffcc7476a8882fd5729736831d2995adee3e8025a3)
     devDependencies:
       '@oyakata/core':
         specifier: workspace:*
@@ -4440,7 +4440,7 @@ snapshots:
 
   node-int64@0.4.0: {}
 
-  node-pty@1.1.0(patch_hash=d2f2862a9595d1822b41452813411fa5cf5302eab1b487b48cf8ca381e2b1377):
+  node-pty@1.1.0(patch_hash=c456a6dce5e4f98464ec2bffcc7476a8882fd5729736831d2995adee3e8025a3):
     dependencies:
       node-addon-api: 7.1.1
 
