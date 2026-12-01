@@ -46,7 +46,9 @@ const session_id = args[args.indexOf('--session-id') + 1]
 console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id }))
 createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line).message
-  if (message) writeFileSync(${JSON.stringify(chatPrompt)}, JSON.stringify(message))
+  if (!message) return
+  writeFileSync(${JSON.stringify(chatPrompt)}, JSON.stringify(message))
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id }))
 })
 `)
 const created = new Date(2026, 11, 7, 9, 30).getTime()
