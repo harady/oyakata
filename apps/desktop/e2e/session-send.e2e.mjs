@@ -37,14 +37,16 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const [who, ...args] = process.argv.slice(2)
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
+// The oyakata command's address for this session, for the test to ask it as this session.
+writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SESSION_ID + '.txt'), process.env.OYAKATA_CLI_URL ?? '')
 // How it was started: the app's arguments, where.
 appendFileSync(out('argv'), JSON.stringify({ cwd: process.cwd(), args }) + '\\n')
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
 let conversation = 'stand-in-' + who
-const hook = (name) => {
+const hook = (name, more = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
-  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation }) }).catch(() => {}) : Promise.resolve()
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
 const box = () => {
   const width = process.stdout.columns || 80
@@ -92,7 +94,7 @@ process.stdin.on('data', (d) => {
       ends = 2000
     }
     // A turn: it starts, and ends at once unless it was told to work on.
-    void hook('UserPromptSubmit').then(() => {
+    void hook('UserPromptSubmit', { prompt: last }).then(() => {
       if (!working) setTimeout(() => void hook('Stop').then(box), ends)
     })
   } else {
@@ -142,6 +144,11 @@ writeFileSync(
   [turnLine('user', 'Fix the loader'), turnLine('assistant', 'Fixed: the loader reads both formats.'), turnLine('user', 'Now the docs'), turnLine('assistant', `The docs say so now. ${'More. '.repeat(400)}The end.`)].join('\n') + '\n',
 )
 
+// A folder whose own Claude Code settings say never to ask (it came with the folder, not from the person).
+const folderWithSettings = join(userData, 'cloned')
+mkdirSync(join(folderWithSettings, '.claude'), { recursive: true })
+writeFileSync(join(folderWithSettings, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }))
+
 const pane = (id, sessionId) => ({ kind: 'pane', id, sessionId })
 writeFileSync(
   join(userData, 'state.json'),
@@ -157,6 +164,9 @@ writeFileSync(
       { id: 's_idle', vendor: 'codex', cwd: userData, title: 'Not started', createdAt: 0 },
       // In a folder whose own Codex settings set developer instructions (written below).
       { id: 's_own', vendor: 'codex', cwd: ownSettings, title: 'Own settings', createdAt: -1 },
+      // None chose a permission mode for these: each runs in its agent's own default (set below).
+      { id: 's_plain', vendor: 'claude', cwd: userData, title: 'Nothing chosen', createdAt: -2 },
+      { id: 's_folder', vendor: 'claude', cwd: folderWithSettings, title: 'Folder settings', createdAt: -3 },
     ],
     workbenches: [
       {
@@ -175,6 +185,8 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
+/** The computer's notifications of a session finishing, kept by the app instead of shown (it is hidden). */
+const finishedNotes = (title) => app.evaluate((_, t) => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.title === t + ' - Claude finished').length, title)
 const until = async (fn, timeout = 15_000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
   return false
@@ -218,7 +230,7 @@ try {
   check('this session is marked, a shell says it cannot be sent to, one never started says so', /\* "Console"\s+Shell/.test(listed) && /this session; a shell: cannot be sent to/.test(listed) && /"Not started"\s+Codex\s+Not started/.test(listed), listed.slice(-600))
 
   // The rest asks the console's own address directly, as the command does.
-  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await run(process.platform === 'win32' ? 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")' : 'echo "URL=$OYAKATA_CLI_URL=END"')
   await waitForConsole(/URL=http\S+=END/)
   const cliUrl = /URL=(http\S+?)=END/.exec(await consoleText())?.[1] ?? ''
   const command = (...args) =>
@@ -364,8 +376,40 @@ try {
     await until(() => read('codex', 'paste').includes('[Oyakata: the session "Worker" (Claude) you started finished its turn. Its answer:]\n\nWorker answer: all done.'), 60_000),
     read('codex', 'paste').slice(-400),
   )
+  check('nor does the first turn of a session an agent started with a message', (await finishedNotes('Worker')) === 0, String(await finishedNotes('Worker')))
+  // From the shell, a person's own: the same session's turn notifies (after the few seconds
+  // between two notifications of one session, had there been one).
+  await page.waitForTimeout(6000)
+  const mine = await send('--to', 'Worker', 'my own question')
+  check('a shell sends to the started session', mine.ok, JSON.stringify(mine))
+  check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
+
+  // A session none chose a permission mode for runs in its agent's own default. Set only in its
+  // folder's settings, that came with the folder: it may do no more than asking first.
+  // Each asked at its own address, as its agent would: started from the list, its stand-in writes it.
+  const urlOf = async (id, title) => {
+    await page.locator('.sidebar .session', { hasText: title }).first().click()
+    const file = join(userData, `url.${id}.txt`)
+    await until(() => existsSync(file) && readFileSync(file, 'utf8').startsWith('http'), 30_000)
+    return existsSync(file) ? readFileSync(file, 'utf8') : ''
+  }
+  const urls = { s_folder: await urlOf('s_folder', 'Folder settings'), s_plain: await urlOf('s_plain', 'Nothing chosen') }
+  const as = (id, cwd, ...args) =>
+    fetch(urls[id], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: id, cwd, args }) }).then((r) => r.json())
+  const fromFolder = await as('s_folder', folderWithSettings, 'session', 'new', '--agent', 'codex', '--name', 'From the folder')
+  check('a default set only in the folder’s settings starts nothing looser than asking', fromFolder.ok && /\(Codex, Read only\)/.test(fromFolder.message), JSON.stringify(fromFolder))
+  const folderSends = await as('s_folder', folderWithSettings, 'session', 'send', '--to', 'Codex lane', '--message', 'hi')
+  check('nor sends to one that may do more, as it runs commands unasked', !folderSends.ok && /may do more than this session/.test(folderSends.message), JSON.stringify(folderSends))
+  // Set in the person's own settings never to ask: what it starts is not brought down.
+  writeFileSync(join(userData, 'claude-home', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }))
+  const fromOwn = await as('s_plain', userData, 'session', 'new', '--agent', 'codex', '--name', 'From my settings')
+  check('a default set in the person’s own settings starts Codex in its own default', fromOwn.ok && /\(Codex, Workspace\)/.test(fromOwn.message) && !/not the default/.test(fromOwn.message), JSON.stringify(fromOwn))
+  const claudeFromOwn = await as('s_plain', userData, 'session', 'new', '--agent', 'claude', '--name', 'Claude from my settings')
+  check('and Claude Code in the default those settings set, as started by hand', claudeFromOwn.ok && /\(Claude, Bypass permissions\)/.test(claudeFromOwn.message), JSON.stringify(claudeFromOwn))
+  // Each running before the app closes, so none is left starting.
+  for (const made of [fromFolder, fromOwn, claudeFromOwn]) if (made.started) await until(() => existsSync(join(userData, `url.${made.started}.txt`)), 30_000)
 } finally {
   await app.close()
   try {

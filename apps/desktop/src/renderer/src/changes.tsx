@@ -8,7 +8,7 @@ import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, ty
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
-import type { CodexReviewResult } from '../../shared/api'
+import type { CodexReviewResult, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -222,15 +222,36 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={`${f.oldPath ?? ''}>${f.path}`} folder={props.folder} group={props.group} scope={props.scope} file={f} notes={props.notes} />
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} file={f} notes={props.notes} />
         ))}
       </ul>
     </section>
   )
 }
 
+function ImageComparison({ folder, group, scope, file }: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile }) {
+  const [pair, setPair] = useState<ImageChange | null>()
+  useEffect(() => {
+    let live = true
+    void window.oyakata.changeImages(folder, group, file.path, file.oldPath, scope).then(
+      (value) => { if (live) setPair(value) },
+      () => { if (live) setPair(null) },
+    )
+    return () => { live = false }
+  }, [folder, group, scope, file])
+  if (!pair) return <p className="changes-note">{pair === undefined ? t('Loading…') : t('Image preview unavailable')}</p>
+  return <div className="change-images">{(['before', 'after'] as const).map((side) => {
+    const url = pair[side]
+    const label = side === 'before' ? t('Before') : t('After')
+    return url && <figure key={side}><figcaption>{label}</figcaption>
+      {url === 'unavailable' ? <span>{t('Image preview unavailable')}</span> : <img src={url} alt={label} />}
+    </figure>
+  })}</div>
+}
+
 function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile; notes?: ChangesNotes }) {
   const { file, notes } = props
+  const image = /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const [shown, setShown] = useState(false)
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
@@ -239,14 +260,14 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // Read again when the file's counts change (the agent edited it again).
   const counts = `${file.added}/${file.removed}`
   useEffect(() => {
-    if (!shown) return
+    if (!shown || image) return
     let live = true
     setDiff(undefined)
     void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope).then((d) => live && setDiff(d))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, file.path, file.oldPath, counts])
+  }, [shown, props.folder, props.group, props.scope, file.path, file.oldPath, counts, image])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   return (
@@ -269,7 +290,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           )}
         </span>
       </button>
-      {shown &&
+      {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} file={file} />}
+      {shown && !image &&
         (diff === undefined ? (
           <p className="changes-note">{t('Loading…')}</p>
         ) : diff ? (

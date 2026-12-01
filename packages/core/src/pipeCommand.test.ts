@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cmdShimTarget, commandWords } from './index.ts'
+import { cmdShimTarget, codexGuideConfig, commandWords, powershellWords, quoteShellArg } from './index.ts'
 
 test('splits a command into its words, as a shell does', () => {
   assert.deepEqual(commandWords('claude'), ['claude'])
@@ -49,4 +49,46 @@ test('a command file that is not npm’s, or points outside its folder, is not r
   assert.equal(cmdShimTarget('@echo off\r\nclaude.exe %*\r\n'), null)
   assert.equal(cmdShimTarget('"%dp0%\\..\\other\\cli.js" %*'), null)
   assert.equal(cmdShimTarget('"%dp0%\\node.exe" %*'), null)
+})
+
+test('a command line read as PowerShell passes it to a program, for the plain part of its language', () => {
+  assert.deepEqual(powershellWords('claude'), ['claude'])
+  assert.deepEqual(powershellWords('  codex   --model gpt-5  '), ['codex', '--model', 'gpt-5'])
+  // As the app writes its arguments (quoteShellArg): single quotes, two for one inside.
+  assert.deepEqual(powershellWords("claude --settings 'C:\\Users\\a b\\s.json' --plugin-dir 'C:\\x'"), ['claude', '--settings', 'C:\\Users\\a b\\s.json', '--plugin-dir', 'C:\\x'])
+  assert.deepEqual(powershellWords("codex -c 'hooks.Stop=[{hooks=[{type=''command'',command=''C:\\h.cmd'',timeout=30}]}]'"), [
+    'codex',
+    '-c',
+    "hooks.Stop=[{hooks=[{type='command',command='C:\\h.cmd',timeout=30}]}]",
+  ])
+  // The pointer to the guide a Codex session is given: its commas, colons and brackets are quoted.
+  assert.deepEqual(powershellWords(`codex -c ${quoteShellArg(codexGuideConfig(), 'win32')}`), ['codex', '-c', codexGuideConfig()])
+  assert.deepEqual(powershellWords('node "C:\\agent dir\\run.mjs" --x=1'), ['node', 'C:\\agent dir\\run.mjs', '--x=1'])
+  assert.deepEqual(powershellWords("node 'C:\\stand-in.mjs' codex"), ['node', 'C:\\stand-in.mjs', 'codex'])
+  assert.deepEqual(powershellWords("claude --name 'It''s'"), ['claude', '--name', "It's"])
+  assert.deepEqual(powershellWords('C:\\tools\\agent.exe --fast'), ['C:\\tools\\agent.exe', '--fast'])
+  // Left to PowerShell: anything it would read as more than words.
+  for (const line of [
+    '$env:X=1; claude',
+    'claude --key $env:KEY',
+    'claude | tee log.txt',
+    'claude > out.txt',
+    'claude; codex',
+    'claude && codex',
+    '& "C:\\tools\\agent.exe"',
+    "'C:\\tools\\agent.exe' --fast",
+    'claude @args',
+    'claude (Get-Item .)',
+    'claude {x}',
+    'claude a,b',
+    'claude # a comment',
+    'claude "a `n b"',
+    'claude "$HOME"',
+    'claude --% raw',
+    'claude \u2018quoted\u2019',
+    "claude 'not closed",
+    '',
+  ]) {
+    assert.equal(powershellWords(line), null, line)
+  }
 })

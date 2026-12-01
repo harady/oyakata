@@ -11,7 +11,7 @@ export interface ChatTerminal {
    */
   readonly remote?: true
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
-  sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean
+  sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean>
   statusOf(sessionId: string): SessionStatus
   /** Esc: stops the agent's turn. */
   sendEscape(sessionId: string): void
@@ -47,3 +47,6 @@ export interface TerminalLink {
 
 /** Asks for a link's menu at a point: { link, x, y } in the event's detail. */
 export const LINK_MENU_EVENT = 'oyakata:terminal-link-menu'
+
+/** A command or shortcut asks the given session to open one of its options chips. */
+export const OPEN_CHIP_EVENT = 'oyakata:open-chip'

@@ -8,7 +8,7 @@
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
-import { browserAddress, type BrowserPage } from '@oyakata/core'
+import { browserAddress, isPdfFile, type BrowserPage } from '@oyakata/core'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 
@@ -213,7 +213,12 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page.id])
   const r = props.rect
-  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}`} data-page={page.id} style={r ? { left: r.left, top: r.top, width: r.width, height: r.height } : undefined} />
+  const lastRect = useRef<Rect | null>(null)
+  if (r) lastRect.current = r
+  // The PDF viewer can adjust its scroll position when its viewport changes size.
+  const keepSize = page.url.startsWith('file:') && isPdfFile(page.url.split('#', 1)[0] ?? '') ? lastRect.current : null
+  const style = r ? r : keepSize ? { width: keepSize.width, height: keepSize.height } : undefined
+  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}`} data-page={page.id} style={style} />
 }
 
 /**

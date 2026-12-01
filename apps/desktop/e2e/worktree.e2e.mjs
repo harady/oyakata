@@ -189,12 +189,22 @@ try {
     }
   })
   await handedRow.click({ button: 'right' })
+  const copyPr = page.locator('.session-menu .menu-item', { hasText: 'Copy pull request link' })
+  await copyPr.waitFor()
+  await shot('worktree-0a-pull-request-menu.png')
+  await copyPr.click()
+  check('the copy action copies the exact URL of the pull request shown on the row', await until(page, async () =>
+    (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://github.com/example/app/pull/12',
+  ))
+  check('it closes the menu without opening the browser', (await copyPr.count()) === 0 && !(await app.evaluate(() => globalThis.oyakataTestExternal)))
+  await handedRow.click({ button: 'right' })
   const openPr = page.locator('.session-menu .menu-item', { hasText: 'Open pull request #12' })
   check('its menu opens the pull request', await openPr.waitFor({ timeout: 3000 }).then(() => true, () => false))
   await openPr.click()
   check('in the browser, at its page', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestExternal)) === 'https://github.com/example/app/pull/12'), String(await app.evaluate(() => globalThis.oyakataTestExternal)))
   await page.locator('.sidebar .session', { hasText: 'In the repository' }).click({ button: 'right' })
-  check('a session with no pull request has no such item', (await page.locator('.session-menu .menu-item', { hasText: 'Open pull request' }).count()) === 0)
+  check('a session with no pull request has neither action', (await page.locator('.session-menu .menu-item', { hasText: 'Open pull request' }).count()) === 0 &&
+    (await copyPr.count()) === 0)
   await page.keyboard.press('Escape')
 
   // A folder that is no repository offers no worktree.

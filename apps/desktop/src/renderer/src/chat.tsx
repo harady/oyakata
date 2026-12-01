@@ -13,6 +13,9 @@ import {
   pathPieces,
   fileLinkTarget,
   isDrivePath,
+  isCodexCompactCommand,
+  isCodexPlanCommand,
+  usesCodexAppServer,
   isNetworkPath,
   askAnswerKeys,
   shownConversation,
@@ -53,9 +56,11 @@ import {
   runsChatOnly,
   type ApprovalAnswer,
 } from '@oyakata/core'
+import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
+import type { CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
-import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
@@ -65,6 +70,7 @@ import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from 
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
+import { ChatTasks } from './chatTasks'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -507,7 +513,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean; compactingSince?: number; compactFromHistory: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -518,7 +524,6 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
     }
     return undefined
   }, [props.items])
-  const since = startedAt && startedAt <= shownAt ? startedAt : shownAt
   // The count moves only while the row can be seen: not in a pane in the back (another tab or
   // workbench) or with the window hidden. Seen again, it shows the time from the start.
   const ref = useRef<HTMLParagraphElement>(null)
@@ -551,23 +556,15 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
     }
   }, [])
   const last = props.items[props.items.length - 1]
+  // Codex chat-only compaction is an operation. A prompt can start with the same words.
+  const requested = props.compactFromHistory && last?.kind === 'user' && isCompactCommand(last.text)
   // One that began by itself counts from when it did, not from the turn's start.
   const compactSince = useRef<number | null>(null)
   if (!props.compacting) compactSince.current = null
   else compactSince.current ??= Date.now()
-  // Compacting, as the agent says, or asked to (/compact) and not done yet: said as such, with
-  // how long it usually takes.
-  if (props.compacting || (last?.kind === 'user' && isCompactCommand(last.text))) {
-    const seconds = Math.max(0, Math.floor((Date.now() - (last?.kind === 'user' && isCompactCommand(last.text) ? since : (compactSince.current ?? since))) / 1000))
-    return (
-      <p className="chat-working" role="status" ref={ref}>
-        <span className="chat-working-mark" aria-hidden="true">
-          {STILL}
-        </span>
-        <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
-      </p>
-    )
-  }
+  const compacting = props.compactingSince !== undefined || props.compacting || requested
+  const turnStart = startedAt && startedAt <= shownAt ? startedAt : shownAt
+  const since = props.compactingSince ?? (requested ? turnStart : compactSince.current ?? turnStart)
   const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
   return (
@@ -576,7 +573,13 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
       <span className="chat-working-mark" aria-hidden="true">
         {STILL}
       </span>
-      <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span>
+      {compacting ? (
+        <>
+          <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
+        </>
+      ) : (
+        <><span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span></>
+      )}
     </p>
   )
 }
@@ -1168,6 +1171,24 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   )
 }
 
+/** What the agent thought on the way, as one faint row that opens to show it. */
+function ThinkingRow(props: { id: string; text: string }) {
+  const remembered = useRememberedOpen(`thinking:${props.id}`)
+  return (
+    <details className="chat-thinking" {...remembered}>
+      <summary>
+        <span className="chat-thinking-mark" aria-hidden="true">
+          ∴
+        </span>
+        {t('Thought')}
+      </summary>
+      <div className="chat-thinking-body">
+        <MessageText text={props.text} />
+      </div>
+    </details>
+  )
+}
+
 function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
   const { kinds, failed, running } = summarizeToolRun(tools)
@@ -1243,6 +1264,8 @@ function ChatMessage(props: { item: ChatItem }) {
       )
     case 'text':
       return <MessageText text={item.text} quotable />
+    case 'thinking':
+      return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':
@@ -1528,7 +1551,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
+  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id)?.files ?? [])
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
@@ -1538,13 +1561,21 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       addPaths(paths)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
+    const onDraftChange = (e: Event) => {
+      const update = (e as CustomEvent<ChatDraftUpdate>).detail
+      if (update.sessionId === session.id && update.clearAttachments) clear()
+    }
     window.addEventListener(ATTACH_EVENT, onAttach)
-    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+    window.addEventListener(CHAT_DRAFT_EVENT, onDraftChange)
+    return () => {
+      window.removeEventListener(ATTACH_EVENT, onAttach)
+      window.removeEventListener(CHAT_DRAFT_EVENT, onDraftChange)
+    }
   })
-  useEffect(() => {
-    if (attachments.length) draftAttachments.set(session.id, attachments)
+  useLayoutEffect(() => {
+    if (attachments.length || attachmentsLoading) draftAttachments.set(session.id, { files: attachments, loading: attachmentsLoading })
     else draftAttachments.delete(session.id)
-  }, [session.id, attachments])
+  }, [session.id, attachments, attachmentsLoading])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -1765,7 +1796,18 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             <MessageText text={text} />
           </div>
         ))}
-        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} compacting={compacting} />}
+        {streaming.compactionError && (
+          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(streaming.compactionError) })}</p>
+        )}
+        {(busy || compacting || streaming.compactingSince !== undefined) && (
+          <WorkingRow
+            items={items}
+            asking={status === 'needs-approval'}
+            compacting={compacting}
+            compactingSince={streaming.compactingSince}
+            compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+          />
+        )}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -1781,6 +1823,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           {t('Drop to attach')}
         </div>
       )}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       <Composer
         session={session}
         status={status}
@@ -1809,7 +1852,20 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 // and across restarts (kept in this window's storage, which only this app reads). Attached
 // files stay while the app runs.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
-const draftAttachments = new Map<string, PendingAttachment[]>()
+const draftAttachments = new Map<string, { files: PendingAttachment[]; loading: boolean }>()
+// A reservation can still be in flight when the session's composer is reopened.
+const queueingDrafts = new Set<string>()
+const queueingListeners = new Set<() => void>()
+const subscribeQueueing = (listener: () => void) => {
+  queueingListeners.add(listener)
+  return () => { queueingListeners.delete(listener) }
+}
+
+function setDraftQueueing(sessionId: string, queueing: boolean): void {
+  if (queueing) queueingDrafts.add(sessionId)
+  else queueingDrafts.delete(sessionId)
+  for (const listener of queueingListeners) listener()
+}
 
 function readDrafts(): Record<string, string> {
   try {
@@ -1825,8 +1881,12 @@ function draftText(sessionId: string): string {
   return typeof text === 'string' ? text : ''
 }
 
-/** A message put in a session's chat draft from elsewhere: its box shows it (see addToChatDraft). */
+/** A change to a session's saved draft, reflected in the composer that's showing it. */
 const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
+interface ChatDraftUpdate {
+  sessionId: string
+  clearAttachments?: boolean
+}
 
 /**
  * Adds a message to the end of a session's chat draft, without sending it (a person reads it over
@@ -1835,7 +1895,7 @@ const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
 export function addToChatDraft(sessionId: string, text: string): void {
   const now = draftText(sessionId)
   saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
-  window.dispatchEvent(new CustomEvent(CHAT_DRAFT_EVENT, { detail: sessionId }))
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
 }
 
 function saveDraftText(sessionId: string, text: string): void {
@@ -1883,13 +1943,47 @@ function Composer(props: {
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
   approvals.useChatShown(session.id)
-  const picker = usePicker(session, text, setText, ref)
+  const codex = usesCodexAppServer(session) && !chatTerminal().remote
+  const picker = usePicker(session, text, setText, ref, codex)
+  const followUps = useCodexFollowUps(session.id, codex)
+  const [followUpError, setFollowUpError] = useState(false)
+  const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
+  const [planMode, setPlanMode] = useState(false)
+  const [planError, setPlanError] = useState<string>()
+  const changingMode = useRef(false)
+  useEffect(() => {
+    if (!codex) return
+    let live = true
+    let changed = false
+    const off = window.oyakata.onStreamEvent((id, event) => {
+      if (id !== session.id || event.kind !== 'codex-plan-mode') return
+      changed = true
+      setPlanMode(event.enabled)
+      setPlanError(event.error)
+    })
+    const offExit = window.oyakata.onExit((id) => {
+      if (id !== session.id) return
+      changed = true
+      setPlanMode(false)
+      setPlanError(undefined)
+    })
+    void window.oyakata.codexPlanMode(session.id).then(({ enabled }) => {
+      if (live && !changed) setPlanMode(enabled)
+    }).catch(() => {})
+    return () => {
+      live = false
+      off()
+      offExit()
+    }
+  }, [codex, session.id])
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {
-      if ((e as CustomEvent).detail !== session.id) return
+      const update = (e as CustomEvent<ChatDraftUpdate>).detail
+      if (update.sessionId !== session.id) return
       const value = draftText(session.id)
       setTextState(value)
+      if (update.clearAttachments) return
       requestAnimationFrame(() => {
         const box = ref.current
         if (!box || box.value !== value) return
@@ -1924,35 +2018,85 @@ function Composer(props: {
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   const canSend = hasMessage && !choosing
+  const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
+  const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
+    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
+  const editFollowUp = async (edit: CodexFollowUpEdit) => {
+    const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
+    setFollowUpError(!ok)
+    return ok
+  }
+  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
+  const [sendQueued, setSendQueued] = useState(false)
+  const sending = useRef(false)
+  const latestAttachments = useRef(attachments)
+  latestAttachments.current = attachments
+  const queueFollowUp = async () => {
+    if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
+    setDraftQueueing(session.id, true)
+    setSendQueued(false)
+    try {
+      if (!(await editFollowUp({ kind: 'add', text, attachments }))) return
+      const currentText = ref.current?.value ?? draftText(session.id)
+      const currentFiles = draftAttachments.get(session.id)
+      if (currentText !== text || currentFiles?.loading || (currentFiles ? currentFiles.files !== attachments : attachments.length > 0)) return
+      // The draft that went into the queue may now be shown in a different composer.
+      saveDraftText(session.id, '')
+      draftAttachments.delete(session.id)
+      window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+    } finally {
+      setDraftQueueing(session.id, false)
+    }
+  }
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
   // When steering last started, so a quick second press does not steer twice.
   const steeringSince = useRef(0)
-  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
-  const [sendQueued, setSendQueued] = useState(false)
   useEffect(() => {
-    if (!sendQueued || props.attachmentsLoading) return
+    if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
-    send()
+    void send()
   })
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
    * seems to be waiting in the terminal, for when the screen was misread.
    */
-  const send = (anyway = false): boolean => {
+  const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (!hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
     }
-    if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
+    if (showStatus) {
+      window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: session.id, which: 'context' } }))
+      setText('')
+      setFailed(false)
+      return false
+    }
+    if (codex && isCodexPlanCommand(text, attachments.length)) {
+      if (changingMode.current) return false
+      changingMode.current = true
+      void window.oyakata.codexPlanMode(session.id, true).then(({ enabled, error }) => {
+        setPlanMode(enabled)
+        setPlanError(error)
+        if (!error && draftText(session.id) === text) setText('')
+      }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
+      return false
+    }
+    sending.current = true
+    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
+    const accepted = typeof result === 'boolean' ? result : await result
+    sending.current = false
+    if (accepted) {
+      setPlanError(undefined)
       lastSentAt.current = Date.now()
-      props.onSent(text.trim(), attachments.length)
+      // Codex's compaction is an operation on the conversation, not a message it will record.
+      if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
-      setText('')
-      props.onClearAttachments()
+      if (draftText(session.id) === text) setText('')
+      if (latestAttachments.current === attachments) props.onClearAttachments()
       setFailed(false)
       return true
     }
@@ -2003,8 +2147,8 @@ function Composer(props: {
     }
     if (e.shiftKey) return
     e.preventDefault()
-    // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
-    if (send() && chord && working) steer()
+    // Codex already steers a running turn on send. Other agents can need an explicit steer.
+    void send().then((sent) => { if (sent && chord && working && !codex) steer() })
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.
@@ -2105,6 +2249,10 @@ function Composer(props: {
           ))}
         </ul>
       )}
+      {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
+      {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
+      {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
+      {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
@@ -2142,13 +2290,14 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
+        {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')}>
             ↑
           </button>
         )}
