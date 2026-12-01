@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -50,18 +50,26 @@ const claudeHome = join(userData, 'claude-home')
 const claudeFile = (id, folder, lines) => {
   const dir = join(claudeHome, 'projects', folder.replace(/[^a-zA-Z0-9]/g, '-'))
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  const file = join(dir, `${id}.jsonl`)
+  writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  return file
 }
 const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString()
 const user = (id, cwd, text, uuid, branch = 'main', when = at(60)) => ({ type: 'user', uuid, sessionId: id, cwd, gitBranch: branch, timestamp: when, message: { role: 'user', content: text } })
 const agent = (id, cwd, text, uuid) => ({ type: 'assistant', uuid, sessionId: id, cwd, gitBranch: 'main', timestamp: at(59), message: { id: `msg_${uuid}`, role: 'assistant', content: [{ type: 'text', text }] } })
-claudeFile(ids.readme, app, [
+const readmeFile = claudeFile(ids.readme, app, [
   user(ids.readme, app, 'Tidy the README', 'r1'),
   { type: 'ai-title', aiTitle: 'README cleanup', sessionId: ids.readme },
   agent(ids.readme, app, 'Tidied: the headings are in order now.', 'r2'),
   // Renamed later: the latest title is the one shown.
   { type: 'custom-title', customTitle: 'Readme tidy', sessionId: ids.readme },
 ])
+for (let i = 1; i <= 35; i++) {
+  const id = `eeeeeeee-eeee-4eee-8eee-${String(i).padStart(12, '0')}`
+  const file = claudeFile(id, other, [user(id, other, `Archived example ${i}`, 'example')])
+  const older = new Date(at(24 * 60 + i))
+  utimesSync(file, older, older)
+}
 claudeFile(ids.slow, other, [user(ids.slow, other, 'Find the slow query in the report', 's1', 'perf'), agent(ids.slow, other, 'It is the join on orders.', 's2')])
 claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'), agent(ids.held, app, 'Yes.', 'h2')])
 claudeFile(ids.gone, gone, [user(ids.gone, gone, 'In a folder taken away since', 'g1')])
@@ -192,7 +200,10 @@ try {
   // All of them, and searching.
   await side.getByRole('radio', { name: 'All' }).click()
   check('All lists those of every folder', await until(page, async () => (await titles()).includes('Find the slow query in the report')))
+  check('the first page is limited and offers to read older files', (await rows.count()) === 32 && await side.getByRole('button', { name: 'Show more' }).isVisible())
   const search = side.getByRole('searchbox', { name: 'Search conversations' })
+  await search.fill('Archived example 35')
+  check('search reads further than the first page', await until(page, async () => (await titles()).join('|') === 'Archived example 35'))
   await search.fill('slow query')
   check('a search finds by what was asked', (await titles()).join('|') === 'Find the slow query in the report', (await titles()).join('|'))
   await search.fill('feature/x')
@@ -211,6 +222,13 @@ try {
   check('titled as the conversation is', resumed()?.title === 'Readme tidy', resumed()?.title)
   check('the agent is started resuming it', await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: --resume ${ids.readme}`), 20000), (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
   check('and the row now says it is in the app', await until(page, async () => (await readmeRow.locator('.history-in-app').count()) === 1))
+
+  appendFileSync(readmeFile, JSON.stringify({ type: 'custom-title', customTitle: 'Readme refreshed', sessionId: ids.readme }) + '\n')
+  await side.getByRole('button', { name: 'Refresh' }).click()
+  check('refresh picks up a changed file and retains unchanged conversations', await until(page, async () => {
+    const refreshed = await titles()
+    return refreshed.includes('Readme refreshed') && refreshed.includes('Dark mode') && !refreshed.includes('Readme tidy')
+  }))
 
   // Grok Build's and Antigravity's resume by their conversations' IDs.
   for (const [title, id, args] of [

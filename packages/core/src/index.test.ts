@@ -13,6 +13,8 @@ import {
   updateDraft,
   panesOf,
   parseState,
+  savedState,
+  withoutDrafts,
   removeSession,
   removeWorkbench,
   sessionsInLayout,
@@ -193,6 +195,23 @@ test('drafts no workbench shows are removed, and drafts are not kept on disk', (
   const loaded = parseState(JSON.parse(JSON.stringify(state)))!
   assert.equal(loaded.sessions.length, 0)
   assert.deepEqual(panes(loaded), [null, null])
+})
+
+test('a draft stays, with what was chosen on it, in the state the windows share; read from disk it is left out', () => {
+  const opened = openDraft(createInitialState(), { vendor: 'codex', cwd: '/w' }, 's_new').state
+  const state = updateDraft(opened, 's_new', { useWorktree: true })
+  const shared = parseState(JSON.parse(JSON.stringify(savedState(state))), { drafts: true })!
+  const draft = shared.sessions.find((s) => s.id === 's_new')!
+  assert.equal(draft.draft, true)
+  assert.equal(draft.useWorktree, true)
+  assert.equal(draft.vendor, 'codex')
+  assert.equal(draft.cwd, '/w')
+  assert.deepEqual(panes(shared), panes(state))
+  const fromDisk = withoutDrafts(JSON.parse(JSON.stringify(savedState(state))))
+  assert.equal(parseState(fromDisk, { drafts: true })!.sessions.length, 0)
+  // A state with no draft is given back as it is.
+  const plain = { version: 2, sessions: [], workbenches: [] }
+  assert.equal(withoutDrafts(plain), plain)
 })
 
 test('a session whose folder moved can be moved after it; one in a worktree or still being set up stays', () => {
