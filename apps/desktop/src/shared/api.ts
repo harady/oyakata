@@ -124,6 +124,18 @@ export interface SpawnRequest {
   stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string }
 }
 
+export interface CodexFollowUp {
+  id: number
+  text: string
+  attachments: readonly ChatAttachment[]
+}
+
+export type CodexFollowUpEdit =
+  | { kind: 'add'; text: string; attachments: readonly ChatAttachment[] }
+  | { kind: 'edit'; id: number; text: string }
+  | { kind: 'move'; id: number; by: -1 | 1 }
+  | { kind: 'delete' | 'send'; id: number }
+
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from
  * terminal activity, or nothing (plain shells).
@@ -435,6 +447,9 @@ export interface OyakataApi {
   /** A message from the chat to a stream-mode session. False when it is not running. */
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
+  codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
+  editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
+  onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */

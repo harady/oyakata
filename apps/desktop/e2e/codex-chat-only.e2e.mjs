@@ -27,6 +27,7 @@ mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
@@ -129,6 +130,14 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'interrupted', error: null } } })
         turn = null
       }
+    } else if (m.method === 'turn/steer') {
+      if (!turn || turn !== m.params.expectedTurnId) {
+        out({ id: m.id, error: { code: -32602, message: 'The active turn did not match.' } })
+        continue
+      }
+      const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      record({ type: 'message', role: 'user', id: 'steer-' + m.id, content: [{ type: 'input_text', text }] })
+      out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
@@ -147,6 +156,12 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
         out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId, turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
+      } else if (text === 'hold for follow-ups') {
+        const timer = setInterval(() => {
+          if (!existsSync(${JSON.stringify(releaseFollowUps)})) return
+          clearInterval(timer)
+          void reply('The current turn is done.')
+        }, 50)
       } else if (text === 'allow access' || text === 'deny access' || text === 'stale access') {
         asked.set(text, text)
         out({ id: text, method: '${permissionMethod}', params: {
@@ -218,6 +233,7 @@ const capture = async (name) => {
 }
 try {
   const page = await app.firstWindow()
+  page.setDefaultTimeout(20000)
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('it starts codex app-server, with no shell', await until(() => existsSync(argsLog) && readFileSync(argsLog, 'utf8').includes('"app-server"')))
   check('and opens a conversation in the session’s folder', await until(() => sent().some((m) => m.method === 'thread/start' && m.params.cwd === work)), JSON.stringify(sent()).slice(0, 300))
@@ -225,6 +241,13 @@ try {
   check('the conversation’s ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === THREAD))
 
   const box = page.locator('.composer textarea')
+  const contextMenu = page.getByRole('menu', { name: 'Context' })
+  await box.fill('/status')
+  await box.press('Enter')
+  check('status opens the context details before the first turn', await until(() => contextMenu.isVisible()))
+  check('status distinguishes unknown context from zero usage', await until(() => contextMenu.getByText('Context usage has not been reported yet').isVisible()))
+  check('status did not send a turn', !sent().some((m) => m.method === 'turn/start'))
+  await page.keyboard.press('Escape')
   await box.fill('hello')
   await box.press('Enter')
   check('a message starts a turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === THREAD)))
@@ -236,6 +259,12 @@ try {
   const codexUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="codex"]')
   check('the usage bar shows its limits', await until(async () => /Week\s*35%/.test(await codexUsage.innerText())), await codexUsage.innerText().catch(() => 'none'))
   await settled(page)
+  await box.fill('/status')
+  await box.press('Enter')
+  check('status shows the native conversation ID with a copy action', await until(() => contextMenu.getByRole('menuitem', { name: /Copy conversation ID/ }).getByText(THREAD, { exact: true }).isVisible()))
+  check('status shows the current rate limit from the usage bar', await until(() => contextMenu.getByText('Week · 35% used').isVisible()))
+  await page.screenshot({ path: join(shotsDir, 'codex-status.png') })
+  await page.keyboard.press('Escape')
 
   const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
   const compacting = page.getByText('Compacting the session', { exact: true })
@@ -424,6 +453,63 @@ try {
     return mode?.mode === 'default' && mode.settings.model === 'chosen-model' && mode.settings.reasoning_effort === 'high'
   }))
   await settled(page)
+
+  await box.fill('hold for follow-ups')
+  await box.press('Enter')
+  check('the current turn is active before queuing', await until(() => !!turnFor('hold for follow-ups')))
+  const pending = page.getByRole('list', { name: 'Queued follow-ups' })
+  const interrupts = () => sent().filter((m) => m.method === 'turn/interrupt').length
+  const beforeShortcut = interrupts()
+  const immediate = 'read this in the current turn'
+  await box.fill(immediate)
+  await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
+  await box.press('Control+Enter')
+  check('Ctrl+Enter steers the running turn directly', await until(() => sent().some((m) =>
+    m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&
+    m.params.input.some((x) => x.text === immediate))))
+  check('the steered message is recorded in the conversation', await until(() =>
+    page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
+  check('Ctrl+Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
+  const queueButton = page.getByRole('button', { name: 'Queue', exact: true })
+  const nextDraft = 'a draft written while queuing'
+  await box.fill('first follow-up')
+  // The queue reply cannot run in the renderer until this evaluation yields.
+  await queueButton.evaluate((button, draft) => {
+    const box = button.closest('.composer-box').querySelector('textarea')
+    button.click()
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    setValue.call(box, draft)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }, nextDraft)
+  await pending.getByText('first follow-up').waitFor()
+  await queueButton.click({ trial: true })
+  check('a draft edited while the queue reply is pending stays in the box', await box.inputValue() === nextDraft)
+  for (const text of ['second follow-up', 'removed follow-up']) {
+    await box.fill(text)
+    await queueButton.click()
+    await until(async () => (await box.inputValue()) === '')
+  }
+  const records = pending.getByRole('listitem')
+  check('queued messages stay in the list while the turn runs', (await records.count()) === 3 && !sent().some((m) => m.params?.input?.some((x) => x.text === 'first follow-up')))
+  const second = records.filter({ hasText: 'second follow-up' })
+  await second.getByRole('button', { name: 'Move queued message up' }).click()
+  check('moving the second follow-up puts it first', await until(async () => (await records.first().innerText()).includes('second follow-up')))
+  await second.getByRole('button', { name: 'Edit', exact: true }).click()
+  await pending.getByRole('textbox', { name: 'Edit queued message' }).fill('edited follow-up')
+  await pending.getByRole('button', { name: 'Save', exact: true }).click()
+  await records.filter({ hasText: 'removed follow-up' }).getByRole('button', { name: 'Delete', exact: true }).click()
+  check('follow-ups can be reordered, edited and removed', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  writeFileSync(releaseFollowUps, '')
+  check('the next two turns start in queue order after completion', await until(() => {
+    const turns = sent().filter((m) => m.method === 'turn/start')
+    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited follow-up'))
+    return first > 0 && turns[first + 1]?.params.input.some((x) => x.text === 'first follow-up') &&
+      !turns.some((m) => m.params.input.some((x) => x.text === 'removed follow-up'))
+  }))
+  await settled(page)
+  const firstFollowUp = sent().filter((m) => m.params?.input?.some((x) => x.text === 'first follow-up'))
+  check('Ctrl+Enter before the queue reply sends the same draft only on its queued turn', firstFollowUp.length === 1 && firstFollowUp[0].method === 'turn/start')
 
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

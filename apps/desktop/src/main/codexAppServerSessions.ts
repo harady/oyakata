@@ -30,9 +30,9 @@ import {
   type ClaudeStreamEvent,
   type LaunchOptions,
 } from '@oyakata/core'
-import { holdStreamApproval, releaseSession } from './approvals'
+import { holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
-import type { CodexReviewResult } from '../shared/api'
+import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult } from '../shared/api'
 
 interface StartingTurn {
   id: number
@@ -69,6 +69,10 @@ interface CodexSession {
   /** Unset until the user chooses a collaboration mode. */
   mode?: 'plan' | 'default'
   report: (event: ClaudeStreamEvent) => void
+  followUps: CodexFollowUp[]
+  nextFollowUp: number
+  advanceFollowUps: boolean
+  reportFollowUps: () => void
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -121,6 +125,10 @@ export function codexServerStarted(
     model: start?.options?.model,
     effort: start?.options?.effort ?? null,
     report,
+    followUps: [],
+    nextFollowUp: 1,
+    advanceFollowUps: false,
+    reportFollowUps,
   }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
@@ -131,6 +139,9 @@ export function codexServerStarted(
   }
   function report(event: ClaudeStreamEvent): void {
     page('stream:event', sessionId, event)
+  }
+  function reportFollowUps(): void {
+    page('codex:follow-ups-changed', sessionId, s.followUps)
   }
   const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
   function compact(): void {
@@ -150,14 +161,14 @@ export function codexServerStarted(
       if (error && s.compaction === compaction) {
         s.compaction = null
         compactFailed(error)
-        drainChatQueue(s)
+        drainChatQueue(sessionId, s)
       }
     })
   }
   const opened = (threadId: string) => {
     s.threadId = threadId
     onThread(threadId)
-    drainChatQueue(s)
+    drainChatQueue(sessionId, s)
   }
   if (start) {
     const [hello, ready] = codexInitializeLines(s.nextId++, start.version, true)
@@ -207,7 +218,11 @@ export function codexServerStarted(
             releaseSession(sessionId)
             if (s.reviewTurnId === event.turnId) s.reviewTurnId = undefined
             if (s.startingTurn) s.startingTurn.endedTurnId = event.turnId
-            drainChatQueue(s)
+            if (event.threadId === s.threadId && !compacted) {
+              s.advanceFollowUps = event.status === 'completed'
+            }
+            drainChatQueue(sessionId, s)
+            advanceFollowUps(sessionId, s)
             break
           }
           case 'compacting':
@@ -252,9 +267,65 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
   sessions.delete(sessionId)
+  if (s.followUps.length) {
+    s.followUps = []
+    s.reportFollowUps()
+  }
   s.queued.length = 0
   if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
   releaseSession(sessionId)
+}
+
+export function codexFollowUps(sessionId: string): CodexFollowUp[] {
+  return sessions.get(sessionId)?.followUps ?? []
+}
+
+export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): boolean {
+  const s = sessions.get(sessionId)
+  if (!s?.threadId) return false
+  if (edit.kind === 'add') {
+    if ((!edit.text.trim() && !edit.attachments.length) || s.followUps.length >= 20) return false
+    s.followUps.push({ id: s.nextFollowUp++, text: edit.text, attachments: edit.attachments })
+    s.reportFollowUps()
+    advanceFollowUps(sessionId, s)
+    return true
+  }
+  const at = s.followUps.findIndex(({ id }) => id === edit.id)
+  const item = s.followUps[at]
+  if (!item) return false
+  if (edit.kind === 'send') return sendFollowUp(sessionId, s, at)
+  if (edit.kind === 'delete') s.followUps.splice(at, 1)
+  else if (edit.kind === 'edit') {
+    if (!edit.text.trim() && !item.attachments.length) return false
+    s.followUps[at] = { ...item, text: edit.text }
+  } else if (edit.kind === 'move') {
+    const to = at + edit.by
+    if (to < 0 || to >= s.followUps.length) return false
+    s.followUps.splice(at, 1)
+    s.followUps.splice(to, 0, item)
+  }
+  s.reportFollowUps()
+  return true
+}
+
+function advanceFollowUps(sessionId: string, s: CodexSession): void {
+  if (s.advanceFollowUps && !s.turnId && s.followUps.length) sendFollowUp(sessionId, s, 0)
+}
+
+function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
+  if (s.startingTurn || s.reviewTurnId || s.queued.length || s.compaction || pendingApprovals().some((request) => request.sessionId === sessionId)) return false
+  const [item] = s.followUps.splice(at, 1)
+  if (!item) return false
+  const restore = () => {
+    if (sessions.get(sessionId) !== s) return
+    s.advanceFollowUps = false
+    s.followUps.splice(Math.min(at, s.followUps.length), 0, item)
+    s.reportFollowUps()
+  }
+  const sent = codexServerSend(sessionId, item.text, item.attachments, restore)
+  if (sent) s.reportFollowUps()
+  else restore()
+  return sent
 }
 
 export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: boolean; error?: string } {
@@ -272,10 +343,10 @@ export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: bo
  * Sends a message from the chat: a new turn, or more for the turn under way. Images go by their
  * paths; other files are named at its top. False when the session does not run.
  */
-export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
+export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], onRejected?: () => void): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  if (isCodexCompactCommand(text, attachments.length)) {
+  if (!onRejected && isCodexCompactCommand(text, attachments.length)) {
     s.compact()
     return true
   }
@@ -285,13 +356,21 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   if (!body && !images.length) return false
   const input = codexUserInput(body, images)
   if (!s.threadId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) {
+    if (onRejected) return false
     s.queued.push(input)
     if (s.queued.length === 1) s.showQueued(true)
   } else if (s.turnId) {
     // A regular turn can be steered. A review must finish before any chat message goes through.
-    s.p.write(codexRequestLine(s.nextId++, 'turn/steer', { threadId: s.threadId, input, expectedTurnId: s.turnId }) + '\n')
+    const id = s.nextId++
+    if (onRejected) s.answers.set(id, (_result, error) => { if (error) onRejected() })
+    try {
+      s.p.write(codexRequestLine(id, 'turn/steer', { threadId: s.threadId, input, expectedTurnId: s.turnId }) + '\n')
+    } catch {
+      s.answers.delete(id)
+      return false
+    }
   } else {
-    startChatTurn(s, input)
+    startChatTurn(sessionId, s, input, onRejected)
   }
   return true
 }
@@ -332,33 +411,36 @@ export function codexServerSteer(sessionId: string, text: string): Promise<boole
   })
 }
 
-function startChatTurn(s: CodexSession, input: ReturnType<typeof codexUserInput>): void {
+function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typeof codexUserInput>, onRejected?: () => void): void {
   const model = typeof s.nextTurn.model === 'string' ? s.nextTurn.model : s.model
   const effort = typeof s.nextTurn.effort === 'string' ? s.nextTurn.effort : s.effort
   // The mode's settings take precedence over separate model and effort fields.
   const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
   const params = { ...s.nextTurn, threadId: s.threadId, input, collaborationMode }
+  s.advanceFollowUps = false
   s.nextTurn = {}
-  startTurn(s, 'turn/start', params, (result, error) => {
+  startTurn(sessionId, s, 'turn/start', params, (result, error) => {
     if (result === 'started') {
       s.model = model ?? s.model
       s.effort = effort
-    } else if (collaborationMode && error) {
-      s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
+    } else {
+      onRejected?.()
+      if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
     }
   })
 }
 
-function drainChatQueue(s: CodexSession): void {
+function drainChatQueue(sessionId: string, s: CodexSession): void {
   if (!s.threadId || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction) return
   const input = s.queued.shift()
   if (!input) return
-  startChatTurn(s, input)
+  startChatTurn(sessionId, s, input)
   if (!s.queued.length) s.showQueued(false)
 }
 
 /** Reserves the next turn until the server accepts or rejects it. Notifications may come first. */
 function startTurn(
+  sessionId: string,
   s: CodexSession,
   method: 'turn/start' | 'review/start',
   params: Record<string, unknown>,
@@ -380,7 +462,8 @@ function startTurn(
     } else {
       done?.('failed', error)
     }
-    drainChatQueue(s)
+    drainChatQueue(sessionId, s)
+    advanceFollowUps(sessionId, s)
   }
   s.answers.set(id, finish)
   try {
@@ -413,7 +496,7 @@ export async function codexServerReview(sessionId: string, branch: string | null
   return new Promise((resolve) => {
     // A slow reply can time out in the UI. The turn stays reserved until the server answers.
     const timeout = setTimeout(() => resolve('failed'), 15_000)
-    startTurn(s, 'review/start', { threadId: s.threadId, target, delivery: 'inline' }, (result) => {
+    startTurn(sessionId, s, 'review/start', { threadId: s.threadId, target, delivery: 'inline' }, (result) => {
       clearTimeout(timeout)
       resolve(result)
     })

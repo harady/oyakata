@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   continuesConversation,
+  currentWindows,
   defaultEffort,
   effortChoices,
   findModel,
@@ -25,12 +26,14 @@ import {
   type Session,
   type SessionStatus,
   type VendorId,
+  type VendorUsage,
   claudeStreamLiveChange,
   usesClaudeStream,
   codexTurnOverrides,
   usesCodexAppServer,
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
+import { OPEN_CHIP_EVENT } from './chatTerminal'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -254,9 +257,10 @@ export function SessionOptionsChips(props: {
     return () => window.removeEventListener(OPEN_CHIP_EVENT, onOpen)
   }, [session.id])
   const modelRequest = request.which === 'model' || request.which === 'effort' ? request.n : 0
+  const contextRequest = request.which === 'context' ? request.n : 0
   return (
     <>
-      {info?.context && <ContextChip session={session} context={info.context} />}
+      {(info?.context || contextRequest > 0) && <ContextChip session={session} context={info?.context} openRequest={contextRequest} />}
       <ChipMenu
         className="model-chip"
         label={[shownModel, effort, fast ? t('Fast') : null].filter(Boolean).join(' · ')}
@@ -347,26 +351,27 @@ const CONTEXT_COMMANDS: Partial<Record<VendorId, { compact: string; details?: st
  * room (its own /compact) and to see what fills it (Claude Code's /context, shown in the chat or the
  * terminal, wherever the session is shown).
  */
-function ContextChip(props: { session: Session; context: ContextUsage }) {
+function ContextChip(props: { session: Session; context?: ContextUsage; openRequest: number }) {
   const { session, context } = props
   const commands = CONTEXT_COMMANDS[session.vendor]
-  const level = context.percent >= 90 ? 'full' : context.percent >= 70 ? 'filling' : ''
+  const percent = context?.percent ?? 0
+  const level = percent >= 90 ? 'full' : percent >= 70 ? 'filling' : ''
+  const codex = usesCodexAppServer(session)
   return (
     <ChipMenu
       className={`context-chip ${level}`}
       label={
-        <>
-          <ContextRing percent={context.percent} />
-          {context.percent}%
-        </>
+        context ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
       }
       title={t('Context')}
+      openRequest={props.openRequest}
     >
       {(close) => (
         <MenuList>
           <p className="menu-note">
-            {t('{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) })}
+            {context ? t('{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
           </p>
+          {codex && <CodexContextDetails conversationId={session.vendorSessionId} />}
           {commands && (
             <MenuItem
               label={t('Compact the conversation')}
@@ -395,11 +400,55 @@ function ContextChip(props: { session: Session; context: ContextUsage }) {
   )
 }
 
-/**
- * Asks a session's chips to open a menu, as their shortcuts do (Ctrl+Shift+I, E and M):
- * a window event with `{ sessionId, which }`, where which is model, effort or permission.
- */
-export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
+/** Reads the same usage snapshot as the bottom bar without starting another background reader. */
+function CodexContextDetails(props: { conversationId?: string }) {
+  const [usage, setUsage] = useState<VendorUsage | undefined>()
+  const [loaded, setLoaded] = useState(false)
+  useEffect(() => {
+    let live = true
+    let changed = false
+    const update = (list: VendorUsage[]) => {
+      setUsage(list.find((item) => item.vendor === 'codex'))
+      setLoaded(true)
+    }
+    const off = window.oyakata.onUsage((list) => {
+      changed = true
+      update(list)
+    })
+    void window.oyakata.readUsage({}).then((list) => {
+      if (live && !changed) update(list)
+    }, () => {
+      if (live && !changed) setLoaded(true)
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [])
+  const id = props.conversationId
+  const windows = usage?.state === 'ok' ? currentWindows(usage, Date.now()) : []
+  return (
+    <>
+      {id ? (
+        <button type="button" role="menuitem" className="menu-item" title={id} onClick={() => window.oyakata.copyText(id)}>
+          <span className="mi-text">
+            <span className="mi-label">{t('Copy conversation ID')}</span>
+            <span className="mi-detail">{id}</span>
+          </span>
+        </button>
+      ) : (
+        <p className="menu-note">{t('Conversation ID has not been assigned yet')}</p>
+      )}
+      {windows.length ? windows.map((window) => (
+        <p className="menu-note" key={window.label}>{t('{label} · {percent}% used', { label: t(window.label), percent: Math.round(window.usedPercent) })}</p>
+      )) : (
+        <p className="menu-note">{!loaded ? t('Reading usage…') : usage?.state === 'signed-out' ? t('Not signed in') : usage?.state === 'no-limits' ? t('No limits reported') : t('Usage unavailable')}</p>
+      )}
+    </>
+  )
+}
+
+export { OPEN_CHIP_EVENT } from './chatTerminal'
 
 /** A chip that opens a menu above itself, aligned to its right edge. Escape or a click outside closes it. */
 export function ChipMenu(props: {
