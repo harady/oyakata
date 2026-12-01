@@ -10,6 +10,7 @@ import {
   isImageFile,
   createInitialState,
   parseClaudeTranscriptLine,
+  beginCompaction,
   isCompactCommand,
   parseState,
   reduceChat,
@@ -544,6 +545,24 @@ test('where Claude Code compacted the conversation, one notice says so, with the
   const sent = JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>' } })
   const shown = parseClaudeTranscriptLine(sent)[0]
   assert.ok(shown && shown.kind === 'user' && isCompactCommand(shown.text))
+})
+
+test('once a compaction asked for begins, its /compact is no longer waiting', () => {
+  const sent = [
+    { id: 1, text: 'one thing first', before: [] },
+    { id: 2, text: '/compact keep the plan', before: [] },
+    { id: 3, text: '/compact', before: [] },
+  ]
+  const begun = beginCompaction(sent)
+  assert.deepEqual(begun.map((m) => !!m.begun), [false, true, false])
+  // The same list when there is nothing more to mark.
+  assert.equal(beginCompaction(begun), begun)
+  assert.equal(beginCompaction([sent[0]!]).length, 1)
+  const plain = [sent[0]!]
+  assert.equal(beginCompaction(plain), plain)
+  // One that seems not to have arrived stays as it is.
+  const lost = [{ id: 4, text: '/compact', before: [], lost: true }]
+  assert.equal(beginCompaction(lost), lost)
 })
 
 test('/compact is told from other messages, with or without words for the summary', () => {
