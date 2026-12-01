@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChipMenu, MenuItem } from './agents'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import { watchFolder } from './files'
 import { t } from './i18n'
+
+const DocumentPreview = lazy(() => import('./documentPreview'))
 
 type MonacoApi = typeof Monaco
 
@@ -48,6 +50,8 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
 
 export function FileEditor(props: { path: string; folder: string | null; tools: HTMLElement | null; onEdited: () => void }) {
   const { path, folder } = props
+  const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv|ipynb)$/i.test(path)
+  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb)$/i.test(path))
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
@@ -122,14 +126,17 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
   return (
     <div className="file-editor">
       {doc && props.tools && createPortal(
-        <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
+        <>
+          {canPreview && <button className="mini" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? t('Show source') : t('Preview')}</button>}
+          <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
             <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
               setAutoSave(!automatic)
               close()
             }} />
           )}
-        </ChipMenu>,
+          </ChipMenu>
+        </>,
         props.tools,
       )}
       {doc && (problem || (!automatic && dirty)) && (
@@ -146,7 +153,8 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
       {state !== 'ready' && state !== 'loading' && (
         <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
       )}
-      <div className={`file-editor-box ${state === 'ready' ? '' : 'hidden'}`} ref={box} />
+      {preview && doc && <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}><DocumentPreview model={doc.model} path={path} /></Suspense>}
+      <div className={`file-editor-box ${state === 'ready' && !preview ? '' : 'hidden'}`} ref={box} />
     </div>
   )
 }
