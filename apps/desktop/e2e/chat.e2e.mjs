@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -66,6 +66,7 @@ process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 let n = Date.now()
 let buf = ''
 let busy = false
+let compacting = false
 let held = []
 // The app's hooks, from the settings file it passes with --settings.
 const settingsAt = args.indexOf('--settings')
@@ -195,6 +196,11 @@ process.stdin.on('data', (d) => {
     planWords += d.replace(/\\x1b\\[20[01]~/g, '')
     return
   }
+  // Esc while it compacts would stop that; noted, for the check that none comes.
+  if (compacting && d === '\\x1b') {
+    appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'compact-escaped'), 'esc')
+    return
+  }
   if (busy && d === '\\x1b') {
     endBusy('Steered in')
     return
@@ -282,6 +288,25 @@ process.stdin.on('data', (d) => {
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command: 'context', args: '' }, content: '<local-command-stdout> \\x1b[1mContext usage\\x1b[22m\\n⛁ ⛁ ⛀  12k/200k tokens (6%)</local-command-stdout>' })
       const report = '## Context Usage\\n\\n**Tokens:** 12k / 200k (6%)\\n\\n### Estimated usage by category\\n\\n| Category | Tokens | Percentage |\\n|----------|--------|------------|\\n| Messages | 9k | 4.5% |\\n| Free space | 188k | 94% |\\n'
       line({ type: 'user', uuid: 'r' + ++n, isMeta: true, message: { role: 'user', content: report } })
+      continue
+    }
+    // '/compact' compacts until the check says it is done (a compact-done file), saying so with
+    // its hooks, and records the command only then, as Claude Code does. What is sent meanwhile waits.
+    // 'compact elsewhere' compacts the same way, as when asked some other way than from the chat.
+    if ((text === '/compact' || text === 'compact elsewhere') && !compacting) {
+      if (text !== '/compact') appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      busy = compacting = true
+      void post('PreCompact', { trigger: 'manual', custom_instructions: '' })
+      const done = join(process.env.CLAUDE_CONFIG_DIR, 'compact-done')
+      busyTimer = setInterval(() => {
+        if (!existsSync(done)) return
+        rmSync(done, { force: true })
+        const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+        line({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'b' + ++n, compactMetadata: { trigger: 'manual', preTokens: 107800 } })
+        line({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: '<command-name>/compact</command-name>\\n<command-message>compact</command-message>\\n<command-args></command-args>' } })
+        compacting = false
+        void post('PostCompact', { trigger: 'manual' }).then(() => endBusy('Took in'))
+      }, 100)
       continue
     }
     // A message with text pasted into it, recorded with Claude Code's paste tags, and then a
@@ -444,7 +469,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name, its changes and Open in on right-click, and to continue in a chat', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -561,6 +586,44 @@ try {
   const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
   check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
   await shot('chat-26-sent-now.png')
+
+  // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
+  // it only once done), and nothing offers to stop it.
+  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await box.fill('/compact ')
+  await box.press('Enter')
+  const compactAsked = chat.locator('.chat-user-text', { hasText: /^\/compact$/ })
+  const cards = chat.locator('.chat-sent-card')
+  const compactShown = async () => `${await compactAsked.count()} shown, ${(await cards.allInnerTexts()).join(' | ')}`
+  check('a /compact under way shows as sent, not waiting above the box', await soon(async () => (await chat.locator('.chat-working', { hasText: 'Compacting the session' }).count()) === 1 && (await compactAsked.count()) === 1 && (await cards.count()) === 0, 10_000), await compactShown())
+  await box.fill('And then this')
+  await box.press('Enter')
+  const meanwhile = chat.locator('.chat-sent-card', { hasText: 'And then this' })
+  check('a message sent meanwhile waits, with no Send now, which would stop the compaction', (await soon(async () => (await meanwhile.count()) === 1)) && (await meanwhile.getByRole('button', { name: 'Send now' }).count()) === 0, await compactShown())
+  await box.press('Control+Shift+Enter')
+  // Longer than a stop waits for its message to arrive.
+  await page.waitForTimeout(2_500)
+  check('nor does Ctrl+Shift+Enter stop it', !existsSync(join(claudeConfig, 'compact-escaped')))
+  await shot('chat-27-compacting.png')
+  writeFileSync(join(claudeConfig, 'compact-done'), '')
+  await chat.getByText('Took in: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
+  check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
+  // While one begun some other way goes on, a /compact sent here has not begun: it waits.
+  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await box.fill('compact elsewhere')
+  await box.press('Enter')
+  const compactingRow = chat.locator('.chat-working', { hasText: 'Compacting the session' })
+  await compactingRow.waitFor({ timeout: 10_000 }).catch(() => {})
+  await box.fill('/compact ')
+  await box.press('Enter')
+  const compactWaiting = chat.locator('.chat-sent-card', { hasText: '/compact' })
+  await soon(async () => (await compactWaiting.count()) === 1)
+  // Longer than the chat takes to move one that has begun.
+  await page.waitForTimeout(1_000)
+  check('a /compact sent while one goes on waits for its turn', (await compactingRow.count()) === 1 && (await compactWaiting.count()) === 1 && (await compactAsked.count()) === 1, await compactShown())
+  writeFileSync(join(claudeConfig, 'compact-done'), '')
+  await chat.getByText('Took in: /compact').waitFor({ timeout: 15_000 }).catch(() => {})
+  check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')

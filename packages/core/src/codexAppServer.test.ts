@@ -20,6 +20,7 @@ import {
 const RESPONSE = '{"id":2,"result":{"thread":{"id":"t-1","cwd":"/work/app"},"model":"gpt-5.5"}}'
 const ERROR_RESPONSE = '{"id":3,"error":{"code":-32600,"message":"Unknown thread"}}'
 const TURN_STARTED = '{"method":"turn/started","params":{"threadId":"t-1","turn":{"id":"u-1","items":[],"status":"inProgress"}},"emittedAtMs":1}'
+const REVIEW_STARTED = '{"method":"item/started","params":{"threadId":"t-1","turnId":"rev-1","item":{"type":"enteredReviewMode","id":"ent-1","review":"uncommitted changes"}}}'
 const DELTA = '{"method":"item/agentMessage/delta","params":{"threadId":"t-1","turnId":"u-1","itemId":"msg_1","delta":"do"}}'
 const APPROVE_COMMAND =
   '{"method":"item/commandExecution/requestApproval","id":0,"params":{"kind":"command","threadId":"t-1","turnId":"u-1","itemId":"exec-1","startedAtMs":1,"command":"pwsh.exe -Command \'echo hi > c.txt\'","cwd":"/work/app","reason":null}}'
@@ -62,6 +63,8 @@ test('skips what it cannot read, and what the app has no use for', () => {
 test('the turn tells the status, as the hooks would', () => {
   const status = (line: string) => codexServerStatusEvent(one(line))
   assert.deepEqual(status(TURN_STARTED), { name: 'UserPromptSubmit' })
+  assert.deepEqual(one(REVIEW_STARTED), { kind: 'turn-start', threadId: 't-1', turnId: 'rev-1' })
+  assert.deepEqual(status(REVIEW_STARTED), { name: 'UserPromptSubmit' })
   assert.deepEqual(status(TURN_DONE), { name: 'Stop' })
   assert.deepEqual(status(TURN_FAILED), { name: 'StopFailure' })
   assert.deepEqual(status(TURN_STOPPED), { name: 'Interrupt' })
@@ -99,6 +102,54 @@ test('questions become the chat’s question card, and the answers go back by qu
     result: { answers: { color: { answers: ['Blue', 'teal'] } } },
   })
   assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, null)), { id: 'q-7', result: { answers: {} } })
+})
+
+const PERMISSIONS_METHOD = 'item/permissions/requestApproval'
+const REQUESTED_ACCESS = {
+  network: { enabled: true },
+  fileSystem: {
+    read: ['/work/reference'],
+    write: null,
+    entries: [
+      { access: 'read', path: { type: 'path', path: '/work/reference' } },
+      { access: 'write', path: { type: 'path', path: 'C:/work/output' } },
+    ],
+  },
+}
+const requestPermissions = (permissions: unknown) => one(JSON.stringify({
+  method: PERMISSIONS_METHOD, id: 7,
+  params: { threadId: 't-1', turnId: 'u-1', reason: 'Read the reference and save the result', permissions },
+}))
+
+test('shows the precise network and file access and grants it only for this turn', () => {
+  const ask = requestPermissions(REQUESTED_ACCESS)
+  if (ask.kind !== 'permissions') throw new Error('not a permissions request')
+  const card = codexServerApproval('a3', 's_1', ask)
+  assert.deepEqual(card.turnPermissions, { network: true, read: ['/work/reference'], write: ['C:/work/output'] })
+  assert.equal(card.detail, 'Read the reference and save the result')
+  assert.deepEqual(card.suggestions, [])
+  assert.deepEqual(codexServerStatusEvent(ask), { name: 'Notification', notificationType: 'permission_prompt' })
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, { behavior: 'allow' })), { id: 7, result: { permissions: REQUESTED_ACCESS, scope: 'turn' } })
+  for (const answer of [null, { behavior: 'deny' }, { behavior: 'allow', suggestion: 0 }] as const) {
+    assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, answer)), { id: 7, result: { permissions: {}, scope: 'turn' } })
+  }
+})
+
+test('handles legacy paths and declines requests whose scope cannot be shown', () => {
+  const requested = { fileSystem: { read: ['C:\\work\\input'], write: null } }
+  const ask = requestPermissions(requested)
+  if (ask.kind !== 'permissions') throw new Error('not a permissions request')
+  assert.deepEqual(codexServerApproval('a4', 's_1', ask).turnPermissions, { network: false, read: requested.fileSystem.read, write: [] })
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, { behavior: 'allow' })).result.permissions, requested)
+  for (const invalid of [
+    {},
+    { network: { enabled: 'yes' } },
+    { fileSystem: { read: ['relative/path'] } },
+    { fileSystem: { entries: [{ access: 'write', path: { type: 'glob_pattern', pattern: '/work/**' } }] } },
+  ]) {
+    assert.deepEqual(requestPermissions(invalid), { kind: 'unsupported-request', rpcId: 7, method: PERMISSIONS_METHOD })
+  }
+  assert.deepEqual(JSON.parse(codexServerDeclineLine(7, PERMISSIONS_METHOD)), { id: 7, result: { permissions: {}, scope: 'turn' } })
 })
 
 test('anything else Codex asks is declined at once', () => {

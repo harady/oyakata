@@ -18,6 +18,7 @@ import type { AppState, Session } from './index.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { unarchiveSession } from './sessionFlags.ts'
+import { newSessionViewFields } from './settings.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
 export type HistoryVendor = 'claude' | 'codex' | 'grok' | 'antigravity'
@@ -444,6 +445,7 @@ export function resumePastConversation(
     title: c.title.trim() || c.id.slice(0, 8),
     createdAt: Date.now(),
     vendorSessionId: c.id,
+    ...newSessionViewFields(state.settings, c.vendor),
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
