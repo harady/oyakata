@@ -80,11 +80,17 @@ interface Held {
   text: string
   /** When it was sent (milliseconds since 1970). */
   at: number
+  /** Where it comes in the order messages were held (see heldOrder): one held again goes back to its place by it. */
+  order: number
   /** Its sender was told it is held (the command did not wait for it to go in): it is told again once it does. */
   toldHeld?: boolean
   /** Called once it is typed in; `steered`: into the turn under way. */
   typed?: (steered: boolean) => void
 }
+
+/** The order of the messages held since the app started; those read back come before them all. */
+let heldOrder = 0
+let readBackOrder = -1_000_000_000
 
 /** How long to wait before trying again, when the agent was at rest but could not take it yet (someone typing there, its screen still drawing). */
 const AGAIN_MS = 2000
@@ -205,7 +211,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   let typed: 'at rest' | 'mid-turn' | null = null
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
-  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
+  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, order: heldOrder++, typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
   queue.push(mail)
   held.set(target.id, queue)
   keep()
@@ -302,15 +308,16 @@ function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): vo
 
 /**
  * What was given mid-turn and counted as taken (the agent was slow to say so) turned out refused:
- * held again, ahead of the rest, to go as usual (once the turn is over). Its command was answered
- * already, and its sender told, so neither is again.
+ * held again, in its own place among what is held (the order they were held in, whichever was
+ * refused first), to go as usual (once the turn is over). Its command was answered already, and its
+ * sender told, so neither is again.
  */
 function goAgain(sessionId: string, batch: readonly Held[]): void {
   if (going) return
   // Refused while it works: not offered mid-turn again till this turn is over (as one refused at once).
   if (parts?.status(sessionId) === 'working') noSteer.add(sessionId)
-  const again = batch.map((m) => ({ id: m.id, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at }))
-  held.set(sessionId, [...again, ...(held.get(sessionId) ?? [])])
+  const again = batch.map((m) => ({ id: m.id, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, order: m.order }))
+  held.set(sessionId, [...again, ...(held.get(sessionId) ?? [])].sort((a, b) => a.order - b.order))
   keep()
   void deliver(sessionId)
 }
@@ -369,7 +376,7 @@ function tell(to: string, text: string): void {
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
   if (!waitsForStart.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
-  held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now() }])
+  held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now(), order: heldOrder++ }])
   keep()
   void deliver(to)
 }
@@ -671,7 +678,7 @@ function takeBack(messages: unknown[], sides: string[]): void {
   const { kept, tooOld } = readKeptMail({ messages }, Date.now())
   const restoredFor = new Map<string, Held[]>()
   // Its sender was told it is held (or the app quit before it could answer): told once it goes in.
-  for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at }])
+  for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at, order: readBackOrder++ }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).

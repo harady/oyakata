@@ -77,7 +77,9 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
     } else if (m.method === 'turn/steer') {
       // Taken, or refused, but said only after 12 seconds.
       if (text.includes('slow answer')) setTimeout(() => out({ id: m.id, result: { turnId: m.params.expectedTurnId } }), 12_000)
-      else if (text.includes('slow refusal')) setTimeout(() => out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } }), 12_000)
+      else if (text.includes('slow refusal') || text.includes('refused late')) setTimeout(() => out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } }), 12_000)
+      // Never answered: the app-server stops 7 seconds later.
+      else if (text.includes('never answered')) setTimeout(() => process.exit(0), 7_000)
       else if (text.includes('refuse') || m.params.expectedTurnId !== turn) out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } })
       else out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/interrupt') {
@@ -325,6 +327,43 @@ try {
   check('once compacting is over, it goes as the next turn, once', await until(() => count('turn/start', 'sent while compacting') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
   await sleep(3000)
   check('and only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
+
+  // The limit on messages a minute: once a minute has passed, they go again.
+  await sleep(61_000)
+
+  // D. Two taken mid-turn, then refused late, A first, then B: held again in the order they were
+  // sent. Then one Codex never answers for, its app-server stopping: its sender is told it was not
+  // delivered, never that it went in.
+  const longTurn = () => sent().filter((m) => m.method === 'turn/start' && textOf(m).includes('work long')).length
+  const longBefore = longTurn()
+  await send('s_lead', 'Codex chat', 'please work long once more')
+  check('a long turn starts once more', await until(() => longTurn() > longBefore) && (await until(async () => (await statusOf('Codex chat')) === 'Working')), String(await statusOf('Codex chat')))
+  const sentA = await send('s_helper', 'Codex chat', 'refused late A')
+  const sentB = await send('s_other', 'Codex chat', 'refused late B')
+  check('A and B are offered mid-turn, one after the other', sentA.ok && sentB.ok && (await until(() => count('turn/steer', 'refused late A') === 1 && count('turn/steer', 'refused late B') === 1, 40_000)))
+  // B's refusal comes 12 seconds after it was offered, A's before it; then the turn ends.
+  await sleep(14_000)
+  cue('codex', 'finish')
+  const both = () => sent().find((m) => m.method === 'turn/start' && textOf(m).includes('refused late A') && textOf(m).includes('refused late B'))
+  check(
+    'held again, they go in together once the turn is over, A first, as they were sent',
+    (await until(() => !!both(), 30_000)) && textOf(both()).indexOf('refused late A') < textOf(both()).indexOf('refused late B'),
+    JSON.stringify(sent().slice(-2)).slice(0, 400),
+  )
+
+  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
+  await send('s_lead', 'Codex chat', 'please work long, the last')
+  check('and a long turn once more', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
+  const toldIn = () => (read('s_helper', 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
+  const toldInBefore = toldIn()
+  await send('s_helper', 'Codex chat', 'never answered please')
+  check(
+    'one Codex never answers for, its app-server stopping: its sender is told it was not delivered',
+    await until(() => read('s_helper', 'paste').includes('[Oyakata: your message to the session "Codex chat" was not delivered: it stopped before it could take it.]'), 40_000),
+    read('s_helper', 'paste').slice(-300),
+  )
+  await sleep(3000)
+  check('and never that it went in', toldIn() === toldInBefore, `${toldIn()} ${toldInBefore}`)
 } finally {
   await app.close()
   try {

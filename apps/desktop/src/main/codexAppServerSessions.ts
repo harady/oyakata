@@ -51,6 +51,8 @@ interface CodexSession {
   turnId: string | null
   /** A separate operation, even before Codex identifies its turn. */
   compaction: { turnId?: string } | null
+  /** Messages given into the turn under way that Codex has not answered for yet: each told so if the app-server stops first (see codexServerSteer). */
+  steering: Set<() => void>
   compact: () => void
   /** Chat messages waiting to start a regular turn, including those sent during a review. */
   queued: ReturnType<typeof codexUserInput>[]
@@ -106,6 +108,7 @@ export function codexServerStarted(
     threadId: start?.resume ?? null,
     turnId: null,
     compaction: null,
+    steering: new Set(),
     compact,
     queued: [],
     showQueued,
@@ -238,6 +241,9 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   sessions.delete(sessionId)
   s.queued.length = 0
   if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
+  // What it never said it took did not go in, as far as is known.
+  for (const stopped of [...s.steering]) stopped()
+  s.steering.clear()
   releaseSession(sessionId)
 }
 
@@ -287,7 +293,8 @@ const STEER_ANSWER_MS = 10_000
  * Codex reads it as it works, not once the turn is over. Resolves whether Codex took it: not when no
  * turn is under way, or Codex refuses it (the turn ended meanwhile, say). One Codex is slow to answer
  * for counts as taken (most likely its answer is only late: given again, Codex would read it twice);
- * if a refusal comes after all, `refusedLater` is called, for it to go once the turn is over.
+ * if a refusal comes after all, `refusedLater` is called, for it to go once the turn is over. The
+ * app-server stopping before it answered counts as a refusal too (it did not go in, as far as is known).
  */
 export function codexServerSteer(sessionId: string, text: string, refusedLater: () => void = () => {}): Promise<boolean> {
   const s = sessions.get(sessionId)
@@ -301,12 +308,16 @@ export function codexServerSteer(sessionId: string, text: string, refusedLater: 
       late = true
       resolve(true)
     }, STEER_ANSWER_MS)
-    s.answers.set(id, (_result, error) => {
+    const answered = (refused: boolean) => {
+      s.steering.delete(stopped)
       if (!late) {
         clearTimeout(timer)
-        resolve(!error)
-      } else if (error) refusedLater()
-    })
+        resolve(!refused)
+      } else if (refused) refusedLater()
+    }
+    const stopped = () => answered(true)
+    s.steering.add(stopped)
+    s.answers.set(id, (_result, error) => answered(!!error))
     s.p.write(codexRequestLine(id, 'turn/steer', { threadId, input: codexUserInput(body, []), expectedTurnId: turnId }) + '\n')
   })
 }
