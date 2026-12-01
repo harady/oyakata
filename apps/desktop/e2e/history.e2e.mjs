@@ -226,7 +226,7 @@ try {
   check('and the row now says it is in the app', await until(page, async () => (await readmeRow.locator('.history-in-app').count()) === 1))
 
   appendFileSync(readmeFile, JSON.stringify({ type: 'custom-title', customTitle: 'Readme refreshed', sessionId: ids.readme }) + '\n')
-  await side.getByRole('button', { name: 'Refresh' }).click()
+  await side.getByRole('button', { name: 'Refresh', exact: true }).click()
   check('refresh picks up a changed file and retains unchanged conversations', await until(page, async () => {
     const refreshed = await titles()
     return refreshed.includes('Readme refreshed') && refreshed.includes('Dark mode') && !refreshed.includes('Readme tidy')
@@ -278,7 +278,7 @@ try {
   await side.getByRole('tab', { name: 'Files' }).click()
   await side.getByRole('tab', { name: 'History' }).click()
   await side.getByRole('radio', { name: 'Project' }).click()
-  await side.getByRole('button', { name: 'Refresh' }).click()
+  await side.getByRole('button', { name: 'Refresh', exact: true }).click()
   const partial = side.getByText('No matching conversations in the history loaded so far.')
   check('a project outside the latest 32 shows that the loaded history is partial', await until(page, () => partial.isVisible()) && (await rows.count()) === 0)
   await side.getByRole('button', { name: 'Show more' }).click()
