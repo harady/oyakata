@@ -129,7 +129,7 @@ import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
-import { codexPlanMode, codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import { codexFollowUps, codexPlanMode, codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, editCodexFollowUp, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
@@ -1443,12 +1443,15 @@ function registerIpc(): void {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
     if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId) && !isAcpSession(sessionId)) ptys.get(sessionId)?.write(data)
   })
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
-    if (typeof sessionId !== 'string' || typeof text !== 'string') return false
+  const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
     const files = Array.isArray(attachments)
       ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
       : []
-    const clean = files.map((a) => ({ path: a.path, image: a.image === true }))
+    return files.map((a) => ({ path: a.path, image: a.image === true }))
+  }
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
+    if (typeof sessionId !== 'string' || typeof text !== 'string') return false
+    const clean = cleanChatAttachments(attachments)
     if (isAcpSession(sessionId)) return acpSend(sessionId, text, clean)
     return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
   })
@@ -1462,6 +1465,17 @@ function registerIpc(): void {
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
+  ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
+  ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
+    if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
+    const { kind, text, attachments, id, by } = edit as Record<string, unknown>
+    if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
+    if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false
+    if (kind === 'delete' || kind === 'send') return editCodexFollowUp(sessionId, { kind, id })
+    if (kind === 'edit' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, id, text })
+    if (kind === 'move' && (by === -1 || by === 1)) return editCodexFollowUp(sessionId, { kind, id, by })
+    return false
+  })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {

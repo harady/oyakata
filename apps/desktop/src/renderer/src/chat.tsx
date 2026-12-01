@@ -55,6 +55,8 @@ import {
   runsChatOnly,
   type ApprovalAnswer,
 } from '@oyakata/core'
+import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
+import type { CodexFollowUpEdit } from '../../shared/api'
 import { useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
@@ -1812,6 +1814,9 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const picker = usePicker(session, text, setText, ref)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
+  const followUps = useCodexFollowUps(session.id, codex)
+  const [followUpError, setFollowUpError] = useState(false)
+  const queueing = useRef(false)
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
   const changingMode = useRef(false)
@@ -1880,6 +1885,23 @@ function Composer(props: {
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   const canSend = hasMessage && !choosing
+  const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
+    !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
+  const editFollowUp = async (edit: CodexFollowUpEdit) => {
+    const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
+    setFollowUpError(!ok)
+    return ok
+  }
+  const queueFollowUp = async () => {
+    if (!canQueue || queueing.current) return
+    queueing.current = true
+    const ok = await editFollowUp({ kind: 'add', text, attachments })
+    if (ok && draftText(session.id) === text) {
+      setText('')
+      props.onClearAttachments()
+    }
+    queueing.current = false
+  }
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
   // When steering last started, so a quick second press does not steer twice.
@@ -1969,8 +1991,12 @@ function Composer(props: {
     }
     if (e.shiftKey) return
     e.preventDefault()
+    if (chord && canQueue) {
+      void queueFollowUp()
+      return
+    }
     // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
-    if (send() && chord && working) steer()
+    if (send() && chord && working && !codex) steer()
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.
@@ -2073,6 +2099,8 @@ function Composer(props: {
       )}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
+      {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
+      {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
@@ -2110,6 +2138,7 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
+        {canQueue && <button className="mini" title={t('Queue for the next turn (Ctrl+Enter)')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>

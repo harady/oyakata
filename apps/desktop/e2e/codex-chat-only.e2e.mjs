@@ -27,12 +27,13 @@ mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const releaseFollowUps = join(userData, 'release-follow-ups')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -118,6 +119,12 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
         out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId: '${THREAD}', turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
+      } else if (text === 'hold for follow-ups') {
+        const timer = setInterval(() => {
+          if (!existsSync(${JSON.stringify(releaseFollowUps)})) return
+          clearInterval(timer)
+          void reply('The current turn is done.')
+        }, 50)
       } else if (text === 'slow') {
         out({ method: 'item/agentMessage/delta', params: { threadId: '${THREAD}', turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
@@ -314,6 +321,32 @@ try {
   check('the next turn restores the default collaboration mode and keeps the model and effort', await until(() => {
     const mode = turnFor('implement the plan')?.collaborationMode
     return mode?.mode === 'default' && mode.settings.model === 'chosen-model' && mode.settings.reasoning_effort === 'high'
+  }))
+  await settled(page)
+
+  await box.fill('hold for follow-ups')
+  await box.press('Enter')
+  check('the current turn is active before queuing', await until(() => !!turnFor('hold for follow-ups')))
+  for (const text of ['first follow-up', 'second follow-up', 'removed follow-up']) {
+    await box.fill(text)
+    await page.getByRole('button', { name: 'Queue', exact: true }).click()
+    await until(async () => (await box.inputValue()) === '')
+  }
+  const pending = page.getByRole('list', { name: 'Queued follow-ups' })
+  const records = pending.getByRole('listitem')
+  check('queued messages stay in the list while the turn runs', (await records.count()) === 3 && !sent().some((m) => m.params?.input?.some((x) => x.text === 'first follow-up')))
+  await records.nth(1).getByRole('button', { name: 'Move queued message up' }).click()
+  await records.first().getByRole('button', { name: 'Edit', exact: true }).click()
+  await pending.getByRole('textbox', { name: 'Edit queued message' }).fill('edited follow-up')
+  await records.first().getByRole('button', { name: 'Save', exact: true }).click()
+  await records.last().getByRole('button', { name: 'Delete', exact: true }).click()
+  check('follow-ups can be reordered, edited and removed', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  writeFileSync(releaseFollowUps, '')
+  check('the next two turns start in queue order after completion', await until(() => {
+    const turns = sent().filter((m) => m.method === 'turn/start')
+    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited follow-up'))
+    return first > 0 && turns[first + 1]?.params.input.some((x) => x.text === 'first follow-up') &&
+      !turns.some((m) => m.params.input.some((x) => x.text === 'removed follow-up'))
   }))
   await settled(page)
 
