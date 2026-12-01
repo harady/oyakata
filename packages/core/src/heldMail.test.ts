@@ -10,6 +10,7 @@ import {
   sessionMailBundleText,
   sessionMailDeliveredText,
   sessionMailTooOldText,
+  sessionMailUnsureText,
   type KeptMail,
 } from './index.ts'
 
@@ -126,6 +127,18 @@ test('one read twice (the file and a file beside it) is taken once; two sent ali
   )
   // The name is kept in the file.
   assert.equal(readKeptMail(JSON.parse(keptMailFile(twins)), NOW).kept[1]!.id, 'r1-2')
+})
+
+test('one not said to be taken is kept so, and its sender told it may not have gone in', () => {
+  const unsure = { to: 's_a', from: { id: 's_b', title: 'B' }, text: 'given mid-turn', at: NOW - 1_000, id: 'r1-1', unsure: true as const }
+  assert.deepEqual(readKeptMail(JSON.parse(keptMailFile([unsure])), NOW).kept, [unsure])
+  // Only `true` counts.
+  assert.equal(readKeptMail({ messages: [{ ...unsure, unsure: 'yes' }] }, NOW).kept[0]!.unsure, undefined)
+  assert.equal(
+    sessionMailUnsureText({ title: 'Codex lane' }, '16:13', 'stopped'),
+    '[Oyakata: your message to the session "Codex lane" (sent at 16:13) may not have gone in: the session stopped before it said it took it. Check with oyakata session read, and send it again if it is not there.]',
+  )
+  assert.match(sessionMailUnsureText({ title: 'Codex lane' }, '16:13', 'restarted'), /may not have gone in: Oyakata restarted before it said it took it\./)
 })
 
 test('a clock put back never turns a session’s messages round', () => {
