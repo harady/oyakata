@@ -121,7 +121,8 @@ try {
   // Opened again, it is the same tab, the task still chosen.
   await page.locator('.sidebar .side-nav', { hasText: 'Scheduled' }).click()
   check('opened again, the one tab comes back', await until(async () => (await page.locator('.scheduled-tab').count()) === 1 && (await page.locator('.scheduled-tab.on').count()) === 1))
-  check('with the task still chosen', (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1)
+  // The tab is active before the remounted page has received its list of tasks.
+  check('with the task still chosen', await until(async () => (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1))
 
   await page.locator('.scheduled-item', { hasText: 'Chat check' }).click()
   await page.getByRole('button', { name: 'Run now' }).click()
