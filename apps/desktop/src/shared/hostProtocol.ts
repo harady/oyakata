@@ -27,6 +27,16 @@ export const HOST_INFO_FILE = 'session-host.json'
  */
 export type HostProcessKind = 'terminal' | 'pipe'
 
+/**
+ * A terminal asked where its cursor is (DSR 6), the shape of its answer (CPR), and the answer the
+ * host gives for one nobody draws: the shell started after an agent (HostSpawn.then) asks, so its
+ * pseudo-console goes on from there rather than from a cleared screen, and waits for the answer.
+ */
+export const CURSOR_QUESTION = '\x1b[6n'
+export const CURSOR_ANSWER = /\x1b\[\d+;\d+R/
+export const CURSOR_AT_TOP = '\x1b[1;1R'
+export const CURSOR_ANSWER_MS = 1500
+
 export interface HostSpawn {
   file: string
   args: string[]
@@ -36,6 +46,13 @@ export interface HostSpawn {
   rows: number
   /** An agent run in a shell: the host notes when the shell says it has ended (AGENT_ENDED_MARK). */
   agent?: boolean
+  /**
+   * A shell to start in the same terminal once its first process ends by itself (not when it is
+   * ended on purpose), after the mark that its agent ended: so an agent started without a shell
+   * leaves one open, as one started in a shell does, with no shell waiting behind it meanwhile.
+   * Only for a host that says it can (`shellAfter` in hello).
+   */
+  then?: { file: string; args: string[] }
   /**
    * A pipe's protocol, which its status is read from: Claude Code's stream mode (the default) or
    * Codex's app-server. Over ACP the app tells the status itself (see acpSessions.ts).
@@ -101,7 +118,7 @@ export type FromHost =
    * `keepsStatus`: it keeps each terminal's status and says it (`status`); a host of an earlier
    * version does not, and the app keeps the statuses of its terminals itself.
    */
-  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string; keepsStatus?: boolean }
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string; keepsStatus?: boolean; shellAfter?: boolean }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
