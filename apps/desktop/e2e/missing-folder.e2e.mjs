@@ -9,12 +9,43 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+/**
+ * Whether something runs in this folder. On Windows a process's folder cannot be renamed while it
+ * runs there; elsewhere it can, and each process's folder is read instead.
+ */
+function runsIn(folder) {
+  if (process.platform === 'win32') {
+    try {
+      renameSync(folder, `${folder}-renamed`)
+      renameSync(`${folder}-renamed`, folder)
+      return false
+    } catch {
+      return true
+    }
+  }
+  if (process.platform === 'darwin') {
+    // No /proc: lsof lists each process's folder ("n" lines).
+    const out = spawnSync('lsof', ['-a', '-d', 'cwd', '-Fn'], { encoding: 'utf8' }).stdout ?? ''
+    return out.split('\n').some((l) => l === `n${folder}` || l.startsWith(`n${folder}/`))
+  }
+  for (const pid of readdirSync('/proc').filter((n) => /^\d+$/.test(n))) {
+    try {
+      const cwd = readlinkSync(`/proc/${pid}/cwd`)
+      if (cwd === folder || cwd.startsWith(`${folder}/`)) return true
+    } catch {
+      // Ended, or not ours to read.
+    }
+  }
+  return false
+}
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = tempFolder()
@@ -92,27 +123,12 @@ try {
   const started = await until(async () => (await gone.count()) === 0 && (await terminalText(page)).includes('comes-back'), 30_000)
   check('when the folder is back, the session starts there by itself', started, (await terminalText(page)).slice(0, 200))
 
-  // An archived session does not start when its folder comes back. A shell running in a folder
-  // holds it, so the folder can be renamed only if nothing started there.
+  // An archived session does not start when its folder comes back: nothing runs in it.
   mkdirSync(archivedIn)
   await page.waitForTimeout(8000)
-  let held = false
-  try {
-    renameSync(archivedIn, `${archivedIn}-renamed`)
-    renameSync(`${archivedIn}-renamed`, archivedIn)
-  } catch {
-    held = true
-  }
-  check('an archived session does not start when its folder comes back', !held)
-  // (The check can tell: the folder of the session that did start cannot be renamed.)
-  let running = false
-  try {
-    renameSync(comesBack, `${comesBack}-renamed`)
-    renameSync(`${comesBack}-renamed`, comesBack)
-  } catch {
-    running = true
-  }
-  check('(a folder a started session runs in cannot be renamed, so the check above means something)', running)
+  check('an archived session does not start when its folder comes back', !runsIn(archivedIn))
+  // (The check can tell: something runs in the folder of the session that did start.)
+  check('(the folder a started session runs in is told as such, so the check above means something)', runsIn(comesBack))
 
   // A folder that moved: choosing where it is now moves the session there, and starts it.
   await app.evaluate(({ dialog }, folder) => {

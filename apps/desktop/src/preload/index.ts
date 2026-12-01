@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -116,6 +116,7 @@ const api: OyakataApi = {
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
+  setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
   onAttention: (listener) => {
@@ -152,6 +153,8 @@ const api: OyakataApi = {
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
+  codexWorktreePlan: (sessionId, target) => ipcRenderer.invoke('codex:worktree-plan', sessionId, target),
+  moveCodexWorktree: (sessionId, target, revision) => ipcRenderer.invoke('codex:move-worktree', sessionId, target, revision),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder, scope) => ipcRenderer.invoke('changes:list', folder, scope),
@@ -229,8 +232,23 @@ const api: OyakataApi = {
   },
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
+  codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  editCodexFollowUp: (sessionId, edit) => ipcRenderer.invoke('codex:follow-up-edit', sessionId, edit),
+  onCodexFollowUps: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)
+    ipcRenderer.on('codex:follow-ups-changed', receive)
+    return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
+  },
   codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
+  streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
+  streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),
+  streamStopTask: (sessionId, taskId) => ipcRenderer.invoke('stream:stop-task', sessionId, taskId),
+  onStreamTasks: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, tasks: ClaudeTask[]) => listener(id, tasks)
+    ipcRenderer.on('stream:tasks', handler)
+    return () => ipcRenderer.removeListener('stream:tasks', handler)
+  },
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   onStreamEvent: (listener) => {

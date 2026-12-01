@@ -12,6 +12,7 @@ import {
   removeTaskShell,
   continueInChat,
   continueInTerminal,
+  forkCodexChat,
   claudeStreamLiveChange,
   codexTurnOverrides,
   usesCodexAppServer,
@@ -118,6 +119,8 @@ import {
   savedState,
   StateFollower,
   worktreeToDelete,
+  conversationOf,
+  isHistoryVendor,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -172,6 +175,7 @@ import {
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
+import { CodexWorktreeDialog } from './codexWorktree'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
@@ -192,6 +196,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
@@ -269,9 +274,35 @@ function countBadge(count: number): string | null {
   return canvas.toDataURL('image/png')
 }
 
-/** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
+/**
+ * What removing a session asks: saying so when its worktree and branch go with it, or why they
+ * stay, and that its conversation is not removed with it.
+ */
 function removeQuestion(state: AppState, session: Session): string {
   const tree = worktreeToDelete(state.sessions, session)
+  const question = removeWorktreeQuestion(session, tree)
+  const note = conversationNote(session, tree !== null)
+  return note ? `${question}\n\n${note}` : question
+}
+
+/** What is left of a session's conversation once it is removed; null when it has none. */
+function conversationNote(session: Session, folderGoes: boolean): string | null {
+  const has = conversationOf(session)
+  if (!has) return null
+  // The History tab resumes one it lists while its folder is there.
+  const resumable = !folderGoes && isHistoryVendor(session.vendor)
+  if (has === 'maybe') return resumable ? t('Any conversation record is kept: you can resume it from the History tab.') : t('Any conversation record is kept.')
+  return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
+}
+
+/** What the session menu says removing does. */
+function removeDetail(session: Session): string {
+  const has = conversationOf(session)
+  if (has === 'one') return t('Stops it; its conversation is kept')
+  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
+}
+
+function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>): string {
   if (tree?.keepsBranch) return t('Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.', { title: session.title, branch: tree.branch })
   if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
   // One there already is left as it is.
@@ -309,6 +340,34 @@ function openPullRequests(sessions: readonly Session[], pulls: Record<string, Re
 const SWEEP_FIRST_MS = 15_000
 const SWEEP_EVERY_MS = 6 * 60 * 60_000
 
+/** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
+function closeFileTabs(
+  currentState: () => AppState | null,
+  workbenchId: string,
+  close: () => void,
+  remainingLayout?: (layout: LayoutNode) => LayoutNode,
+): void {
+  const state = currentState()
+  const wb = state?.workbenches.find((w) => w.id === workbenchId)
+  if (!state || !wb) return
+  if (hasFileEdits()) {
+    const remaining = remainingLayout?.(wb.layout)
+    const tabs = new Set(panesOf(wb.layout).flatMap(tabsOf).filter(isFileTab))
+    const closing = [...tabs]
+      .filter((id) => !(remaining && paneHolding(remaining, id)) && !state.workbenches.some((w) => w !== wb && paneHolding(w.layout, id)))
+      .map(fileTabPath)
+    const saving = pendingFileSaves(closing)
+    if (saving) {
+      void saving.then(() => closeFileTabs(currentState, workbenchId, close, remainingLayout))
+      return
+    }
+    const drafts = closing.filter(needsFileChoice)
+    if (drafts.length && !confirm(t('Discard unsaved changes to {files}?', { files: drafts.join(', ') }))) return
+    for (const path of drafts) forgetFileEdits(path)
+  }
+  close()
+}
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
@@ -323,6 +382,7 @@ export function App() {
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
+  const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
@@ -332,6 +392,13 @@ export function App() {
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  useEffect(() => {
+    const leaving = (event: BeforeUnloadEvent) => {
+      if (hasFileEdits()) event.returnValue = false
+    }
+    window.addEventListener('beforeunload', leaving)
+    return () => window.removeEventListener('beforeunload', leaving)
+  }, [])
   // The app is about to quit, which stops every agent: asked once when some are working.
   useEffect(
     () =>
@@ -916,6 +983,9 @@ export function App() {
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
+    closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
+  }
   /**
    * Gives the keyboard to a session a key just showed: its chat's message box when it shows
    * as a chat (its terminal is hidden then), else its terminal.
@@ -1184,13 +1254,13 @@ export function App() {
       changeLayout((l) => (l === wb.layout ? r.layout : splitPane(l, paneId, side).layout))
       setFocusedPaneId(r.paneId)
     },
-    onClose: (paneId: string) => changeLayout((l) => closePane(l, paneId)),
+    onClose: (paneId: string) => closeFromLayout((l) => closePane(l, paneId)),
     onActivate: (paneId: string, sessionId: string) => {
       changeLayout((l) => activateTab(l, paneId, sessionId))
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => update((s) => forgetClosedPages(updateLayout(s, wb.id, (l) => closeTab(l, paneId, sessionId)))),
+    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1273,9 +1343,17 @@ export function App() {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
     },
-    // A chat-only session's conversation, copied into a new terminal tab (the chat stays); or a
-    // terminal session's, moved into a chat with no terminal once its agent has stopped.
-    onContinueIn: (session: Session, form: 'chat' | 'terminal') => {
+    // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
+    onContinueIn: (session: Session, form: ContinueIn) => {
+      if (form === 'change-worktree') {
+        setCodexWorktreeSession(session)
+        return
+      }
+      if (form === 'fork-chat') {
+        const title = t('{title} (fork)', { title: session.title })
+        update((s) => forkCodexChat(s, session.id, title)?.state ?? s)
+        return
+      }
       if (form === 'terminal') {
         update((s) => continueInTerminal(s, session.id)?.state ?? s)
         return
@@ -1311,8 +1389,8 @@ export function App() {
     },
     search,
     onCloseSearch: () => setSearch(null),
-    onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
-    onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
+    onCloseOtherTabs: (paneId: string, sessionId: string) => closeFromLayout((l) => closeOtherTabs(l, paneId, sessionId)),
+    onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => closeFromLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
     previewFiles,
     onKeepFile: keepFile,
@@ -1492,12 +1570,13 @@ export function App() {
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     closeTab: () => {
+      if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
       if (!shownSession) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
     },
     closePane: () => {
-      if (paneProps.canClosePane) changeLayout((l) => closePane(l, focusedId))
+      if (paneProps.canClosePane) paneProps.onClose(focusedId)
     },
     splitRight: () => paneProps.onSplit(focusedId, 'right'),
     splitDown: () => paneProps.onSplit(focusedId, 'bottom'),
@@ -1565,6 +1644,7 @@ export function App() {
             }
           }}
           onRemove={(id) => void removeWithWorktree(id)}
+          onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
             const title = state.sessions.find((s) => s.id === id)?.title ?? ''
@@ -1597,6 +1677,7 @@ export function App() {
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
+      {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu {...linkMenu} onPreviewHtml={previewHtmlBeside} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
@@ -1658,7 +1739,7 @@ type PaneProps = {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
-  onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
+  onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
@@ -2067,6 +2148,7 @@ function Sidebar(props: {
   onScheduled: () => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
+  onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (id: string) => void
   onUnarchive: (id: string) => void
@@ -2099,7 +2181,7 @@ function Sidebar(props: {
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const removeWb = (w: Workbench) => {
-    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.update((s) => removeWorkbench(s, w.id))
+    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
   }
   const [listView, setListView] = useState<ListView>(loadListView)
   const changeListView = (view: ListView) => {
@@ -2644,7 +2726,7 @@ function SessionRowMenu(props: {
           onPick={pick(props.onArchive)}
         />
         <hr />
-        <MenuItem label={t('Remove…')} detail={t('Stops it and forgets it')} onPick={pick(props.onRemove)} />
+        <MenuItem label={t('Remove…')} detail={removeDetail(session)} onPick={pick(props.onRemove)} />
       </MenuList>
     </div>
   )
@@ -2772,12 +2854,14 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
  * A tab's right-click menu: whether the session is shown as a chat
  * or as its terminal (two views of the same running agent), and closing the tab.
  */
+type ContinueIn = 'chat' | 'terminal' | 'fork-chat' | 'change-worktree'
+
 function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
   onView: (view: SessionView) => void
   /** Continues the conversation the other way: in a terminal (as a copy) or as a chat with no terminal. */
-  onContinueIn: (form: 'chat' | 'terminal') => void
+  onContinueIn: (form: ContinueIn) => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
   onOpenShell?: () => void
@@ -2848,6 +2932,16 @@ function TabMenu(props: {
         )}
         {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>
+            {usesCodexAppServer(props.session) && (
+              <>
+                <MenuItem
+                  label={t('Fork conversation')}
+                  detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
+                  onPick={pick(() => props.onContinueIn('fork-chat'))}
+                />
+                <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
+              </>
+            )}
             <MenuItem
               label={t('Continue in terminal')}
               detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
@@ -3088,7 +3182,7 @@ function Pane(props: {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
-  onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
+  onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
@@ -3128,6 +3222,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
@@ -3455,12 +3550,13 @@ function Pane(props: {
               {props.tabIds.map(renderTab)}
               <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>
             </div>
+            {shownFile && !isHtmlPreviewTab(shownFile) && <div ref={setFileTools} />}
             {paneButtons}
           </header>
           {shownFile && isHtmlPreviewTab(shownFile) ? (
             <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
           ) : shownFile ? (
-            <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+            <FileEditor key={shownFile} tools={fileTools} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
               <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />

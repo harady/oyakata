@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -57,6 +57,24 @@ export interface WorktreeList {
   root: string
   worktrees: { path: string; branch: string }[]
 }
+
+export interface CodexWorktreeLocation {
+  path: string
+  cwd: string
+  branch: string | null
+  commit: string
+  dirty: boolean
+}
+
+export interface CodexWorktreePlan {
+  root: string
+  from: CodexWorktreeLocation
+  to: CodexWorktreeLocation
+  blocked: 'changes' | 'different-commit' | null
+  revision: string
+}
+
+export type CodexWorktreeResult = { ok: true } | { ok: false; error: string }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
@@ -118,11 +136,23 @@ export interface SpawnRequest {
    */
   adopt?: boolean
   /**
-   * Claude Code in its stream mode (`claude -p`, a chat with no terminal): how it starts. The
-   * command is then only the program, found and started with no shell.
+   * A chat-only agent's startup. The command is found and started with no shell.
+   * Codex may start from a copy of another conversation.
    */
-  stream?: Omit<ClaudeStreamStart, 'settingsFile'>
+  stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string }
 }
+
+export interface CodexFollowUp {
+  id: number
+  text: string
+  attachments: readonly ChatAttachment[]
+}
+
+export type CodexFollowUpEdit =
+  | { kind: 'add'; text: string; attachments: readonly ChatAttachment[] }
+  | { kind: 'edit'; id: number; text: string }
+  | { kind: 'move'; id: number; by: -1 | 1 }
+  | { kind: 'delete' | 'send'; id: number }
 
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from
@@ -281,6 +311,8 @@ export interface OyakataApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
+  codexWorktreePlan(sessionId: string, target: string): Promise<CodexWorktreePlan | null>
+  moveCodexWorktree(sessionId: string, target: string, revision: string): Promise<CodexWorktreeResult>
   /** What a folder has checked out now (see GitHead), or null outside git. */
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
@@ -378,6 +410,8 @@ export interface OyakataApi {
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
+  /** Unsaved file edits and writes still in progress in this window. */
+  setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
   setUnread(sessionId: string, on: boolean): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
@@ -441,8 +475,16 @@ export interface OyakataApi {
   /** A message from the chat to a stream-mode session. False when it is not running. */
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
+  codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
+  editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
+  onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
+  /** The local CLI's background tasks, by owning session. */
+  streamTasks(sessionId: string): Promise<ClaudeTask[]>
+  onStreamTasks(listener: (sessionId: string, tasks: ClaudeTask[]) => void): () => void
+  streamTaskOutput(sessionId: string, taskId: string): Promise<string | null>
+  streamStopTask(sessionId: string, taskId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */

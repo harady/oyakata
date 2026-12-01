@@ -631,11 +631,13 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
   // Codex and agents over ACP name their conversation; it is continued once they have.
-  const named = usesCodexAppServer(session) || usesAcp(session)
+  const codex = usesCodexAppServer(session)
+  const named = codex || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  const fork = codex && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
   const options = startLaunchOptions(session)
   const plan = named
-    ? { start: { ...(conversation ? { resume: conversation } : {}), ...(options ? { options } : {}) }, resumed: !!conversation }
+    ? { start: { resume: conversation, fork, options }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   const res = await window.oyakata.spawn({
@@ -937,15 +939,14 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running.
  */
-export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = []): boolean {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = []): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
     if (e.vendor === 'codex' && streamingReplyOf(sessionId).compactingSince !== undefined) {
       return isCodexCompactCommand(text, attachments.length)
     }
-    void window.oyakata.streamSend(sessionId, text, attachments)
-    return true
+    return window.oyakata.streamSend(sessionId, text, attachments).catch(() => false)
   }
   const pastes = chatPastes(vendor, text, attachments)
   const d = e?.drawing
@@ -1083,12 +1084,12 @@ export function sendWhenReady(
       const e = entries.get(sessionId)
       const d = e?.drawing
       const now = Date.now()
-      const finish = (sent: boolean) => {
+      const finish = (sent: boolean | Promise<boolean>) => {
         clearInterval(m.timer)
         firstMessages.delete(sessionId)
         // The chat shows it as waiting until the conversation has it (see chat.tsx).
         firstMessageDone(sessionId)
-        onDone?.(sent)
+        void Promise.resolve(sent).then((went) => onDone?.(went))
       }
       // Waiting for its worktree's setup: the time to get ready has not begun.
       if (held.has(sessionId)) m.since = now
@@ -1156,7 +1157,7 @@ const MAIL_AFTER_INPUT_MS = 5000
  * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
  * message never takes in someone's half-written words. False when not now: the app tries again.
  */
-export function typeMail(sessionId: string, text: string, vendor: string): boolean {
+export function typeMail(sessionId: string, text: string, vendor: string): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
@@ -1303,7 +1304,7 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   const d = openHiddenDrawing(session, e)
   window.oyakata.kill(session.id)
   d.term.reset()
-  const { vendorSessionId: _forgotten, ...withoutId } = session
+  const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e, d)
 }
 

@@ -22,8 +22,10 @@ import { basename, dirname, join } from 'node:path'
 import {
   atRest,
   findSession,
+  isPersonsPrompt,
   KEPT_MAIL_MAX_AGE_MS,
   keptMailFile,
+  promptsAreTold,
   readKeptMail,
   sessionListText,
   sessionMailBatch,
@@ -49,6 +51,7 @@ import {
   type SessionWatchRequest,
   type SessionSendRequest,
   type SessionStatus,
+  type VendorId,
 } from '@oyakata/core'
 import { defaultPermission } from './agentCheck'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
@@ -63,6 +66,8 @@ export interface MailParts {
   agentEnded(sessionId: string): boolean
   /** Types a message into a session's agent and sends it, if it is at rest at its prompt now. */
   type(sessionId: string, text: string): Promise<boolean>
+  /** The session is at work for another agent from here (see core's DelegatedTurns). */
+  delegated(sessionId: string, plain?: number): void
   /** Whether the session's agent takes a message in the middle of its turn now (a Codex chat, through its app-server, with a turn under way). */
   midTurn?(sessionId: string): boolean
   /** Gives the agent a message in the middle of its turn; whether it took it. */
@@ -135,9 +140,16 @@ let expiry: ReturnType<typeof setTimeout> | undefined
 /** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
 const noSteer = new Set<string>()
 
-/** A session started with `oyakata session new --report`: it reports to the one that started it. */
-export function reportTo(startedId: string, callerId: string): void {
-  reports.set(startedId, callerId)
+/**
+ * A session `oyakata session new` started: one started with --report reports to the one that started
+ * it, and one an agent gave a first message is at work for it.
+ */
+export function sessionStarted(startedId: string, callerId: string, request: { agent: VendorId; report?: true; message?: string; callerEnded?: true }): void {
+  if (request.report) reports.set(startedId, callerId)
+  const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
+  if (!request.message || request.callerEnded || !caller || caller.vendor === 'shell') return
+  // Its first message is typed as it is given, so it reads as a person's: one prompt of the agent's.
+  if (promptsAreTold({ vendor: request.agent })) parts?.delegated(startedId, 1)
 }
 
 /** How many sessions each session watches now. */
@@ -269,7 +281,14 @@ async function deliver(sessionId: string): Promise<boolean> {
   const typed = await (midTurn ? p.steer!(sessionId, text) : p.type(sessionId, text)).catch(() => false)
   typing.delete(sessionId)
   if (typed) {
-    if (!midTurn) started.set(sessionId, { at: Date.now(), left: false })
+    if (!midTurn) {
+      started.set(sessionId, { at: Date.now(), left: false })
+      // Another agent's words, or word of what an agent asked for: the turn they start is for it.
+      // A shell's message among them is a person's. Words that join a turn under way (mid-turn,
+      // below) leave that turn whose it was.
+      const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
+      if (receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
+    }
     settle(sessionId, batch, midTurn)
   } else if (midTurn) {
     // Not taken mid-turn (the turn ended meanwhile, say): it goes once the turn is over.

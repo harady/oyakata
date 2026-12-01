@@ -260,20 +260,22 @@ try {
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
   // The computer's window closed and folded, a message from the phone still reaches the agent: a
-  // window is made again, unseen, to send it.
-  const appWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.getSize()[0] >= 800).length)
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getSize()[0] >= 800)?.close())
-  check('the computer’s window folds once closed a while', await until(async () => (await appWindows()) === 0, 15_000))
-  const remade = app.waitForEvent('window')
-  await phone.locator('.phone-session', { hasText: 'Build' }).click()
-  await phoneBox.fill('after the fold')
-  await phoneBox.press('Enter')
-  check('with it folded, a message from the phone still reaches the agent', await until(async () => (await phone.locator('.phone-chat').innerText()).includes('Echo: after the fold'), 30_000), (await phone.locator('.phone-chat').innerText()).slice(-120))
-  page = await remade
-  await page.waitForSelector('.sidebar')
-  modal = page.locator('.modal.settings')
-  await phone.goBack().catch(() => {})
-  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  // window is made again, unseen, to send it. (On Linux closing the window quits the app.)
+  if (process.platform !== 'linux') {
+    const appWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.getSize()[0] >= 800).length)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getSize()[0] >= 800)?.close())
+    check('the computer’s window folds once closed a while', await until(async () => (await appWindows()) === 0, 15_000))
+    const remade = app.waitForEvent('window')
+    await phone.locator('.phone-session', { hasText: 'Build' }).click()
+    await phoneBox.fill('after the fold')
+    await phoneBox.press('Enter')
+    check('with it folded, a message from the phone still reaches the agent', await until(async () => (await phone.locator('.phone-chat').innerText()).includes('Echo: after the fold'), 30_000), (await phone.locator('.phone-chat').innerText()).slice(-120))
+    page = await remade
+    await page.waitForSelector('.sidebar')
+    modal = page.locator('.modal.settings')
+    await phone.goBack().catch(() => {})
+    await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  }
 
   // Its token, and who may use it through Tailscale.
   const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))

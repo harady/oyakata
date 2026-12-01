@@ -57,9 +57,11 @@ import {
   runsChatOnly,
   type ApprovalAnswer,
 } from '@oyakata/core'
+import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
+import type { CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
-import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
@@ -69,6 +71,7 @@ import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from 
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
+import { ChatTasks } from './chatTasks'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -1677,7 +1680,7 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
+  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id)?.files ?? [])
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
@@ -1687,13 +1690,21 @@ export function ChatView(props: {
       addPaths(paths)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
+    const onDraftChange = (e: Event) => {
+      const update = (e as CustomEvent<ChatDraftUpdate>).detail
+      if (update.sessionId === session.id && update.clearAttachments) clear()
+    }
     window.addEventListener(ATTACH_EVENT, onAttach)
-    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+    window.addEventListener(CHAT_DRAFT_EVENT, onDraftChange)
+    return () => {
+      window.removeEventListener(ATTACH_EVENT, onAttach)
+      window.removeEventListener(CHAT_DRAFT_EVENT, onDraftChange)
+    }
   })
-  useEffect(() => {
-    if (attachments.length) draftAttachments.set(session.id, attachments)
+  useLayoutEffect(() => {
+    if (attachments.length || attachmentsLoading) draftAttachments.set(session.id, { files: attachments, loading: attachmentsLoading })
     else draftAttachments.delete(session.id)
-  }, [session.id, attachments])
+  }, [session.id, attachments, attachmentsLoading])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -1942,6 +1953,7 @@ export function ChatView(props: {
           {t('Drop to attach')}
         </div>
       )}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       <Composer
         session={session}
         status={status}
@@ -1971,7 +1983,20 @@ export function ChatView(props: {
 // and across restarts (kept in this window's storage, which only this app reads). Attached
 // files stay while the app runs.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
-const draftAttachments = new Map<string, PendingAttachment[]>()
+const draftAttachments = new Map<string, { files: PendingAttachment[]; loading: boolean }>()
+// A reservation can still be in flight when the session's composer is reopened.
+const queueingDrafts = new Set<string>()
+const queueingListeners = new Set<() => void>()
+const subscribeQueueing = (listener: () => void) => {
+  queueingListeners.add(listener)
+  return () => { queueingListeners.delete(listener) }
+}
+
+function setDraftQueueing(sessionId: string, queueing: boolean): void {
+  if (queueing) queueingDrafts.add(sessionId)
+  else queueingDrafts.delete(sessionId)
+  for (const listener of queueingListeners) listener()
+}
 
 function readDrafts(): Record<string, string> {
   try {
@@ -1987,8 +2012,12 @@ function draftText(sessionId: string): string {
   return typeof text === 'string' ? text : ''
 }
 
-/** A message put in a session's chat draft from elsewhere: its box shows it (see addToChatDraft). */
+/** A change to a session's saved draft, reflected in the composer that's showing it. */
 const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
+interface ChatDraftUpdate {
+  sessionId: string
+  clearAttachments?: boolean
+}
 
 /**
  * Adds a message to the end of a session's chat draft, without sending it (a person reads it over
@@ -1997,7 +2026,7 @@ const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
 export function addToChatDraft(sessionId: string, text: string): void {
   const now = draftText(sessionId)
   saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
-  window.dispatchEvent(new CustomEvent(CHAT_DRAFT_EVENT, { detail: sessionId }))
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
 }
 
 function saveDraftText(sessionId: string, text: string): void {
@@ -2045,8 +2074,11 @@ function Composer(props: {
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
   approvals.useChatShown(session.id)
-  const picker = usePicker(session, text, setText, ref)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
+  const picker = usePicker(session, text, setText, ref, codex)
+  const followUps = useCodexFollowUps(session.id, codex)
+  const [followUpError, setFollowUpError] = useState(false)
+  const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
   const changingMode = useRef(false)
@@ -2078,9 +2110,11 @@ function Composer(props: {
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {
-      if ((e as CustomEvent).detail !== session.id) return
+      const update = (e as CustomEvent<ChatDraftUpdate>).detail
+      if (update.sessionId !== session.id) return
       const value = draftText(session.id)
       setTextState(value)
+      if (update.clearAttachments) return
       requestAnimationFrame(() => {
         const box = ref.current
         if (!box || box.value !== value) return
@@ -2115,26 +2149,60 @@ function Composer(props: {
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   const canSend = hasMessage && !choosing
+  const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
+  const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
+    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
+  const editFollowUp = async (edit: CodexFollowUpEdit) => {
+    const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
+    setFollowUpError(!ok)
+    return ok
+  }
+  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
+  const [sendQueued, setSendQueued] = useState(false)
+  const sending = useRef(false)
+  const latestAttachments = useRef(attachments)
+  latestAttachments.current = attachments
+  const queueFollowUp = async () => {
+    if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
+    setDraftQueueing(session.id, true)
+    setSendQueued(false)
+    try {
+      if (!(await editFollowUp({ kind: 'add', text, attachments }))) return
+      const currentText = ref.current?.value ?? draftText(session.id)
+      const currentFiles = draftAttachments.get(session.id)
+      if (currentText !== text || currentFiles?.loading || (currentFiles ? currentFiles.files !== attachments : attachments.length > 0)) return
+      // The draft that went into the queue may now be shown in a different composer.
+      saveDraftText(session.id, '')
+      draftAttachments.delete(session.id)
+      window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+    } finally {
+      setDraftQueueing(session.id, false)
+    }
+  }
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
   // When steering last started, so a quick second press does not steer twice.
   const steeringSince = useRef(0)
-  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
-  const [sendQueued, setSendQueued] = useState(false)
   useEffect(() => {
-    if (!sendQueued || props.attachmentsLoading) return
+    if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
-    send()
+    void send()
   })
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
    * seems to be waiting in the terminal, for when the screen was misread.
    */
-  const send = (anyway = false): boolean => {
+  const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (!hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
+      return false
+    }
+    if (showStatus) {
+      window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: session.id, which: 'context' } }))
+      setText('')
+      setFailed(false)
       return false
     }
     if (codex && isCodexPlanCommand(text, attachments.length)) {
@@ -2147,15 +2215,19 @@ function Composer(props: {
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
       return false
     }
-    if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
+    sending.current = true
+    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
+    const accepted = typeof result === 'boolean' ? result : await result
+    sending.current = false
+    if (accepted) {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
-      setText('')
-      props.onClearAttachments()
+      if (draftText(session.id) === text) setText('')
+      if (latestAttachments.current === attachments) props.onClearAttachments()
       setFailed(false)
       return true
     }
@@ -2206,8 +2278,8 @@ function Composer(props: {
     }
     if (e.shiftKey) return
     e.preventDefault()
-    // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
-    if (send() && chord && working) steer()
+    // Codex already steers a running turn on send. Other agents can need an explicit steer.
+    void send().then((sent) => { if (sent && chord && working && !codex) steer() })
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.
@@ -2310,6 +2382,8 @@ function Composer(props: {
       )}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
+      {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
+      {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
@@ -2347,13 +2421,14 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
+        {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')}>
             ↑
           </button>
         )}

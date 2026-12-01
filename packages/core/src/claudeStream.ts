@@ -25,10 +25,12 @@ import type { ChatItem } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
 import { commandWords } from './pipeCommand.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
+  | ClaudeTaskEvent
   | {
       kind: 'init'
       sessionId: string
@@ -108,9 +110,11 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   if (!isRecord(o)) return []
   switch (o.type) {
     case 'system':
-      return o.subtype === 'init' ? initEvent(o) : []
+      return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
-      return streamEvent(o.event)
+      return o.parent_tool_use_id ? [] : streamEvent(o.event)
+    case 'user':
+      return claudeTaskShellFile(o)
     case 'control_request':
       return controlRequest(o)
     case 'control_response':
@@ -122,7 +126,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'assistant':
       // Claude Code's own message saying a request failed names why.
       if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
-      return contextEvent(o)
+      return o.parent_tool_use_id ? claudeTaskAgentText(o) : contextEvent(o)
     default:
       return []
   }
