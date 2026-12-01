@@ -354,7 +354,7 @@ export function App() {
   useEffect(() => {
     const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
     void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
-      const read = parseState(raw)
+      const read = parseState(raw, { drafts: true })
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
@@ -371,7 +371,7 @@ export function App() {
         const f = follower.current
         if (!s || !f) return s
         if (done?.from === s) return done.to
-        const to = parseState(f.received(patch, n, savedState(s))) ?? s
+        const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
         done = { from: s, to }
         return to
       })
@@ -804,7 +804,13 @@ export function App() {
     // A report is typed into the caller: in a shell, it would run as a command.
     if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
     const defaults = newSessionDefaults(current.settings, vendor)
-    const permission = sessionNewPermission(caller, request, defaults)
+    // Each agent's own default, as its settings set it: the caller's runs in it when none was
+    // chosen, and the new one starts in it when the app passes none.
+    const [callerDefault, startedDefault] = await Promise.all([
+      window.oyakata.defaultPermission(caller.vendor, caller.cwd),
+      window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
+    ])
+    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault })
     if ('error' in permission) return { ok: false, message: permission.error }
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.

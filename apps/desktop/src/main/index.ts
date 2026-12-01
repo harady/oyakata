@@ -12,6 +12,7 @@ import {
   type StatePatch,
   type WindowPlace,
   parseState,
+  withoutDrafts,
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
@@ -80,7 +81,7 @@ import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
-import { checkAgent, findCommands } from './agentCheck'
+import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
@@ -810,7 +811,7 @@ function registerIpc(): void {
   ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) => {
     if (typeof sessionId !== 'string') return false
     const page = e.sender
-    const send = (entries: ChatEntry[], reset: boolean, at: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at)
+    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp)
     if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
     return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId))
@@ -1130,6 +1131,9 @@ function registerIpc(): void {
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
     return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
   })
+  ipcMain.handle('agent:default-permission', (_e, vendor: VendorId, cwd: unknown) =>
+    hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
+  )
 
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
     const running = ptys.get(req.sessionId)
@@ -1866,7 +1870,8 @@ function appState(): unknown {
   if (stateNow === undefined) {
     let read: unknown = null
     try {
-      read = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+      // New session pages written before are not opened again: nothing was started on them.
+      read = withoutDrafts(existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null)
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }
