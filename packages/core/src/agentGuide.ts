@@ -30,7 +30,8 @@ person may be watching them all.
     oyakata session list
 
 Each session by name, with its agent, status (Working, Done, Needs you, Idle), folder, ID, and
-the note it gave of what it is doing. Name a session by its name, or by its ID when two share one.
+the note it gave of what it is doing. Name a session by its name or by its ID (the ID is the
+easier one for a long name, and the only one when two share a name).
 
 ## Send another session a message
 

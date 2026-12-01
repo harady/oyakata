@@ -13,6 +13,7 @@ import {
   pathPieces,
   fileLinkTarget,
   isDrivePath,
+  isCodexCompactCommand,
   isNetworkPath,
   askAnswerKeys,
   shownConversation,
@@ -53,7 +54,7 @@ import {
   runsChatOnly,
   type ApprovalAnswer,
 } from '@oyakata/core'
-import { useStreamingReply } from './streamingReplies'
+import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -507,7 +508,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean; compactingSince?: number; compactFromHistory: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -518,7 +519,6 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
     }
     return undefined
   }, [props.items])
-  const since = startedAt && startedAt <= shownAt ? startedAt : shownAt
   // The count moves only while the row can be seen: not in a pane in the back (another tab or
   // workbench) or with the window hidden. Seen again, it shows the time from the start.
   const ref = useRef<HTMLParagraphElement>(null)
@@ -551,23 +551,15 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
     }
   }, [])
   const last = props.items[props.items.length - 1]
+  // Codex chat-only compaction is an operation. A prompt can start with the same words.
+  const requested = props.compactFromHistory && last?.kind === 'user' && isCompactCommand(last.text)
   // One that began by itself counts from when it did, not from the turn's start.
   const compactSince = useRef<number | null>(null)
   if (!props.compacting) compactSince.current = null
   else compactSince.current ??= Date.now()
-  // Compacting, as the agent says, or asked to (/compact) and not done yet: said as such, with
-  // how long it usually takes.
-  if (props.compacting || (last?.kind === 'user' && isCompactCommand(last.text))) {
-    const seconds = Math.max(0, Math.floor((Date.now() - (last?.kind === 'user' && isCompactCommand(last.text) ? since : (compactSince.current ?? since))) / 1000))
-    return (
-      <p className="chat-working" role="status" ref={ref}>
-        <span className="chat-working-mark" aria-hidden="true">
-          {STILL}
-        </span>
-        <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
-      </p>
-    )
-  }
+  const compacting = props.compactingSince !== undefined || props.compacting || requested
+  const turnStart = startedAt && startedAt <= shownAt ? startedAt : shownAt
+  const since = props.compactingSince ?? (requested ? turnStart : compactSince.current ?? turnStart)
   const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
   return (
@@ -576,7 +568,13 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
       <span className="chat-working-mark" aria-hidden="true">
         {STILL}
       </span>
-      <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span>
+      {compacting ? (
+        <>
+          <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
+        </>
+      ) : (
+        <><span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span></>
+      )}
     </p>
   )
 }
@@ -1519,11 +1517,12 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const latestItems = useRef(items)
   latestItems.current = items
   const waitingCount = sent.filter((m) => !m.lost).length
+  const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
-    if (busy || firstWaiting || !loaded || !waitingCount) return
+    if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
     const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, waitingCount])
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -1764,7 +1763,18 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             <MessageText text={text} />
           </div>
         ))}
-        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} compacting={compacting} />}
+        {streaming.compactionError && (
+          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(streaming.compactionError) })}</p>
+        )}
+        {(busy || compacting || streaming.compactingSince !== undefined) && (
+          <WorkingRow
+            items={items}
+            asking={status === 'needs-approval'}
+            compacting={compacting}
+            compactingSince={streaming.compactingSince}
+            compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+          />
+        )}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -1947,7 +1957,8 @@ function Composer(props: {
     }
     if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
       lastSentAt.current = Date.now()
-      props.onSent(text.trim(), attachments.length)
+      // Codex's compaction is an operation on the conversation, not a message it will record.
+      if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       setText('')

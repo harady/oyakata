@@ -24,6 +24,7 @@ import {
   vendorById,
   isValidOptionValue,
   cleanCodexTurnOverrides,
+  cleanStartingPoint,
   claudeStreamArgs,
   VENDORS,
   type SessionStatus,
@@ -38,6 +39,7 @@ import {
   isOwnGrokHookFile,
   conversationIdFromHook,
   quoteShellArg,
+  powershellWords,
   CODEX_GUIDE_POINTER,
   codexGuideConfig,
   codexSetsDeveloperInstructions,
@@ -83,7 +85,7 @@ import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
-import { checkAgent, findCommands } from './agentCheck'
+import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
@@ -99,7 +101,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
-import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
+import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, reportTo, restoreHeldMail, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -120,10 +122,12 @@ import {
   sessionHostOutlivesUpdate,
   sessionHostRunning,
   endFound,
+  foundTerminal,
   onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
   spawnTerminal,
+  startsShellAfter,
   stopSessionHostAndWait,
   type HookHandlers,
   type Terminal,
@@ -131,9 +135,20 @@ import {
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
-import { pipeCommand } from './pipeCommand'
+import { pipeCommand, wordsCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
-import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import {
+  codexServerEnded,
+  codexServerInterrupt,
+  codexServerReview,
+  codexServerSend,
+  codexServerSetTurnOptions,
+  codexServerStarted,
+  codexServerSteer,
+  codexServerTurnUnderWay,
+  isCodexServerSession,
+  type CodexServerStart,
+} from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
@@ -328,6 +343,29 @@ function shellFor(command: string, chosen?: { file: string; args: string[] }): {
   }
   const sh = process.env.SHELL || '/bin/bash'
   return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+}
+
+/**
+ * On Windows, an agent started with no PowerShell waiting behind it, and PowerShell started in its
+ * terminal once it ends (see HostSpawn.then): the same shell left open as with shellFor, without
+ * the 75 MB or so of a PowerShell for every agent while it runs. Found as PowerShell finds it (on
+ * PATH, with PATHEXT's endings; npm's .cmd files read for what they start), from the command's
+ * words as PowerShell passes them. Null, for shellFor to run it in PowerShell as written: a
+ * command beyond plain words (see powershellWords), a program not found there or not startable
+ * so, and a session host of an earlier version, which starts no shell after.
+ */
+async function withoutShell(command: string, env: Record<string, string>): Promise<{ file: string; args: string[]; then: { file: string; args: string[] } } | null> {
+  if (process.platform !== 'win32' || !command) return null
+  const words = powershellWords(command)
+  if (!words) return null
+  let started: { file: string; args: string[] }
+  try {
+    started = wordsCommand(words, { ...process.env, ...env })
+  } catch {
+    return null
+  }
+  if (!(await startsShellAfter())) return null
+  return { ...started, then: { file: 'powershell.exe', args: ['-NoLogo'] } }
 }
 
 /** Per-session settings files for agent hooks. Recreated on every launch. */
@@ -779,6 +817,8 @@ function registerIpc(): void {
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
+    // Before the sessions are let go: what is held for them waits for the new version.
+    keepMailForNextStart()
     // The session host runs apart from the app's files: it stays, with its sessions, and the
     // new version takes them up. Otherwise it runs from the app's files, and ends before the
     // installer starts.
@@ -1006,8 +1046,8 @@ function registerIpc(): void {
     return full ? imagePreview(full) : null
   })
   // What a session's folder has changed (see changes.ts). Only read.
-  ipcMain.handle('changes:list', (_e, folder: unknown) => branchChanges(folder))
-  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown) => changeDiff(folder, group, path, oldPath ?? undefined))
+  ipcMain.handle('changes:list', (_e, folder: unknown, scope: unknown) => branchChanges(folder, scope))
+  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown) => changeDiff(folder, group, path, oldPath ?? undefined, scope))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
@@ -1142,6 +1182,9 @@ function registerIpc(): void {
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
     return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
   })
+  ipcMain.handle('agent:default-permission', (_e, vendor: VendorId, cwd: unknown) =>
+    hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
+  )
 
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
     const running = ptys.get(req.sessionId)
@@ -1232,7 +1275,10 @@ function registerIpc(): void {
     await oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
-    const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+    // The user's own variables for this agent, under the app's (its command, the terminal's).
+    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
+    const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const p = await spawnTerminal(req.sessionId, {
@@ -1241,9 +1287,9 @@ function registerIpc(): void {
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
         cwd,
-        // The user's own variables for this agent, under the app's (its command, the terminal's).
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) },
+        env,
         statusSource,
+        ...(direct ? { then: direct.then } : {}),
       })
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -1505,6 +1551,10 @@ function registerIpc(): void {
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
+  ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
+    const base = branch === null ? null : cleanStartingPoint(branch)
+    return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
+  })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
@@ -1545,6 +1595,20 @@ function registerIpc(): void {
  */
 const endedAgents = new Set<string>()
 const markTails = new Map<string, string>()
+
+/**
+ * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
+ * here, or one the session host left running that no window has taken up yet (a tab behind
+ * another, a workbench not shown, after the app started again).
+ */
+function runsHere(sessionId: string): boolean {
+  return ptys.has(sessionId) || !!foundTerminal(sessionId)
+}
+
+/** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
+function agentEndedHere(sessionId: string): boolean {
+  return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
+}
 
 /** Stops a session's process and forgets what was kept for it. */
 function killSession(sessionId: string): void {
@@ -2297,26 +2361,34 @@ app.whenReady().then(async () => {
       handleCli(
         payload,
         caller,
-        (id) => ptys.has(id),
+        runsHere,
         (id, sessionId, request) => {
           const lead = leadWindow()
           if (!lead) return false
           lead.webContents.send('cli:request', id, sessionId, request)
           return true
         },
-        (id) => endedAgents.has(id),
-        (id) => sessionFolders.get(id),
+        agentEndedHere,
+        (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
         reportTo,
       ),
   }
-  startSessionMail({
-    state: () => (appState() as AppState | null) ?? null,
-    // A terminal whose status is not told yet counts as idle: the window looks at its screen before typing.
-    status: (id) => (ptys.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
-    agentEnded: (id) => endedAgents.has(id),
-    type: (id, text) => phoneAct(id, { kind: 'mail', text }),
-  })
+  startSessionMail(
+    {
+      state: () => (appState() as AppState | null) ?? null,
+      // A terminal whose status is not told yet counts as idle: the window looks at its screen before
+      // typing. One the session host left running, not taken up yet, runs as well: the window takes
+      // it up to type in it.
+      status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      agentEnded: agentEndedHere,
+      type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+      // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
+      midTurn: codexServerTurnUnderWay,
+      steer: codexServerSteer,
+    },
+    join(app.getPath('userData'), 'held-messages.json'),
+  )
   setHostHookHandlers(hookHandlers)
   // A session the host left running runs on before any window takes it up (a tab behind another,
   // a workbench not shown): its status is known as it is, and marks it as a running one's does.
@@ -2327,6 +2399,7 @@ app.whenReady().then(async () => {
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
     noteStatus(id, before, status.status)
+    mailStatusChanged(id, status.status)
   })
   grokHook = hookHandlers.event
   removeOldGrokHooks()
@@ -2354,7 +2427,11 @@ app.whenReady().then(async () => {
     ptyDir: ptyFolder(),
     linkRuntime: !app.isPackaged,
   })
-  oldSettingsCleared = prepareSessionHost().then(async (ids) => {
+  const hostFound = prepareSessionHost()
+  // What was held for sessions when the app last went goes to them once the app knows which the
+  // host runs still (or that it could not find out): till then nothing held is typed in or written.
+  void hostFound.then(restoreHeldMail, restoreHeldMail)
+  oldSettingsCleared = hostFound.then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
       for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {
@@ -2522,6 +2599,8 @@ app.on('before-quit', (e) => {
     askToQuit()
     return
   }
+  // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
+  keepMailForNextStart()
   // A write of the state still on its way finishes first, so the one made as the app quits is
   // the last (an earlier one put in place after it would undo what came since). What is not
   // written yet is written then.

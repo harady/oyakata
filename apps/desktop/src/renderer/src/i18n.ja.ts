@@ -4,6 +4,10 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Show uncommitted changes': '未コミットの変更の表示範囲',
+  'All uncommitted changes': '未コミットの変更すべて',
+  'Staged changes': 'ステージ済み',
+  'Unstaged changes': '未ステージ',
   // Agents, model and permission choices
   'Checking {agent}': '{agent} を確認しています',
   '{command} was not found. Install {agent}, or set its command in Settings.': '{command} が見つかりません。{agent} を入れるか、設定でコマンドを指定してください。',
@@ -194,6 +198,11 @@ export const ja: Readonly<Record<string, string>> = {
   Context: 'コンテキスト',
   '{used} of {size} tokens of context used': 'コンテキストを {used} / {size} トークン使っています',
   'Compact the conversation': '会話を圧縮する',
+  'Could not compact the conversation: {error}': '会話を圧縮できませんでした：{error}',
+  'Wait for Codex to open the conversation, then try again.': 'Codex が会話を開いてから、もう一度お試しください。',
+  'Wait for the current turn to finish, then try again.': 'いまのターンが終わってから、もう一度お試しください。',
+  'Compaction was interrupted.': '圧縮が中断されました。',
+  'Codex could not finish compaction.': 'Codex が圧縮を完了できませんでした。',
   'See what fills it': '中身の内訳を見る',
   'Shell and its arguments': 'シェルとその引数',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':
@@ -660,6 +669,16 @@ export const ja: Readonly<Record<string, string>> = {
   'Summarize the conversation to free up context': '会話を要約してコンテキストを空ける',
   'Write an AGENTS.md for this folder': 'このフォルダの AGENTS.md を作る',
   'Review the current changes': 'いまの変更をレビュー',
+  'Review with Codex': 'Codex にレビューを頼む',
+  'Review scope': 'レビュー対象',
+  'Uncommitted changes': '未コミットの変更',
+  'Compare with a branch': '比較するブランチ',
+  'Start review': 'レビューを開始',
+  'No Git repository found.': 'Git リポジトリが見つかりません。',
+  'Wait for the current turn to finish.': '現在のターンが終わるまでお待ちください。',
+  'The Codex chat is not ready yet.': 'Codex チャットの準備ができていません。',
+  'Use the selected permissions in a chat turn before starting a review.': '選んだ権限を通常のチャットで適用してから、レビューを開始してください。',
+  'Codex could not start the review.': 'Codex のレビューを開始できませんでした。',
   'Show the changes': '変更を表示',
   'Choose the model and reasoning effort': 'モデルと推論の強さを選ぶ',
   'Show the session and usage': 'セッションと使用量を表示',

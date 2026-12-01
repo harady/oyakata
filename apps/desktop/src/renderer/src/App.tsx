@@ -828,7 +828,13 @@ export function App() {
     // A report is typed into the caller: in a shell, it would run as a command.
     if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
     const defaults = newSessionDefaults(current.settings, vendor)
-    const permission = sessionNewPermission(caller, request, defaults)
+    // Each agent's own default, as its settings set it: the caller's runs in it when none was
+    // chosen, and the new one starts in it when the app passes none.
+    const [callerDefault, startedDefault] = await Promise.all([
+      window.oyakata.defaultPermission(caller.vendor, caller.cwd),
+      window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
+    ])
+    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault })
     if ('error' in permission) return { ok: false, message: permission.error }
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.
@@ -1522,7 +1528,14 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
-        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} history={historyProps} notes={sideNotes} />}
+        {side.open && <RightSidebar
+          folder={sideFolder}
+          busy={sideBusy}
+          onOpenFile={openFileTab}
+          history={historyProps}
+          notes={sideNotes}
+          reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+        />}
         <BrowserLayer pages={shownPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
