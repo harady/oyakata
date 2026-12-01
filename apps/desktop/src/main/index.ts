@@ -39,6 +39,9 @@ import {
   conversationIdFromHook,
   quoteShellArg,
   powershellWords,
+  CODEX_GUIDE_POINTER,
+  codexGuideConfig,
+  codexSetsDeveloperInstructions,
   cleanCommand,
   cleanFolder,
   devDataFolderName,
@@ -87,6 +90,7 @@ import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwat
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
@@ -95,7 +99,7 @@ import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
-import { cliAnswered, handleCli, installCli } from './cli'
+import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
@@ -462,6 +466,37 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
   settings.statusLine = relay.statusLine
 }
 
+/** The app's Claude Code plugin with the guide to the `oyakata` command (see agentGuide.ts); null until written, or if it cannot be. */
+let guidePluginDir: string | null = null
+
+/**
+ * The pointer to the `oyakata` command's guide for a Codex session, or null when it is not given:
+ * the session has no `oyakata` command, or Codex's own settings (the user's, or the folder's) set
+ * developer instructions, which the app's would take the place of.
+ */
+function codexGuidePointer(cwd: string): string | null {
+  if (!cliBinDir) return null
+  const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+  const files = [join(home, 'config.toml')]
+  for (let dir = cwd, up = dirname(cwd); ; dir = up, up = dirname(up)) {
+    files.push(join(dir, '.codex', 'config.toml'))
+    if (up === dir) break
+  }
+  return files.some((f) => codexSetsDeveloperInstructions(readText(f) ?? '')) ? null : CODEX_GUIDE_POINTER
+}
+
+/**
+ * A terminal agent's command, with the guide to the `oyakata` command for this session alone:
+ * Claude Code loads the app's plugin with `--plugin-dir`; Codex gets the pointer with `-c`.
+ * Nothing is written to their settings.
+ */
+function withAgentGuide(command: string, req: SpawnRequest): string {
+  if (!command || !cliBinDir) return command
+  if (req.vendor === 'claude' && guidePluginDir) return `${command} --plugin-dir ${quoteShellArg(guidePluginDir, process.platform)}`
+  if (req.vendor === 'codex' && codexGuidePointer(req.cwd)) return `${command} -c ${quoteShellArg(codexGuideConfig(), process.platform)}`
+  return command
+}
+
 /** Vendors whose status is estimated from terminal activity when there are no hooks. */
 // Every agent but a plain shell: the ones known well get hooks, the others are told from the terminal.
 const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) => v.id as string))
@@ -758,6 +793,7 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
 
 function registerIpc(): void {
   registerFileIpc(ipcMain)
+  registerHtmlPreview(ipcMain)
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
   // The page asked first whether to stop working agents (see askToQuit).
@@ -1222,7 +1258,8 @@ function registerIpc(): void {
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
     await oldSettingsCleared
-    const { command, statusSource } = withStatusHooks(req)
+    const { command: hooked, statusSource } = withStatusHooks(req)
+    const command = withAgentGuide(hooked, req)
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
     const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
@@ -1278,7 +1315,7 @@ function registerIpc(): void {
       const { file, args } = pipeCommand(base, env)
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}) })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}) })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -1322,7 +1359,14 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
-      runTerminal(req, p, 'hooks', { cwd: req.cwd, ...(req.stream?.options ? { options: req.stream.options } : {}), ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      const pointer = codexGuidePointer(req.cwd)
+      runTerminal(req, p, 'hooks', {
+        cwd: req.cwd,
+        ...(req.stream?.options ? { options: req.stream.options } : {}),
+        ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
+        version: app.getVersion(),
+        ...(pointer ? { developerInstructions: pointer } : {}),
+      })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -1847,7 +1891,7 @@ function ptyFolder(): string {
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
-protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: HTML_SCHEME, privileges: { standard: true, secure: true } }, { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
 
 /** The sessions' folders, the only ones whose changes are read (see changes.ts). */
@@ -2319,6 +2363,7 @@ app.whenReady().then(async () => {
   removeOldGrokHooks()
   try {
     cliBinDir = installCli(app.getPath('userData'), process.platform)
+    guidePluginDir = installGuidePlugin(app.getPath('userData'))
   } catch (err) {
     console.error('Could not install the oyakata command:', err)
   }

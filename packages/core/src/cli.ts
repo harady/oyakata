@@ -13,7 +13,8 @@ import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type L
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
-import { SESSION_SEND_HELP, parseSessionRead, parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
+import { OYAKATA_GUIDE } from './agentGuide.ts'
+import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -111,6 +112,7 @@ export const CLI_HELP = [
   '                            answer) or waits for a person',
   ...SESSION_SEND_HELP,
   ...ASK_HELP,
+  '  guide                     How to work with the other sessions, with examples',
   '  help                      Show this help',
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
@@ -123,6 +125,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (words.length !== args.length) return { ok: false, message: 'oyakata: arguments must be text' }
   const [target, action, ...rest] = words
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
+  if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
   if (target === 'session' && action === 'send') return parseSessionSend(rest)

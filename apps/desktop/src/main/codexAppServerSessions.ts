@@ -9,7 +9,7 @@
 //
 //   - the reply as it is written and the end of a turn go to the page (\`stream:event\`, in the
 //     shape Claude Code's stream gives them, so the chat follows both the same way);
-//   - a command or a file change to allow, and questions, become the chat's approvals, and the
+//   - commands, file changes, additional permissions and questions become the chat's approvals, and the
 //     user's answer goes back by the request's ID; anything else Codex asks is declined at once;
 //   - the plan's limits go to the usage bar.
 
@@ -65,6 +65,8 @@ export interface CodexServerStart {
   resume?: string
   /** The app's version, which it gives Codex when it says who it is. */
   version: string
+  /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
+  developerInstructions?: string
 }
 
 /**
@@ -98,7 +100,7 @@ export function codexServerStarted(
     const [hello, ready] = codexInitializeLines(s.nextId++, start.version)
     write(hello!)
     write(ready!)
-    const thread = codexThreadOptions(start.cwd, start.options)
+    const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
       const id = (result as { thread?: { id?: unknown } } | undefined)?.thread?.id
       if (typeof id === 'string') opened(id)
@@ -142,8 +144,13 @@ export function codexServerStarted(
             page('stream:event', sessionId, { kind: 'text-delta', index: 0, text: event.text } satisfies ClaudeStreamEvent)
             break
           case 'approval':
+          case 'permissions':
           case 'question': {
             const ask = event
+            if (ask.kind === 'permissions' && (ask.threadId !== s.threadId || ask.turnId !== s.turnId)) {
+              write(codexServerAnswerLine(ask, null))
+              break
+            }
             const approval = codexServerApproval(`codex-${randomBytes(8).toString('hex')}`, sessionId, ask)
             holdStreamApproval(approval, (answer) => {
               if (sessions.get(sessionId) === s) write(codexServerAnswerLine(ask, answer))
