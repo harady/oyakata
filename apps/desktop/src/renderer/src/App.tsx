@@ -63,6 +63,7 @@ import {
   isFileTab,
   isPdfFile,
   replaceTab,
+  closeEditorTabs,
   closeOtherTabs,
   closeTab,
   archiveSession,
@@ -1527,6 +1528,7 @@ export function App() {
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
     },
+    closeEditorTabs: () => closeFromLayout(closeEditorTabs),
     closePane: () => {
       if (paneProps.canClosePane) paneProps.onClose(focusedId)
     },
