@@ -74,16 +74,28 @@ test('two folders with the same name are told apart by their parent', () => {
 })
 
 test('by status, groups go Needs you, Working, Done, Idle and empty groups are left out', () => {
-  const sessions = [s('w', '/a', 1), s('q', '/a', 2), s('ask', '/a', 3), s('off', '/a', 4), s('idle', '/a', 5)]
-  const status = { w: 'working', q: 'quiet', ask: 'needs-approval', off: 'exited', idle: 'running' } as const
+  const sessions = [s('w', '/a', 1), s('q', '/a', 2), s('ask', '/a', 3), s('off', '/a', 4), s('idle', '/a', 5), s('bg', '/a', 6)]
+  const status = { w: 'working', q: 'quiet', ask: 'needs-approval', off: 'exited', idle: 'running', bg: 'background' } as const
   const groups = groupSessions(sessions, { ...DEFAULT_LIST_VIEW, groupBy: 'status' }, ctx(status))
   assert.deepEqual(labels(groups), [
     ['Needs you', ['ask']],
     ['Working', ['w']],
+    ['Working in background', ['bg']],
     ['Done', ['q']],
     ['Idle', ['idle']],
     ['Not running', ['off']],
   ])
+})
+
+test('a saved status filter applies before grouping and sorting, including estimated status', () => {
+  const sessions = [s('waiting', '/a', 2), s('working', '/b', 3, { pinned: true }), s('quiet', '/a', 1)]
+  const statuses = { waiting: 'waiting', working: 'working', quiet: 'quiet' } as const
+  const saved = parseListView({ sortBy: 'created', ascending: true, statusFilter: 'status:waiting' })
+  assert.equal(saved.statusFilter, 'status:waiting')
+  assert.equal(isDefaultListView(parseListView({ statusFilter: saved.statusFilter })), false)
+  assert.equal(isDefaultListView(parseListView({ statusFilter: 'unknown' })), true)
+  assert.deepEqual(labels(groupSessions(sessions, saved, ctx(statuses))), [['a', ['quiet', 'waiting']]])
+  assert.deepEqual(labels(groupSessions(sessions, { ...saved, groupBy: 'status' }, ctx(statuses))), [['Done', ['quiet', 'waiting']]])
 })
 
 test('by date, sessions fall into today, yesterday, the last week, the last month and older', () => {
