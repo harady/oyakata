@@ -175,7 +175,6 @@ if (!args.includes('-p')) {
 `,
 )
 
-const quote = (p) => `'${p}'`
 // The stand-in is `claude` on PATH, as Claude Code is installed (npm's .cmd file
 // on Windows): only Claude Code itself is asked its version, never a command of the user's own.
 const claudeProgram = join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude')
