@@ -14,7 +14,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Move queued message up': '予約した指示を上へ',
   'Move queued message down': '予約した指示を下へ',
   'Could not update the queued follow-up.': '予約した指示を更新できませんでした。',
-  'Queue for the next turn (Ctrl+Enter)': '次のターンに予約（Ctrl+Enter）',
+  'Queue for the next turn': '次のターンに予約',
   Queue: '予約',
   'Switch between planning and implementation': '計画と実装を切り替える',
   'Could not change plan mode.': '計画モードを切り替えられませんでした。',

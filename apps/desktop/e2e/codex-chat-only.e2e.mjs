@@ -101,6 +101,14 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: turn, status: 'interrupted', error: null } } })
         turn = null
       }
+    } else if (m.method === 'turn/steer') {
+      if (!turn || turn !== m.params.expectedTurnId) {
+        out({ id: m.id, error: { code: -32602, message: 'The active turn did not match.' } })
+        continue
+      }
+      const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      record({ type: 'message', role: 'user', id: 'steer-' + m.id, content: [{ type: 'input_text', text }] })
+      out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
@@ -341,12 +349,24 @@ try {
   await box.fill('hold for follow-ups')
   await box.press('Enter')
   check('the current turn is active before queuing', await until(() => !!turnFor('hold for follow-ups')))
+  const pending = page.getByRole('list', { name: 'Queued follow-ups' })
+  const interrupts = () => sent().filter((m) => m.method === 'turn/interrupt').length
+  const beforeShortcut = interrupts()
+  const immediate = 'read this in the current turn'
+  await box.fill(immediate)
+  await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
+  await box.press('Control+Enter')
+  check('Ctrl+Enter steers the running turn directly', await until(() => sent().some((m) =>
+    m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&
+    m.params.input.some((x) => x.text === immediate))))
+  check('the steered message is recorded in the conversation', await until(() =>
+    page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
+  check('Ctrl+Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
   for (const text of ['first follow-up', 'second follow-up', 'removed follow-up']) {
     await box.fill(text)
     await page.getByRole('button', { name: 'Queue', exact: true }).click()
     await until(async () => (await box.inputValue()) === '')
   }
-  const pending = page.getByRole('list', { name: 'Queued follow-ups' })
   const records = pending.getByRole('listitem')
   check('queued messages stay in the list while the turn runs', (await records.count()) === 3 && !sent().some((m) => m.params?.input?.some((x) => x.text === 'first follow-up')))
   const second = records.filter({ hasText: 'second follow-up' })
