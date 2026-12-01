@@ -693,6 +693,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Yes, and auto-accept edits': 'はい、以後の編集は自動承認',
   'Yes, and manually approve edits': 'はい、編集は毎回承認する',
   'Continue in terminal': 'ターミナルで続ける',
+  'Open terminal here': 'ここでターミナルを開く',
   'A new terminal tab with a copy of this conversation. This chat stays.': 'この会話の写しを、新しいターミナルのタブで続けます。このチャットはそのまま残ります。',
   'Continue in chat': 'チャットで続ける',
   'Stops this terminal and continues the conversation as a chat.': 'このターミナルを止めて、会話をチャットで続けます。',
