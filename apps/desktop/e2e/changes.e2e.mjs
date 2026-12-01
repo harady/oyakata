@@ -183,20 +183,21 @@ try {
   writeFileSync(join(tree, 'README.md'), '# app\n\nStaged line.\n')
   git(tree, 'add', 'README.md')
   writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
+  writeFileSync(join(tree, 'untracked-after-stage.txt'), 'A new file.\n')
   const scope = frame.getByRole('combobox', { name: 'Show uncommitted changes' })
   await scope.selectOption('staged')
   const staged = group('Staged changes')
   await staged.getByRole('button', { name: /README\.md/ }).click()
   check('the staged view reads what is in the index and leaves out untracked files', await until(page, async () => {
     const text = await staged.innerText()
-    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('notes.md')
+    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage.txt')
   }))
   await scope.selectOption('unstaged')
   const unstaged = group('Unstaged changes')
   await unstaged.getByRole('button', { name: /README\.md/ }).click()
   check('the unstaged view compares the same file with the index and includes untracked files', await until(page, async () => {
     const text = await unstaged.innerText()
-    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('notes.md')
+    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage.txt')
   }))
   await scope.selectOption('all')
 
