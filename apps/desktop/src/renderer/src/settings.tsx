@@ -71,7 +71,10 @@ type GroupId = (typeof GROUPS)[number]['id']
 
 const AGENT_VENDORS = VENDORS.filter((v) => hasLaunchOptions(v.id))
 
-const SETTING_NAMES: Record<GroupId, Record<string, string>> = {
+const INSTALL_ON_QUIT = { name: 'When you quit', option: 'Install a downloaded update' }
+type SettingNames = string | readonly [name: string, ...aliases: string[]]
+
+const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
     theme: 'Theme',
     language: 'Language',
@@ -87,7 +90,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, string>> = {
     updates: 'Updates',
     version: 'Version',
     'update-source': 'Update from',
-    'install-update': 'Install a downloaded update',
+    'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
   },
   'new-sessions': {
     'default-agent': 'Agent',
@@ -116,10 +119,12 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
   const words = searchText(query).split(/\s+/).filter(Boolean)
   const searching = words.length > 0
   const matches = searching ? GROUPS.flatMap(({ id, label }) =>
-    Object.entries(SETTING_NAMES[id]).flatMap(([key, name]) => {
+    Object.entries(SETTING_NAMES[id]).flatMap(([key, entry]) => {
+      const [name, ...aliases]: readonly [string, ...string[]] = typeof entry === 'string' ? [entry] : entry
       const translated = t(name)
       const groupName = t(label)
-      const text = searchText(`${translated} ${groupName} ${name} ${label}`)
+      const terms = [translated, groupName, name, label, ...aliases, ...aliases.map((alias) => t(alias))]
+      const text = searchText(terms.join(' '))
       return words.every((word) => text.includes(word)) ? [{ group: id, groupName, key, name: translated }] : []
     }),
   ) : []
@@ -445,10 +450,10 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
         </div>
       </div>
       <div className="setting" {...settingTarget('install-update')}>
-        <span className="setting-name">{t('When you quit')}</span>
+        <span className="setting-name">{t(INSTALL_ON_QUIT.name)}</span>
         <label className="check">
           <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
-          {t('Install a downloaded update')}
+          {t(INSTALL_ON_QUIT.option)}
         </label>
       </div>
       <p className="hint setting-note">

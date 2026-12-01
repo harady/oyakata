@@ -142,6 +142,12 @@ try {
     (await modal.locator('[data-setting="session-view"]:focus').count()) === 1 &&
     (await search.inputValue()) === '')
   await modal.getByRole('button', { name: 'General', exact: true }).click()
+  for (const label of ['When you quit', 'Install a downloaded update']) {
+    await search.fill(label)
+    await modal.getByRole('button', { name: 'When you quit General', exact: true }).click()
+    check(`search finds the update setting by “${label}”`, (await modal.locator('[data-setting="install-update"]:focus').count()) === 1)
+  }
+  await modal.getByRole('button', { name: 'General', exact: true }).click()
   check('the theme follows the system at first', (await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
   // Updates: a development build shows its version and never checks. The version is read once the group opens.
   await page.waitForFunction(() => /\d/.test(document.querySelector('.modal .update-version')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
@@ -232,6 +238,9 @@ try {
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   await shot('settings-5-japanese.png')
+  await modal.getByRole('searchbox', { name: '設定を検索' }).fill('終了するとき')
+  await modal.getByRole('button', { name: '終了するとき 一般', exact: true }).click()
+  check('the update setting is also searchable by its Japanese name', (await modal.locator('[data-setting="install-update"]:focus').count()) === 1)
   await modal.getByRole('searchbox', { name: '設定を検索' }).fill('開始形式')
   await modal.getByRole('button', { name: 'セッションの開始形式 新しいセッション' }).click()
   check('a Japanese search opens the corresponding setting', (await modal.locator('[data-setting="session-view"]:focus').count()) === 1)
