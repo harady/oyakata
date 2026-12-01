@@ -130,12 +130,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       }
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
-      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
-      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      const lateStart = text === 'late start answer'
+      const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
+      if (!lateStart) out(started)
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
       record({ type: 'message', role: 'user', id: 'u' + n, content: [{ type: 'input_text', text }] })
-      if (text === 'run') {
+      if (lateStart) {
+        await reply('Got it: ' + text)
+        out(started)
+      } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
       } else if (text === 'ask') {
@@ -371,6 +376,15 @@ try {
   await moveButton.click()
   check('the same tab can move back to Local', await until(() => currentChat()?.cwd === work && currentChat()?.vendorSessionId === THREAD && !currentChat()?.existingWorktree) && resumes().at(-1)?.processCwd === work)
   await worktreeDialog.waitFor({ state: 'hidden' })
+
+  await box.fill('late start answer')
+  await box.press('Enter')
+  check('the turn ends before its start response arrives', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: late start answer')))
+  await settled(page)
+  await box.fill('after the late answer')
+  await box.press('Enter')
+  check('a late start response does not steer the next message into the ended turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after the late answer'))))
+  await settled(page)
 
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

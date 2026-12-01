@@ -42,6 +42,8 @@ interface CodexSession {
   answers: Map<number | string, (result: unknown, error?: string) => void>
   /** A normal turn was sent and its start has not been acknowledged yet. */
   startingTurns: number
+  /** A notification takes precedence over a start reply that was still in flight. */
+  turnEvents: number
   threadId: string | null
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
@@ -92,7 +94,7 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
 ): (data: string) => void {
-  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), startingTurns: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {} }
+  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), startingTurns: 0, turnEvents: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {} }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
@@ -155,10 +157,12 @@ export function codexServerStarted(
             break
           }
           case 'turn-start':
+            if (event.threadId === s.threadId) s.turnEvents++
             s.turnId = event.turnId
             if (s.compaction && event.threadId === s.threadId) s.compaction.turnId ??= event.turnId
             break
           case 'turn-end': {
+            if (event.threadId === s.threadId) s.turnEvents++
             if (s.turnId === event.turnId) s.turnId = null
             const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
             if (compacted) s.compaction = null
@@ -238,10 +242,11 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   if (!s.turnId) {
     s.nextTurn = {}
     s.startingTurns++
+    const turnEvents = s.turnEvents
     s.answers.set(id, (result) => {
       s.startingTurns--
       const turn = (result as { turn?: { id?: unknown; status?: unknown } } | undefined)?.turn
-      if (turn?.status === 'inProgress' && typeof turn.id === 'string') s.turnId ??= turn.id
+      if (turnEvents === s.turnEvents && turn?.status === 'inProgress' && typeof turn.id === 'string') s.turnId ??= turn.id
     })
   }
   const line = codexRequestLine(id, s.turnId ? 'turn/steer' : 'turn/start', params)
