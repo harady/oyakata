@@ -128,6 +128,9 @@ import {
   type ClaudeNames,
   resizeSplit,
   setActiveWorkbench,
+  sessionsToSleep,
+  sleepWorkbench,
+  wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
   splitPane,
@@ -351,7 +354,7 @@ export function App() {
   useEffect(() => {
     const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
     void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
-      const read = parseState(raw)
+      const read = parseState(raw, { drafts: true })
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
@@ -368,7 +371,7 @@ export function App() {
         const f = follower.current
         if (!s || !f) return s
         if (done?.from === s) return done.to
-        const to = parseState(f.received(patch, n, savedState(s))) ?? s
+        const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
         done = { from: s, to }
         return to
       })
@@ -586,6 +589,39 @@ export function App() {
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // The workbench this window shows wakes, however it came to be shown (a click, another window,
+  // a jump to one of its sessions): its sessions start again in turn, their conversations continued
+  // (those in front start as they are shown).
+  const shownAsleep = state?.workbenches.find((w) => w.id === state.activeWorkbenchId)?.asleep === true
+  useEffect(() => {
+    const s = stateRef.current
+    if (!shownAsleep || !s) return
+    const id = s.activeWorkbenchId
+    update((x) => wakeWorkbench(x, id))
+    const w = s.workbenches.find((x) => x.id === id)
+    const byId = new Map(s.sessions.map((x) => [x.id, x]))
+    if (w) terminals.startInTurn(sessionsInLayout(w.layout).flatMap((sid) => byId.get(sid) ?? []))
+  }, [shownAsleep, update])
+  // Every tab of every pane of every workbench runs from when the app opens, not only those in
+  // front: one the session host runs still runs on there (see startInTurn), the others have their
+  // conversations continued, one after another. Each window starts those of the workbench it shows
+  // (those in front start as they are shown), and the first of the windows (by the workbenches'
+  // order) those of the workbenches no window shows, so no two windows start the same one.
+  useEffect(() => {
+    if (!loaded) return
+    void window.oyakata.workbenchesElsewhere().then((elsewhere) => {
+      const s = stateRef.current
+      if (!s) return
+      const shown = new Set([s.activeWorkbenchId, ...elsewhere])
+      const first = s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+      const mine = s.workbenches.filter((w) => w.id === s.activeWorkbenchId || (first && !shown.has(w.id)))
+      const byId = new Map(s.sessions.map((x) => [x.id, x]))
+      const ids = [...new Set(mine.filter(wakesOnOpen).flatMap((w) => sessionsInLayout(w.layout)))]
+      terminals.startInTurn(ids.flatMap((id) => byId.get(id) ?? []))
+    })
+    // Once, when the state is first read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
@@ -765,6 +801,8 @@ export function App() {
   const startFromCli = async (request: SessionNewRequest, caller: Session, current: AppState): Promise<CliReply> => {
     const callerId = caller.id
     const vendor = request.agent
+    // A report is typed into the caller: in a shell, it would run as a command.
+    if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
     const defaults = newSessionDefaults(current.settings, vendor)
     const permission = sessionNewPermission(caller, request, defaults)
     if ('error' in permission) return { ok: false, message: permission.error }
@@ -807,7 +845,8 @@ export function App() {
     const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
     const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
     const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}` }
+    const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}${reports}`, started: session.id }
   }
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
   const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })
@@ -1998,7 +2037,7 @@ function Sidebar(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : ''].filter(Boolean).join(' ')}>
                 <button
                   className="wb-twisty chevron"
                   aria-expanded={open}
@@ -2044,6 +2083,7 @@ function Sidebar(props: {
                     }}
                   >
                     <span className="wb-name">{w.name}</span>
+                    {w.asleep && <span className="wb-asleep">{t('Sleeping')}</span>}
                     {props.elsewhere.has(w.id) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
                     {!open && inIt.length > 0 && (
                       <span className="wb-count" title={t('{n} sessions', { n: inIt.length })}>
@@ -2186,7 +2226,7 @@ function Sidebar(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
                               }}
-                              title={`${s.title}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -2199,6 +2239,13 @@ function Sidebar(props: {
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
                               {props.pullRequestOf(s) && <ChecksMark pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                              {/* What its agent says it is doing now (oyakata session note): a mark, the words in the row's tooltip. */}
+                              {s.note && (
+                                <svg className="s-note" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Note: {note}', { note: s.note })}>
+                                  <title>{t('Note: {note}', { note: s.note })}</title>
+                                  <path d="M3 2h10a1 1 0 0 1 1 1v6.6L9.6 14H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm6 11.2L13.2 9H9v4.2ZM4.5 5h7v1.2h-7V5Zm0 2.6h4.5v1.2H4.5V7.6Z" fill="currentColor" fillRule="evenodd" />
+                                </svg>
+                              )}
                               {s.pinned && (
                                 <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
                                   <title>{t('Pinned')}</title>
@@ -2288,6 +2335,12 @@ function Sidebar(props: {
           here={menuWorkbench.id === props.state.activeWorkbenchId}
           elsewhere={props.elsewhere.has(menuWorkbench.id)}
           canRemove={props.state.workbenches.length > 1}
+          asleep={menuWorkbench.asleep === true}
+          onSleep={() => {
+            const ids = sessionsToSleep(props.state, menuWorkbench.id)
+            props.update((s) => sleepWorkbench(s, menuWorkbench.id))
+            terminals.sleepSessions(ids)
+          }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
           onRemove={() => removeWb(menuWorkbench)}
@@ -2371,6 +2424,9 @@ function WorkbenchRowMenu(props: {
   /** Shown in another window. */
   elsewhere: boolean
   canRemove: boolean
+  /** Put to sleep already. */
+  asleep: boolean
+  onSleep: () => void
   onOpen: () => void
   onRename: () => void
   onRemove: () => void
@@ -2398,6 +2454,10 @@ function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
+        {!props.here && !props.elsewhere && !props.asleep && (
+          <MenuItem label={t('Sleep')} detail={t('Stops its sessions to free memory and CPU. Opening it wakes it.')} onPick={pick(props.onSleep)} />
+        )}
         {props.canRemove && (
           <>
             <hr />
@@ -3333,7 +3393,7 @@ function Pane(props: {
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
-            <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+            <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {!isDraft && !gone && (
             <WorktreeSetupBar
@@ -3345,7 +3405,7 @@ function Pane(props: {
             />
           )}
           {!isDraft && !gone && (
-            <SignInBar key={session.id} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
+            <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
@@ -3435,6 +3495,11 @@ function TabStatus(props: { status: SessionStatus }) {
       {STATUS_ICON[status]}
     </span>
   )
+}
+
+/** Whether a workbench's sessions start when the app opens (see startInTurn): not one put to sleep. */
+function wakesOnOpen(workbench: Workbench): boolean {
+  return !workbench.asleep
 }
 
 /** A page's tab: a globe, and its title as the page says. */

@@ -55,6 +55,16 @@ export const SESSION_READ_TURN_CHARS = 4000
 /** The agents whose conversations can be read: those that keep them in files the app reads. */
 export const SESSION_READ_VENDORS = ['claude', 'codex'] as const
 
+/** `oyakata session watch`: be told once when another session finishes its turn or waits for a person. */
+export interface SessionWatchRequest {
+  kind: 'session-watch'
+  /** The session: its name, or its ID. */
+  name: string
+}
+
+/** How many sessions one session may watch at once, and all together. */
+export const SESSION_WATCH_LIMITS = { perSession: 5, overall: 20 } as const
+
 export const SESSION_SEND_HELP = [
   '  session list              List the sessions, with their names and statuses',
   '  session send --to <name> <message>',
@@ -65,7 +75,38 @@ export const SESSION_SEND_HELP = [
   '  session read <name> [--last <n>]',
   '                            Print the latest turns of a session\'s conversation (Claude',
   `                            Code, Codex): what it was asked and answered (default ${SESSION_READ_DEFAULT_TURNS})`,
+  '  session watch <name>      Be told once, the next time a session finishes its turn',
+  '                            (with its answer) or waits for a person',
 ]
+
+/** Reads the words after `oyakata session watch`: the name, as words or after --name. */
+export function parseSessionWatch(rest: readonly string[]): SessionWatchRequest | { ok: false; message: string } {
+  const usage = 'as in: oyakata session watch "Docs"'
+  let name: string
+  if (rest[0] === '--name' || rest[0]?.startsWith('--name=')) {
+    const given = rest[0] === '--name' ? rest[1] : rest[0].slice('--name='.length)
+    if (given === undefined || rest.length > (rest[0] === '--name' ? 2 : 1)) return { ok: false, message: `oyakata: give the name once, ${usage}` }
+    name = given
+  } else {
+    const flag = rest.find((w) => w.startsWith('--'))
+    if (flag) return { ok: false, message: `oyakata: unknown option "${flag}" for session watch; ${usage}` }
+    name = rest.join(' ')
+  }
+  name = name.trim()
+  if (!name) return { ok: false, message: `oyakata: give the session to watch (its name; see oyakata session list), ${usage}` }
+  return { kind: 'session-watch', name }
+}
+
+/** Why `watcher` may not watch `target` now, or null when it may. `watching` is how many each session watches now. */
+export function sessionWatchRefusal(watcher: Session, target: Session, status: SessionStatus | undefined, agentEnded: boolean, watching: ReadonlyMap<string, number>): string | null {
+  if (watcher.vendor === 'shell') return 'oyakata: a shell cannot watch: what it is told would run as a command'
+  if (target.id === watcher.id) return 'oyakata: a session cannot watch itself'
+  if (target.vendor === 'shell') return `oyakata: "${target.title}" is a shell, which has no turns to watch`
+  if (status === undefined || status === 'not-started' || status === 'exited' || agentEnded) return `oyakata: "${target.title}" is not running; start it first`
+  if ((watching.get(watcher.id) ?? 0) >= SESSION_WATCH_LIMITS.perSession) return `oyakata: this session watches ${SESSION_WATCH_LIMITS.perSession} sessions already; wait for one to report`
+  if ([...watching.values()].reduce((a, b) => a + b, 0) >= SESSION_WATCH_LIMITS.overall) return `oyakata: ${SESSION_WATCH_LIMITS.overall} sessions are watched already; wait for one to report`
+  return null
+}
 
 /** Reads the words after `oyakata session read`: the name, and how many turns. */
 export function parseSessionRead(rest: readonly string[]): SessionReadRequest | { ok: false; message: string } {
@@ -228,6 +269,47 @@ export function sessionMailLostText(to: Pick<Session, 'title'>): string {
   return `[Oyakata: your message to the session ${JSON.stringify(to.title)} was not delivered: it stopped before it could take it.]`
 }
 
+/** The longest part of an answer a report carries; the rest is left to `oyakata session read`. */
+export const SESSION_REPORT_ANSWER_CHARS = 1500
+
+/**
+ * What a session started with `oyakata session new --report` has to report to the one that started
+ * it, as its status changes: it finished a turn (its work done, or done in the background), or it
+ * waits for a person (a permission prompt or a question). Null for anything else.
+ */
+export function sessionReportOf(before: SessionStatus | undefined, after: SessionStatus): 'finished' | 'needs-you' | null {
+  const busy = before === 'working' || before === 'background' || before === 'needs-approval'
+  if (after === 'needs-approval') return before === 'needs-approval' ? null : 'needs-you'
+  if ((after === 'waiting' || after === 'quiet') && busy) return 'finished'
+  return null
+}
+
+/**
+ * What is typed into the session that started another (with --report), or watches it, when that
+ * one reports (see sessionReportOf).
+ */
+export function sessionReportText(session: Pick<Session, 'title' | 'vendor'>, what: 'finished' | 'needs-you', answer?: string, how: 'started' | 'watched' = 'started'): string {
+  const name = JSON.stringify(session.title)
+  const who = `the session ${name} (${vendorById(session.vendor).label}) you ${how === 'started' ? 'started' : 'watch'}`
+  if (what === 'needs-you') return `[Oyakata: ${who} is waiting for a person: a permission prompt or a question, answered in that session.]`
+  const read = `oyakata session read ${name}`
+  const text = answer?.trim()
+  if (!text) return `[Oyakata: ${who} finished its turn. To read what it answered: ${read}]`
+  const cut = text.length > SESSION_REPORT_ANSWER_CHARS
+  return `[Oyakata: ${who} finished its turn. Its answer${cut ? `, cut (all of it: ${read})` : ''}:]\n\n${cut ? `${text.slice(0, SESSION_REPORT_ANSWER_CHARS)}…` : text}`
+}
+
+/** What is typed into a session watching another that stopped before it finished a turn. */
+export function sessionWatchStoppedText(session: Pick<Session, 'title' | 'vendor'>): string {
+  return `[Oyakata: the session ${JSON.stringify(session.title)} (${vendorById(session.vendor).label}) you watch stopped before it finished a turn.]`
+}
+
+/** The last answer in a conversation's latest turns: the agent's, after the last thing it was asked. */
+export function lastAnswerOf(turns: readonly PastTurn[]): string | undefined {
+  const last = turns.at(-1)
+  return last?.who === 'agent' ? last.text : undefined
+}
+
 /** `oyakata session list`: each session to send to, by name, with its agent, status and folder. */
 export function sessionListText(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined): string {
   const sessions = listed(state)
@@ -235,7 +317,9 @@ export function sessionListText(state: AppState, callerId: string, statusOf: (se
   const lines = sessions.map((s) => {
     const status = statusOf(s.id) ?? 'not-started'
     const notes = [s.id === callerId ? 'this session' : '', s.vendor === 'shell' ? 'a shell: cannot be sent to' : ''].filter(Boolean)
-    return `${s.id === callerId ? '*' : ' '} ${JSON.stringify(s.title)}  ${vendorById(s.vendor).label}  ${STATUS_LABEL[status]}  ${folder(s.cwd)}  ${s.id}${notes.length ? `  (${notes.join('; ')})` : ''}`
+    const line = `${s.id === callerId ? '*' : ' '} ${JSON.stringify(s.title)}  ${vendorById(s.vendor).label}  ${STATUS_LABEL[status]}  ${folder(s.cwd)}  ${s.id}${notes.length ? `  (${notes.join('; ')})` : ''}`
+    // What it is doing now, as it said (oyakata session note), under it.
+    return s.note ? [line, ...s.note.split('\n').map((l) => `      ${l}`)].join('\n') : line
   })
   return [`${sessions.length} session${sessions.length === 1 ? '' : 's'} (send to one with: oyakata session send --to "<name>" --message "...")`, ...lines].join('\n')
 }
