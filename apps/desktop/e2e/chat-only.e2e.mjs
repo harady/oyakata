@@ -13,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -27,6 +27,8 @@ const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
+const appTemp = join(userData, 'tmp')
+mkdirSync(appTemp, { recursive: true })
 
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
@@ -39,8 +41,13 @@ if (args[0] === 'auth' && args[1] === 'login') {
   console.log('Login successful.')
   process.exit(0)
 }
+// Asked its version (to know which options it takes), as a current Claude Code answers.
+if (args.length === 1 && args[0] === '--version') {
+  console.log('2.1.333 (Claude Code)')
+  process.exit(0)
+}
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
-const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+const value =(flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 if (!args.includes('-p')) {
   // Started in a terminal (Continue in terminal): it only says how it was started.
   console.log('terminal claude ' + args.join(' '))
@@ -70,6 +77,10 @@ if (!args.includes('-p')) {
   let held = null
   let hookSaid = ''
   const asked = new Map()
+  const taskDir = join(${JSON.stringify(appTemp)}, 'claude', '0123456789abcdef', id, 'tasks')
+  const shellFile = join(taskDir, 'shell-proof.output')
+  const foreignFile = join(${JSON.stringify(appTemp)}, 'outside-proof.output')
+  let stops = 0
   const reply = async (text) => {
     const mid = 'msg_' + ++n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
@@ -78,7 +89,9 @@ if (!args.includes('-p')) {
       out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: w } } })
       await new Promise((r) => setTimeout(r, 250))
     }
-    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    // What it thought, written out only when it was asked to (with no text otherwise, as Claude Code keeps it).
+    const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
+    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: 1796436000, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1796400000 }, seven_day: { utilization: 0.38, resetsAt: 1796436000 } } } })
@@ -94,6 +107,17 @@ if (!args.includes('-p')) {
       rest = rest.slice(i + 1)
       if (m.type === 'control_request' && (m.request.subtype === 'set_model' || m.request.subtype === 'set_permission_mode')) {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        if (++stops === 1) {
+          out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'Try again' } })
+          continue
+        }
+        out({ type: 'system', subtype: 'task_updated', task_id: m.request.task_id, patch: { status: 'killed' } })
+        out({ type: 'system', subtype: 'task_notification', task_id: m.request.task_id, status: 'stopped', output_file: shellFile, summary: 'Shell stopped' })
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
         continue
       }
@@ -123,6 +147,40 @@ if (!args.includes('-p')) {
       const images = m.message.content.filter((c) => c.type === 'image').length
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'background work') {
+        mkdirSync(taskDir, { recursive: true })
+        appendFileSync(shellFile, 'Shell output, still running')
+        appendFileSync(foreignFile, 'File outside the task directory')
+        out({ type: 'system', subtype: 'task_started', task_id: 'shell-proof', task_type: 'local_bash', description: 'Check build', is_backgrounded: true })
+        out({ type: 'user', tool_use_result: { backgroundTaskId: 'shell-proof' }, message: { content: [
+          { type: 'tool_result', content: 'Command running in background with ID: shell-proof. Output is being written to: ' + shellFile + '. You will be notified when it completes.' },
+        ] } })
+        out({ type: 'system', subtype: 'background_tasks_changed', tasks: [
+          { task_id: 'agent-proof', task_type: 'local_agent', description: 'Review notes' },
+        ] })
+        out({ type: 'system', subtype: 'task_started', task_id: 'outside-proof', task_type: 'local_bash', description: 'Other shell' })
+        out({ type: 'system', subtype: 'task_notification', task_id: 'outside-proof', status: 'failed', output_file: foreignFile })
+        out({ type: 'assistant', agent_id: 'agent-proof', parent_tool_use_id: 'tool_agent', message: { content: [{ type: 'text', text: 'Subagent found a result' }] } })
+        await reply('The parent is done.')
+        continue
+      }
+      if (text === 'finish review') {
+        out({ type: 'system', subtype: 'task_updated', task_id: 'agent-proof', patch: { status: 'completed' } })
+        await reply('The parent also received this message.')
+        continue
+      }
+      if (text === 'fill finished tasks') {
+        out({ type: 'system', subtype: 'task_started', task_id: 'long-completed', task_type: 'local_agent', description: 'Long review' })
+        out({ type: 'system', subtype: 'task_started', task_id: 'long-stopped', task_type: 'local_agent', description: 'Long check' })
+        for (let i = 0; i < 30; i++) {
+          const task_id = 'short-' + i
+          out({ type: 'system', subtype: 'task_started', task_id, task_type: 'local_agent', description: 'Short task ' + i })
+          out({ type: 'system', subtype: 'task_updated', task_id, patch: { status: 'completed' } })
+        }
+        out({ type: 'system', subtype: 'task_notification', task_id: 'long-completed', status: 'completed', summary: 'The long review is done' })
+        await reply('The work history now contains completed tasks.')
+        continue
+      }
       if (text === 'long work') {
         // It compacts by itself in the middle of the turn, saying so with its hooks, and goes on.
         await hook('PreCompact', { trigger: 'auto', custom_instructions: null })
@@ -177,7 +235,15 @@ if (!args.includes('-p')) {
 `,
 )
 
-const quote = (p) => `'${p}'`
+// The stand-in is `claude` on PATH, as Claude Code is installed (npm's .cmd file
+// on Windows): only Claude Code itself is asked its version, never a command of the user's own.
+const claudeProgram = join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+writeFileSync(
+  claudeProgram,
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${fake}' "$@"\n`,
+  { mode: 0o755 },
+)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -186,7 +252,7 @@ writeFileSync(
     sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node ${quote(fake)}` } },
+    settings: { commands: { claude: 'claude' } },
   }),
 )
 
@@ -212,14 +278,25 @@ const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
+  env: {
+    ...process.env,
+    [pathKey]: userData + delimiter + (process.env[pathKey] ?? ''),
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: claudeConfig,
+    TMP: appTemp,
+    TEMP: appTemp,
+    TMPDIR: appTemp,
+  },
 })
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
 
   check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
-  const first = launches()[0] ?? []
+  // The session's first start (a sign-in check may run before it, as the system times it).
+  const first = launches().find((a) => a.includes('stream-json')) ?? []
   check('a new conversation gets its ID at the start', first.includes('--session-id'), JSON.stringify(first))
   check('with the app’s hooks', first.includes('--settings'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
@@ -233,6 +310,15 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  // What it thought: asked for, as its version takes it, and shown as one folded row that opens to it.
+  check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
+  check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
+  const thoughtRow = page.locator('.chat-thinking').first()
+  check('what it thought shows as a folded row', (await thoughtRow.count()) === 1 && (await thoughtRow.locator('summary').innerText()).includes('Thought') && !(await thoughtRow.evaluate((d) => d.open)), await page.locator('.chat-list').innerText())
+  await thoughtRow.locator('summary').click()
+  check('which opens to what it thought', await until(async () => (await thoughtRow.innerText()).includes('Weighing how to answer this.')), await thoughtRow.innerText())
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-thought.png') })
+  await thoughtRow.locator('summary').click()
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
   check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
@@ -287,6 +373,60 @@ try {
   check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
   const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  await turnEnded()
+
+  await box.fill('background work')
+  await box.press('Enter')
+  const tasks = page.locator('.chat-tasks')
+  const taskToggle = tasks.getByRole('button', { name: 'Background tasks (2 running)', exact: true })
+  await taskToggle.click()
+  check('the parent can finish while two tasks remain active', await until(async () => (await page.locator('.chat-list').innerText()).includes('The parent is done.') && (await taskToggle.count()) === 1))
+  const shell = tasks.locator('.chat-task', { hasText: 'Check build' })
+  const child = tasks.locator('.chat-task', { hasText: 'Review notes' })
+  await shell.getByRole('button', { name: /Check build.*Shell command/ }).click()
+  check('the running shell output is displayed', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
+  const stopTask = shell.getByRole('button', { name: 'Stop task Check build' })
+  await stopTask.click()
+  check('a failed stop leaves the task running and allows retry', await until(async () => (await shell.getByRole('alert').count()) === 1 && await stopTask.isEnabled()))
+  await stopTask.click()
+  check('only the selected task stops, by its Claude task ID', await until(async () => {
+    const stoppedIds = controls().filter((c) => c.subtype === 'stop_task').map((c) => c.task_id)
+    return (await shell.innerText()).includes('Stopped') && (await child.innerText()).includes('Running') && stoppedIds.join(',') === 'shell-proof,shell-proof'
+  }))
+  check('stopping the task preserves its output', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
+  const outside = tasks.locator('.chat-task', { hasText: 'Other shell' })
+  await outside.getByRole('button', { name: /Other shell.*Shell command/ }).click()
+  check('a path outside the owning task directory is excluded', await until(async () => (await outside.innerText()).includes('No output available.')))
+  await child.getByRole('button', { name: /Review notes.*Subagent/ }).click()
+  check('the subagent output appears only in its task', await until(async () => (await child.locator('pre').innerText()).includes('Subagent found a result') && !(await page.locator('.chat-list').innerText()).includes('Subagent found a result')))
+  const taskShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-background-tasks.png'), Buffer.from(taskShot, 'base64'))
+  await box.fill('finish review')
+  await box.press('Enter')
+  check('the parent accepts another message and the other task completes via a status update', await until(async () => (await child.innerText()).includes('Completed') && (await page.locator('.chat-list').innerText()).includes('The parent also received this message.')))
+  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
+  await turnEnded()
+
+  await box.fill('fill finished tasks')
+  await box.press('Enter')
+  const listedTasks = () => page.evaluate(() => window.oyakata.streamTasks('s_chat'))
+  check('a task started first and completed last retains its result at the limit', await until(async () => {
+    const list = await listedTasks()
+    return list.find((task) => task.id === 'long-completed')?.output === 'The long review is done' &&
+      list.filter((task) => task.status !== 'running').length === 30 && !list.some((task) => task.id === 'short-0')
+  }))
+  await tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true }).click()
+  await tasks.getByRole('button', { name: 'Stop task Long check', exact: true }).click()
+  check('a newly stopped task is retained and evicts the earliest completed row', await until(async () => {
+    const list = await listedTasks()
+    return list.find((task) => task.id === 'long-stopped')?.status === 'stopped' &&
+      list.length === 30 && !list.some((task) => task.id === 'short-1')
+  }))
+  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.

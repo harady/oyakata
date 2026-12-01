@@ -17,6 +17,8 @@ import {
   resumePastConversation,
   sessionOfConversation,
   wholeLines,
+  conversationOf,
+  isHistoryVendor,
   type AppState,
 } from './index.ts'
 
@@ -25,6 +27,18 @@ const CODEX_ID = '22222222-2222-4222-8222-222222222222'
 const lines = (...l: object[]) => l.map((x) => JSON.stringify(x)).join('\n') + '\n'
 const user = (text: string, extra: object = {}) => ({ type: 'user', uuid: `u${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: text }, ...extra })
 const reply = (text: string) => ({ type: 'assistant', uuid: `a${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text }] } })
+
+test('what removing a session says of its conversation: one it has, maybe one, or none', () => {
+  assert.equal(conversationOf({ vendor: 'grok', vendorSessionId: 'x' }), 'one')
+  // An agent not listed in the History tab, with a conversation of its own.
+  assert.equal(conversationOf({ vendor: 'opencode', vendorSessionId: 'x' }), 'one')
+  // Worked here with no ID known, as Antigravity going on with its folder's conversation.
+  assert.equal(conversationOf({ vendor: 'antigravity', lastActiveAt: 5 }), 'maybe')
+  assert.equal(conversationOf({ vendor: 'antigravity' }), null)
+  assert.equal(conversationOf({ vendor: 'shell', lastActiveAt: 5 }), null)
+  assert.equal(conversationOf({ vendor: 'opencode', lastActiveAt: 5 }), null)
+  assert.deepEqual((['claude', 'codex', 'grok', 'antigravity', 'shell', 'opencode'] as const).map(isHistoryVendor), [true, true, true, true, false, false])
+})
 
 test('a piece of a file is read in whole lines: the head loses its last, the tail its first', () => {
   assert.deepEqual(wholeLines('a\nb\nc', 'head'), ['a', 'b'])

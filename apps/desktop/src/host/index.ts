@@ -87,6 +87,7 @@ interface Running {
   /** The process running in it now. */
   p: Proc
   kind: 'terminal' | 'pipe'
+  cwd?: string
   cols: number
   rows: number
   /** The end of what it printed, to send again to a client that takes it up. */
@@ -304,7 +305,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
         lastEvents.delete(id)
         lastStatusLines.delete(id)
       }
-      send({ t: 'exit', id, pid, exitCode })
+      send({ t: 'exit', id, pid, exitCode, tail: r.kept.text() })
       endIfAlone()
     })
   }
@@ -353,7 +354,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
       resize: () => {},
       kill: () => endTrees([pid]),
     }
-    const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
+    const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cwd: spawn.cwd, cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
     lastEvents.delete(id)
     lastStatusLines.delete(id)
     terminals.set(id, r)
@@ -397,7 +398,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
 }
 
 /** A client takes a terminal up: what it printed lately, then a repaint of its screen as it is. */
-function attach(id: string, pid: number): void {
+function attach(id: string, pid: number, viewOnly = false): void {
   const r = terminals.get(id)
   if (!r || r.pid !== pid) return
   notTakenUp.delete(id)
@@ -407,12 +408,14 @@ function attach(id: string, pid: number): void {
     if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })
     return
   }
-  // Its status, and the last it reported of itself, so its chips are as they are.
-  if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })
-  const event = lastEvents.get(id)
-  if (event) send({ t: 'hook-event', event })
-  const statusLine = lastStatusLines.get(id)
-  if (statusLine !== undefined) send({ t: 'status-line', sessionId: id, payload: statusLine })
+  // A page that already followed the session's status has these reports.
+  if (!viewOnly) {
+    if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })
+    const event = lastEvents.get(id)
+    if (event) send({ t: 'hook-event', event })
+    const statusLine = lastStatusLines.get(id)
+    if (statusLine !== undefined) send({ t: 'status-line', sessionId: id, payload: statusLine })
+  }
   // A size changed and back makes the terminal draw its whole screen again.
   try {
     r.p.resize(r.cols, Math.max(r.rows - 1, 2))
@@ -449,7 +452,7 @@ function handle(socket: Socket, raw: unknown): void {
     keep = null
     if (keepTimer) clearTimeout(keepTimer)
     keepTimer = null
-    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
+    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, cwd: r.cwd, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
     send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, shellAfter: true, ...(hooks ? { hooks } : {}) })
@@ -497,7 +500,7 @@ function handle(socket: Socket, raw: unknown): void {
       return
     }
     case 'attach':
-      if (typeof m.id === 'string' && typeof m.pid === 'number') attach(m.id, m.pid)
+      if (typeof m.id === 'string' && typeof m.pid === 'number') attach(m.id, m.pid, m.viewOnly === true)
       return
     case 'keep':
       keep = { forMs: typeof m.forMs === 'number' && m.forMs > 0 ? m.forMs : null }

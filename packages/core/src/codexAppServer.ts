@@ -27,6 +27,11 @@ export function isCodexCompactCommand(text: string, attachmentCount: number): bo
   return attachmentCount === 0 && text.trim() === '/compact'
 }
 
+/** With an attachment or additional text, this is a normal message. */
+export function isCodexPlanCommand(text: string, attachmentCount: number): boolean {
+  return attachmentCount === 0 && text.trim() === '/plan'
+}
+
 /** What one line from `codex app-server` says, as far as the app needs. */
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
@@ -124,6 +129,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const item = isRecord(p.item) ? str(p.item.type) : undefined
       return item === 'contextCompaction' ? [{ kind: 'compacting', on: method === 'item/started' }] : []
     }
+    case 'item/plan/delta':
     case 'item/agentMessage/delta': {
       const itemId = str(p.itemId)
       const text = str(p.delta)
@@ -312,8 +318,11 @@ export function codexRequestLine(id: number, method: string, params: Record<stri
 }
 
 /** The first two lines: who the app is, then that it is ready. */
-export function codexInitializeLines(id: number, version: string): string[] {
-  return [codexRequestLine(id, 'initialize', { clientInfo: { name: 'oyakata', title: 'Oyakata', version } }), JSON.stringify({ method: 'initialized' })]
+export function codexInitializeLines(id: number, version: string, experimental = false): string[] {
+  return [codexRequestLine(id, 'initialize', {
+    clientInfo: { name: 'oyakata', title: 'Oyakata', version },
+    ...(experimental ? { capabilities: { experimentalApi: true } } : {}),
+  }), JSON.stringify({ method: 'initialized' })]
 }
 
 /** Codex's sandbox and approval policy for each of the app's permission presets (see launch.ts). */

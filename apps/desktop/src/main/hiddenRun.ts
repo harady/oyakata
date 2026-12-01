@@ -102,24 +102,62 @@ export function runHidden(commandLine: string, options: HiddenRunOptions = {}): 
   return process.platform === 'win32' ? runInPseudoconsole(commandLine, options) : runAsChild(commandLine, options)
 }
 
+/** The plain child processes running now (see stopHiddenRuns). */
+const children = new Set<ReturnType<typeof spawnHidden>>()
+
+/**
+ * Stops every command still running, as the app quits. On Windows each ends with the app anyway
+ * (its pseudoconsole goes with it); elsewhere one that does not end by itself (a stuck sign-in
+ * check, a usage reading that does not end when its input closes) would stay after the app.
+ */
+export function stopHiddenRuns(): void {
+  // Killed outright, with whatever they started (a wrapper's own programs): the app is going, and
+  // a killed process group is gone at once, with nothing to wait for.
+  for (const child of children) killGroup(child, 'SIGKILL')
+  children.clear()
+}
+
+/**
+ * Ends a command and every program it started: each runs as its own process group (see
+ * runAsChild), so a wrapper (an npm shim, a script) does not leave its programs behind.
+ */
+function killGroup(child: ReturnType<typeof spawnHidden>, signal: NodeJS.Signals): void {
+  try {
+    if (child.pid) process.kill(-child.pid, signal)
+    else child.kill(signal)
+  } catch {
+    // Ended already, or its group is: the process itself, if it is still there.
+    child.kill(signal)
+  }
+}
+
 function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   const events = new EventEmitter()
   const child = spawnHidden(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${commandLine}`], {
     cwd: options.cwd,
     env: options.env,
     stdio: [options.input ? 'pipe' : 'ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'],
+    // Its own process group, ended as one (see killGroup).
+    detached: true,
   })
   child.stdout?.on('data', (d: Buffer) => events.emit('data', d))
   child.stderr?.on('data', (d: Buffer) => events.emit(options.stderr === 'apart' ? 'error-data' : 'data', d))
-  child.on('error', () => events.emit('exit', null))
-  child.on('close', (code) => events.emit('exit', code))
+  children.add(child)
+  child.on('error', () => {
+    children.delete(child)
+    events.emit('exit', null)
+  })
+  child.on('close', (code) => {
+    children.delete(child)
+    events.emit('exit', code)
+  })
   return {
     onData: (l) => void events.on('data', l),
     onErrorData: (l) => void events.on('error-data', l),
     onExit: (l) => void events.once('exit', l),
     write: (text) => void child.stdin?.write(text),
     end: () => void child.stdin?.end(),
-    kill: () => void child.kill(),
+    kill: () => killGroup(child, 'SIGTERM'),
   }
 }
 

@@ -25,9 +25,12 @@ import type { ChatItem } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
+import { commandWords } from './pipeCommand.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
+  | ClaudeTaskEvent
   | {
       kind: 'init'
       sessionId: string
@@ -43,6 +46,7 @@ export type ClaudeStreamEvent =
   /** An explicit Codex compaction requested by the user. */
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
+  | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }
@@ -106,9 +110,11 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   if (!isRecord(o)) return []
   switch (o.type) {
     case 'system':
-      return o.subtype === 'init' ? initEvent(o) : []
+      return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
-      return streamEvent(o.event)
+      return o.parent_tool_use_id ? [] : streamEvent(o.event)
+    case 'user':
+      return claudeTaskShellFile(o)
     case 'control_request':
       return controlRequest(o)
     case 'control_response':
@@ -120,7 +126,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'assistant':
       // Claude Code's own message saying a request failed names why.
       if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
-      return contextEvent(o)
+      return o.parent_tool_use_id ? claudeTaskAgentText(o) : contextEvent(o)
     default:
       return []
   }
@@ -290,6 +296,34 @@ export interface ClaudeStreamStart {
   /** Starts a new conversation with this ID. Ignored with `resume`. */
   sessionId?: string
   options?: LaunchOptions
+  /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
+  showThinking?: boolean
+}
+
+/** The first Claude Code to take `--thinking-display`. */
+const THINKING_DISPLAY_SINCE = [2, 1, 94] as const
+
+/**
+ * Whether the Claude Code that printed this (`claude --version`, "2.1.333 (Claude Code)") can write
+ * what it thinks: without the option it keeps its thoughts with no text. An older one would refuse
+ * the option and not start, so one whose version is not known is not given it.
+ */
+export function claudeShowsThinking(versionOutput: string | null | undefined): boolean {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput ?? '')
+  if (!m) return false
+  const have = [Number(m[1]), Number(m[2]), Number(m[3])]
+  for (let i = 0; i < 3; i++) if (have[i] !== THINKING_DISPLAY_SINCE[i]) return have[i]! > THINKING_DISPLAY_SINCE[i]!
+  return true
+}
+
+/**
+ * Whether the command set for Claude Code starts Claude Code itself (`claude`, or a path to it),
+ * which may be asked its version. A command of the user's own (a wrapper, a script) is started
+ * only to run a session, never once more on the side.
+ */
+export function isClaudeProgram(command: string): boolean {
+  const first = commandWords(command.trim() || 'claude')[0] ?? ''
+  return /^claude(\.exe|\.cmd)?$/i.test(first.split(/[\\/]/).pop() ?? '')
 }
 
 /**
@@ -310,6 +344,7 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     'stdio',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
+  if (start.showThinking) args.push('--thinking-display', 'summarized')
   if (start.pluginDir) args.push('--plugin-dir', start.pluginDir)
   if (start.resume) args.push('--resume', start.resume)
   else if (start.sessionId) args.push('--session-id', start.sessionId)
