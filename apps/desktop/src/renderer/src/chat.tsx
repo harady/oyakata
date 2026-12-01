@@ -53,7 +53,6 @@ import {
   type ApprovalAnswer,
 } from '@oyakata/core'
 import { useStreamingReply } from './streamingReplies'
-import { ChatTasks } from './chatTasks'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -65,6 +64,7 @@ import { useCompacting } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
+import { ChatTasks } from './chatTasks'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
