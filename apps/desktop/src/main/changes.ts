@@ -134,16 +134,21 @@ async function newFiles(repo: Repo): Promise<string[] | null> {
   return out.ok ? out.out.split('\0').filter(Boolean) : null
 }
 
+function uncommittedArgs(scope: unknown): string[] {
+  if (scope === 'staged') return ['--cached', 'HEAD']
+  return scope === 'unstaged' ? [] : ['HEAD']
+}
+
 /** The changes of a session's folder. None outside git, or when git cannot tell. */
-export async function branchChanges(folder: unknown): Promise<BranchChanges> {
+export async function branchChanges(folder: unknown, scope?: unknown): Promise<BranchChanges> {
   if (!folderOk(folder)) return NONE
   const repo = await repoOf(folder)
   if (!repo) return NONE
   // A repository with no commit yet has nothing to count against.
   if (!(await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)).ok) return NONE
   const [tracked, untracked, base] = await Promise.all([
-    gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--']),
-    newFiles(repo),
+    gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...uncommittedArgs(scope), '--']),
+    scope === 'staged' ? null : newFiles(repo),
     baseOf(repo),
   ])
   const uncommitted: BranchFile[] = tracked.ok ? parseNumstat(tracked.out) : []
@@ -169,21 +174,19 @@ export async function branchChanges(folder: unknown): Promise<BranchChanges> {
 }
 
 /** One file's change in one of the groups, as lines; null when it cannot be shown line by line. */
-export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown): Promise<RecordedPatch | null> {
+export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown): Promise<RecordedPatch | null> {
   if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || typeof path !== 'string' || !insidePath(path)) return null
   if (oldPath !== undefined && (typeof oldPath !== 'string' || !insidePath(oldPath))) return null
   const repo = await repoOf(folder)
   if (!repo) return null
   const paths = oldPath ? [oldPath, path] : [path]
-  let from = 'HEAD'
-  const to: string[] = []
+  let range = uncommittedArgs(scope)
   if ((group as ChangeGroup) === 'committed') {
     const base = await baseOf(repo)
     const mergeBase = base ? await mergeBaseOf(repo, base) : null
     if (!mergeBase) return null
-    from = mergeBase
-    to.push('HEAD')
-  } else {
+    range = [mergeBase, 'HEAD']
+  } else if (scope !== 'staged') {
     // A new file git does not know yet: read only one git lists as such (not an ignored one).
     const known = await newFiles(repo)
     if (known?.some((p) => toSlash(p) === toSlash(path))) {
@@ -191,7 +194,7 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
       return text === null || text === 'binary' ? null : addedFile(text)
     }
   }
-  const out = await gitIn(repo, ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', from, ...to, '--', ...paths.map(pathspec)])
+  const out = await gitIn(repo, ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...range, '--', ...paths.map(pathspec)])
   return out.ok ? parseUnifiedDiff(out.out) : null
 }
 
@@ -210,8 +213,22 @@ async function revisionImage(repo: Repo, ref: string, path: string): Promise<str
   if (!entry.ok) return 'unavailable'
   if (!entry.out) return null
   const blob = /^100(?:644|755) blob ([0-9a-f]{40,64}) +(\d+)\t/.exec(entry.out)
-  if (!blob || Number(blob[2]) > IMAGE_MAX) return 'unavailable'
-  const data = await git(tmpdir(), ['--git-dir=' + repo.gitDir, 'cat-file', 'blob', blob[1]!], 10_000, undefined,
+  return blob ? blobImage(repo, blob[1]!, Number(blob[2])) : 'unavailable'
+}
+
+async function indexImage(repo: Repo, path: string): Promise<string | null> {
+  const entry = await gitIn(repo, ['ls-files', '--stage', '-z', '--', pathspec(path)])
+  if (!entry.ok) return 'unavailable'
+  if (!entry.out) return null
+  const blob = /^100(?:644|755) ([0-9a-f]{40,64}) 0\t/.exec(entry.out)
+  if (!blob) return 'unavailable'
+  const size = await gitIn(repo, ['cat-file', '-s', blob[1]!])
+  return size.ok && /^\d+$/.test(size.out.trim()) ? blobImage(repo, blob[1]!, Number(size.out)) : 'unavailable'
+}
+
+async function blobImage(repo: Repo, id: string, size: number): Promise<string> {
+  if (size > IMAGE_MAX) return 'unavailable'
+  const data = await git(tmpdir(), ['--git-dir=' + repo.gitDir, 'cat-file', 'blob', id], 10_000, undefined,
     { about: repo.top, optional: true, base64Limit: IMAGE_MAX * 2 })
   return data.ok ? imageData(data.out) : 'unavailable'
 }
@@ -233,7 +250,7 @@ async function workingImage(repo: Repo, folder: string, path: string): Promise<s
   }
 }
 
-export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown): Promise<ImageChange | null> {
+export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown): Promise<ImageChange | null> {
   if (!folderOk(folder) || !imagePath(path) || (oldPath !== undefined && !imagePath(oldPath))) return null
   if (group !== 'committed' && group !== 'uncommitted') return null
   const repo = await repoOf(folder)
@@ -246,9 +263,13 @@ export async function changeImages(folder: unknown, group: unknown, path: unknow
     if (!ancestor) return null
     from = ancestor
   }
+  const staged = group === 'uncommitted' && scope === 'staged'
+  const unstaged = group === 'uncommitted' && scope === 'unstaged'
   const [before, after] = await Promise.all([
-    revisionImage(repo, from, fromPath),
-    group === 'committed' ? revisionImage(repo, 'HEAD', path) : workingImage(repo, folder, path),
+    unstaged ? indexImage(repo, fromPath) : revisionImage(repo, from, fromPath),
+    group === 'committed' ? revisionImage(repo, 'HEAD', path)
+      : staged ? indexImage(repo, path)
+      : workingImage(repo, folder, path),
   ])
   return before || after ? { before, after } : null
 }

@@ -4,11 +4,11 @@
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch } from '@oyakata/core'
-import type { ImageChange } from '../../shared/api'
+import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
+import type { CodexReviewResult, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -26,32 +26,33 @@ const BACK_GAP_MS = 5000
  * Looks again at a folder's changes, one look at a time per folder. `unlessWithin` skips it when
  * the folder was looked at that recently.
  */
-export function refreshChanges(folder: string, unlessWithin = 0): void {
-  if (unlessWithin && Date.now() - (lookedAt.get(folder) ?? 0) < unlessWithin) return
-  if (looking.has(folder)) {
-    askedAgain.add(folder)
+export function refreshChanges(folder: string, unlessWithin = 0, scope: UncommittedScope = 'all'): void {
+  const key = `${folder}\0${scope}`
+  if (unlessWithin && Date.now() - (lookedAt.get(key) ?? 0) < unlessWithin) return
+  if (looking.has(key)) {
+    askedAgain.add(key)
     return
   }
-  looking.add(folder)
-  lookedAt.set(folder, Date.now())
+  looking.add(key)
+  lookedAt.set(key, Date.now())
   const done = () => {
-    looking.delete(folder)
-    if (askedAgain.delete(folder)) refreshChanges(folder)
+    looking.delete(key)
+    if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
   }
-  void window.oyakata.branchChanges(folder).then((changes) => {
-    found.set(folder, changes)
+  void window.oyakata.branchChanges(folder, scope).then((changes) => {
+    found.set(key, changes)
     for (const l of listeners) l()
     done()
   }, done)
 }
 
-function useChanges(folder: string): BranchChanges {
+function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l)
       return () => listeners.delete(l)
     },
-    () => found.get(folder) ?? NONE,
+    () => found.get(`${folder}\0${scope}`) ?? NONE,
   )
 }
 
@@ -103,15 +104,32 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; trigger: unknown; notes?: ChangesNotes }) {
-  const changes = useChanges(props.folder)
-  useLookAgain(props.folder, props.trigger)
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
+  const [scope, setScope] = useState<UncommittedScope>('all')
+  const all = useChanges(props.folder)
+  const changes = useChanges(props.folder, scope)
+  useLookAgain(props.folder, props.busy)
+  useEffect(() => {
+    if (scope !== 'all') refreshChanges(props.folder, 0, scope)
+  }, [props.folder, scope, all])
+  const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
   const empty = !changes.uncommitted.length && !changes.committed.length
   return (
     <div className="changes-view">
+      {props.reviewSessionId && (
+        <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} />
+      )}
       {props.notes && <NotesBar notes={props.notes} />}
+      <label className="changes-review">
+        {t('Show uncommitted changes')}
+        <select value={scope} onChange={(e) => setScope(e.currentTarget.value as UncommittedScope)}>
+          <option value="all">{t('All uncommitted changes')}</option>
+          <option value="staged">{t('Staged changes')}</option>
+          <option value="unstaged">{t('Unstaged changes')}</option>
+        </select>
+      </label>
       {empty && <p className="changes-none">{t('No changes')}</p>}
-      <ChangeGroupList folder={props.folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} notes={props.notes} />
+      <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more} notes={scope === 'all' ? props.notes : undefined} />
       <ChangeGroupList
         folder={props.folder}
         group="committed"
@@ -125,7 +143,77 @@ export function ChangesView(props: { folder: string; trigger: unknown; notes?: C
   )
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
+const REVIEW_ERROR: Record<Exclude<CodexReviewResult, 'started'>, string> = {
+  busy: 'Wait for the current turn to finish.',
+  'not-ready': 'The Codex chat is not ready yet.',
+  'permissions-pending': 'Use the selected permissions in a chat turn before starting a review.',
+  failed: 'Codex could not start the review.',
+}
+
+function ChangesReview(props: { sessionId: string; folder: string; busy: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [branches, setBranches] = useState<string[] | null | undefined>(undefined)
+  const [scope, setScope] = useState('')
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    setBranches(undefined)
+    void window.oyakata.worktreeStartingPoints(props.folder).then(
+      (points) => { if (current) setBranches(points?.branches ?? null) },
+      () => { if (current) setBranches(null) },
+    )
+    return () => { current = false }
+  }, [open, props.folder])
+
+  const start = async () => {
+    setStarting(true)
+    setError('')
+    try {
+      const result = await window.oyakata.codexReview(props.sessionId, scope || null)
+      if (result === 'started') setOpen(false)
+      else setError(REVIEW_ERROR[result])
+    } catch {
+      setError(REVIEW_ERROR.failed)
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  return (
+    <div className="changes-review">
+      {!open ? (
+        <button className="mini" disabled={props.busy} onClick={() => { setScope(''); setError(''); setOpen(true) }}>
+          {t('Review with Codex')}
+        </button>
+      ) : (
+        <>
+          {branches === undefined && <span>{t('Checking…')}</span>}
+          {branches === null && <span>{t('No Git repository found.')}</span>}
+          {branches && (
+            <label>
+              {t('Review scope')}
+              <select value={scope} onChange={(e) => setScope(e.currentTarget.value)} disabled={starting}>
+                <option value="">{t('Uncommitted changes')}</option>
+                <optgroup label={t('Compare with a branch')}>
+                  {branches.map((branch) => <option key={branch} value={branch}>{branch}</option>)}
+                </optgroup>
+              </select>
+            </label>
+          )}
+          {error && <span role="alert">{t(error)}</span>}
+          <div className="changes-review-actions">
+            {branches && <button className="mini" disabled={starting || props.busy} onClick={() => void start()}>{t('Start review')}</button>}
+            <button className="mini" disabled={starting} onClick={() => setOpen(false)}>{t('Cancel')}</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -134,23 +222,23 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: str
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} file={f} notes={props.notes} />
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} file={f} notes={props.notes} />
         ))}
       </ul>
     </section>
   )
 }
 
-function ImageComparison({ folder, group, file }: { folder: string; group: ChangeGroup; file: BranchFile }) {
+function ImageComparison({ folder, group, scope, file }: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile }) {
   const [pair, setPair] = useState<ImageChange | null>()
   useEffect(() => {
     let live = true
-    void window.oyakata.changeImages(folder, group, file.path, file.oldPath).then(
+    void window.oyakata.changeImages(folder, group, file.path, file.oldPath, scope).then(
       (value) => { if (live) setPair(value) },
       () => { if (live) setPair(null) },
     )
     return () => { live = false }
-  }, [folder, group, file])
+  }, [folder, group, scope, file])
   if (!pair) return <p className="changes-note">{pair === undefined ? t('Loading…') : t('Image preview unavailable')}</p>
   return <div className="change-images">{(['before', 'after'] as const).map((side) => {
     const url = pair[side]
@@ -161,7 +249,7 @@ function ImageComparison({ folder, group, file }: { folder: string; group: Chang
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: BranchFile; notes?: ChangesNotes }) {
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile; notes?: ChangesNotes }) {
   const { file, notes } = props
   const image = /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const [shown, setShown] = useState(false)
@@ -175,11 +263,11 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: Branc
     if (!shown || image) return
     let live = true
     setDiff(undefined)
-    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath).then((d) => live && setDiff(d))
+    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope).then((d) => live && setDiff(d))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, file.path, file.oldPath, counts, image])
+  }, [shown, props.folder, props.group, props.scope, file.path, file.oldPath, counts, image])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   return (
@@ -202,7 +290,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: Branc
           )}
         </span>
       </button>
-      {shown && image && <ImageComparison folder={props.folder} group={props.group} file={file} />}
+      {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} file={file} />}
       {shown && !image &&
         (diff === undefined ? (
           <p className="changes-note">{t('Loading…')}</p>

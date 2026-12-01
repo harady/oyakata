@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -168,6 +168,8 @@ export interface ImageChange {
   after: string | null
 }
 
+export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
+
 export interface OyakataApi {
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -283,7 +285,7 @@ export interface OyakataApi {
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
   /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
-  branchChanges(folder: string): Promise<BranchChanges>
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope): Promise<BranchChanges>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -300,9 +302,10 @@ export interface OyakataApi {
   readTextFile(path: string): Promise<TextFile>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
+  /** The two image versions for one file in this changes view. */
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<ImageChange | null>
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
@@ -346,6 +349,8 @@ export interface OyakataApi {
    * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
+  /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
+  defaultPermission(vendor: VendorId, cwd: string): Promise<DefaultPermission>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /**
@@ -430,6 +435,8 @@ export interface OyakataApi {
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
+  /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */
+  codexReview(sessionId: string, branch: string | null): Promise<CodexReviewResult>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */

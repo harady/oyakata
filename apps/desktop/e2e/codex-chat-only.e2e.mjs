@@ -27,6 +27,7 @@ mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const permissionMethod = 'item/permissions/requestApproval'
 const requestedAccess = {
@@ -41,7 +42,7 @@ const requestedAccess = {
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -54,10 +55,12 @@ const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '11', '30')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, 'rollout-2026-11-30T09-00-00-${THREAD}.jsonl')
 const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
+const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
 let held = null
+let compactions = 0
 const asked = new Map()
 const reply = async (text) => {
   const item = 'msg_' + ++n
@@ -66,6 +69,7 @@ const reply = async (text) => {
     await new Promise((r) => setTimeout(r, 250))
   }
   record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
+  recordEvent({ type: 'token_count', info: { last_token_usage: { total_tokens: 24000 }, model_context_window: 100000 } })
   out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: 1796313623 }, secondary: null } } })
   const done = turn
   turn = null
@@ -81,6 +85,30 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
+    else if (m.method === 'thread/compact/start') {
+      compactions++
+      if (compactions === 2) {
+        out({ id: m.id, error: { code: -32600, message: 'Compaction rejected by the server.' } })
+        continue
+      }
+      out({ id: m.id, result: {} })
+      turn = 'compact-' + ++n
+      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+      const compactingTurn = turn
+      const fails = compactions === 3
+      const finish = () => {
+        turn = null
+        if (!fails) appendFileSync(file, JSON.stringify({ type: 'compacted', payload: { message: '', replacement_history: [] } }) + '\\n')
+        out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: compactingTurn, status: fails ? 'failed' : 'completed', error: fails ? { message: 'Compaction failed during the turn.' } : null } } })
+      }
+      if (compactions === 1) {
+        const timer = setInterval(() => {
+          if (!existsSync(${JSON.stringify(finishFirstCompaction)})) return
+          clearInterval(timer)
+          finish()
+        }, 50)
+      } else setTimeout(finish, 2200)
+    }
     else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
       if (held) {
@@ -91,12 +119,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       }
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
-      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
-      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      const lateStart = text === 'late start answer'
+      const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
+      if (!lateStart) out(started)
+      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
       record({ type: 'message', role: 'user', id: 'u' + n, content: [{ type: 'input_text', text }] })
-      if (text === 'run') {
+      if (lateStart) {
+        await reply('Got it: ' + text)
+        out(started)
+      } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId: '${THREAD}', turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
       } else if (text === 'ask') {
@@ -183,6 +216,71 @@ try {
   check('the usage bar shows its limits', await until(async () => /Week\s*35%/.test(await codexUsage.innerText())), await codexUsage.innerText().catch(() => 'none'))
   await settled(page)
 
+  const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
+  const compacting = page.getByText('Compacting the session', { exact: true })
+  const openCompact = async () => {
+    await page.locator('.context-chip').click()
+    await page.getByText('Compact the conversation', { exact: true }).click()
+  }
+  // Hold just the first start notice to simulate sending while the main process already knows
+  // the thread is compacting but the composer has not learned it yet.
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    const send = contents.send
+    contents.send = function (channel, ...args) {
+      if (channel === 'stream:event' && args[1]?.kind === 'compaction') {
+        contents.send = send
+        globalThis.releaseCompactionNotice = () => send.call(contents, channel, ...args)
+      } else send.call(contents, channel, ...args)
+    }
+  })
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('the composer requests compaction for the thread', await until(() => compactRequests().length === 1 && compactRequests()[0].params.threadId === THREAD))
+  check('the main process has the compaction before the composer sees it', await until(() => app.evaluate(() => typeof globalThis.releaseCompactionNotice === 'function')) && !(await compacting.isVisible()))
+  const duringCompaction = 'Send when compaction is done'
+  const received = () => sent().filter((m) => m.params?.input?.some((item) => item.text === duringCompaction))
+  await box.fill(duringCompaction)
+  await box.press('Enter')
+  check('a message sent before the notice waits for compaction', await until(async () => (await box.inputValue()) === '') && received().length === 0)
+  await app.evaluate(() => {
+    globalThis.releaseCompactionNotice?.()
+    delete globalThis.releaseCompactionNotice
+  })
+  check('progress is shown for the compaction', await until(() => compacting.isVisible()))
+  await openCompact()
+  check('a repeated request does not start a second compaction', compactRequests().length === 1)
+  check('the command is not sent as text', !sent().some((m) => m.params?.input?.some((x) => x.text === '/compact')))
+  check('it is not left waiting to appear in the conversation', (await page.locator('.chat-sent-text').filter({ hasText: '/compact' }).count()) === 0)
+  writeFileSync(finishFirstCompaction, '')
+  check('progress clears when the compaction ends', await until(async () => !(await compacting.isVisible())))
+  const completed = page.locator('.chat-list .chat-compaction')
+  check('the completed compaction is shown once', await until(async () => (await completed.count()) === 1 && (await completed.innerText()) === 'Session compacted'))
+  check('the queued message starts a normal turn after compaction', await until(() => received()[0]?.method === 'turn/start'))
+  check('its reply is shown', await until(async () => (await page.locator('.chat-list').innerText()).includes(`Got it: ${duringCompaction}`)))
+  await settled(page)
+  check('the queued message was sent exactly once', received().length === 1)
+
+  await openCompact()
+  check('the context ring requests the same operation', await until(() => compactRequests().length === 2))
+  const compactAlert = page.locator('.chat-list [role="alert"]')
+  check('a rejected request shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction rejected by the server.')))
+  check('a rejected request clears progress', !(await compacting.isVisible()))
+  await openCompact()
+  check('an accepted but failed compaction shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction failed during the turn.')))
+  check('a failed turn clears progress too', !(await compacting.isVisible()))
+
+  const ordinary = '/compact is a command I want to learn about'
+  await box.fill(ordinary)
+  await box.press('Enter')
+  check('a prompt starting with /compact and more words is still a message', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((item) => item.text === ordinary))))
+  const working = page.locator('.chat-list .chat-working')
+  const recordedPrompt = page.locator('.chat-list').getByText(ordinary, { exact: true })
+  check('after reading that prompt from history, the chat shows normal progress', await until(async () => {
+    return (await recordedPrompt.isVisible()) && (await working.innerText()).includes('Thinking')
+  }))
+  await settled(page)
+
   await box.fill('run')
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
@@ -267,6 +365,15 @@ try {
   check('and only that one carries it (Codex keeps it for the turns after)', await until(() => laterTurn() && !('approvalPolicy' in laterTurn().params)), JSON.stringify(laterTurn()?.params))
   await settled(page)
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
+
+  await box.fill('late start answer')
+  await box.press('Enter')
+  check('the turn ends before its start response arrives', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: late start answer')))
+  await settled(page)
+  await box.fill('after the late answer')
+  await box.press('Enter')
+  check('a late start response does not steer the next message into the ended turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after the late answer'))))
+  await settled(page)
 
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

@@ -102,6 +102,7 @@ const api: OyakataApi = {
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
+  defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {
@@ -152,7 +153,7 @@ const api: OyakataApi = {
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
-  branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
+  branchChanges: (folder, scope) => ipcRenderer.invoke('changes:list', folder, scope),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
@@ -167,8 +168,8 @@ const api: OyakataApi = {
     ipcRenderer.on('files:changed', handler)
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
-  changeImages: (folder, group, path, oldPath) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath),
-  changeDiff: (folder, group, path, oldPath) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath),
+  changeImages: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope),
+  changeDiff: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
@@ -223,6 +224,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),

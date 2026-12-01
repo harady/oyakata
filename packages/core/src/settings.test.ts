@@ -6,6 +6,7 @@ import {
   agentShown,
   setAgentShown,
   defaultVendor,
+  newSessionViewFields,
   newSessionDefaults,
   parseState,
   resolvedTheme,
@@ -28,6 +29,19 @@ import {
   setVendorEnv,
   vendorEnv,
 } from './index.ts'
+
+test('the session format defaults to chat where available and accepts explicit choices', () => {
+  const terminal = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
+  const settings = parseSettings(terminal.settings)
+  assert.equal(settings.defaultSessionView, 'terminal')
+  assert.deepEqual(newSessionViewFields(settings, 'codex'), {})
+  assert.deepEqual(newSessionViewFields(settings, 'codex', 'chat'), { view: 'chat', chatOnly: true })
+  assert.deepEqual(newSessionViewFields(undefined, 'claude', 'terminal'), {})
+  assert.deepEqual(newSessionViewFields(undefined, 'grok'), { chatOnly: true })
+  assert.deepEqual(newSessionViewFields(undefined, 'shell'), {})
+  assert.equal(updateSettings(terminal, { defaultSessionView: 'chat' }).settings?.defaultSessionView, undefined)
+  assert.equal(parseSettings({ defaultSessionView: 'unknown' }).defaultSessionView, undefined)
+})
 
 test('environment variables are read one NAME=value a line', () => {
   assert.deepEqual(parseEnvLines('# proxy\nHTTPS_PROXY = http://proxy:8080\n\nEMPTY=\nA=b=c'), { HTTPS_PROXY: 'http://proxy:8080', EMPTY: '', A: 'b=c' })

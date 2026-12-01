@@ -22,6 +22,11 @@ import { codexToolSummary } from './codexChat.ts'
 
 type RpcId = number | string
 
+/** Codex's compact command takes no arguments or attachments. */
+export function isCodexCompactCommand(text: string, attachmentCount: number): boolean {
+  return attachmentCount === 0 && text.trim() === '/compact'
+}
+
 /** What one line from `codex app-server` says, as far as the app needs. */
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
@@ -90,6 +95,13 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       if (questions.length) return [{ kind: 'question', rpcId: id, itemId: str(p.itemId) ?? '', questions }]
     }
     return [{ kind: 'unsupported-request', rpcId: id, method }]
+  }
+  // An inline review can start with its own marker. Other item notifications
+  // continue through the regular handlers.
+  if (method === 'item/started' && isRecord(p.item) && p.item.type === 'enteredReviewMode') {
+    const threadId = str(p.threadId)
+    const turnId = str(p.turnId)
+    return threadId && turnId ? [{ kind: 'turn-start', threadId, turnId }] : []
   }
   switch (method) {
     case 'turn/started': {
