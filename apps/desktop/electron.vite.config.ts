@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 
@@ -16,8 +17,27 @@ function buildCommit(): string {
   }
 }
 
+/**
+ * On Windows, builds the `oyakata` command's launcher (launcher/oyakata.cs) beside the main
+ * process's code, with the C# compiler that comes with Windows. A build without it fails: the app
+ * would fall back to a batch file, which lets cmd read what a command is given.
+ */
+function windowsLauncher() {
+  return {
+    name: 'oyakata-windows-launcher',
+    writeBundle(output: { dir?: string }) {
+      if (process.platform !== 'win32' || !output.dir) return
+      const framework = ['Framework64', 'Framework'].map((f) => join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', f, 'v4.0.30319', 'csc.exe'))
+      const compiler = framework.find((path) => existsSync(path))
+      if (!compiler) throw new Error(`The C# compiler of the .NET Framework was not found (${framework.join(', ')})`)
+      execFileSync(compiler, ['/nologo', '/target:exe', '/optimize+', `/out:${resolve(output.dir, 'oyakata.exe')}`, resolve(__dirname, 'launcher', 'oyakata.cs')], { stdio: 'inherit', windowsHide: true })
+    },
+  }
+}
+
 export default defineConfig({
   main: {
+    plugins: [windowsLauncher()],
     define: {
       __BUILD_COMMIT__: JSON.stringify(buildCommit()),
       __BUILD_DATE__: JSON.stringify(new Date().toISOString()),

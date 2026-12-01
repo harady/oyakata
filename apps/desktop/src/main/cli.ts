@@ -6,7 +6,7 @@
 // which owns the app state, and its answer goes back to the command.
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
@@ -26,6 +26,7 @@ import {
   type SessionSendRequest,
   type WindowCliRequest,
 } from '@oyakata/core'
+import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { runAsk } from './ask'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -34,10 +35,14 @@ export function installCli(userData: string, platform: string): string | null {
   try {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, CLI_SCRIPT_NAME), CLI_SCRIPT, 'utf8')
-    for (const file of cliLauncherFiles(platform)) {
+    for (const file of cliLauncherFiles()) {
       const path = join(dir, file.name)
       writeFileSync(path, file.content, 'utf8')
       if (platform !== 'win32') chmodSync(path, 0o755)
+    }
+    // Windows shells run the program built with the app (see electron.vite.config.ts).
+    if (platform === 'win32' && !installWindowsLauncher(dir, join(__dirname, 'oyakata.exe'))) {
+      console.error(`The oyakata command is not set up for PowerShell and cmd: oyakata.exe could not be written to ${dir}`)
     }
     return dir
   } catch {
