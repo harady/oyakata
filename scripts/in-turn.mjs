@@ -12,8 +12,17 @@ if (!name || !command.length) {
   console.error('Usage: node scripts/in-turn.mjs <name> <command>')
   process.exit(2)
 }
+
+/** An argument as the shell is to take it: as it is when plain, else quoted (spaces, &, …). */
+const quoted = (arg) => {
+  if (/^[\w@+=:,./\\*-]+$/.test(arg)) return arg
+  if (process.platform !== 'win32') return `'${arg.replaceAll("'", `'\\''`)}'`
+  // Quotes, and the backslashes before them, as programs on Windows read them.
+  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
+}
+
 takeTurn(name, 'command')
 // Through the shell, as package scripts run: pnpm and tsc are .cmd files on Windows.
-const run = spawnSync(command.join(' '), { stdio: 'inherit', shell: true, windowsHide: true })
+const run = spawnSync(command.map(quoted).join(' '), { stdio: 'inherit', shell: true, windowsHide: true })
 if (run.error) console.error(run.error.message)
 process.exit(run.status ?? 1)
