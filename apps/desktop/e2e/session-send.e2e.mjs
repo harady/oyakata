@@ -39,9 +39,9 @@ const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
 let conversation = 'stand-in-' + who
-const hook = (name) => {
+const hook = (name, more = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
-  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation }) }).catch(() => {}) : Promise.resolve()
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
 const box = () => {
   const width = process.stdout.columns || 80
@@ -89,7 +89,7 @@ process.stdin.on('data', (d) => {
       ends = 2000
     }
     // A turn: it starts, and ends at once unless it was told to work on.
-    void hook('UserPromptSubmit').then(() => {
+    void hook('UserPromptSubmit', { prompt: last }).then(() => {
       if (!working) setTimeout(() => void hook('Stop').then(box), ends)
     })
   } else {
@@ -165,6 +165,8 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
+/** The computer's notifications of a session finishing, kept by the app instead of shown (it is hidden). */
+const finishedNotes = (title) => app.evaluate((_, t) => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.title === t + ' - Claude finished').length, title)
 const until = async (fn, timeout = 15_000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
   return false
@@ -276,6 +278,8 @@ try {
 
   // An agent answers with the command: Codex to the Claude stand-in, as from the Codex session,
   // watching it first (a session it did not start), to be told when the turn it starts is over.
+  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
+  const notedBefore = await finishedNotes('Lead')
   const asks = await send('--to', 'Codex lane', 'watch please, then answer please')
   check('a third message goes', asks.ok, JSON.stringify(asks))
   check('Codex watches Lead with the command', await until(() => /Watching "Lead": this session is told the next time it finishes its turn or waits for a person/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
@@ -289,6 +293,9 @@ try {
       read('claude', 'paste').includes('If it asks for an answer, send one with: oyakata session send --to "Codex lane" --message "..."]'),
     read('claude', 'paste').slice(-400),
   )
+  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
+  await page.waitForTimeout(1000)
+  check('the end of a turn another agent asked for does not notify the person', (await finishedNotes('Lead')) === notedBefore, `${notedBefore} → ${await finishedNotes('Lead')}`)
   const fourth = await send('--to', 'Codex lane', 'one too many')
   check('a session sends at most 3 messages a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
   check(
@@ -336,6 +343,13 @@ try {
     await until(() => read('codex', 'paste').includes('[Oyakata: the session "Worker" (Claude) you started finished its turn. Its answer:]\n\nWorker answer: all done.'), 60_000),
     read('codex', 'paste').slice(-400),
   )
+  check('nor does the first turn of a session an agent started with a message', (await finishedNotes('Worker')) === 0, String(await finishedNotes('Worker')))
+  // From the shell, a person's own: the same session's turn notifies (after the few seconds
+  // between two notifications of one session, had there been one).
+  await page.waitForTimeout(6000)
+  const mine = await send('--to', 'Worker', 'my own question')
+  check('a shell sends to the started session', mine.ok, JSON.stringify(mine))
+  check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
 } finally {

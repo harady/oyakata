@@ -40,12 +40,16 @@ export interface MailParts {
   agentEnded(sessionId: string): boolean
   /** Types a message into a session's agent and sends it, if it is at rest at its prompt now. */
   type(sessionId: string, text: string): Promise<boolean>
+  /** The session is at work for another agent from here (see core's DelegatedTurns). */
+  delegated(sessionId: string, plain?: number): void
 }
 
 interface Held {
   /** The session it came from; unset for the app's own word (a message that could not be delivered). */
   from?: { id: string; title: string }
   text: string
+  /** Another agent's words, or word of what an agent asked for: the turn they start is for it. Not a shell's (a person's). */
+  forAgent: boolean
   /** Called once it is typed in. */
   typed?: () => void
 }
@@ -74,9 +78,15 @@ const lastStatus = new Map<string, SessionStatus>()
 /** Sessions watched (`oyakata session watch`), and those watching each: told once, then let go. */
 const watches = new Map<string, Set<string>>()
 
-/** A session started with `oyakata session new --report`: it reports to the one that started it. */
-export function reportTo(startedId: string, callerId: string): void {
-  reports.set(startedId, callerId)
+/**
+ * A session `oyakata session new` started: one started with --report reports to the one that started
+ * it, and one an agent gave a first message is at work for it.
+ */
+export function sessionStarted(startedId: string, callerId: string, request: { report?: true; message?: string; callerEnded?: true }): void {
+  if (request.report) reports.set(startedId, callerId)
+  const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
+  // Its first message is typed as it is given, so it reads as a person's: one prompt of the agent's.
+  if (request.message && !request.callerEnded && caller && caller.vendor !== 'shell') parts?.delegated(startedId, 1)
 }
 
 /** How many sessions each session watches now. */
@@ -137,7 +147,8 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   let typed = false
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
-  queue.push({ from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), typed: () => ((typed = true), answer()) })
+  const forAgent = caller.vendor !== 'shell' && !p.agentEnded(callerId)
+  queue.push({ from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), forAgent, typed: () => ((typed = true), answer()) })
   held.set(target.id, queue)
   // To an agent at rest it is typed at once, or after a moment (its screen still drawing, say):
   // waited for a while, so the answer says what happened.
@@ -188,6 +199,7 @@ async function deliver(sessionId: string): Promise<boolean> {
     queue.shift()
     if (!queue.length) held.delete(sessionId)
     started.set(sessionId, { at: Date.now(), left: false })
+    if (next.forAgent) p.delegated(sessionId)
     next.typed?.()
   }
   if (held.has(sessionId)) later(sessionId, typed ? TURN_START_MS : AGAIN_MS)
@@ -238,7 +250,7 @@ function tell(to: string, text: string): void {
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell') return
   if (status === undefined || status === 'exited' || parts?.agentEnded(to)) return
-  held.set(to, [...(held.get(to) ?? []), { text }])
+  held.set(to, [...(held.get(to) ?? []), { text, forAgent: true }])
   void deliver(to)
 }
 

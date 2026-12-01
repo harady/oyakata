@@ -93,9 +93,9 @@ import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
+import { attentionMarks, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli } from './cli'
-import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
+import { mailSessionStopped, mailStatusChanged, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -2236,6 +2236,8 @@ app.whenReady().then(async () => {
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
+      // A prompt of the person's own: what the session does from here is theirs to hear of.
+      if (event.byPerson && event.sessionId) delegated.personPrompted(event.sessionId)
       send('agent:event', event)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
@@ -2263,7 +2265,7 @@ app.whenReady().then(async () => {
         (id) => endedAgents.has(id),
         (id) => sessionFolders.get(id),
         sessionsCommand,
-        reportTo,
+        sessionStarted,
       ),
   }
   startSessionMail({
@@ -2272,6 +2274,7 @@ app.whenReady().then(async () => {
     status: (id) => (ptys.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
     agentEnded: (id) => endedAgents.has(id),
     type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+    delegated: (id, plain) => delegated.asked(id, plain),
   })
   setHostHookHandlers(hookHandlers)
   // A session the host left running runs on before any window takes it up (a tab behind another,

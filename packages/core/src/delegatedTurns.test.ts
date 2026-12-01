@@ -1,0 +1,53 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DelegatedTurns, isPersonsPrompt, parseClaudeHookPayload, sessionMailText, sessionReportText, sessionWatchStoppedText } from './index.ts'
+
+test('a prompt is a person’s unless the app typed it for an agent, or the agent put it in itself', () => {
+  assert.equal(isPersonsPrompt('Fix the loader'), true)
+  assert.equal(isPersonsPrompt(sessionMailText({ title: 'Lead', vendor: 'claude' }, 'Please rebase.')), false)
+  assert.equal(isPersonsPrompt(sessionReportText({ title: 'Lane', vendor: 'codex' }, 'finished', 'ok')), false)
+  assert.equal(isPersonsPrompt(sessionWatchStoppedText({ title: 'Lane', vendor: 'codex' })), false)
+  assert.equal(isPersonsPrompt('<task-notification>\n<status>completed</status>\n</task-notification>'), false)
+  // Sent from a shell session: a person typed it there.
+  assert.equal(isPersonsPrompt(sessionMailText({ title: 'Terminal', vendor: 'shell' }, 'Please rebase.')), true)
+  assert.equal(isPersonsPrompt('  '), false)
+  // A long paste, as Claude Code hands it to a hook: by what is inside.
+  const pasted = (text: string) => `\n\n<pasted_content id="1a2b">\n${text}\n</pasted_content id="1a2b">`
+  assert.equal(isPersonsPrompt(pasted(sessionMailText({ title: 'Lead', vendor: 'claude' }, 'a\nb\nc'))), false)
+  assert.equal(isPersonsPrompt(pasted('Why does this fail?\n<div>')), true)
+  assert.equal(isPersonsPrompt(`Look at this${pasted('[Oyakata: …]')}`), true)
+  assert.equal(isPersonsPrompt('<div> does not render'), true)
+  // A hook says whose the prompt is, and nothing of what it says.
+  assert.deepEqual(parseClaudeHookPayload(null, { hook_event_name: 'UserPromptSubmit', prompt: 'Fix it' }), { name: 'UserPromptSubmit', byPerson: true })
+  assert.deepEqual(parseClaudeHookPayload(null, { hook_event_name: 'UserPromptSubmit', prompt: '[Oyakata: …]' }), { name: 'UserPromptSubmit' })
+  assert.deepEqual(parseClaudeHookPayload(null, { hook_event_name: 'Stop', prompt: 'Fix it' }), { name: 'Stop' })
+})
+
+test('a turn done for another agent is that agent’s until it ends, or a person’s prompt joins it', () => {
+  const turns = new DelegatedTurns()
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
+  turns.asked('a')
+  // At work, asking the person, working on in the background: still the same asking.
+  for (const [before, after] of [['waiting', 'working'], ['working', 'needs-approval'], ['needs-approval', 'working'], ['working', 'background'], ['background', 'working']] as const) {
+    assert.equal(turns.statusChanged('a', before, after), true, `${before} → ${after}`)
+  }
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), true)
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
+  // A person's own prompt makes it theirs.
+  turns.asked('a')
+  turns.personPrompted('a')
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
+  // A started session's first message reads as a person's, and is not; the next one is.
+  turns.asked('b', 1)
+  turns.personPrompted('b')
+  assert.equal(turns.statusChanged('b', 'running', 'working'), true)
+  turns.personPrompted('b')
+  assert.equal(turns.statusChanged('b', 'working', 'quiet'), false)
+  // Gone with the agent, or with the session.
+  turns.asked('c')
+  assert.equal(turns.statusChanged('c', 'working', 'exited'), true)
+  assert.equal(turns.statusChanged('c', 'working', 'waiting'), false)
+  turns.asked('d')
+  turns.forget('d')
+  assert.equal(turns.statusChanged('d', 'working', 'waiting'), false)
+})

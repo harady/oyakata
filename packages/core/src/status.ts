@@ -98,6 +98,8 @@ export interface AgentHookEvent {
   agentType?: string
   /** Where Claude Code keeps the conversation; a subagent's record is beside it. */
   transcriptPath?: string
+  /** A `UserPromptSubmit` whose prompt is a person's own words (see isPersonsPrompt). */
+  byPerson?: true
 }
 
 /** Pure transition function. Unknown events leave the status unchanged. */
