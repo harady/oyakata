@@ -11,6 +11,7 @@ import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import { streamingReplyOf } from './streamingReplies'
 import {
   chatPastes,
   claudePermissionOnScreen,
@@ -28,6 +29,7 @@ import {
   claudeStreamPlan,
   planLaunch,
   isValidVendorSessionId,
+  isCodexCompactCommand,
   runsChatOnly,
   usesAcp,
   usesCodexAppServer,
@@ -939,6 +941,9 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
+    if (e.vendor === 'codex' && streamingReplyOf(sessionId).compactingSince !== undefined) {
+      return isCodexCompactCommand(text, attachments.length)
+    }
     void window.oyakata.streamSend(sessionId, text, attachments)
     return true
   }
@@ -1064,7 +1069,7 @@ export function sendWhenReady(
       if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
       clearInterval(timer)
       firstMessageDone(sessionId)
-      onDone?.(running && sendMessage(sessionId, text, files.vendor, files.attachments))
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
     }, 100)
     return
   }

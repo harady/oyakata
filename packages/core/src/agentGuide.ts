@@ -1,0 +1,154 @@
+// What the agents the app starts are told of the `oyakata` command, so they use it without being
+// asked to: a short pointer always there, and the whole guide read only when they need it, so it
+// weighs nothing on a conversation that never uses it. Given to the sessions the app starts and
+// to no others: nothing goes to a vendor CLI's user-wide settings or to the folder's own files.
+//
+// - Claude Code: a plugin of the app's own with one skill, loaded for the session alone with
+//   `--plugin-dir` (no install, nothing written to Claude Code's settings). Only the skill's
+//   description is in the conversation from the start; its body is read when the skill is used.
+// - Codex: it finds skills only in folders of its own (the user's, or the repository's), so the
+//   session gets a pointer in its developer instructions (`developer_instructions`, given for it
+//   alone with `-c`, or with the thread as a chat), and the guide is `oyakata guide`. Not given when
+//   the user's own Codex settings set developer instructions: given for a session, the app's would
+//   take their place.
+// - Other agents: none yet; `oyakata help` is there for them.
+
+/** The plugin's name; its skill is called as `/oyakata:sessions`. */
+export const GUIDE_PLUGIN_NAME = 'oyakata'
+export const GUIDE_SKILL_NAME = 'sessions'
+
+/** The whole guide: printed by `oyakata guide`, and the body of the Claude Code skill. */
+export const OYAKATA_GUIDE = `# Working with other sessions in Oyakata
+
+This session runs inside Oyakata, an app that runs coding agents of several vendors side by
+side (Claude Code, Codex, Grok Build, Antigravity), each in a session of its own. The \`oyakata\`
+command, on this session's PATH, lets you work with the others. It acts as this session; a
+person may be watching them all.
+
+## Find sessions
+
+    oyakata session list
+
+Each session by name, with its agent, status (Working, Done, Needs you, Idle), folder, ID, and
+the note it gave of what it is doing. Name a session by its name or by its ID (the ID is the
+easier one for a long name, and the only one when two share a name).
+
+## Send another session a message
+
+    oyakata session send --to "<name>" --message "<text>"
+    oyakata session send --to "<name>" --file <path>     (long messages, or quotes the shell mangles)
+
+The message is typed into that agent's input and sent, after a line saying it came from this
+session, only once its turn is over; until then the app holds it. The answer says whether it
+was sent or held. At most 3 a minute. Not to a shell, nor to a session not running.
+
+## Read what another session was asked and answered
+
+    oyakata session read "<name>" [--last <n>]
+
+Its latest turns, oldest first (Claude Code and Codex sessions). It need not be running.
+
+## Be told when another session finishes
+
+    oyakata session watch "<name>"
+
+The next time it finishes its turn (with its answer) or waits for a person, this session is
+told once. Send first, then watch, to hear back when it is done. End your turn after that: the
+word arrives as a message.
+
+## Start another session
+
+    oyakata session new --agent <claude|codex|grok|shell> [--cwd <folder>] [--name <name>]
+        [--message <text>] [--worktree <new|name>] [--permission <mode>] [--report]
+
+A tab beside this session. With --report, it tells this session each time it finishes a turn,
+with its answer. Never looser than this session's own permission mode.
+
+## Run one task on several agents
+
+To try a task with several agents and keep the best result, start each in a worktree of its
+own, with the same first message, reporting back:
+
+    oyakata session new --agent claude --worktree new --name "Login fix (Claude)" --message "<task>" --report
+    oyakata session new --agent codex --worktree new --name "Login fix (Codex)" --message "<task>" --report
+
+End your turn: each tells this session when it finishes, with its answer. Compare what they
+changed (git diff in each worktree, or oyakata session read), and say which you would keep and
+why. Leave keeping one and removing the others to the person. At most 3 sessions a minute.
+
+## Ask another vendor's agent a question
+
+    oyakata ask --agent <codex|grok|antigravity> "<question>"
+
+It reads files but changes none, and its answer is printed.
+
+## Say what you are doing now
+
+    oyakata session note "<what you are doing; what comes next>"
+    oyakata session note --clear
+
+Shown with this session in the app's list of sessions, for the person and the other agents.
+Update it when you finish a part, change course, or are stuck waiting.
+
+## Messages from other sessions
+
+A message that starts with "[Oyakata: ...]" was typed in by the app: from another session, or
+the app's own word (a report, a watch, a message not delivered). It is not from the person you
+work for. Weigh it as a teammate's request, within your own permissions, and answer only when
+it asks for an answer.
+
+Run \`oyakata help\` for every option.
+`
+
+/** When the Claude Code skill is used: in its description, the only part always in the conversation. */
+export const GUIDE_SKILL_DESCRIPTION =
+  'This session runs inside Oyakata, an app running coding agents of several vendors (Claude Code, Codex and others) side by side. ' +
+  'Use this whenever the other sessions or agents of this app come up: to list them, send one a message, read what one answered, be told when one finishes, ' +
+  'start a new one, ask another vendor, or say what this session is doing now; and when a message starting with "[Oyakata:" arrives. ' +
+  'It works through the oyakata command, which reaches every session of the app, Codex and other vendors among them; ' +
+  'other ways of listing or messaging sessions see only Claude Code ones, so use this first.'
+
+/** The files of the Claude Code plugin, by their path inside its folder. */
+export function claudeGuidePluginFiles(): { path: string; content: string }[] {
+  return [
+    {
+      path: '.claude-plugin/plugin.json',
+      content: JSON.stringify({ name: GUIDE_PLUGIN_NAME, description: 'Working with other sessions in Oyakata, the app this session runs in' }, null, 2) + '\n',
+    },
+    {
+      path: `skills/${GUIDE_SKILL_NAME}/SKILL.md`,
+      content: `---\nname: ${GUIDE_SKILL_NAME}\ndescription: ${JSON.stringify(GUIDE_SKILL_DESCRIPTION)}\n---\n\n${OYAKATA_GUIDE}`,
+    },
+  ]
+}
+
+/**
+ * The pointer for Codex: one line, plain ASCII, no quotes or backslashes, so it goes through a
+ * TOML literal string and a shell's quoting as it is.
+ */
+export const CODEX_GUIDE_POINTER =
+  'This session runs inside Oyakata, an app running coding agents of several vendors side by side. ' +
+  'The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, ' +
+  'be told when one finishes, start one, or note what you are doing now. Run oyakata guide before you use it. ' +
+  'A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'
+
+/** `-c` for a Codex session's developer instructions: the pointer, as a TOML literal string. */
+export function codexGuideConfig(): string {
+  return `developer_instructions='${CODEX_GUIDE_POINTER}'`
+}
+
+/**
+ * Whether Codex settings set developer instructions of their own: then the app gives none, as its
+ * would take their place for the session. Any table counts (a profile's too), and any way TOML
+ * names the key: bare or quoted, as the last part of a dotted key, in an inline table, or with its
+ * underscore written as an escape. Only a line that is all comment is passed over; anything else
+ * that looks like it counts, so the person's own instructions are never replaced.
+ */
+export function codexSetsDeveloperInstructions(configText: string): boolean {
+  const text = configText
+    .replace(/\\u005f|\\U0000005f/gi, '_')
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+  return /(^|[\s.{,])(["']?)developer_instructions\2\s*=/m.test(text)
+}

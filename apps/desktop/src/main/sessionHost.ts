@@ -25,7 +25,7 @@ import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import * as pty from 'node-pty'
-import type { CliReply } from '@oyakata/core'
+import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
@@ -33,6 +33,10 @@ import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from '
 import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import {
+  CURSOR_ANSWER,
+  CURSOR_ANSWER_MS,
+  CURSOR_AT_TOP,
+  CURSOR_QUESTION,
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
   HOST_PROTOCOL,
@@ -276,6 +280,8 @@ class HostConnection {
     readonly hooks: HostHooks | null,
     /** Whether it keeps its terminals' statuses (one of an earlier version does not). */
     readonly keepsStatus: boolean,
+    /** Whether it starts a shell after a terminal's first process (see HostSpawn.then); one of an earlier version does not. */
+    readonly shellAfter: boolean,
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
@@ -449,34 +455,68 @@ class HostConnection {
 
 /** A terminal run in this process, when the host cannot be. */
 function inProcess(spawn: HostSpawn): Terminal {
-  const p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  let p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  const pid = p.pid
+  let size = { cols: spawn.cols, rows: spawn.rows }
+  let killed = false
+  let cursorAsked = false
+  let ended = false
   const kept = new OutputTail()
   const output = new Listeners<{ data: string; again: boolean }>()
   const exit = new Listeners<TerminalExit>()
-  let ended = false
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
   const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
-  p.onData((data) => {
-    kept.add(data)
-    tracker.output(data)
-    output.emit({ data, again: false })
-  })
-  p.onExit(({ exitCode }) => {
-    ended = true
-    tracker.exited()
-    tracker.dispose()
-    exit.emit({ exitCode, tail: kept.text() })
-  })
+  const printed = (d: string) => {
+    kept.add(cursorAsked ? d.split(CURSOR_QUESTION).join('') : d)
+    tracker.output(d)
+    output.emit({ data: d, again: false })
+  }
+  // As in the host: a shell started after an agent that ended by itself (see HostSpawn.then).
+  const watch = (q: pty.IPty, first: boolean) => {
+    q.onData(printed)
+    q.onExit(({ exitCode }) => {
+      if (first && spawn.then && !killed) {
+        printed(AGENT_ENDED_MARK)
+        try {
+          // Going on from where the agent left the cursor (see spawnTerminal in the host).
+          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as pty.IWindowsPtyForkOptions)
+          p = shell
+          cursorAsked = true
+          setTimeout(() => {
+            if (!cursorAsked || p !== shell) return
+            cursorAsked = false
+            shell.write(CURSOR_AT_TOP)
+          }, CURSOR_ANSWER_MS)
+          watch(p, false)
+          return
+        } catch {
+          // It cannot be started: the terminal ends.
+        }
+      }
+      ended = true
+      tracker.exited()
+      tracker.dispose()
+      exit.emit({ exitCode, tail: kept.text() })
+    })
+  }
+  watch(p, true)
   tracker.started()
   return {
-    pid: p.pid,
-    write: (data) => {
-      p.write(data)
-      tracker.input(data)
+    pid,
+    write: (d) => {
+      if (cursorAsked && CURSOR_ANSWER.test(d)) cursorAsked = false
+      p.write(d)
+      tracker.input(d)
     },
-    resize: (cols, rows) => p.resize(cols, rows),
-    kill: () => p.kill(),
+    resize: (cols, rows) => {
+      size = { cols, rows }
+      p.resize(cols, rows)
+    },
+    kill: () => {
+      killed = true
+      p.kill()
+    },
     onData: (listener) => output.add(({ data, again }) => listener(data, again)),
     onExit: (listener) => exit.add(listener),
     onStatus: (listener) => {
@@ -613,7 +653,7 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   // The hooks' addresses are made from these: never in the log.
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, () => {
     if (connection === c) connection = null
   })
   return c
@@ -768,6 +808,15 @@ export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Termi
 }
 
 /**
+ * Whether a terminal started now can be given a shell to start after its first process (see
+ * HostSpawn.then): by the host the app talks to, or by the app itself when there is none.
+ */
+export async function startsShellAfter(): Promise<boolean> {
+  const c = await host()
+  return c ? c.shellAfter : true
+}
+
+/**
  * Starts a process spoken to in JSON lines (see spawnPipe in the host). Only in the host: what it
  * prints comes as a terminal's output does, a chunk at a time; writing sends it lines.
  */
@@ -783,6 +832,16 @@ export async function spawnPipe(id: string, spawn: HostSpawn): Promise<Terminal>
  */
 export function hostHookKeys(): HostHooks | null {
   return connection && !connection.closed ? connection.hooks : null
+}
+
+/**
+ * The terminal a host left running runs for this session, not taken up yet (a tab behind another,
+ * a workbench not shown): whether its agent had ended when the app found it. Undefined when there
+ * is none (not found yet, too).
+ */
+export function foundTerminal(id: string): { agentEnded: boolean } | undefined {
+  const t = connection && !connection.closed ? connection.found.get(id) : undefined
+  return t && { agentEnded: t.agentEnded === true }
 }
 
 /** Whether a host left running runs this session's terminal still, to be taken up. */

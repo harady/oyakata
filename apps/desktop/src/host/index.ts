@@ -20,7 +20,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
-import type { IPty } from 'node-pty'
+import type { IPty, IWindowsPtyForkOptions } from 'node-pty'
 import * as pty from 'node-pty'
 import {
   JsonLineSplitter,
@@ -29,6 +29,7 @@ import {
   parseClaudeStreamLine,
   parseCodexServerLine,
   readAgentEndedMark,
+  AGENT_ENDED_MARK,
   type AgentHookEvent,
   type CliReply,
 } from '@oyakata/core'
@@ -38,6 +39,10 @@ import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerp
 import { StatusTracker } from '../shared/statusTracker'
 import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
 import {
+  CURSOR_ANSWER,
+  CURSOR_ANSWER_MS,
+  CURSOR_AT_TOP,
+  CURSOR_QUESTION,
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
   HOST_PROTOCOL,
@@ -77,6 +82,9 @@ interface Proc {
 }
 
 interface Running {
+  /** The terminal's ID for the client: its first process's, kept when a shell starts after it (see HostSpawn.then). */
+  pid: number
+  /** The process running in it now. */
   p: Proc
   kind: 'terminal' | 'pipe'
   cols: number
@@ -87,6 +95,8 @@ interface Running {
   agentEnded: boolean
   /** The end of its last output, where the mark that its agent ended may have been cut in two. */
   markTail: string
+  /** The shell started after its agent waits to be told where the cursor is (see spawnTerminal). */
+  cursorAsked?: boolean
   /** Its session's status, from what its agent reports, what it prints and what is sent to it. */
   status: StatusTracker
 }
@@ -242,13 +252,16 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   const pid = p.pid
   // Told to the client, unless it has not taken the terminal up yet: it is told then (see attach).
   const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && send({ t: 'status', id, pid, ...s }))
-  const r: Running = { p: { pid, write: (d) => p.write(d), resize: (c, w) => p.resize(c, w), kill: () => p.kill() }, kind: 'terminal', cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
+  const proc = (q: IPty): Proc => ({ pid: q.pid, write: (d) => q.write(d), resize: (c, w) => q.resize(c, w), kill: () => q.kill() })
+  const r: Running = { pid, p: proc(p), kind: 'terminal', cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
   // A new process: what the last one reported is not its.
   lastEvents.delete(id)
   lastStatusLines.delete(id)
   terminals.set(id, r)
-  p.onData((data) => {
-    r.kept.add(data)
+  const printed = (data: string) => {
+    // The shell started after an agent asks where the cursor is (see below): a terminal that draws
+    // what is kept later must not answer it again, into the shell's prompt.
+    r.kept.add(r.cursorAsked ? data.split(CURSOR_QUESTION).join('') : data)
     status.output(data)
     if (r.agent && !r.agentEnded) {
       const read = readAgentEndedMark(r.markTail, data)
@@ -256,18 +269,46 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
       r.markTail = read.seen ? '' : read.tail
     }
     if (!notTakenUp.has(id)) send({ t: 'data', id, pid, data })
-  })
-  p.onExit(({ exitCode }) => {
-    status.exited()
-    status.dispose()
-    if (terminals.get(id) === r) {
-      terminals.delete(id)
-      lastEvents.delete(id)
-      lastStatusLines.delete(id)
-    }
-    send({ t: 'exit', id, pid, exitCode, tail: r.kept.text() })
-    endIfAlone()
-  })
+  }
+  const watch = (q: IPty, first: boolean) => {
+    q.onData(printed)
+    q.onExit(({ exitCode }) => {
+      // An agent started without a shell ended by itself (one ended on purpose is no longer
+      // listed): said as its shell would say it, and a shell started in its place, in the same
+      // terminal, so one is left open as before (see HostSpawn.then).
+      if (first && spawn.then && terminals.get(id) === r) {
+        printed(AGENT_ENDED_MARK)
+        try {
+          // Its pseudo-console goes on from where the agent left the cursor, not from a cleared
+          // screen (which would wipe the agent's last words): it asks the terminal where that is,
+          // and waits for the answer. The window's terminal answers; one nobody draws gets the
+          // top left from here.
+          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: r.cols, rows: r.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as IWindowsPtyForkOptions)
+          r.p = proc(shell)
+          r.cursorAsked = true
+          setTimeout(() => {
+            if (!r.cursorAsked || r.p.pid !== shell.pid) return
+            r.cursorAsked = false
+            r.p.write(CURSOR_AT_TOP)
+          }, CURSOR_ANSWER_MS)
+          watch(shell, false)
+          return
+        } catch {
+          // It cannot be started: the terminal ends, as it would have without one.
+        }
+      }
+      status.exited()
+      status.dispose()
+      if (terminals.get(id) === r) {
+        terminals.delete(id)
+        lastEvents.delete(id)
+        lastStatusLines.delete(id)
+      }
+      send({ t: 'exit', id, pid, exitCode, tail: r.kept.text() })
+      endIfAlone()
+    })
+  }
+  watch(p, true)
   send({ t: 'spawned', rid, ok: true, pid })
   status.started()
 }
@@ -312,7 +353,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
       resize: () => {},
       kill: () => endTrees([pid]),
     }
-    const r: Running = { p: proc, kind: 'pipe', cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
+    const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
     lastEvents.delete(id)
     lastStatusLines.delete(id)
     terminals.set(id, r)
@@ -358,7 +399,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
 /** A client takes a terminal up: what it printed lately, then a repaint of its screen as it is. */
 function attach(id: string, pid: number, viewOnly = false): void {
   const r = terminals.get(id)
-  if (!r || r.p.pid !== pid) return
+  if (!r || r.pid !== pid) return
   notTakenUp.delete(id)
   send({ t: 'replay', id, pid, data: r.kept.text() })
   // A pipe has no screen to draw again; it is told of as it was (status and what it reported).
@@ -410,10 +451,10 @@ function handle(socket: Socket, raw: unknown): void {
     keep = null
     if (keepTimer) clearTimeout(keepTimer)
     keepTimer = null
-    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.p.pid, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
+    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, ...(hooks ? { hooks } : {}) })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, shellAfter: true, ...(hooks ? { hooks } : {}) })
     return
   }
   switch (m.t) {
@@ -427,6 +468,8 @@ function handle(socket: Socket, raw: unknown): void {
     case 'write': {
       const r = typeof m.data === 'string' ? terminals.get(m.id) : undefined
       if (!r) return
+      // The terminal told the shell started after an agent where its cursor is (see spawnTerminal).
+      if (r.cursorAsked && CURSOR_ANSWER.test(m.data as string)) r.cursorAsked = false
       r.p.write(m.data)
       // Keys typed into a terminal say something of its status; JSON written to a pipe does not.
       if (r.kind === 'terminal') r.status.input(m.data)
