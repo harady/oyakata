@@ -13,7 +13,7 @@
 import { chromium } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -269,6 +269,43 @@ try {
     check('Lead is started again', await until(() => read('claude', 'started').split('\n').filter(Boolean).length > started, 40_000))
     check('once it runs, the message kept across the quit is typed in', await until(() => typedInLead('Kept across a quit') === 1, 60_000), read('claude', 'paste').slice(-400))
     check('nothing is held any more', await until(() => heldNow()?.length === 0), JSON.stringify(heldNow()))
+    host = hostOf()
+    await quit(run)
+  }
+
+  // 5. The file held open alone by another program as the app starts (a virus scanner, say): a
+  // message held then, the app going before the file can be read, is kept in a file beside it, and
+  // goes in after the one the file held once the app starts again. Windows: PowerShell holds it.
+  if (process.platform === 'win32') {
+    await until(() => !host || !alive(host), 15_000)
+    writeFileSync(heldFile, JSON.stringify({ messages: [{ to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: '[Oyakata: a test message.]\n\nKept while unreadable (old)', at: Date.now() - 60_000 }] }))
+    const locker = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [System.IO.File]::Open('${heldFile}', 'Open', 'ReadWrite', 'None'); Write-Output held; Start-Sleep -Seconds 600`], { stdio: ['ignore', 'pipe', 'ignore'] })
+    try {
+      await new Promise((r) => locker.stdout.once('data', r))
+      const count = (who) => read(who, 'started').split('\n').filter(Boolean).length
+      const before = { claude: count('claude'), codex: count('codex') }
+      const run = await launch(false)
+      check('with the file held open, both stand-ins start again', await until(() => count('claude') > before.claude && count('codex') > before.codex, 40_000))
+      await until(async () => !['Not started', null].includes(await statusOf(run.page, 'Lead')), 20_000)
+      cue('claude', 'work')
+      check('Lead works', await until(async () => (await statusOf(run.page, 'Lead')) === 'Working'), String(await statusOf(run.page, 'Lead')))
+      const sent = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Sent while unreadable (new)')
+      check('a message to Lead is held, the sender told so', sent.ok && sent.message.startsWith('Held for "Lead"'), JSON.stringify(sent))
+      await quit(run)
+    } finally {
+      locker.kill()
+    }
+    const beside = () => readdirSync(userData).filter((n) => n.startsWith('held-messages.json.more-'))
+    check('gone before the file could be read: the file is left as it was', heldNow()?.length === 1 && heldNow()[0].text.endsWith('(old)'), JSON.stringify(heldNow()))
+    check('and the new one is kept in a file beside it', beside().length === 1 && readFileSync(join(userData, beside()[0]), 'utf8').includes('Sent while unreadable (new)'), JSON.stringify(beside()))
+    const run = await launch(false)
+    check('started again, the one the file held goes in', await until(() => typedInLead('Kept while unreadable \\(old\\)') === 1, 60_000), read('claude', 'paste').slice(-400))
+    check(
+      'and then the new one, after it',
+      await until(() => typedInLead('Sent while unreadable \\(new\\)') === 1, 60_000) && read('claude', 'paste').indexOf('Kept while unreadable (old)') < read('claude', 'paste').indexOf('Sent while unreadable (new)'),
+      read('claude', 'paste').slice(-400),
+    )
+    check('nothing is held any more, and the file beside it is gone', await until(() => heldNow()?.length === 0 && beside().length === 0), `${JSON.stringify(heldNow())} ${JSON.stringify(beside())}`)
     host = hostOf()
     await quit(run)
   }
