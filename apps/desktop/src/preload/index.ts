@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -240,6 +240,14 @@ const api: OyakataApi = {
   },
   codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
+  streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
+  streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),
+  streamStopTask: (sessionId, taskId) => ipcRenderer.invoke('stream:stop-task', sessionId, taskId),
+  onStreamTasks: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, tasks: ClaudeTask[]) => listener(id, tasks)
+    ipcRenderer.on('stream:tasks', handler)
+    return () => ipcRenderer.removeListener('stream:tasks', handler)
+  },
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   onStreamEvent: (listener) => {

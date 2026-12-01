@@ -70,6 +70,7 @@ import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from 
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
+import { ChatTasks } from './chatTasks'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -1822,6 +1823,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           {t('Drop to attach')}
         </div>
       )}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       <Composer
         session={session}
         status={status}
