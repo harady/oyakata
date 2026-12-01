@@ -195,13 +195,16 @@ function conversationFor(session: Session): Conversation {
 /** Follows the conversation's file from where its reading got to (from its start, the first time). */
 function follow(c: Conversation): void {
   if (c.stop || !c.vendorSessionId) return
-  const off = window.oyakata.onChatEntries((id, entries, reset, at) => {
+  const off = window.oyakata.onChatEntries((id, entries, reset, at, caughtUp) => {
     if (id !== c.sessionId) return
     c.at = at
     if (reset) c.shortUpTo = 0
     const items = reduceChat(reset ? [] : c.view.items, entries)
     keepShort(c, items)
-    c.view = { items, loaded: true }
+    // Loaded once read to the end: a long conversation read from its start comes oldest first, in
+    // pieces, and is not shown (nor scrolled to where it was read) until it is all there.
+    const done = caughtUp !== false
+    c.view = { items, loaded: reset ? done : c.view.loaded || done }
     for (const l of c.listeners) l()
   })
   void window.oyakata.watchChat(c.sessionId, c.vendor, c.vendorSessionId, c.at)
@@ -1448,6 +1451,8 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
   const reading = useRef<{ el: HTMLElement; top: number }[]>([])
+  // Where the view was last put or seen: only a move up from there stops it following the end.
+  const lastTop = useRef(0)
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
   const quote = (text: string) => {
@@ -1547,6 +1552,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     if (!el) return
     if (stick.current) {
       el.scrollTop = el.scrollHeight
+      lastTop.current = el.scrollTop
       return
     }
     // The first block read that is still on the page: one folded away gives way to the next.
@@ -1557,19 +1563,31 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     }
   }
   useLayoutEffect(keepView)
-  // Shown again: back where it was read, when it was not following the end.
+  // Shown again: back where it was read, when it was not following the end. Once the whole
+  // conversation is in (a long one comes oldest first): looked for in part of it, the block read
+  // was not there, and the view stayed days back.
+  const restoredFor = useRef<string | null>(null)
   useLayoutEffect(() => {
+    if (restoredFor.current === session.id || !loaded || !blocks.length) return
     const el = listRef.current
     const was = chatViews.get(session.id)
-    if (!el || !was || was.atEnd) return
-    // The block itself where it is on the page (the blocks before it may have changed: a page
-    // loaded anew shows the rows of its turns as they were folded then), else by its place.
-    const found = was.key ? onPage.findIndex((b) => blockKey(b) === was.key) : -1
-    const block = el.children[found >= 0 ? found : was.index] as HTMLElement | undefined
-    if (block) el.scrollTop = block.offsetTop - was.top
+    if (!el) return
+    if (!was || was.atEnd) {
+      restoredFor.current = session.id
+      return
+    }
+    // The block itself (the blocks before it may have changed: a page loaded anew shows the rows
+    // of its turns as they were folded then); by its place only for a view kept without one.
+    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : -1
+    // Before the blocks on the page: they come in first, and it is looked for again.
+    if (at >= 0 && at < start) return setFrom(at)
+    const block = (at >= 0 ? el.children[at - start] : was.key ? undefined : el.children[was.index]) as HTMLElement | undefined
+    restoredFor.current = session.id
+    // Gone (or never found): the latest, not some other place far back.
+    if (!block) return followLatest()
+    el.scrollTop = block.offsetTop - was.top
     noteReading(el)
-    // Only once the conversation is on the page.
-  }, [session.id, blocks.length > 0])
+  }, [session.id, loaded, blocks.length > 0, start])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
   // where it was: at the end, or on the block being read.
   useEffect(() => {
@@ -1624,7 +1642,17 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={(e) => {
           const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          const movedUp = el.scrollTop < lastTop.current - 1
+          lastTop.current = el.scrollTop
+          // Following the end and not moved up, yet not at it: what is there grew before this
+          // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
+          if (stick.current && !near && !movedUp) {
+            el.scrollTop = el.scrollHeight
+            lastTop.current = el.scrollTop
+            return
+          }
+          stick.current = near
           setAtEnd(stick.current)
           if (stick.current) {
             // Back at the end: the older blocks leave the page again.
@@ -1640,7 +1668,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           else if (from === null) setFrom(start)
         }}
       >
-        {items.length === 0 && !streamingText.length ? (
+        {(items.length === 0 || !loaded) && !streamingText.length ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className="chat-empty">
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
