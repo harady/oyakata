@@ -4,6 +4,16 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Quick commands': '定型コマンド',
+  'Quick commands…': '定型コマンド…',
+  'Add command…': 'コマンドを追加…',
+  Delete: '削除',
+  'Run {name}': '{name}を実行',
+  'Insert {name}': '{name}を端末に入力',
+  'Edit {name}': '{name}を編集',
+  'Delete {name}': '{name}を削除',
+  'Delete the quick command "{name}"?': '定型コマンド「{name}」を削除しますか？',
+  'This terminal is unavailable.': 'このターミナルは使用できません。',
   'Change working location…': '作業場所を変更…',
   'Change working location': '作業場所を変更',
   'Looking for worktrees…': '作業ブランチを確認しています…',

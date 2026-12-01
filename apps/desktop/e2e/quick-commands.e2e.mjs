@@ -1,0 +1,127 @@
+// Runs hidden against two project folders and a linked checkout made for this check.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron as electron } from 'playwright-core'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+const executablePath = createRequire(join(appDir, 'package.json'))('electron')
+const data = tempFolder()
+const stateFile = join(data, 'state.json')
+const project = join(data, 'project folder')
+const tree = join(data, 'linked checkout')
+const other = join(data, 'other project')
+mkdirSync(project)
+mkdirSync(other)
+mkdirSync(shots, { recursive: true })
+const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: project, windowsHide: true })
+git('init', '-q', '-b', 'main')
+git('commit', '-q', '--allow-empty', '-m', 'initial')
+git('worktree', 'add', '-q', '-b', 'feature', tree, 'main')
+writeFileSync(stateFile, JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [
+    { id: 's_root', vendor: 'shell', cwd: project, title: 'Project', createdAt: 1 },
+    { id: 's_tree', vendor: 'shell', cwd: tree, title: 'Worktree', createdAt: 2, existingWorktree: { root: project, path: tree, branch: 'feature' } },
+    { id: 's_other', vendor: 'shell', cwd: other, title: 'Other', createdAt: 3 },
+  ],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_root', tabs: ['s_root', 's_tree', 's_other'] } }],
+  activeWorkbenchId: 'wb_main',
+}))
+const launch = () => electron.launch({
+  executablePath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+})
+const marker = (file) => process.platform === 'win32'
+  ? `Set-Content -LiteralPath '${file}' -Value (Get-Location).Path`
+  : `pwd > '${file}'`
+const saved = () => Object.values(JSON.parse(readFileSync(stateFile, 'utf8')).settings?.quickCommands ?? {})
+const until = async (fn, timeout = 15000) => {
+  const end = Date.now() + timeout
+  do {
+    if (await fn()) return true
+    await new Promise((done) => setTimeout(done, 150))
+  } while (Date.now() < end)
+  return false
+}
+
+let app
+try {
+  app = await launch()
+  let page = await app.firstWindow()
+  const tab = (name) => page.locator('.pane .tab', { hasText: name })
+  const menu = () => page.getByRole('dialog', { name: 'Quick commands' })
+  const throughTab = async (name) => {
+    await tab(name).click({ button: 'right' })
+    await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+    await menu().waitFor()
+  }
+  const throughTerminal = async () => {
+    await page.locator('.pane .xterm-screen:visible').click({ button: 'right', position: { x: 30, y: 120 } })
+    await menu().waitFor()
+  }
+
+  await throughTab('Project')
+  await menu().getByRole('button', { name: 'Add command…' }).click()
+  await menu().getByRole('textbox', { name: 'Name', exact: true }).fill('Record folder')
+  await menu().getByRole('textbox', { name: 'Shell command' }).fill(marker('run.txt'))
+  await menu().getByRole('button', { name: 'Save', exact: true }).click()
+  assert(await until(() => saved().length === 1 && saved()[0].folder === project), 'the setting is saved for the project folder')
+  assert(!existsSync(join(project, 'run.txt')), 'saving a command does not execute it')
+  const picture = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shots, 'quick-commands.png'), Buffer.from(picture, 'base64'))
+
+  await page.keyboard.press('Escape')
+  await throughTab('Other')
+  assert.equal(await menu().getByRole('button', { name: 'Run Record folder' }).count(), 0, 'unrelated projects have their own list')
+  await page.keyboard.press('Escape')
+  await throughTab('Worktree')
+  await menu().getByRole('button', { name: 'Run Record folder' }).click()
+  await tab('Record folder').waitFor()
+  assert.equal(await page.locator('.layout-root .pane').count(), 1, 'the command opens a tab in the same pane')
+  const run = join(tree, 'run.txt')
+  assert(await until(() => existsSync(run) && readFileSync(run, 'utf8').trim() === tree), 'the command runs in the selected worktree')
+  assert(!existsSync(join(project, 'run.txt')), 'the same command does not run in the project root')
+  console.log('PASS the tab menu runs a saved command in a new terminal in the selected worktree')
+
+  await tab('Project').click()
+  await throughTerminal()
+  await menu().getByRole('button', { name: 'Edit Record folder' }).click()
+  await menu().getByRole('textbox', { name: 'Name', exact: true }).fill('Record from terminal')
+  await menu().getByRole('textbox', { name: 'Shell command' }).fill(marker('insert.txt'))
+  await menu().getByRole('button', { name: 'Save', exact: true }).click()
+  await menu().getByRole('button', { name: 'Insert Record from terminal' }).click()
+  await menu().waitFor({ state: 'hidden' })
+  const inserted = join(project, 'insert.txt')
+  await page.waitForTimeout(700)
+  assert(!existsSync(inserted), 'insertion does not press Enter')
+  await page.keyboard.press('Enter')
+  assert(await until(() => existsSync(inserted) && readFileSync(inserted, 'utf8').trim() === project), 'the inserted command runs in the existing terminal after Enter')
+  console.log('PASS the terminal menu edits and inserts a command without submitting it')
+
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  await throughTab('Project')
+  await menu().getByRole('button', { name: 'Run Record from terminal' }).waitFor()
+  page.once('dialog', (dialog) => dialog.accept())
+  await menu().getByRole('button', { name: 'Delete Record from terminal' }).click()
+  assert(await until(() => saved().length === 0), 'deletion is saved')
+  assert.equal(await menu().getByRole('button', { name: 'Run Record from terminal' }).count(), 0)
+  console.log('PASS the edited command survives an app restart and can be deleted')
+} finally {
+  await app?.close()
+  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
