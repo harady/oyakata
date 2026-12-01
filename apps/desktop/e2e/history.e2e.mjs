@@ -64,11 +64,13 @@ const readmeFile = claudeFile(ids.readme, app, [
   // Renamed later: the latest title is the one shown.
   { type: 'custom-title', customTitle: 'Readme tidy', sessionId: ids.readme },
 ])
+const archivedFiles = []
 for (let i = 1; i <= 35; i++) {
   const id = `eeeeeeee-eeee-4eee-8eee-${String(i).padStart(12, '0')}`
   const file = claudeFile(id, other, [user(id, other, `Archived example ${i}`, 'example')])
   const older = new Date(at(24 * 60 + i))
   utimesSync(file, older, older)
+  archivedFiles.push(file)
 }
 claudeFile(ids.slow, other, [user(ids.slow, other, 'Find the slow query in the report', 's1', 'perf'), agent(ids.slow, other, 'It is the join on orders.', 's2')])
 claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'), agent(ids.held, app, 'Yes.', 'h2')])
@@ -267,6 +269,20 @@ try {
   await palette.locator('input').fill('Readme')
   check('one resumed is found as a session then, not twice', await until(page, async () => (await palette.locator('li[role="option"]').allInnerTexts()).filter((t) => t.includes('Readme tidy')).length === 1))
   await page.keyboard.press('Escape')
+
+  // An unrelated project can fill the first page. The scoped empty state must leave room for
+  // older conversations from the active project.
+  await page.locator('.pane .tab').filter({ hasText: 'Held already' }).click()
+  const newer = new Date(Date.now() + 60_000)
+  for (const file of archivedFiles) utimesSync(file, newer, newer)
+  await side.getByRole('tab', { name: 'Files' }).click()
+  await side.getByRole('tab', { name: 'History' }).click()
+  await side.getByRole('radio', { name: 'Project' }).click()
+  await side.getByRole('button', { name: 'Refresh' }).click()
+  const partial = side.getByText('No matching conversations in the history loaded so far.')
+  check('a project outside the latest 32 shows that the loaded history is partial', await until(page, () => partial.isVisible()) && (await rows.count()) === 0)
+  await side.getByRole('button', { name: 'Show more' }).click()
+  check('showing more finds the older conversations in that project', await until(page, async () => (await titles()).includes('Readme refreshed')) && !(await partial.isVisible()))
 } finally {
   await electronApp.close()
   try {

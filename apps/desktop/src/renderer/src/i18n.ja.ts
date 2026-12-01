@@ -855,6 +855,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Past conversations': '過去の会話',
   'Reading past conversations…': '過去の会話を読んでいます…',
   'No conversations found.': '見つかりませんでした。',
+  'No matching conversations in the history loaded so far.': '読み込み済みの履歴には一致する会話がありません。',
   'Open a session to see the conversations of its project.': 'セッションを開くと、そのプロジェクトの会話が出ます。',
   'No past conversations here.': '過去の会話はありません。',
   'In the app': '開いている',
