@@ -91,6 +91,8 @@ try {
   assert.deepEqual(session().worktree, worktree)
   console.log('PASS Open terminal here uses the configured shell in the inactive tab’s actual worktree folder, beside that tab')
 
+  // Give the split panes room to show their folders and branch labels at any screen size.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(0.5))
   git('-C', checkout, 'switch', '-q', '-c', 'current-topic')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await pane.getByRole('button', { name: 'Copy branch name: current-topic', exact: true }).click()
