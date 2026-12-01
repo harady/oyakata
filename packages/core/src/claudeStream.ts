@@ -46,6 +46,8 @@ export type ClaudeStreamEvent =
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }
+  /** Chat input held at the transport until a regular Codex turn can start. */
+  | { kind: 'send-queued'; pending: boolean }
   | { kind: 'thinking-delta'; index: number; text: string }
   /** A question the user has to answer, asked through `can_use_tool`. */
   | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
@@ -281,6 +283,8 @@ export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEven
 export interface ClaudeStreamStart {
   /** The settings file with the app's hooks (`claudeHookSettings`). */
   settingsFile?: string
+  /** The app's plugin with its guide to the `oyakata` command (see agentGuide.ts), for this session only. */
+  pluginDir?: string
   /** Continues this conversation. */
   resume?: string
   /** Starts a new conversation with this ID. Ignored with `resume`. */
@@ -306,6 +310,7 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     'stdio',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
+  if (start.pluginDir) args.push('--plugin-dir', start.pluginDir)
   if (start.resume) args.push('--resume', start.resume)
   else if (start.sessionId) args.push('--session-id', start.sessionId)
   args.push(...launchOptionArgv('claude', start.options))
