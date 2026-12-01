@@ -3,7 +3,11 @@ import {
   activeWorkbench,
   canHandOffFrom,
   handOffSession,
-  signInSession,
+  shellBeside,
+  worktreeSetup,
+  setupLaunch,
+  shellLaunch,
+  removeTaskShell,
   continueInChat,
   continueInTerminal,
   claudeStreamLiveChange,
@@ -124,6 +128,9 @@ import {
   type ClaudeNames,
   resizeSplit,
   setActiveWorkbench,
+  sessionsToSleep,
+  sleepWorkbench,
+  wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
   splitPane,
@@ -179,6 +186,7 @@ import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSid
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
+import { WorktreeSetupBar } from './worktreeSetupBar'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -346,7 +354,7 @@ export function App() {
   useEffect(() => {
     const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
     void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
-      const read = parseState(raw)
+      const read = parseState(raw, { drafts: true })
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
@@ -363,7 +371,7 @@ export function App() {
         const f = follower.current
         if (!s || !f) return s
         if (done?.from === s) return done.to
-        const to = parseState(f.received(patch, n, savedState(s))) ?? s
+        const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
         done = { from: s, to }
         return to
       })
@@ -392,6 +400,25 @@ export function App() {
   }, [loaded])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // A new worktree's setup command, when its project has one: run in a shell beside the session
+  // that works there (see terminals.runSetup).
+  const setUpWorktree = (sessionId: string, folders: readonly string[], branch: string) => {
+    const settings = stateRef.current?.settings
+    const setup = worktreeSetup(settings, folders, window.oyakata.platform)
+    if (!setup) return
+    const shellId = newId('s')
+    terminals.runSetup(sessionId, shellId, setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings)), setup.wait === true)
+    update((s) => shellBeside(s, sessionId, t('Setup: {branch}', { branch }), shellId)?.state ?? s)
+  }
+  // Succeeded: its shell has nothing more to show.
+  useEffect(
+    () =>
+      terminals.onSetupDone((shellId) => {
+        terminals.dispose(shellId)
+        update((s) => removeTaskShell(s, shellId))
+      }),
+    [update],
+  )
   // Sessions' folders that are not there: a worktree taken away outside the app (`git worktree
   // remove`), a folder moved or renamed, a drive not connected. Looked for at the start,
   // whenever the window comes back to the front, and every few seconds.
@@ -562,6 +589,39 @@ export function App() {
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // The workbench this window shows wakes, however it came to be shown (a click, another window,
+  // a jump to one of its sessions): its sessions start again in turn, their conversations continued
+  // (those in front start as they are shown).
+  const shownAsleep = state?.workbenches.find((w) => w.id === state.activeWorkbenchId)?.asleep === true
+  useEffect(() => {
+    const s = stateRef.current
+    if (!shownAsleep || !s) return
+    const id = s.activeWorkbenchId
+    update((x) => wakeWorkbench(x, id))
+    const w = s.workbenches.find((x) => x.id === id)
+    const byId = new Map(s.sessions.map((x) => [x.id, x]))
+    if (w) terminals.startInTurn(sessionsInLayout(w.layout).flatMap((sid) => byId.get(sid) ?? []))
+  }, [shownAsleep, update])
+  // Every tab of every pane of every workbench runs from when the app opens, not only those in
+  // front: one the session host runs still runs on there (see startInTurn), the others have their
+  // conversations continued, one after another. Each window starts those of the workbench it shows
+  // (those in front start as they are shown), and the first of the windows (by the workbenches'
+  // order) those of the workbenches no window shows, so no two windows start the same one.
+  useEffect(() => {
+    if (!loaded) return
+    void window.oyakata.workbenchesElsewhere().then((elsewhere) => {
+      const s = stateRef.current
+      if (!s) return
+      const shown = new Set([s.activeWorkbenchId, ...elsewhere])
+      const first = s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+      const mine = s.workbenches.filter((w) => w.id === s.activeWorkbenchId || (first && !shown.has(w.id)))
+      const byId = new Map(s.sessions.map((x) => [x.id, x]))
+      const ids = [...new Set(mine.filter(wakesOnOpen).flatMap((w) => sessionsInLayout(w.layout)))]
+      terminals.startInTurn(ids.flatMap((id) => byId.get(id) ?? []))
+    })
+    // Once, when the state is first read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
@@ -628,6 +688,7 @@ export function App() {
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     window.oyakata.setUnread(session.id, true)
+    if (task.worktree && worktree) setUpWorktree(session.id, [worktree.root, task.cwd], worktree.branch)
     terminals.startHidden(session)
     terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
     if (!document.hasFocus()) {
@@ -774,6 +835,7 @@ export function App() {
     update((s) => addStartedSession(s, callerId, input).state)
     // Unread until it is looked at: the main process keeps the mark.
     window.oyakata.setUnread(session.id, true)
+    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, [worktree.root, request.cwd ?? caller.cwd], worktree.branch)
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
@@ -1026,6 +1088,8 @@ export function App() {
         if (found) worktree = { ...found, cwd: session.cwd }
       }
       update((s) => startDraft(s, session.id, { message, view, worktree }))
+      // Before the pane draws the session, so one that waits for it does not start first.
+      if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
       if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
@@ -1041,6 +1105,7 @@ export function App() {
       if (!tree) return null
       const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
       if (!made.ok) return made.error
+      setUpWorktree(session.id, [tree.root], tree.branch)
       // Its folder is back: the session starts again, as for any folder that comes back.
       setGoneFolders((before) => {
         const next = new Set(before)
@@ -1096,6 +1161,8 @@ export function App() {
       terminals.sendWhenReady(id, text)
     },
     // In its own terminal where it has one; else in a shell beside its chat.
+    onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
+    onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
     onSignIn: (session: Session) => {
       if (!runsChatOnly(session)) {
         update((s) => setSessionView(s, session.id, 'terminal'))
@@ -1105,7 +1172,7 @@ export function App() {
       }
       const id = newId('s')
       const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
-      update((s) => signInSession(s, session.id, title, id)?.state ?? s)
+      update((s) => shellBeside(s, session.id, title, id)?.state ?? s)
       terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
     },
     onStartFresh: (session: Session) => {
@@ -1469,6 +1536,9 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
+  /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
+  onSetupRetry: (sessionId: string) => void
+  onSetupSkip: (sessionId: string) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -1548,6 +1618,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         draft={props}
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
+        onSetupRetry={props.onSetupRetry}
+        onSetupSkip={props.onSetupSkip}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
@@ -1965,7 +2037,7 @@ function Sidebar(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : ''].filter(Boolean).join(' ')}>
                 <button
                   className="wb-twisty chevron"
                   aria-expanded={open}
@@ -2011,6 +2083,7 @@ function Sidebar(props: {
                     }}
                   >
                     <span className="wb-name">{w.name}</span>
+                    {w.asleep && <span className="wb-asleep">{t('Sleeping')}</span>}
                     {props.elsewhere.has(w.id) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
                     {!open && inIt.length > 0 && (
                       <span className="wb-count" title={t('{n} sessions', { n: inIt.length })}>
@@ -2262,6 +2335,12 @@ function Sidebar(props: {
           here={menuWorkbench.id === props.state.activeWorkbenchId}
           elsewhere={props.elsewhere.has(menuWorkbench.id)}
           canRemove={props.state.workbenches.length > 1}
+          asleep={menuWorkbench.asleep === true}
+          onSleep={() => {
+            const ids = sessionsToSleep(props.state, menuWorkbench.id)
+            props.update((s) => sleepWorkbench(s, menuWorkbench.id))
+            terminals.sleepSessions(ids)
+          }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
           onRemove={() => removeWb(menuWorkbench)}
@@ -2345,6 +2424,9 @@ function WorkbenchRowMenu(props: {
   /** Shown in another window. */
   elsewhere: boolean
   canRemove: boolean
+  /** Put to sleep already. */
+  asleep: boolean
+  onSleep: () => void
   onOpen: () => void
   onRename: () => void
   onRemove: () => void
@@ -2372,6 +2454,10 @@ function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
+        {!props.here && !props.elsewhere && !props.asleep && (
+          <MenuItem label={t('Sleep')} detail={t('Stops its sessions to free memory and CPU. Opening it wakes it.')} onPick={pick(props.onSleep)} />
+        )}
         {props.canRemove && (
           <>
             <hr />
@@ -2832,6 +2918,9 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
+  /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
+  onSetupRetry: (sessionId: string) => void
+  onSetupSkip: (sessionId: string) => void
   onContinueIn: (session: Session, form: 'chat' | 'terminal') => void
   onHandOff: (session: Session, vendor: VendorId) => void
   commandFor: (vendor: VendorId) => string
@@ -3304,10 +3393,19 @@ function Pane(props: {
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
-            <TerminalSearch key={session.id} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+            <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
           )}
           {!isDraft && !gone && (
-            <SignInBar key={session.id} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
+            <WorktreeSetupBar
+              key={`setup:${session.id}`}
+              sessionId={session.id}
+              onRetry={() => props.onSetupRetry(session.id)}
+              onStartAnyway={() => props.onSetupSkip(session.id)}
+              onDismiss={() => props.onSetupSkip(session.id)}
+            />
+          )}
+          {!isDraft && !gone && (
+            <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
@@ -3397,6 +3495,11 @@ function TabStatus(props: { status: SessionStatus }) {
       {STATUS_ICON[status]}
     </span>
   )
+}
+
+/** Whether a workbench's sessions start when the app opens (see startInTurn): not one put to sleep. */
+function wakesOnOpen(workbench: Workbench): boolean {
+  return !workbench.asleep
 }
 
 /** A page's tab: a globe, and its title as the page says. */

@@ -10,6 +10,7 @@ import type { AppState, VendorId } from './index.ts'
 import { VENDORS, vendorById } from './index.ts'
 import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
+import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -137,6 +138,8 @@ export interface AppSettings {
   worktreeFolder?: string
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
+  /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
+  worktreeSetups?: Record<string, WorktreeSetup>
   /**
    * A folder holding electron-builder's output (`latest.yml` and the
    * installer) to update from instead of GitHub Releases. For builds made on
@@ -558,6 +561,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (worktreeFolder) settings.worktreeFolder = worktreeFolder
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
+  const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
+  if (worktreeSetups) settings.worktreeSetups = worktreeSetups
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false) settings.notifyFinished = false
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false

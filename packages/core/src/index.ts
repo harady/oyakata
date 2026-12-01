@@ -175,7 +175,9 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
 export * from './composerPicker.ts'
+export * from './compaction.ts'
 export * from './signIn.ts'
+export * from './worktreeSetup.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
@@ -227,6 +229,7 @@ import {
   panesOf,
   parseLayout,
   placeBeside,
+  closePane,
   placeSession,
   sessionsInLayout,
   clearSession,
@@ -242,6 +245,11 @@ export interface Workbench {
   id: string
   name: string
   layout: LayoutNode
+  /**
+   * Put to sleep: its sessions' processes are stopped (their conversations kept, to go on), and they
+   * do not start when the app opens. Opening the workbench wakes it.
+   */
+  asleep?: boolean
 }
 
 export interface AppState {
@@ -307,6 +315,29 @@ export function setActiveWorkbench(state: AppState, id: string): AppState {
   return { ...state, activeWorkbenchId: id }
 }
 
+/** Puts a workbench to sleep (see Workbench.asleep). Its sessions are stopped by the app. */
+export function sleepWorkbench(state: AppState, id: string): AppState {
+  if (!state.workbenches.some((w) => w.id === id && !w.asleep)) return state
+  return mapWorkbench(state, id, (w) => ({ ...w, asleep: true }))
+}
+
+/**
+ * The sessions to stop when a workbench is put to sleep: those it holds that no workbench awake
+ * holds too (one shown in another workbench runs on).
+ */
+export function sessionsToSleep(state: AppState, id: string): string[] {
+  const w = state.workbenches.find((x) => x.id === id)
+  if (!w) return []
+  const awake = new Set(state.workbenches.filter((x) => x.id !== id && !x.asleep).flatMap((x) => sessionsInLayout(x.layout)))
+  return sessionsInLayout(w.layout).filter((s) => !awake.has(s))
+}
+
+/** Wakes a workbench put to sleep. Its sessions are started again by the app. */
+export function wakeWorkbench(state: AppState, id: string): AppState {
+  if (!state.workbenches.some((w) => w.id === id && w.asleep)) return state
+  return mapWorkbench(state, id, ({ asleep: _, ...w }) => w)
+}
+
 export function addSession(
   state: AppState,
   input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions },
@@ -356,15 +387,28 @@ export function handOffSession(
 }
 
 /**
- * A shell beside a session, in its folder, for its agent to sign in at (a chat with no terminal
- * has none of its own). Null when there is no such session.
+ * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
+ * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
+ * session.
  */
-export function signInSession(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+}
+
+/**
+ * Removes a shell that was only there for a task of its own (a worktree's setup), and the pane
+ * it had to itself with it.
+ */
+export function removeTaskShell(state: AppState, id: string): AppState {
+  const workbenches = state.workbenches.map((w) => {
+    const pane = paneHolding(w.layout, id)
+    return pane && tabsOf(pane).length === 1 && panesOf(w.layout).length > 1 ? { ...w, layout: closePane(w.layout, pane.id) } : w
+  })
+  return removeSession({ ...state, workbenches }, id)
 }
 
 /**
@@ -671,23 +715,42 @@ export function savedState(state: AppState): unknown {
 }
 
 /**
+ * The state as read from disk, with no drafts (New session pages): nothing was started on them,
+ * and the app opens without them. Only the app's state while it runs has them, which every window
+ * shares (see parseState's `drafts`).
+ */
+export function withoutDrafts(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const s = raw as { sessions?: unknown }
+  if (!Array.isArray(s.sessions) || !s.sessions.some((x) => x && typeof x === 'object' && (x as { draft?: unknown }).draft)) return raw
+  return { ...s, sessions: s.sessions.filter((x) => !(x && typeof x === 'object' && (x as { draft?: unknown }).draft)) }
+}
+
+/**
  * Validates state loaded from disk. Returns null if it is unusable. State
  * saved before free layout (version 1, fixed grids) is converted.
+ *
+ * `drafts`: drafts (New session pages) are kept, as they are in the state of the app running, which
+ * the windows share: a window that dropped another's would send the state back without them, and
+ * close their tabs there. Otherwise they are left out.
  */
-export function parseState(raw: unknown): AppState | null {
+export function parseState(raw: unknown, options: { drafts?: boolean } = {}): AppState | null {
   if (!raw || typeof raw !== 'object') return null
   const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown }
   if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
-  // A draft (the New session page) is not kept: nothing was started yet.
-  const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+  const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
+    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
     const out: Session = rest
+    if (options.drafts && draft === true) {
+      out.draft = true
+      if (useWorktree === true) out.useWorktree = true
+    }
     // A worktree there already is saved under a key of its own (see savedState).
     const cleanTree =
       cleanWorktree(worktree) ??
@@ -720,9 +783,9 @@ export function parseState(raw: unknown): AppState | null {
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown }[]).map((w) => {
+  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown }[]).map((w): Workbench => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
-    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids) }
+    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids), ...(w.asleep === true ? { asleep: true } : {}) }
   })
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)

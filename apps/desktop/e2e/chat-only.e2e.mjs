@@ -31,7 +31,7 @@ const argsLog = join(userData, 'args.log')
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 // Its own sign-in, as run in a shell.
@@ -123,6 +123,15 @@ if (!args.includes('-p')) {
       const images = m.message.content.filter((c) => c.type === 'image').length
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'long work') {
+        // It compacts by itself in the middle of the turn, saying so with its hooks, and goes on.
+        await hook('PreCompact', { trigger: 'auto', custom_instructions: null })
+        const go = join(process.env.CLAUDE_CONFIG_DIR, 'compacted-go')
+        while (!existsSync(go)) await new Promise((r) => setTimeout(r, 100))
+        await hook('PostCompact', { trigger: 'auto' })
+        await reply('Went on after compacting.')
+        continue
+      }
       if (text === 'old sign-in') {
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
         out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
@@ -148,6 +157,13 @@ if (!args.includes('-p')) {
         const rid = 'r' + ++n
         asked.set(rid, 'write')
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'note.txt', content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
+      } else if (text === '/compact') {
+        // Compacts a while, then writes where it did and the summary it goes on from, as Claude Code does.
+        await new Promise((r) => setTimeout(r, 3000))
+        record({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'c' + ++n, compactMetadata: { trigger: 'manual', preTokens: 107800 } })
+        record({ type: 'user', isCompactSummary: true, uuid: 'cs' + n, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context.' } })
+        out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+        await hook('Stop')
       } else if (text === 'slow') {
         out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_slow' } } })
         out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Thinking for a long while' } } })
@@ -297,6 +313,27 @@ try {
   await card.getByRole('button', { name: 'Dismiss' }).click()
   check('× sets the question aside', await until(async () => (await page.locator('.chat-list').innerText()).includes('No answer given.')))
   await turnEnded()
+
+  // /compact: said while it compacts, and where it did once done, with how much it held before.
+  await box.fill('/compact')
+  await box.press('Enter')
+  const working = page.locator('.chat-working')
+  check('while it compacts, the working line says so', await until(async () => (await working.count()) === 1 && (await working.innerText()).includes('Compacting the session')), (await working.allInnerTexts()).join('|'))
+  check('with how long it usually takes', (await working.innerText()).includes('usually 1–2 min'))
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacting.png') })
+  const compacted = page.locator('.chat-compaction')
+  check('once done, one line says where it compacted, from how many tokens', await until(async () => (await compacted.count()) === 1 && (await compacted.innerText()) === 'Session compacted · compacted from 108K tokens'), (await compacted.allInnerTexts()).join('|'))
+  check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  // One that begins by itself, in the middle of a turn: said while its hooks say it goes on.
+  await box.fill('long work')
+  await box.press('Enter')
+  check('a compaction that begins by itself is said while it goes on', await until(async () => (await working.innerText()).includes('Compacting the session')), (await working.allInnerTexts()).join('|'))
+  writeFileSync(join(claudeConfig, 'compacted-go'), '')
+  check('and the turn goes on once it is done', await until(async () => (await page.locator('.chat-list').innerText()).includes('Went on after compacting.')) && !(await page.locator('.chat-list').innerText()).includes('Compacting the session'))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
   await box.fill('plan')
   await box.press('Enter')

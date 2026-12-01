@@ -167,7 +167,7 @@ try {
   check('and says when there are none', await until(page, async () => (await search.locator('.ts-count').innerText()) === 'No results'))
   await shot('terminal-1-search.png')
   await page.keyboard.press('Escape')
-  check('Esc closes it', (await search.count()) === 0)
+  check('Esc closes it', await until(page, async () => (await search.count()) === 0))
   check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
 
   // The terminal says what it is to the programs in it.

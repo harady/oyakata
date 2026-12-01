@@ -13,10 +13,15 @@ import {
   updateDraft,
   panesOf,
   parseState,
+  savedState,
+  withoutDrafts,
   removeSession,
   removeWorkbench,
   sessionsInLayout,
   setActiveWorkbench,
+  sessionsToSleep,
+  sleepWorkbench,
+  wakeWorkbench,
   setPaneSession,
   updateLayout,
   workbenchesShowing,
@@ -51,6 +56,31 @@ test('one session can appear in several workbenches, but once per workbench', ()
   assert.deepEqual(panes(state, 1), [null, added.session.id])
   assert.deepEqual(workbenchesShowing(state, added.session.id), ['Main', 'Review'])
   assert.equal(setActiveWorkbench(state, first).activeWorkbenchId, first)
+})
+
+test('a workbench put to sleep stays asleep through a save, stops only what no awake one shows, and wakes', () => {
+  let state = createInitialState()
+  const main = state.workbenches[0]!.id
+  const one = addSession(state, { vendor: 'codex', cwd: '/w/a' })
+  const two = addSession(one.state, { vendor: 'codex', cwd: '/w/b' })
+  state = addWorkbench(two.state, 'Review')
+  const review = state.activeWorkbenchId
+  const [p0] = panesOf(state.workbenches[1]!.layout)
+  // The first session is shown in both workbenches.
+  state = updateLayout(state, review, (l) => setPaneSession(l, p0!.id, one.session.id))
+  state = sleepWorkbench(state, main)
+  assert.equal(state.workbenches.find((w) => w.id === main)!.asleep, true)
+  assert.equal(sleepWorkbench(state, main), state, 'asleep already: nothing changes')
+  assert.deepEqual(sessionsToSleep(state, main), [two.session.id], 'the one Review shows runs on')
+  // Through a save and a read.
+  const read = parseState(JSON.parse(JSON.stringify(state)))!
+  assert.equal(read.workbenches.find((w) => w.id === main)!.asleep, true)
+  assert.equal(read.workbenches.find((w) => w.id === review)!.asleep, undefined)
+  const woken = wakeWorkbench(read, main)
+  assert.equal(woken.workbenches.find((w) => w.id === main)!.asleep, undefined)
+  assert.equal(wakeWorkbench(woken, main), woken, 'awake already: nothing changes')
+  // Review asleep too: then the shared session is stopped with Main.
+  assert.deepEqual(sessionsToSleep(sleepWorkbench(state, review), main).sort(), [one.session.id, two.session.id].sort())
 })
 
 test('removing a session clears it from every workbench but keeps the panes', () => {
@@ -165,6 +195,23 @@ test('drafts no workbench shows are removed, and drafts are not kept on disk', (
   const loaded = parseState(JSON.parse(JSON.stringify(state)))!
   assert.equal(loaded.sessions.length, 0)
   assert.deepEqual(panes(loaded), [null, null])
+})
+
+test('a draft stays, with what was chosen on it, in the state the windows share; read from disk it is left out', () => {
+  const opened = openDraft(createInitialState(), { vendor: 'codex', cwd: '/w' }, 's_new').state
+  const state = updateDraft(opened, 's_new', { useWorktree: true })
+  const shared = parseState(JSON.parse(JSON.stringify(savedState(state))), { drafts: true })!
+  const draft = shared.sessions.find((s) => s.id === 's_new')!
+  assert.equal(draft.draft, true)
+  assert.equal(draft.useWorktree, true)
+  assert.equal(draft.vendor, 'codex')
+  assert.equal(draft.cwd, '/w')
+  assert.deepEqual(panes(shared), panes(state))
+  const fromDisk = withoutDrafts(JSON.parse(JSON.stringify(savedState(state))))
+  assert.equal(parseState(fromDisk, { drafts: true })!.sessions.length, 0)
+  // A state with no draft is given back as it is.
+  const plain = { version: 2, sessions: [], workbenches: [] }
+  assert.equal(withoutDrafts(plain), plain)
 })
 
 test('a session whose folder moved can be moved after it; one in a worktree or still being set up stays', () => {

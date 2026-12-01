@@ -87,6 +87,21 @@ export interface ChatNotice {
   from?: string
   /** When it was recorded (ms since 1970), for an interruption: to tell the app's own from the user's. */
   at?: number
+  /**
+   * The agent compacted the conversation here (by /compact, or on its own), with how many tokens
+   * it held before when it said (0 when not).
+   */
+  compaction?: { fromTokens: number }
+}
+
+/** Where an agent compacted its conversation: what came before is a summary to it now. */
+export function compactionNotice(id: string, fromTokens = 0): ChatNotice {
+  return { kind: 'notice', id, text: 'Session compacted', compaction: { fromTokens: Number.isFinite(fromTokens) && fromTokens > 0 ? Math.round(fromTokens) : 0 } }
+}
+
+/** Whether a message the user sent is /compact (with or without words for the summary). */
+export function isCompactCommand(text: string): boolean {
+  return /^\/compact(\s|$)/.test(text.trim())
 }
 /**
  * What a command the agent runs itself printed, such as "/rename": not the agent's
@@ -444,6 +459,12 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   const type = entry.type
   if (type === 'attachment') return stamped(queuedPrompt(entry), entry)
   const uuid = str(entry.uuid) || 'line'
+  // Where the conversation was compacted (by /compact or on its own). The summary that follows is
+  // marked as such and left out above: it is not the user's words.
+  if (type === 'system' && entry.subtype === 'compact_boundary') {
+    const before = (entry.compactMetadata as { preTokens?: unknown } | undefined)?.preTokens
+    return [compactionNotice(uuid, typeof before === 'number' ? before : 0)]
+  }
   // Newer Claude Code records a command it runs itself (/rename, /model, …) and what the
   // command printed as two system lines, the second naming the command; older versions
   // recorded them as user turns. Only a reporting command's result is shown.

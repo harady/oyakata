@@ -36,6 +36,7 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  compactionNews,
   signInCommand,
   signInNews,
   signedInShown,
@@ -52,6 +53,8 @@ import {
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
+import { noteCompacting } from './compacting'
+import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
@@ -66,6 +69,8 @@ interface Entry {
   search: SearchAddon | null
   /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus
+  /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */
+  starting?: boolean
   opened: boolean
   statusSource: StatusSource
   /** Counts every status change, so a sender can tell whether anything happened since. */
@@ -162,6 +167,8 @@ function wireIpc(): void {
     if (first) first.lastOutputAt = Date.now()
   })
   window.oyakata.onExit((id, code, error) => {
+    noteCompacting(id, false)
+    setupEnded(id, code)
     const e = entries.get(id)
     if (!e) {
       if (drawnElsewhere.has(id)) setStatusElsewhere(id, 'exited')
@@ -181,6 +188,7 @@ function wireIpc(): void {
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
+    if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
     if (news && session) noteSignIn(id, session.vendor, news)
@@ -204,6 +212,8 @@ function wireIpc(): void {
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
+    const compaction = compactionNews(event)
+    if (compaction !== null) noteCompacting(id, compaction)
     const news = signInNews(event)
     if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
@@ -374,6 +384,7 @@ function setStatus(id: string, status: SessionStatus): void {
   if (!e) return
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
+  if (status !== 'not-started') e.starting = false
   e.changes++
   for (const l of statusListeners) l(id, status)
 }
@@ -471,6 +482,7 @@ function ensure(session: Session): Entry {
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
+  e.starting = true
   e.stream = runsChatOnly(session)
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
@@ -530,7 +542,7 @@ async function start(session: Session, e: Entry): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? shellLaunch(settingsSource()) : undefined,
+    shell: session.vendor === 'shell' ? (setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
@@ -540,6 +552,7 @@ async function start(session: Session, e: Entry): Promise<void> {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
     notStarted(session.id)
+    setupEnded(session.id, 1)
   }
 }
 
@@ -619,7 +632,7 @@ export function attach(session: Session, container: HTMLElement): void {
   container.appendChild(e.host)
   openTerminal(e)
   safeFit(e)
-  if (e.status === 'not-started') void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
 }
 
 /**
@@ -629,7 +642,101 @@ export function attach(session: Session, container: HTMLElement): void {
 export function startHidden(session: Session): void {
   const e = ensure(session)
   openTerminal(e)
-  if (e.status === 'not-started') void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
+}
+
+/** The pause between two sessions started in turn, so a window opened on many is not slowed. */
+const IN_TURN_GAP_MS = 300
+
+/** Sessions waiting to be started in turn, and whether the turn is going. */
+const inTurn: Session[] = []
+let inTurnRunning = false
+
+/**
+ * Starts these sessions one after another, in the hidden pool, each once the one before has
+ * started, their conversations continued: the tabs of the panes when the app opens, so a tab behind
+ * another runs as the one in front does. One the session host runs still is left running there:
+ * its status comes from the main process, and its terminal is made when it is shown (taken up
+ * then). One started meanwhile (shown, say) is passed over.
+ */
+export function startInTurn(sessions: readonly Session[]): void {
+  void (async () => {
+    const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
+    inTurn.push(...sessions.filter((_, i) => !runs[i]))
+    if (inTurnRunning) return
+    inTurnRunning = true
+    for (let s = inTurn.shift(); s; s = inTurn.shift()) {
+      const e = ensure(s)
+      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      openTerminal(e)
+      await start(s, e)
+      await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
+    }
+    inTurnRunning = false
+  })()
+}
+
+/** Sessions that start once their new worktree's setup is done (see runSetup). */
+const held = new Set<string>()
+/** The shells that run a setup command in place of a shell. */
+const setupShells = new Map<string, { file: string; args: string[] }>()
+const setupDoneListeners = new Set<(shellId: string) => void>()
+
+/** Told when a setup command succeeded, so its shell can go. */
+export function onSetupDone(listener: (shellId: string) => void): () => void {
+  setupDoneListeners.add(listener)
+  return () => setupDoneListeners.delete(listener)
+}
+
+function release(sessionId: string): void {
+  if (!held.delete(sessionId)) return
+  const session = sessionsSource().find((s) => s.id === sessionId)
+  if (session) startHidden(session)
+}
+
+/**
+ * Runs a new worktree's setup command in a shell session (listed a moment after this is called),
+ * its session's agent starting once it succeeds when `waiting`, else at once.
+ */
+export function runSetup(sessionId: string, shellId: string, launch: { file: string; args: string[] }, waiting: boolean): void {
+  if (waiting) held.add(sessionId)
+  setupShells.set(shellId, launch)
+  noteSetup(sessionId, { state: 'running', shellId, waiting })
+  const until = Date.now() + 10_000
+  const timer = setInterval(() => {
+    const shell = sessionsSource().find((s) => s.id === shellId)
+    if (!shell && Date.now() < until) return
+    clearInterval(timer)
+    if (shell) startHidden(shell)
+    else setupEnded(shellId, 1)
+  }, 50)
+}
+
+function setupEnded(shellId: string, code: number): void {
+  const sessionId = setupShells.has(shellId) ? setupSessionOf(shellId) : undefined
+  if (!sessionId) return
+  if (code !== 0) return noteSetup(sessionId, { ...setupRunOf(sessionId)!, state: 'failed' })
+  noteSetup(sessionId, null)
+  setupShells.delete(shellId)
+  release(sessionId)
+  for (const l of setupDoneListeners) l(shellId)
+}
+
+/** Runs a session's setup command again, in the same shell. */
+export function retrySetup(sessionId: string): void {
+  const run = setupRunOf(sessionId)
+  const shell = run && sessionsSource().find((s) => s.id === run.shellId)
+  // Its shell was closed meanwhile: nothing to run it in, and the agent need not wait longer.
+  if (!run || !shell) return startWithoutSetup(sessionId)
+  noteSetup(sessionId, { ...run, state: 'running' })
+  restart(shell)
+}
+
+/** Starts a session's agent without waiting for its setup any longer, which goes on if running. */
+export function startWithoutSetup(sessionId: string): void {
+  const run = setupRunOf(sessionId)
+  noteSetup(sessionId, run?.state === 'running' ? { ...run, waiting: false } : null)
+  release(sessionId)
 }
 
 /** Parks a session's terminal in the hidden pool. The process keeps running. */
@@ -794,10 +901,12 @@ export function sendWhenReady(
   if (entries.get(sessionId)?.stream) {
     // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
     firstMessageWaiting(sessionId, { text, files: files.attachments.length })
-    const since = Date.now()
+    let since = Date.now()
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (held.has(sessionId)) since = Date.now()
       if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
       clearInterval(timer)
       firstMessageDone(sessionId)
@@ -821,6 +930,8 @@ export function sendWhenReady(
         firstMessageDone(sessionId)
         onDone?.(sent)
       }
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (held.has(sessionId)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
         e?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
@@ -1021,6 +1132,8 @@ export function screenLines(sessionId: string, count = 40, options: { withoutDim
  * forgets the stored vendor ID).
  */
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
+  // Started by hand: it waits for nothing.
+  held.delete(session.id)
   const e = ensure(session)
   window.oyakata.kill(session.id)
   e.term.reset()
@@ -1093,6 +1206,15 @@ export function dispose(sessionId: string): void {
   entries.delete(sessionId)
   // It no longer runs: a session brought back (from the archive) starts from not started.
   for (const l of statusListeners) l(sessionId, 'not-started')
+}
+
+/**
+ * Puts sessions to sleep (their workbench's): each one's process is stopped, wherever it runs (in a
+ * window, or in the session host unshown), and its terminal let go of, to free memory and CPU. Its
+ * conversation is kept: woken, it is continued.
+ */
+export function sleepSessions(sessionIds: readonly string[]): void {
+  for (const id of sessionIds) dispose(id)
 }
 
 /** As dispose, once its process has ended: its folder is no longer in use (to delete it). */
