@@ -11,7 +11,8 @@ import { agoText } from './usage'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 const SCOPE_KEY = 'oyakata.historyScope'
-/** Conversations listed at first, and how many more each Show more adds. */
+/** Start with roughly one screen of rows. Search and Show more use the larger batches. */
+const HISTORY_FIRST_PAGE = 32
 export const HISTORY_STEP = 250
 
 function loadScope(): HistoryScope {
@@ -50,7 +51,7 @@ export function HistoryView(props: {
     }
   }
   const [query, setQuery] = useState('')
-  const [limit, setLimit] = useState(HISTORY_STEP)
+  const [limit, setLimit] = useState(HISTORY_FIRST_PAGE)
   const [list, setList] = useState<{ conversations: PastConversation[]; more: boolean } | null>(null)
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
@@ -85,7 +86,11 @@ export function HistoryView(props: {
           placeholder={t('Search conversations')}
           aria-label={t('Search conversations')}
           spellCheck={false}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value
+            setQuery(value)
+            if (value.trim()) setLimit((n) => Math.max(n, HISTORY_STEP))
+          }}
         />
         <button className="mini history-refresh" aria-label={t('Refresh')} title={t('Refresh')} disabled={loading} onClick={() => load(true)}>
           ↻
@@ -128,7 +133,7 @@ export function HistoryView(props: {
         )
       )}
       {list?.more && (
-        <button className="history-more" onClick={() => setLimit(limit + HISTORY_STEP)}>
+        <button className="history-more" onClick={() => setLimit((n) => n < HISTORY_STEP ? HISTORY_STEP : n + HISTORY_STEP)}>
           {t('Show more')}
         </button>
       )}
