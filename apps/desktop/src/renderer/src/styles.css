@@ -437,6 +437,11 @@ button.p-branch:hover { text-decoration: underline; }
 .file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .file-editor-box { flex: 1; min-height: 0; }
 .file-editor-box.hidden { display: none; }
+.file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
+.document-image { display: inline-block; min-width: 1px; min-height: 1px; }
+.file-preview img { max-width: 100%; }
+.file-preview pre { white-space: pre-wrap; }
+.pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
 .file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
 .file-editor-bar > span { flex: 1; min-width: 12em; }
 .tab.file-tab.preview .tab-title { font-style: italic; }

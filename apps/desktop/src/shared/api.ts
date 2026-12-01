@@ -329,9 +329,10 @@ export interface OyakataApi {
   watchFolder(folder: string): Promise<boolean>
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
-  /** A file of a session's folder as text to edit (see TextFile). */
+  documentImage(document: string, ref: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   closeHtmlPreview(token: string): void
+  /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>

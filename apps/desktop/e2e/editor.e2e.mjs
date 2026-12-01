@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -166,6 +166,12 @@ try {
   check('manual edits are not saved by a pause, blur or tab switch', disk(notes) === before)
   await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
   check('the draft is still in the file tab', await until(page, async () => (await editorText()).includes('Manual draft.')))
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const preview = page.getByRole('article', { name: 'Preview' })
+  await preview.getByRole('heading', { name: 'Notes' }).waitFor()
+  check('Markdown preview shows the unsaved buffer and leaves the file alone', (await preview.innerText()).includes('Manual draft.') && disk(notes) === before)
+  await shot('editor-markdown-preview.png')
+  await page.getByRole('button', { name: 'Show source' }).click()
   await shot('editor-4-manual-save.png')
   if (process.platform === 'win32' || process.platform === 'darwin') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
@@ -240,6 +246,27 @@ try {
   await notesTab.locator('.tab-x').click({ force: true })
   check('× closes a file’s tab', await until(page, async () => (await notesTab.count()) === 0))
   check('the session’s tab is still there', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
+
+  // A relative image that fits the Markdown preview's limit is read and displayed.
+  const illustrated = join(work, 'illustrated.md')
+  const largeImage = join(work, 'large.png')
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg==', 'base64')
+  writeFileSync(join(work, 'pixel.png'), pixel)
+  writeFileSync(largeImage, pixel)
+  truncateSync(largeImage, 4 * 1024 * 1024 + 1)
+  writeFileSync(illustrated, '# Illustrated\n\n![A pixel](pixel.png)\n')
+  await page.locator('.pane .tab', { hasText: 'Work' }).click()
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Control+P')
+  await palette.waitFor()
+  await page.keyboard.type('illustrated')
+  await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === 'illustrated.md')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const image = page.getByRole('img', { name: 'A pixel' })
+  check('a relative image renders in the Markdown preview', await until(page, () => image.evaluate((img) => img.naturalWidth === 1, undefined, { timeout: 500 })))
+  const tooLarge = await page.evaluate((document) => window.oyakata.documentImage(document, 'large.png'), illustrated)
+  check('a relative image over the size limit is not sent to the preview', tooLarge === null)
 
   // Only a session's files are read or written.
   const outside = join(userData, 'outside.txt')
