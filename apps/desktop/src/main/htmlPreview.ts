@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { open, realpath } from 'node:fs/promises'
+import { open, realpath, stat } from 'node:fs/promises'
 import { extname, relative, resolve, sep } from 'node:path'
 import { session, type IpcMain, type WebContents } from 'electron'
 import { insidePath } from '@oyakata/core'
@@ -7,6 +7,7 @@ import { folderOk, sessionFolderHolding } from './changes'
 
 export const HTML_SCHEME = 'oyakata-preview'
 export const HTML_PARTITION = 'oyakata-html-preview'
+const MAX_BYTES = 8 * 1024 * 1024
 const assets: Record<string, string> = {
   '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif',
@@ -26,6 +27,8 @@ async function grantPreview(owner: WebContents, path: unknown) {
   if (!folder) return null
   const [root, document] = await Promise.all([realpath(folder), realpath(path)])
   if (!insidePath(resourcePath(root, document)) || !/\.html?$/i.test(document) || owner.isDestroyed()) return null
+  const documentStat = await stat(document)
+  if (!documentStat.isFile() || documentStat.size > MAX_BYTES || owner.isDestroyed()) return null
   const token = randomUUID()
   const url = HTML_SCHEME + '://' + token + '/' + resourcePath(root, document).split('/').map(encodeURIComponent).join('/')
   grants.set(token, { folder, document, owner, url })
@@ -56,7 +59,7 @@ async function serve(request: Request): Promise<Response> {
   const file = await open(real, 'r')
   try {
     const stat = await file.stat()
-    if (!stat.isFile() || stat.size > 8 * 1024 * 1024) return new Response(null, { status: 413 })
+    if (!stat.isFile() || stat.size > MAX_BYTES) return new Response(null, { status: 413 })
     const data = new Uint8Array(stat.size)
     let offset = 0
     while (offset < data.length) {
