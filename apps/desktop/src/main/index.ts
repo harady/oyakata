@@ -1134,10 +1134,16 @@ function registerIpc(): void {
     // Its last run told to stop and not ended yet: started once that has, never beside it (its
     // files may be being put back meanwhile).
     const last = req.adopt ? undefined : ending.get(req.sessionId)
+    // Stopped while it waits: not started at all.
+    const stopsAt = stops.get(req.sessionId) ?? 0
     const ended = last && Promise.race([last.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 10_000))])
-    const started = (ended ? ended.then((ok) => (ok ? start() : { ok: false as const, error: 'Its last run has not ended yet. Try again in a moment.' })) : start()).finally(() =>
-      starting.delete(req.sessionId),
-    )
+    const afterWait = (ok: boolean): Promise<SpawnReply> | SpawnReply =>
+      (stops.get(req.sessionId) ?? 0) !== stopsAt
+        ? { ok: false, error: 'Stopped before it started.' }
+        : ok
+          ? start()
+          : { ok: false, error: 'Its last run has not ended yet. Try again in a moment.' }
+    const started = (ended ? ended.then(afterWait) : start()).finally(() => starting.delete(req.sessionId))
     // Grok Build in a terminal: its status from its record of the conversation, as it grows.
     if (req.vendor === 'grok' && !req.stream && req.conversationId) {
       const conversation = req.conversationId
