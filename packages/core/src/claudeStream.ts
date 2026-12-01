@@ -36,6 +36,8 @@ export type ClaudeStreamEvent =
       /** Commands the session takes, without the slash. */
       slashCommands: string[]
     }
+  /** The agent began or finished compacting its conversation (Codex's app-server says so). */
+  | { kind: 'compacting'; on: boolean }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
   /** An explicit Codex compaction requested by the user. */
