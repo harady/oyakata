@@ -897,6 +897,23 @@ export function sendWhenReady(
 ): void {
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
+  // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
+  if (entries.get(sessionId)?.stream) {
+    // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
+    firstMessageWaiting(sessionId, { text, files: files.attachments.length })
+    let since = Date.now()
+    const timer = setInterval(() => {
+      const e = entries.get(sessionId)
+      const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (held.has(sessionId)) since = Date.now()
+      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
+      clearInterval(timer)
+      firstMessageDone(sessionId)
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
+    }, 100)
+    return
+  }
   const m: FirstMessage = {
     text,
     vendor: files.vendor,
@@ -920,7 +937,8 @@ export function sendWhenReady(
         finish(false)
         return
       }
-      // A chat-only session takes the message as soon as it is running.
+      // A session started a moment ago is known to run in the stream mode only once its pane has
+      // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
         if (e.status !== 'not-started') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
         return
@@ -960,7 +978,7 @@ export function sendWhenReady(
       if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
-    }, entries.get(sessionId)?.stream ? 100 : 300),
+    }, 300),
   }
   firstMessages.set(sessionId, m)
   // Shown in the chat at once, waiting for the agent.
