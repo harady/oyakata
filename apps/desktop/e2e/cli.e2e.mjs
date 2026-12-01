@@ -35,6 +35,19 @@ writeFileSync(
   standIn,
   `import { appendFileSync } from 'node:fs'
 import { basename } from 'node:path'
+import { createInterface } from 'node:readline'
+const args = process.argv.slice(2)
+if (args.includes('-p')) {
+  const session_id = args[args.indexOf('--session-id') + 1]
+  const out = (value) => console.log(JSON.stringify({ ...value, session_id }))
+  out({ type: 'system', subtype: 'init', permissionMode: 'default' })
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const message = JSON.parse(line).message
+    if (!message) return
+    appendFileSync('received.txt', JSON.stringify(message))
+    out({ type: 'result', subtype: 'success', is_error: false })
+  })
+} else {
 let asking = basename(process.cwd()).startsWith('trust')
 process.stdout.write('\\x1b[?2004h' + (asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
 process.stdin.setRawMode?.(true)
@@ -48,6 +61,7 @@ process.stdin.on('data', (d) => {
   }
   appendFileSync('received.txt', d)
 })
+}
 `,
 )
 
@@ -267,6 +281,7 @@ try {
   await page.waitForTimeout(800)
   const helper = saved().sessions.find((s) => s.title === 'Helper')
   check('saying who started it, and asking first as chosen', helper?.startedBy === 'Clicked away' && helper.cwd === helperDir && helper.chosenPermission === 'manual', JSON.stringify(helper))
+  check('without --view it starts in chat', helper?.view === 'chat' && helper?.chatOnly === true)
   const receivedIn = (folder) => () => (existsSync(join(folder, 'received.txt')) ? readFileSync(join(folder, 'received.txt'), 'utf8') : '')
   const got = receivedIn(helperDir)
   const deadline = Date.now() + 30_000
@@ -282,7 +297,7 @@ try {
   // A first message never goes into a selector the agent shows (Enter would answer it): it waits.
   const trustDir = join(userData, 'trust')
   mkdirSync(trustDir)
-  await run(`oyakata session new --agent claude --cwd "${trustDir}" --name Asking --message "Should wait"`)
+  await run(`oyakata session new --agent claude --view terminal --cwd "${trustDir}" --name Asking --message "Should wait"`)
   await waitForText(/Started "Asking"/)
   // Shown at once: a terminal fitted to its pane is redrawn by the system's console, which knows
   // nothing of what the app wrote in it before.
@@ -303,7 +318,7 @@ try {
   // Answered and left alone: it goes, once the agent waits at its prompt.
   const trustDir2 = join(userData, 'trust2')
   mkdirSync(trustDir2)
-  await run(`oyakata session new --agent claude --cwd "${trustDir2}" --name Answered --message "Now it goes"`)
+  await run(`oyakata session new --agent claude --view terminal --cwd "${trustDir2}" --name Answered --message "Now it goes"`)
   await waitForText(/Started "Answered"/)
   await page.locator('.pane .tab', { hasText: 'Answered' }).click()
   await waitForText(/sends the first message once this is answered/)
