@@ -23,11 +23,20 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // The pages.
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`
+let stylesheetColor = 'red'
+const stylesheetRequests = []
 const server = createServer((req, res) => {
+  if (req.url === '/cache.css') {
+    stylesheetRequests.push(req.headers['cache-control'])
+    res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'public, max-age=3600, immutable' })
+    res.end(`h1 { color: ${stylesheetColor}; }`)
+    return
+  }
   const pages = {
     '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
+    '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
   }
   const html = pages[req.url ?? '/']
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' })
@@ -165,6 +174,40 @@ try {
   await bar.fill(`127.0.0.1:${port}/second`)
   await bar.press('Enter')
   check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
+
+  // Reload only the current tab. A hard reload must request its long-lived asset again.
+  const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
+  const secondAddress = secondPane.getByRole('textbox', { name: 'Address' })
+  await secondAddress.fill(`${home}cached`)
+  await secondAddress.press('Enter')
+  const cached = `${home}cached`
+  const headingColor = () => inPage(cached, 'document.querySelector("h1") && getComputedStyle(document.querySelector("h1")).color')
+  const cachedPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
+  const reload = cachedPane.getByRole('button', { name: 'Reload', exact: true })
+  const reloadMenu = cachedPane.getByRole('menu', { name: 'Reload' })
+  await reload.waitFor()
+  check('the cached stylesheet is initially red', await until(win, async () => (await headingColor()) === 'rgb(255, 0, 0)'))
+  const initialRequests = stylesheetRequests.length
+  await reload.click({ button: 'right' })
+  await reloadMenu.getByRole('menuitem', { name: 'Reload ignoring cache' }).waitFor()
+  await shot('browser-3-reload.png')
+  await win.keyboard.press('Escape')
+  check('Escape closes the reload menu and returns focus', !(await reloadMenu.isVisible()) && (await reload.evaluate((el) => el === document.activeElement)))
+
+  const bounds = await reload.boundingBox()
+  await win.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await win.mouse.down()
+  await reloadMenu.getByRole('menuitem', { name: 'Reload', exact: true }).waitFor()
+  await win.mouse.up()
+  check('a long press offers both reload actions without reloading', (await reloadMenu.isVisible()) && stylesheetRequests.length === initialRequests)
+  stylesheetColor = 'blue'
+  await reloadMenu.getByRole('menuitem', { name: 'Reload ignoring cache' }).click()
+  check('a hard reload requests the same stylesheet without using the cache', await until(win, async () =>
+    stylesheetRequests.length > initialRequests && /\bno-cache\b/.test(stylesheetRequests.at(-1) ?? '') && (await headingColor()) === 'rgb(0, 0, 255)'))
+  check('hard reload leaves the other tab as it was', (await inPage(home, 'window.mark')) === 42)
+  await inPage(cached, 'window.reloadMark = true')
+  await reload.click()
+  check('a short click still reloads the page', await until(win, async () => (await inPage(cached, 'typeof window.reloadMark')) === 'undefined'))
 
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')

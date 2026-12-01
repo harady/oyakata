@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { browserAddress, isPdfFile, type BrowserPage } from '@oyakata/core'
+import { MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 
@@ -26,6 +27,7 @@ interface WebviewElement extends HTMLElement {
   goBack(): void
   goForward(): void
   reload(): void
+  reloadIgnoringCache(): void
   stop(): void
   openDevTools(): void
   isLoading(): boolean
@@ -225,6 +227,101 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
  * A page's bar, in its pane: back, forward, reload (or stop), its address, and opening it outside.
  * `tools` go after the address (picking a part of the page for an agent, see pageNotes.tsx).
  */
+function ReloadButton(props: { disabled: boolean; onReload: (ignoreCache: boolean) => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const press = useRef<number | undefined>(undefined)
+  const longPressed = useRef(false)
+  const [anchor, setAnchor] = useState<DOMRect | null>(null)
+
+  const cancelPress = useCallback(() => window.clearTimeout(press.current), [])
+  useEffect(() => cancelPress, [cancelPress])
+  useEffect(() => {
+    if (anchor) menu.current?.querySelector('button')?.focus()
+  }, [anchor])
+
+  const open = () => {
+    cancelPress()
+    if (button.current && !props.disabled) setAnchor(button.current.getBoundingClientRect())
+  }
+  const close = () => {
+    setAnchor(null)
+    button.current?.focus()
+  }
+  const reload = (ignoreCache: boolean) => {
+    close()
+    props.onReload(ignoreCache)
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        className="mini"
+        disabled={props.disabled}
+        aria-label={t('Reload')}
+        title={t('Reload')}
+        aria-haspopup="menu"
+        aria-expanded={anchor !== null}
+        onClick={(e) => {
+          if (e.detail === 0 || !longPressed.current) props.onReload(false)
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          open()
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10') && e.key !== 'ArrowDown') return
+          e.preventDefault()
+          open()
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          longPressed.current = false
+          press.current = window.setTimeout(() => {
+            longPressed.current = true
+            open()
+          }, 500)
+        }}
+        onPointerUp={cancelPress}
+        onPointerCancel={cancelPress}
+        onPointerLeave={cancelPress}
+      >
+        ↻
+      </button>
+      {anchor && (
+        <div
+          ref={menu}
+          className="options-menu"
+          role="menu"
+          aria-label={t('Reload')}
+          style={{
+            left: `clamp(8px, ${anchor.left}px, calc(100vw - 268px))`,
+            ...(window.innerHeight - anchor.bottom < 100
+              ? { bottom: window.innerHeight - anchor.top + 4 }
+              : { top: anchor.bottom + 4 }),
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setAnchor(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              close()
+            } else menuKeys(e.nativeEvent)
+          }}
+        >
+          <MenuList>
+            <button type="button" role="menuitem" className="menu-item" onClick={() => reload(false)}>{t('Reload')}</button>
+            <button type="button" role="menuitem" className="menu-item" onClick={() => reload(true)}>{t('Reload ignoring cache')}</button>
+          </MenuList>
+        </div>
+      )}
+    </>
+  )
+}
+
 export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: ReactNode }) {
   const nav = useNav(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
@@ -270,9 +367,13 @@ export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: 
           ×
         </button>
       ) : (
-        <button className="mini" disabled={!url} aria-label={t('Reload')} title={t('Reload')} onClick={() => view()?.reload()}>
-          ↻
-        </button>
+        <ReloadButton
+          disabled={!url || !ready.has(props.pageId)}
+          onReload={(ignoreCache) => {
+            if (ignoreCache) view()?.reloadIgnoringCache()
+            else view()?.reload()
+          }}
+        />
       )}
       <input
         ref={input}
