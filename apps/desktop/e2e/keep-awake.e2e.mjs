@@ -128,14 +128,18 @@ try {
   await page.waitForFunction(() => /stand-in agent ready/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 20_000 })
   await page.waitForTimeout(800)
 
-  check('the chip is at the right end of the bottom bar and says Off by default', (await chip().textContent())?.includes('Off'), await chip().textContent())
+  check('Off by default: the bottom bar has no chip', (await chip().count()) === 0)
   await working()
   await page.waitForTimeout(600)
   check('Off by default: not held awake even while an agent works', (await status()).mode === 'off' && (await activeIs(false)))
   await done()
   await page.waitForTimeout(600)
 
-  await pick('Agent')
+  const group = page.getByRole('radiogroup', { name: 'Keep computer awake' })
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await group.getByRole('radio', { name: 'Agent' }).click()
+  await page.keyboard.press('Escape')
+  await chip().waitFor()
   check('with no agent working, Agent does not hold the computer awake', (await status()).mode === 'agent' && (await activeIs(false)))
   await working()
   check('Agent: held awake while an agent is working', await activeIs(true))
@@ -170,6 +174,7 @@ try {
   check('the choice is saved', await until(async () => saved().settings?.keepAwake === 'on'), JSON.stringify(saved().settings))
 
   await pick('Off')
+  check('turning Off hides the chip again', (await chip().count()) === 0)
   await working()
   await page.waitForTimeout(600)
   check('Off: not held awake even while an agent works', await activeIs(false))
@@ -178,7 +183,6 @@ try {
 
   // Settings shows the same choice and changes it.
   await page.getByRole('button', { name: 'Settings' }).click()
-  const group = page.getByRole('radiogroup', { name: 'Keep computer awake' })
   check('Settings shows Off chosen', (await group.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')) === 'true')
   await group.getByRole('radio', { name: 'Agent' }).click()
   check('choosing Agent in Settings holds again, as an agent is still working', await activeIs(true))

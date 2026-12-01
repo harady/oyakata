@@ -56,7 +56,7 @@ export function spawnSyncHidden(file: string, args: readonly string[], options: 
   return spawnSync(file, args, { ...options, stdio: ownStreams(options.stdio), windowsHide: true })
 }
 
-export type HiddenExecFileOptions = Omit<ExecFileOptions, 'windowsHide' | 'shell'> & { encoding?: 'utf8' }
+export type HiddenExecFileOptions = Omit<ExecFileOptions, 'windowsHide' | 'shell'> & { encoding?: 'utf8' | 'base64' }
 
 /** execFile (its output read as text), hidden. Its standard streams are always piped. */
 export function execFileHidden(
@@ -65,5 +65,5 @@ export function execFileHidden(
   options: HiddenExecFileOptions,
   done: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void,
 ): ChildProcess {
-  return quietInput(execFile(file, args, { ...options, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
+  return quietInput(execFile(file, args, { ...options, encoding: options.encoding ?? 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
 }

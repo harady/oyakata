@@ -6,8 +6,9 @@
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
 
-import type { AppState, VendorId } from './index.ts'
-import { VENDORS, vendorById } from './index.ts'
+import type { AppState, Session, SessionView, VendorId } from './index.ts'
+import { VENDORS, hasChatView, vendorById } from './index.ts'
+import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
@@ -122,6 +123,8 @@ export interface AppSettings {
   language?: Language
   /** The agent the new session form starts with. */
   defaultVendor?: VendorId
+  /** How new sessions start. Missing means chat where supported. */
+  defaultSessionView?: 'terminal'
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
@@ -269,6 +272,26 @@ export function defaultVendor(settings: AppSettings | undefined): VendorId {
   return settings?.defaultVendor ?? 'claude'
 }
 
+/** Whether this agent can start in the app's chat, including agents that use ACP. */
+export function canStartAsChat(vendor: VendorId): boolean {
+  return hasChatView(vendor) || acpAgentArgs(vendor) !== null
+}
+
+export function defaultSessionView(settings: AppSettings | undefined): SessionView {
+  return settings?.defaultSessionView ?? 'chat'
+}
+
+/** An explicit choice for this launch wins over the setting. */
+export function newSessionView(settings: AppSettings | undefined, vendor: VendorId, requested?: SessionView): SessionView {
+  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings) : 'terminal'
+}
+
+/** The process type is saved with the session, so reopening it uses the same one. */
+export function newSessionViewFields(settings: AppSettings | undefined, vendor: VendorId, requested?: SessionView): Pick<Session, 'view' | 'chatOnly'> {
+  if (newSessionView(settings, vendor, requested) === 'terminal') return {}
+  return hasChatView(vendor) ? { view: 'chat', chatOnly: true } : { chatOnly: true }
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
   return settings?.newSessionDefaults?.[vendor] ?? {}
@@ -294,6 +317,7 @@ export function updateSettings(
     mobile?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
+    defaultSessionView?: SessionView
   },
 ): AppState {
   const next: AppSettings = { ...state.settings }
@@ -343,6 +367,10 @@ export function updateSettings(
   if ('defaultVendor' in patch) {
     if (isVendorId(patch.defaultVendor) && patch.defaultVendor !== 'claude') next.defaultVendor = patch.defaultVendor
     else delete next.defaultVendor
+  }
+  if ('defaultSessionView' in patch) {
+    if (patch.defaultSessionView === 'terminal') next.defaultSessionView = 'terminal'
+    else delete next.defaultSessionView
   }
   if ('updateFolder' in patch) {
     const folder = cleanFolder(patch.updateFolder)
@@ -555,6 +583,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
+  if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false

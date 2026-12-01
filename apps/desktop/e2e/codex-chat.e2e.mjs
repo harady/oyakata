@@ -94,6 +94,8 @@ writeFileSync(
   fake,
   `import { appendFileSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+// Started for a usage reading, not as the session: it has nothing to say (what it is sent is not typed).
+if (process.argv.includes('app-server')) process.exit(0)
 const file = process.env.OYAKATA_E2E_ROLLOUT
 // The app's hook relay, from the -c options it starts Codex with; its address is in the script.
 const relay = process.argv.slice(2).map((a) => /command='([^']+)'/.exec(a)?.[1]).find(Boolean)
@@ -234,7 +236,7 @@ try {
   await page.keyboard.press('Escape')
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
-  check('a Codex tab offers Chat, Terminal, Rename, its changes and Open in on right-click, and to continue in a chat', /^Chat,Terminal,Continue in chat,Rename…,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test((await tabMenuItems()).join(',')), (await tabMenuItems()).join(','))
+  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test((await tabMenuItems()).join(',')), (await tabMenuItems()).join(','))
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')

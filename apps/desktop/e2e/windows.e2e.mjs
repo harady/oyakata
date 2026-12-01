@@ -75,6 +75,15 @@ const launch = () =>
     env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome },
   })
 let app = await launch()
+const nativeTitle = async (page) => {
+  const window = await app.browserWindow(page)
+  try {
+    return await window.evaluate((win) => win.getTitle())
+  } finally {
+    await window.dispose()
+  }
+}
+const workbenchTitle = (name) => `${name} - Oyakata Dev (development build)`
 const shot = async (page, name) => {
   const index = app.windows().indexOf(page)
   const png = await app.evaluate(async ({ BrowserWindow }, i) => {
@@ -98,6 +107,7 @@ try {
   check('opening a workbench in a new window makes a second window', app.windows().length === 2)
   check('which shows that workbench’s session', await until(async () => (await termText(second)).includes('shell-ready s_two')))
   check('while the first shows its own still', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && (await second.locator('.pane .tab-title').first().innerText()) === 'Two')
+  check('the native titles distinguish the workbenches', (await nativeTitle(first)) === workbenchTitle('Main') && (await nativeTitle(second)) === workbenchTitle('Docs'))
   await shot(second, 'windows-1-second-window.png')
   const rowText = async (page, title) => (await page.locator('.sidebar .session', { hasText: title }).first().innerText()).replace(/\s+/g, ' ')
   check('a session another window draws shows as running in this window’s sidebar too', await until(async () => (await rowText(first, 'Two')).includes('Idle')), await rowText(first, 'Two'))
@@ -113,6 +123,7 @@ try {
   await wbRow(first, 'Docs').locator('.workbench').click()
   await first.waitForTimeout(600)
   check('choosing it leaves this window as it was (that window comes to the front)', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && app.windows().length === 2)
+  check('focusing a different window leaves both titles on their own workbenches', (await nativeTitle(first)) === workbenchTitle('Main') && (await nativeTitle(second)) === workbenchTitle('Docs'))
   // From the jump palette too: a session in the workbench another window shows is shown there.
   await first.locator('.pane .xterm').first().click()
   await first.keyboard.press('Control+Shift+KeyJ')
@@ -249,6 +260,8 @@ try {
   const shows = async () =>
     (await Promise.all(app.windows().map(async (page) => (await page.waitForSelector('.workbench-list li.on .wb-name').catch(() => null)) && (await page.locator('.workbench-list li.on .wb-name').innerText()).trim()))).join(',')
   check('each showing its workbench', await until(async () => (await shows()).split(',').sort().join(',') === 'Docs,Main'), await shows())
+  const titles = (await Promise.all(app.windows().map(nativeTitle))).sort()
+  check('the windows regain their workbench titles after relaunch', titles.join('|') === [workbenchTitle('Docs'), workbenchTitle('Main')].join('|'), titles.join('|'))
   // One closed while another stays is not opened again.
   const docsWindow = app.windows()[(await shows()).split(',').indexOf('Docs')]
   await docsWindow.close()
@@ -266,6 +279,7 @@ try {
   await shot(main, 'windows-5-workbench-sessions.png')
   await listed.filter({ hasText: 'Both at once' }).click()
   check('a session in it shows there: the window switches to that workbench and that session', await until(async () => (await main.locator('.workbench-list li.on .wb-name').first().innerText()) === 'Docs' && (await main.locator('.pane .tab.on, .pane .tab[aria-selected="true"]').first().innerText().catch(() => '')).includes('Both at once')), await main.locator('.workbench-list li.on .wb-name').first().innerText())
+  check('switching workbenches updates the native title', await until(async () => (await nativeTitle(main)) === workbenchTitle('Docs')))
   // In the workbench another window shows: that window shows it, and this one stays.
   await main.waitForTimeout(300)
   const mainOpened = app.waitForEvent('window')
@@ -277,6 +291,14 @@ try {
   await main.locator('.wb-sessions .session', { hasText: 'Renamed in the first' }).first().click()
   await main.waitForTimeout(600)
   check('one in a workbench another window shows goes to that window, and this one stays', (await main.locator('.workbench-list li.on .wb-name').first().innerText()) === 'Docs' && app.windows().length === 2)
+
+  // Rename a workbench from a different window to check that the title follows the shared state.
+  await wbRow(other, 'Docs').locator('.workbench').click({ button: 'right' })
+  await other.locator('.workbench-menu').getByText('Rename…', { exact: true }).click()
+  const workbenchName = other.getByRole('textbox', { name: 'Workbench name' })
+  await workbenchName.fill('設計メモ')
+  await workbenchName.press('Enter')
+  check('renaming from another window updates the right native title', await until(async () => (await nativeTitle(main)) === workbenchTitle('設計メモ') && (await nativeTitle(other)) === workbenchTitle('Main')))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })

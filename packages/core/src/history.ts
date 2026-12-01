@@ -14,13 +14,31 @@
 
 import { parseClaudeTranscriptLine, type ChatEntry } from './chat.ts'
 import { parseCodexRolloutLine } from './codexChat.ts'
-import type { AppState, Session } from './index.ts'
+import type { AppState, Session, VendorId } from './index.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { unarchiveSession } from './sessionFlags.ts'
+import { newSessionViewFields } from './settings.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
 export type HistoryVendor = 'claude' | 'codex' | 'grok' | 'antigravity'
+
+const HISTORY_VENDORS: Record<HistoryVendor, true> = { claude: true, codex: true, grok: true, antigravity: true }
+
+/** Whether the History tab lists this agent's conversations. */
+export function isHistoryVendor(vendor: VendorId): vendor is HistoryVendor {
+  return Object.hasOwn(HISTORY_VENDORS, vendor)
+}
+
+/**
+ * What is known of a session's conversation, for saying what removing the session leaves: 'one' it
+ * has; 'maybe' one, when an agent the History tab lists worked here without its ID being known (as
+ * Antigravity, which goes on with its folder's conversation); null when there is none to speak of.
+ */
+export function conversationOf(session: Pick<Session, 'vendor' | 'vendorSessionId' | 'lastActiveAt'>): 'one' | 'maybe' | null {
+  if (session.vendorSessionId) return 'one'
+  return isHistoryVendor(session.vendor) && session.lastActiveAt ? 'maybe' : null
+}
 
 /** A past conversation, as its file says. */
 export interface PastConversation {
@@ -444,6 +462,7 @@ export function resumePastConversation(
     title: c.title.trim() || c.id.slice(0, 8),
     createdAt: Date.now(),
     vendorSessionId: c.id,
+    ...newSessionViewFields(state.settings, c.vendor),
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }

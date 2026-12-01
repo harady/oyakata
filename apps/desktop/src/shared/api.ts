@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -57,6 +57,24 @@ export interface WorktreeList {
   root: string
   worktrees: { path: string; branch: string }[]
 }
+
+export interface CodexWorktreeLocation {
+  path: string
+  cwd: string
+  branch: string | null
+  commit: string
+  dirty: boolean
+}
+
+export interface CodexWorktreePlan {
+  root: string
+  from: CodexWorktreeLocation
+  to: CodexWorktreeLocation
+  blocked: 'changes' | 'different-commit' | null
+  revision: string
+}
+
+export type CodexWorktreeResult = { ok: true } | { ok: false; error: string }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
@@ -118,11 +136,23 @@ export interface SpawnRequest {
    */
   adopt?: boolean
   /**
-   * Claude Code in its stream mode (`claude -p`, a chat with no terminal): how it starts. The
-   * command is then only the program, found and started with no shell.
+   * A chat-only agent's startup. The command is found and started with no shell.
+   * Codex may start from a copy of another conversation.
    */
-  stream?: Omit<ClaudeStreamStart, 'settingsFile'>
+  stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string }
 }
+
+export interface CodexFollowUp {
+  id: number
+  text: string
+  attachments: readonly ChatAttachment[]
+}
+
+export type CodexFollowUpEdit =
+  | { kind: 'add'; text: string; attachments: readonly ChatAttachment[] }
+  | { kind: 'edit'; id: number; text: string }
+  | { kind: 'move'; id: number; by: -1 | 1 }
+  | { kind: 'delete' | 'send'; id: number }
 
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from
@@ -161,6 +191,14 @@ export type UpdateStatus =
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
   | { kind: 'failed'; message: string }
+
+export interface ImageChange {
+  /** null for an absent side; 'unavailable' for a side too large or unreadable. */
+  before: string | null
+  after: string | null
+}
+
+export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
 export interface OyakataApi {
   platform: string
@@ -260,6 +298,7 @@ export interface OyakataApi {
    * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
    */
   openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
   /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
@@ -272,12 +311,14 @@ export interface OyakataApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
+  codexWorktreePlan(sessionId: string, target: string): Promise<CodexWorktreePlan | null>
+  moveCodexWorktree(sessionId: string, target: string, revision: string): Promise<CodexWorktreeResult>
   /** What a folder has checked out now (see GitHead), or null outside git. */
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
   /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
-  branchChanges(folder: string): Promise<BranchChanges>
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope): Promise<BranchChanges>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -289,11 +330,15 @@ export interface OyakataApi {
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
+  openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
+  closeHtmlPreview(token: string): void
   readTextFile(path: string): Promise<TextFile>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
+  /** The two image versions for one file in this changes view. */
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
@@ -337,6 +382,8 @@ export interface OyakataApi {
    * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
+  /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
+  defaultPermission(vendor: VendorId, cwd: string): Promise<DefaultPermission>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /**
@@ -363,6 +410,8 @@ export interface OyakataApi {
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
+  /** Unsaved file edits and writes still in progress in this window. */
+  setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
   setUnread(sessionId: string, on: boolean): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
@@ -407,20 +456,35 @@ export interface OyakataApi {
   keepOnlySessions(sessionIds: string[]): void
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
+  /** Suspend this page's terminal output while keeping its session running. */
+  releaseTerminalView(sessionId: string): void
+  /** Replay the output kept by the session host, then resume live output on this page. */
+  restoreTerminalView(sessionId: string): void
   kill(sessionId: string): void
   /** Stops a session's process, resolving once it has ended (or after a few seconds). */
   stopProcess(sessionId: string): Promise<void>
-  onData(listener: (sessionId: string, data: string) => void): () => void
+  onData(listener: (sessionId: string, data: string, again: boolean) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
-  onExit(listener: (sessionId: string, exitCode: number, error?: string) => void): () => void
+  onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
+  codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
+  editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
+  onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
+  /** The local CLI's background tasks, by owning session. */
+  streamTasks(sessionId: string): Promise<ClaudeTask[]>
+  onStreamTasks(listener: (sessionId: string, tasks: ClaudeTask[]) => void): () => void
+  streamTaskOutput(sessionId: string, taskId: string): Promise<string | null>
+  streamStopTask(sessionId: string, taskId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
+  /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */
+  codexReview(sessionId: string, branch: string | null): Promise<CodexReviewResult>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */

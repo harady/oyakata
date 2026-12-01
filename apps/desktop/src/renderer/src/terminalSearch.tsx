@@ -113,7 +113,15 @@ export function revealLabel(): string {
 
 /** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
 /** `chatSession`: the session whose chat a file can be attached to (the one it was printed in, or for the file tree, the one in use). */
-export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: number; y: number; chatSession: string | null; onQuickCommands?: () => void; onClose: () => void }) {
+export function TerminalLinkMenu(props: {
+  link: terminals.TerminalLink
+  x: number
+  y: number
+  chatSession: string | null
+  onPreviewHtml: (path: string) => void
+  onQuickCommands?: () => void
+  onClose: () => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
   // Kept inside the window by its size as drawn (its items depend on the link), before it shows.
@@ -164,6 +172,7 @@ export function TerminalLinkMenu(props: { link: terminals.TerminalLink; x: numbe
       <MenuList>
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
         {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
+        {!isUrl && !link.sessionId && /\.html?$/i.test(absolute) && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
         {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openInBrowser(inApp))} />}
         {!isUrl && editor && (
           <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />

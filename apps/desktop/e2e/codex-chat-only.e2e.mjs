@@ -9,8 +9,9 @@
 //
 //   pnpm build && pnpm e2e codex-chat-only
 
-import { _electron as electron } from 'playwright-core'
+import { _electron as electron, chromium } from 'playwright-core'
 import { createRequire } from 'node:module'
+import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,17 +23,40 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const userData = tempFolder()
 const codexHome = join(userData, 'codex-home')
-const work = join(userData, 'work')
+const local = join(userData, 'local')
+const worktree = join(userData, 'worktree')
+const work = join(local, 'project')
+const destination = join(worktree, 'project')
 mkdirSync(work, { recursive: true })
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgSign=false', ...args], { cwd, windowsHide: true, encoding: 'utf8' }).trim()
+writeFileSync(join(work, 'tracked.txt'), 'example\n')
+git(local, 'init', '-b', 'main')
+git(local, 'add', 'project/tracked.txt')
+git(local, 'commit', '-m', 'Fixture')
+git(local, 'worktree', 'add', '-b', 'feature', worktree)
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const badResume = join(userData, 'bad-resume')
+const activeOnRead = join(userData, 'thread-active')
+const releaseFollowUps = join(userData, 'release-follow-ups')
+const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
+const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
+const permissionMethod = 'item/permissions/requestApproval'
+const requestedAccess = {
+  network: { enabled: true },
+  fileSystem: {
+    read: [join(work, 'reference')],
+    write: null,
+    entries: [{ access: 'write', path: { type: 'path', path: join(work, 'output') } }],
+  },
+}
 
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -43,24 +67,29 @@ if (!args.includes('app-server')) {
 }
 const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '11', '30')
 mkdirSync(dir, { recursive: true })
-const file = join(dir, 'rollout-2026-11-30T09-00-00-${THREAD}.jsonl')
+const rollout = (id) => join(dir, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
+let threadId = '${THREAD}'
+let file = rollout(threadId)
 const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
+const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
 let held = null
+let compactions = 0
 const asked = new Map()
 const reply = async (text) => {
   const item = 'msg_' + ++n
   for (const w of text.split(/(?<= )/)) {
-    out({ method: 'item/agentMessage/delta', params: { threadId: '${THREAD}', turnId: turn, itemId: item, delta: w } })
+    out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     await new Promise((r) => setTimeout(r, 250))
   }
   record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
+  recordEvent({ type: 'token_count', info: { last_token_usage: { total_tokens: 24000 }, model_context_window: 100000 } })
   out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: 1796313623 }, secondary: null } } })
   const done = turn
   turn = null
-  out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: done, status: 'completed', error: null } } })
+  out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'completed', error: null } } })
 }
 let rest = ''
 if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', async (d) => {
@@ -69,32 +98,100 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
   while ((i = rest.indexOf('\\n')) >= 0) {
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
-    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
+    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, processCwd: process.cwd() }) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
-    else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
-    else if (m.method === 'turn/interrupt') {
+    else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+      if (m.method === 'thread/resume') {
+        threadId = m.params.threadId
+        file = rollout(threadId)
+      }
+      if (m.method === 'thread/resume' && m.params.cwd === ${JSON.stringify(destination)} && existsSync(${JSON.stringify(badResume)})) {
+        await new Promise((r) => setTimeout(r, 350))
+        out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
+      } else {
+        out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+      }
+    } else if (m.method === 'thread/read') {
+      const active = turn || existsSync(${JSON.stringify(activeOnRead)})
+      const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
+      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: status } } } })
+    } else if (m.method === 'thread/fork') {
+      threadId = '${FORK}'
+      file = rollout(threadId)
+      copyFileSync(rollout(m.params.threadId), file)
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd, forkedFromId: m.params.threadId } } })
+    } else if (m.method === 'thread/compact/start') {
+      compactions++
+      if (compactions === 2) {
+        out({ id: m.id, error: { code: -32600, message: 'Compaction rejected by the server.' } })
+        continue
+      }
+      out({ id: m.id, result: {} })
+      turn = 'compact-' + ++n
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
+      const compactingTurn = turn
+      const fails = compactions === 3
+      const finish = () => {
+        turn = null
+        if (!fails) appendFileSync(file, JSON.stringify({ type: 'compacted', payload: { message: '', replacement_history: [] } }) + '\\n')
+        out({ method: 'turn/completed', params: { threadId, turn: { id: compactingTurn, status: fails ? 'failed' : 'completed', error: fails ? { message: 'Compaction failed during the turn.' } : null } } })
+      }
+      if (compactions === 1) {
+        const timer = setInterval(() => {
+          if (!existsSync(${JSON.stringify(finishFirstCompaction)})) return
+          clearInterval(timer)
+          finish()
+        }, 50)
+      } else setTimeout(finish, 2200)
+    } else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
       if (held) {
         clearTimeout(held)
         held = null
-        out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: turn, status: 'interrupted', error: null } } })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'interrupted', error: null } } })
         turn = null
       }
+    } else if (m.method === 'turn/steer') {
+      if (!turn || turn !== m.params.expectedTurnId) {
+        out({ id: m.id, error: { code: -32602, message: 'The active turn did not match.' } })
+        continue
+      }
+      const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      record({ type: 'message', role: 'user', id: 'steer-' + m.id, content: [{ type: 'input_text', text }] })
+      out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
-      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
-      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      const lateStart = text === 'late start answer'
+      const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
+      if (!lateStart) out(started)
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
       record({ type: 'message', role: 'user', id: 'u' + n, content: [{ type: 'input_text', text }] })
-      if (text === 'run') {
+      if (lateStart) {
+        await reply('Got it: ' + text)
+        out(started)
+      } else if (text === 'run') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId: '${THREAD}', turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
-        out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId: '${THREAD}', turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
+        out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId, turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
+      } else if (text === 'hold for follow-ups') {
+        const timer = setInterval(() => {
+          if (!existsSync(${JSON.stringify(releaseFollowUps)})) return
+          clearInterval(timer)
+          void reply('The current turn is done.')
+        }, 50)
+      } else if (text === 'allow access' || text === 'deny access' || text === 'stale access') {
+        asked.set(text, text)
+        out({ id: text, method: '${permissionMethod}', params: {
+          threadId, turnId: text === 'stale access' ? 'old-turn' : turn, itemId: 'permissions-1',
+          environmentId: null, startedAtMs: 1, cwd: ${JSON.stringify(work)},
+          reason: 'Read the reference and save the result', permissions: ${JSON.stringify(requestedAccess)},
+        } })
       } else if (text === 'slow') {
-        out({ method: 'item/agentMessage/delta', params: { threadId: '${THREAD}', turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
+        out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
       } else await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.')
     } else if (m.id !== undefined && asked.has(m.id)) {
@@ -102,23 +199,22 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       asked.delete(m.id)
       if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
+      if (was.endsWith(' access')) await reply('Received the decision.')
     }
   }
 })
 `,
 )
 
-writeFileSync(
-  join(userData, 'state.json'),
-  JSON.stringify({
-    version: 2,
-    chosenPermissions: true,
-    sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
-    activeWorkbenchId: 'wb_main',
-    settings: { commands: { codex: `node '${fake}'` } },
-  }),
-)
+const initialState = {
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { codex: `node '${fake}'` } },
+}
+writeFileSync(join(userData, 'state.json'), JSON.stringify(initialState))
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -140,13 +236,80 @@ const until = async (fn, ms = 15000) => {
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 const settled = (page) => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+async function checkAdoptedHandoff() {
+  const data = join(userData, 'adopted')
+  mkdirSync(data)
+  const stateFile = join(data, 'state.json')
+  writeFileSync(stateFile, JSON.stringify(initialState))
+  const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions[0]
+  const host = () => JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid
+  const appServers = () => sent().filter((m) => m.method === 'initialize').length
+  const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome }
+  const port = 9700 + Math.floor(Math.random() * 500)
+  // Use the debugging port so closing this app does not make the driver kill its retained host.
+  const retained = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+    env: { ...env, OYAKATA_KEEP_SESSIONS: '1' },
+    stdio: 'ignore',
+    windowsHide: true,
+  })
+  let browser, reopened
+  try {
+    if (!(await until(async () => {
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 900 }).catch(() => null)
+      return !!browser
+    }, 30000))) throw new Error('Could not reach the app with a retained host')
+    let first
+    if (!(await until(() => first = browser.contexts()[0]?.pages()[0], 20000))) throw new Error('No first window')
+    await first.waitForSelector('.chat')
+    if (!(await until(() => session()?.vendorSessionId === THREAD && host()))) throw new Error('The original chat did not open')
+    const hostPid = host()
+    const starts = appServers()
+    await first.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+    if (!(await until(() => retained.exitCode !== null || retained.signalCode !== null, 20000))) throw new Error('The first app did not quit')
+    await browser.close().catch(() => {})
+    browser = null
+    reopened = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_KEEP_SESSIONS: '0' } })
+    const page = await reopened.firstWindow()
+    const dialog = page.getByRole('dialog', { name: 'Change working location' })
+    const move = dialog.getByRole('button', { name: 'Move conversation' })
+    await page.waitForSelector('.chat')
+    await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
+    await page.locator('.tab-menu').getByText('Change working location…').click()
+    check('the restarted app takes up the same host and Codex server', await until(() => move.isEnabled()) && host() === hostPid && appServers() === starts)
+
+    writeFileSync(activeOnRead, '')
+    await move.click()
+    check('the adopted server must report the conversation idle before moving', await until(() =>
+      dialog.getByText('Wait for Codex to finish and try again.').isVisible()) && session()?.cwd === work && appServers() === starts)
+    rmSync(activeOnRead)
+    await move.click()
+    check('an idle adopted conversation can move to its worktree', await until(() => session()?.cwd === destination && session()?.vendorSessionId === THREAD))
+    check('the adopted thread was checked without loading turns', sent().some((m) =>
+      m.method === 'thread/read' && m.params.threadId === THREAD && m.params.includeTurns === false))
+  } finally {
+    if (browser) await browser.close().catch(() => {})
+    if (retained.exitCode === null && retained.signalCode === null) retained.kill()
+    if (reopened) await reopened.close().catch(() => {})
+  }
+}
+
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
+const capture = async (name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
 try {
   const page = await app.firstWindow()
+  page.setDefaultTimeout(20000)
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('it starts codex app-server, with no shell', await until(() => existsSync(argsLog) && readFileSync(argsLog, 'utf8').includes('"app-server"')))
   check('and opens a conversation in the session’s folder', await until(() => sent().some((m) => m.method === 'thread/start' && m.params.cwd === work)), JSON.stringify(sent()).slice(0, 300))
@@ -154,6 +317,13 @@ try {
   check('the conversation’s ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === THREAD))
 
   const box = page.locator('.composer textarea')
+  const contextMenu = page.getByRole('menu', { name: 'Context' })
+  await box.fill('/status')
+  await box.press('Enter')
+  check('status opens the context details before the first turn', await until(() => contextMenu.isVisible()))
+  check('status distinguishes unknown context from zero usage', await until(() => contextMenu.getByText('Context usage has not been reported yet').isVisible()))
+  check('status did not send a turn', !sent().some((m) => m.method === 'turn/start'))
+  await page.keyboard.press('Escape')
   await box.fill('hello')
   await box.press('Enter')
   check('a message starts a turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === THREAD)))
@@ -164,6 +334,78 @@ try {
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
   const codexUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="codex"]')
   check('the usage bar shows its limits', await until(async () => /Week\s*35%/.test(await codexUsage.innerText())), await codexUsage.innerText().catch(() => 'none'))
+  await settled(page)
+  await box.fill('/status')
+  await box.press('Enter')
+  check('status shows the native conversation ID with a copy action', await until(() => contextMenu.getByRole('menuitem', { name: /Copy conversation ID/ }).getByText(THREAD, { exact: true }).isVisible()))
+  check('status shows the current rate limit from the usage bar', await until(() => contextMenu.getByText('Week · 35% used').isVisible()))
+  await page.screenshot({ path: join(shotsDir, 'codex-status.png') })
+  await page.keyboard.press('Escape')
+
+  const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
+  const compacting = page.getByText('Compacting the session', { exact: true })
+  const openCompact = async () => {
+    await page.locator('.context-chip').click()
+    await page.getByText('Compact the conversation', { exact: true }).click()
+  }
+  // Hold just the first start notice to simulate sending while the main process already knows
+  // the thread is compacting but the composer has not learned it yet.
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    const send = contents.send
+    contents.send = function (channel, ...args) {
+      if (channel === 'stream:event' && args[1]?.kind === 'compaction') {
+        contents.send = send
+        globalThis.releaseCompactionNotice = () => send.call(contents, channel, ...args)
+      } else send.call(contents, channel, ...args)
+    }
+  })
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('the composer requests compaction for the thread', await until(() => compactRequests().length === 1 && compactRequests()[0].params.threadId === THREAD))
+  check('the main process has the compaction before the composer sees it', await until(() => app.evaluate(() => typeof globalThis.releaseCompactionNotice === 'function')) && !(await compacting.isVisible()))
+  const duringCompaction = 'Send when compaction is done'
+  const received = () => sent().filter((m) => m.params?.input?.some((item) => item.text === duringCompaction))
+  await box.fill(duringCompaction)
+  await box.press('Enter')
+  check('a message sent before the notice waits for compaction', await until(async () => (await box.inputValue()) === '') && received().length === 0)
+  await app.evaluate(() => {
+    globalThis.releaseCompactionNotice?.()
+    delete globalThis.releaseCompactionNotice
+  })
+  check('progress is shown for the compaction', await until(() => compacting.isVisible()))
+  await openCompact()
+  await capture('codex-chat-compacting.png')
+  check('a repeated request does not start a second compaction', compactRequests().length === 1)
+  check('the command is not sent as text', !sent().some((m) => m.params?.input?.some((x) => x.text === '/compact')))
+  check('it is not left waiting to appear in the conversation', (await page.locator('.chat-sent-text').filter({ hasText: '/compact' }).count()) === 0)
+  writeFileSync(finishFirstCompaction, '')
+  check('progress clears when the compaction ends', await until(async () => !(await compacting.isVisible())))
+  const completed = page.locator('.chat-list .chat-compaction')
+  check('the completed compaction is shown once', await until(async () => (await completed.count()) === 1 && (await completed.innerText()) === 'Session compacted'))
+  check('the queued message starts a normal turn after compaction', await until(() => received()[0]?.method === 'turn/start'))
+  check('its reply is shown', await until(async () => (await page.locator('.chat-list').innerText()).includes(`Got it: ${duringCompaction}`)))
+  await settled(page)
+  check('the queued message was sent exactly once', received().length === 1)
+
+  await openCompact()
+  check('the context ring requests the same operation', await until(() => compactRequests().length === 2))
+  const compactAlert = page.locator('.chat-list [role="alert"]')
+  check('a rejected request shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction rejected by the server.')))
+  check('a rejected request clears progress', !(await compacting.isVisible()))
+  await openCompact()
+  check('an accepted but failed compaction shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction failed during the turn.')))
+  check('a failed turn clears progress too', !(await compacting.isVisible()))
+
+  const ordinary = '/compact is a command I want to learn about'
+  await box.fill(ordinary)
+  await box.press('Enter')
+  check('a prompt starting with /compact and more words is still a message', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((item) => item.text === ordinary))))
+  const working = page.locator('.chat-list .chat-working')
+  const recordedPrompt = page.locator('.chat-list').getByText(ordinary, { exact: true })
+  check('after reading that prompt from history, the chat shows normal progress', await until(async () => {
+    return (await recordedPrompt.isVisible()) && (await working.innerText()).includes('Thinking')
+  }))
   await settled(page)
 
   await box.fill('run')
@@ -182,6 +424,40 @@ try {
   check('a question shows as a card', await until(async () => (await card.count()) === 1))
   await card.getByRole('button', { name: /Blue/ }).click()
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  await settled(page)
+
+  const permissionCard = page.getByRole('alertdialog', { name: 'Codex requests additional permissions' })
+  const permissionReply = (id) => sent().find((m) => m.id === id && m.result)
+  for (const [message, choice, permissions] of [
+    ['allow access', 'Allow for this turn', requestedAccess],
+    ['deny access', 'No', {}],
+  ]) {
+    await box.fill(message)
+    await box.press('Enter')
+    await permissionCard.waitFor()
+    if (message === 'allow access') {
+      const detail = await permissionCard.locator('.approval-detail').innerText()
+      check('the permissions card shows the reason, network and exact read/write paths',
+        ['Network access', 'Read access to ' + join(work, 'reference'), 'Write access to ' + join(work, 'output'),
+          'Reason: Read the reference and save the result'].every((line) => detail.includes(line)), detail)
+      const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+        const wc = BrowserWindow.getAllWindows()[0].webContents
+        wc.invalidate()
+        await new Promise((r) => setTimeout(r, 400))
+        return (await wc.capturePage()).toPNG().toString('base64')
+      })
+      writeFileSync(join(shotsDir, 'codex-additional-permissions.png'), Buffer.from(b64, 'base64'))
+    }
+    await permissionCard.getByRole('button', { name: choice, exact: true }).click()
+    check(`${choice} sends only the selected grant for this turn`, await until(() =>
+      JSON.stringify(permissionReply(message)?.result) === JSON.stringify({ permissions, scope: 'turn' })))
+    await settled(page)
+  }
+  await box.fill('stale access')
+  await box.press('Enter')
+  check('a request for a previous turn is declined without a card', await until(() =>
+    JSON.stringify(permissionReply('stale access')?.result) === JSON.stringify({ permissions: {}, scope: 'turn' })) &&
+    (await permissionCard.count()) === 0)
   await settled(page)
 
   await box.fill('slow')
@@ -217,9 +493,174 @@ try {
   await settled(page)
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
 
+  const currentChat = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')
+  const menu = page.locator('.tab-menu')
+  const worktreeDialog = page.getByRole('dialog', { name: 'Change working location' })
+  const moveButton = worktreeDialog.getByRole('button', { name: 'Move conversation' })
+  const openMove = async () => {
+    await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
+    await menu.getByText('Change working location…').click()
+    await worktreeDialog.getByRole('button', { name: 'Cancel' }).waitFor()
+  }
+  const dirty = join(destination, 'untracked.txt')
+  writeFileSync(dirty, 'not committed\n')
+  await openMove()
+  check('a dirty destination is shown and the move is unavailable', await until(() => worktreeDialog.getByText('feature · Has uncommitted changes').isVisible()) && await moveButton.isDisabled())
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  rmSync(dirty)
+  git(worktree, 'commit', '--allow-empty', '-m', 'Different commit')
+  await openMove()
+  check('different commits block a move', await until(() => worktreeDialog.getByText('Both locations must be on the same commit.').isVisible()) && await moveButton.isDisabled())
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  git(worktree, 'switch', '--detach', 'HEAD^')
+
+  await openMove()
+  check('a clean destination shows its detached commit', await until(async () => await moveButton.isEnabled() && (await worktreeDialog.innerText()).includes(git(worktree, 'rev-parse', '--short=12', 'HEAD'))))
+  await capture('codex-worktree-handoff.png')
+  writeFileSync(dirty, 'changed after confirmation\n')
+  const resumes = () => sent().filter((m) => m.method === 'thread/resume' && m.params.threadId === THREAD)
+  const beforeMove = resumes().length
+  await moveButton.click()
+  check('a change made after preview is found before stopping Codex', await until(() => worktreeDialog.getByText('The work areas changed. Review them again before moving.').isVisible()) && resumes().length === beforeMove && currentChat()?.cwd === work)
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  rmSync(dirty)
+
+  writeFileSync(badResume, '')
+  const rejected = await page.evaluate(async (path) => {
+    const id = 's_codex'
+    const plan = await window.oyakata.codexWorktreePlan(id, path)
+    const started = window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const duplicate = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const sent = await window.oyakata.streamSend(id, 'do not send during the move', [])
+    const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'do not queue during the move', attachments: [] })
+    return { first: await started, duplicate, sent, queued }
+  }, worktree)
+  check('a concurrent move and a send during it are refused', rejected.duplicate.error === 'This conversation is already moving.' && !rejected.sent)
+  check('queuing a follow-up during a move is refused', !rejected.queued)
+  check('a resume in the wrong folder reopens the original conversation', rejected.first.error === 'The move failed. The conversation reopened in its original folder.' && resumes().at(-1)?.processCwd === work && currentChat()?.cwd === work)
+  rmSync(badResume)
+
+  await openMove()
+  await moveButton.click()
+  check('the same session and thread move into the corresponding subfolder', await until(() => currentChat()?.cwd === destination && currentChat()?.vendorSessionId === THREAD && currentChat()?.existingWorktree?.path === worktree))
+  check('Codex starts in that folder and resumes the same thread there', resumes().at(-1)?.processCwd === destination && resumes().at(-1)?.params.cwd === destination)
+  await worktreeDialog.waitFor({ state: 'hidden' })
+  const queuedMove = await page.evaluate(async (path) => {
+    const id = 's_codex'
+    const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'pending follow-up', attachments: [] })
+    const plan = await window.oyakata.codexWorktreePlan(id, path)
+    const move = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const [followUp] = await window.oyakata.codexFollowUps(id)
+    if (followUp) await window.oyakata.editCodexFollowUp(id, { kind: 'delete', id: followUp.id })
+    return { queued, move, followUp }
+  }, local)
+  check('a waiting follow-up blocks a move and stays queued', queuedMove.queued && !queuedMove.move.ok &&
+    queuedMove.followUp?.text === 'pending follow-up' && currentChat()?.cwd === destination)
+  await box.fill('after handoff')
+  await box.press('Enter')
+  check('the next turn runs from the new working directory', await until(() => sent().some((m) => m.method === 'turn/start' && m.processCwd === destination && m.params.threadId === THREAD && m.params.input.some((x) => x.text === 'after handoff'))))
+  await settled(page)
+  await openMove()
+  await moveButton.click()
+  check('the same tab can move back to Local', await until(() => currentChat()?.cwd === work && currentChat()?.vendorSessionId === THREAD && !currentChat()?.existingWorktree) && resumes().at(-1)?.processCwd === work)
+  await worktreeDialog.waitFor({ state: 'hidden' })
+
+  await box.fill('late start answer')
+  await box.press('Enter')
+  check('the turn ends before its start response arrives', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: late start answer')))
+  await settled(page)
+  await box.fill('after the late answer')
+  await box.press('Enter')
+  check('a late start response does not steer the next message into the ended turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after the late answer'))))
+  await settled(page)
+
+  await box.fill('/plan')
+  await box.press('Enter')
+  const planMode = page.getByText('Plan mode', { exact: true })
+  check('the plan command shows the selected mode without starting a turn', await until(() => planMode.isVisible()) && !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === '/plan')))
+  const pickOptions = await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_codex', {
+    model: 'chosen-model', effort: 'high', approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' },
+  }))
+  check('a new model, effort and permission can be supplied before the next turn', pickOptions)
+  const turnFor = (prompt) => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === prompt))?.params
+  await box.fill('plan the task')
+  await box.press('Enter')
+  check('the next turn uses plan mode and keeps the chosen model, effort and permission', await until(() => {
+    const p = turnFor('plan the task')
+    return p?.collaborationMode?.mode === 'plan' && p.collaborationMode.settings.model === 'chosen-model' &&
+      p.collaborationMode.settings.reasoning_effort === 'high' && p.approvalPolicy === 'on-request' && p.sandboxPolicy?.type === 'readOnly'
+  }))
+  await settled(page)
+  await box.fill('/plan')
+  await box.press('Enter')
+  check('the same command returns to implementation', await until(async () => !(await planMode.isVisible())))
+  await box.fill('implement the plan')
+  await box.press('Enter')
+  check('the next turn restores the default collaboration mode and keeps the model and effort', await until(() => {
+    const mode = turnFor('implement the plan')?.collaborationMode
+    return mode?.mode === 'default' && mode.settings.model === 'chosen-model' && mode.settings.reasoning_effort === 'high'
+  }))
+  await settled(page)
+
+  await box.fill('hold for follow-ups')
+  await box.press('Enter')
+  check('the current turn is active before queuing', await until(() => !!turnFor('hold for follow-ups')))
+  const pending = page.getByRole('list', { name: 'Queued follow-ups' })
+  const interrupts = () => sent().filter((m) => m.method === 'turn/interrupt').length
+  const beforeShortcut = interrupts()
+  const immediate = 'read this in the current turn'
+  await box.fill(immediate)
+  await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
+  await box.press('Control+Enter')
+  check('Ctrl+Enter steers the running turn directly', await until(() => sent().some((m) =>
+    m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&
+    m.params.input.some((x) => x.text === immediate))))
+  check('the steered message is recorded in the conversation', await until(() =>
+    page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
+  check('Ctrl+Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
+  const queueButton = page.getByRole('button', { name: 'Queue', exact: true })
+  const nextDraft = 'a draft written while queuing'
+  await box.fill('first follow-up')
+  // The queue reply cannot run in the renderer until this evaluation yields.
+  await queueButton.evaluate((button, draft) => {
+    const box = button.closest('.composer-box').querySelector('textarea')
+    button.click()
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    setValue.call(box, draft)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }, nextDraft)
+  await pending.getByText('first follow-up').waitFor()
+  await queueButton.click({ trial: true })
+  check('a draft edited while the queue reply is pending stays in the box', await box.inputValue() === nextDraft)
+  for (const text of ['second follow-up', 'removed follow-up']) {
+    await box.fill(text)
+    await queueButton.click()
+    await until(async () => (await box.inputValue()) === '')
+  }
+  const records = pending.getByRole('listitem')
+  check('queued messages stay in the list while the turn runs', (await records.count()) === 3 && !sent().some((m) => m.params?.input?.some((x) => x.text === 'first follow-up')))
+  const second = records.filter({ hasText: 'second follow-up' })
+  await second.getByRole('button', { name: 'Move queued message up' }).click()
+  check('moving the second follow-up puts it first', await until(async () => (await records.first().innerText()).includes('second follow-up')))
+  await second.getByRole('button', { name: 'Edit', exact: true }).click()
+  await pending.getByRole('textbox', { name: 'Edit queued message' }).fill('edited follow-up')
+  await pending.getByRole('button', { name: 'Save', exact: true }).click()
+  await records.filter({ hasText: 'removed follow-up' }).getByRole('button', { name: 'Delete', exact: true }).click()
+  check('follow-ups can be reordered, edited and removed', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  writeFileSync(releaseFollowUps, '')
+  check('the next two turns start in queue order after completion', await until(() => {
+    const turns = sent().filter((m) => m.method === 'turn/start')
+    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited follow-up'))
+    return first > 0 && turns[first + 1]?.params.input.some((x) => x.text === 'first follow-up') &&
+      !turns.some((m) => m.params.input.some((x) => x.text === 'removed follow-up'))
+  }))
+  await settled(page)
+  const firstFollowUp = sent().filter((m) => m.params?.input?.some((x) => x.text === 'first follow-up'))
+  check('Ctrl+Enter before the queue reply sends the same draft only on its queued turn', firstFollowUp.length === 1 && firstFollowUp[0].method === 'turn/start')
+
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
-  const menu = page.locator('.tab-menu')
   await menu.waitFor({ timeout: 5000 })
   check('its tab offers Continue in terminal, not Show as', (await menu.getByText('Continue in terminal').count()) === 1 && (await menu.getByText('Show as').count()) === 0, await menu.innerText())
   await menu.getByText('Continue in terminal').click()
@@ -239,6 +680,32 @@ try {
   const moved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_codex')
   check('and it is chat-only now, shown as a chat', await until(() => moved()?.chatOnly === true && moved()?.view === 'chat'), JSON.stringify(moved()))
   check('with no terminal shown', await until(async () => (await page.locator('.pane .xterm:visible').count()) === 0))
+
+  const originalTab = page.locator('.pane .tab').first()
+  await originalTab.click({ button: 'right' })
+  await menu.waitFor({ timeout: 5000 })
+  check('the fork menu explains that files are shared', (await menu.innerText()).includes('Both chats use the same files.'))
+  await capture('codex-chat-fork-menu.png')
+  await menu.getByText('Fork conversation', { exact: true }).click()
+  const forkRequest = () => sent().find((m) => m.method === 'thread/fork')
+  check('a fork asks to copy the original conversation in the same folder', await until(() => forkRequest()?.params.threadId === THREAD && forkRequest()?.params.cwd === work))
+  check('the new tab has a distinct title', await until(async () => (await page.locator('.pane .tab.on').innerText()).includes('Codex chat only (fork)')))
+  const sessions = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
+  const forked = () => sessions().find((s) => s.vendorSessionId === FORK)
+  check('the saved fork is a separate chat in the same folder', await until(() => forked()?.chatOnly === true && forked()?.cwd === work && !forked()?.forkOf))
+  check('the new chat shows the copied history', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: hello')))
+  await box.fill('only in the fork')
+  await box.press('Enter')
+  check('further conversation goes to the fork', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === FORK && m.params.input.some((x) => x.text === 'only in the fork'))))
+  check('the fork gets its answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: only in the fork')))
+  await originalTab.click()
+  check('the original stays in its own tab and keeps its own history', await until(async () => {
+    const original = page.locator('.chat[data-session-id="s_codex"] .chat-list')
+    const history = await original.innerText()
+    return history.includes('Got it: hello') && !history.includes('only in the fork')
+  }))
+  await app.close()
+  await checkAdoptedHandoff()
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

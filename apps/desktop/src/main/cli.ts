@@ -6,12 +6,13 @@
 // which owns the app state, and its answer goes back to the command.
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   CLI_SCRIPT,
   CLI_SCRIPT_NAME,
+  claudeGuidePluginFiles,
   SESSION_SEND_FILE_MAX_BYTES,
   checkedMessage,
   cliLauncherFiles,
@@ -21,9 +22,11 @@ import {
   type SessionListRequest,
   type SessionReadRequest,
   type SessionWatchRequest,
+  type SessionNewRequest,
   type SessionSendRequest,
   type WindowCliRequest,
 } from '@oyakata/core'
+import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { runAsk } from './ask'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -32,10 +35,33 @@ export function installCli(userData: string, platform: string): string | null {
   try {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, CLI_SCRIPT_NAME), CLI_SCRIPT, 'utf8')
-    for (const file of cliLauncherFiles(platform)) {
+    for (const file of cliLauncherFiles()) {
       const path = join(dir, file.name)
       writeFileSync(path, file.content, 'utf8')
       if (platform !== 'win32') chmodSync(path, 0o755)
+    }
+    // Windows shells run the program built with the app (see electron.vite.config.ts).
+    if (platform === 'win32' && !installWindowsLauncher(dir, join(__dirname, 'oyakata.exe'))) {
+      console.error(`The oyakata command is not set up for PowerShell and cmd: oyakata.exe could not be written to ${dir}`)
+    }
+    return dir
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Writes the app's Claude Code plugin with the guide to the `oyakata` command (see agentGuide.ts in
+ * @oyakata/core), loaded only by the sessions the app starts (`--plugin-dir`). Written on every
+ * start, so it follows the app's version. Returns its folder, or null if it cannot be written.
+ */
+export function installGuidePlugin(userData: string): string | null {
+  const dir = join(userData, 'agent-guide', 'claude-plugin')
+  try {
+    for (const file of claudeGuidePluginFiles()) {
+      const path = join(dir, file.path)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, file.content, 'utf8')
     }
     return dir
   } catch {
@@ -64,8 +90,8 @@ export function handleCli(
   folderOf: (sessionId: string) => string | undefined = () => undefined,
   /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
   sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
-  /** A session started with `oyakata session new --report`, to report to the one that started it (see sessionMail.ts). */
-  reportTo: (startedId: string, callerId: string) => void = () => {},
+  /** A session `oyakata session new` started, with what was asked of it (see sessionMail.ts). */
+  started: (startedId: string, callerId: string, request: SessionNewRequest) => void = () => {},
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -101,10 +127,10 @@ export function handleCli(
   }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
   const parsed: WindowCliRequest = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
-  // The window's answer; a session started with --report then reports to this one.
+  // The window's answer; a session it started is then told of (its report, its first message).
   const fromWindow = (request: WindowCliRequest): Promise<CliReply> =>
     askWindow(request, sessionId, ask).then((reply) => {
-      if (request.kind === 'session-new' && request.report && reply.ok && reply.started) reportTo(reply.started, sessionId)
+      if (request.kind === 'session-new' && reply.ok && reply.started) started(reply.started, sessionId, request)
       return { ok: reply.ok, message: reply.message }
     })
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {

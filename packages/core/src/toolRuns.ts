@@ -138,6 +138,8 @@ const TOOLS_IN_VIEW = new Set(['AskUserQuestion', 'ExitPlanMode', 'Agent', 'Task
  */
 function staysInView(step: ChatItem, next: ChatItem): boolean {
   if (step.kind === 'tool') return TOOLS_IN_VIEW.has(step.name)
+  // What it thought on the way folds with the work it led to.
+  if (step.kind === 'thinking') return false
   if (step.kind !== 'text') return true
   if (next.kind === 'text' || next.kind === 'notice') return true
   return next.kind === 'tool' && (next.name === 'AskUserQuestion' || next.name === 'ExitPlanMode')
