@@ -107,7 +107,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
-import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
+import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, reportTo, restoreHeldMail, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -128,6 +128,7 @@ import {
   sessionHostOutlivesUpdate,
   sessionHostRunning,
   endFound,
+  foundTerminal,
   onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
@@ -791,6 +792,8 @@ function registerIpc(): void {
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
+    // Before the sessions are let go: what is held for them waits for the new version.
+    keepMailForNextStart()
     // The session host runs apart from the app's files: it stays, with its sessions, and the
     // new version takes them up. Otherwise it runs from the app's files, and ends before the
     // installer starts.
@@ -1696,6 +1699,20 @@ function registerIpc(): void {
 const endedAgents = new Set<string>()
 const markTails = new Map<string, string>()
 
+/**
+ * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
+ * here, or one the session host left running that no window has taken up yet (a tab behind
+ * another, a workbench not shown, after the app started again).
+ */
+function runsHere(sessionId: string): boolean {
+  return ptys.has(sessionId) || !!foundTerminal(sessionId)
+}
+
+/** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
+function agentEndedHere(sessionId: string): boolean {
+  return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
+}
+
 /** Stops a session's process and forgets what was kept for it. */
 function killSession(sessionId: string): void {
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
@@ -2447,26 +2464,31 @@ app.whenReady().then(async () => {
       handleCli(
         payload,
         caller,
-        (id) => ptys.has(id),
+        runsHere,
         (id, sessionId, request) => {
           const lead = leadWindow()
           if (!lead) return false
           lead.webContents.send('cli:request', id, sessionId, request)
           return true
         },
-        (id) => endedAgents.has(id),
-        (id) => sessionFolders.get(id),
+        agentEndedHere,
+        (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
         reportTo,
       ),
   }
-  startSessionMail({
-    state: () => (appState() as AppState | null) ?? null,
-    // A terminal whose status is not told yet counts as idle: the window looks at its screen before typing.
-    status: (id) => (ptys.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
-    agentEnded: (id) => endedAgents.has(id),
-    type: (id, text) => phoneAct(id, { kind: 'mail', text }),
-  })
+  startSessionMail(
+    {
+      state: () => (appState() as AppState | null) ?? null,
+      // A terminal whose status is not told yet counts as idle: the window looks at its screen before
+      // typing. One the session host left running, not taken up yet, runs as well: the window takes
+      // it up to type in it.
+      status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      agentEnded: agentEndedHere,
+      type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+    },
+    join(app.getPath('userData'), 'held-messages.json'),
+  )
   setHostHookHandlers(hookHandlers)
   // A session the host left running runs on before any window takes it up (a tab behind another,
   // a workbench not shown): its status is known as it is, and marks it as a running one's does.
@@ -2477,6 +2499,7 @@ app.whenReady().then(async () => {
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
     noteStatus(id, before, status.status)
+    mailStatusChanged(id, status.status)
   })
   grokHook = hookHandlers.event
   removeOldGrokHooks()
@@ -2504,7 +2527,11 @@ app.whenReady().then(async () => {
     ptyDir: ptyFolder(),
     linkRuntime: !app.isPackaged,
   })
-  oldSettingsCleared = prepareSessionHost().then(async (ids) => {
+  const hostFound = prepareSessionHost()
+  // What was held for sessions when the app last went goes to them once the app knows which the
+  // host runs still (or that it could not find out): till then nothing held is typed in or written.
+  void hostFound.then(restoreHeldMail, restoreHeldMail)
+  oldSettingsCleared = hostFound.then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
       for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {
@@ -2672,6 +2699,8 @@ app.on('before-quit', (e) => {
     askToQuit()
     return
   }
+  // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
+  keepMailForNextStart()
   // A write of the state still on its way finishes first, so the one made as the app quits is
   // the last (an earlier one put in place after it would undo what came since). What is not
   // written yet is written then.
