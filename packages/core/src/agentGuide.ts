@@ -127,8 +127,16 @@ export function codexGuideConfig(): string {
 
 /**
  * Whether Codex settings set developer instructions of their own: then the app gives none, as its
- * would take their place for the session. Any table counts (a profile's too).
+ * would take their place for the session. Any table counts (a profile's too), and any way TOML
+ * names the key: bare or quoted, as the last part of a dotted key, in an inline table, or with its
+ * underscore written as an escape. Only a line that is all comment is passed over; anything else
+ * that looks like it counts, so the person's own instructions are never replaced.
  */
 export function codexSetsDeveloperInstructions(configText: string): boolean {
-  return /^\s*developer_instructions\s*=/m.test(configText)
+  const text = configText
+    .replace(/\\u005f|\\U0000005f/gi, '_')
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+  return /(^|[\s.{,])(["']?)developer_instructions\2\s*=/m.test(text)
 }
