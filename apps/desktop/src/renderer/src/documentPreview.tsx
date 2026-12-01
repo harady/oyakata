@@ -2,6 +2,7 @@ import { useSyncExternalStore, useCallback, useEffect, useRef, useState } from '
 import type { editor } from 'monaco-editor/editor/editor.api'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { NotebookPreview } from './notebookPreview'
 import { TablePreview } from './tablePreview'
 import { t } from './i18n'
 import { openFile } from './files'
@@ -48,7 +49,16 @@ export default function DocumentPreview({ model, path }: { model: editor.ITextMo
   }, [model])
   const snapshot = useCallback(() => model.getValue(), [model])
   const text = useSyncExternalStore(subscribe, snapshot)
-  return <article className="file-preview" aria-label={t('Preview')}>
-    {text.length > 256 * 1024 ? <p>{t('This document is too large to preview. Open the source to read it.')}</p> : /\.[ct]sv$/i.test(path) ? <TablePreview text={text} tabs={/\.tsv$/i.test(path)} /> : <DocumentMarkdown text={text} path={path} />}
-  </article>
+  const notebook = /\.ipynb$/i.test(path)
+  let content
+  if (text.length > (notebook ? 4 * 1024 * 1024 : 256 * 1024)) {
+    content = <p>{t('This document is too large to preview. Open the source to read it.')}</p>
+  } else if (notebook) {
+    content = <NotebookPreview text={text} />
+  } else if (/\.[ct]sv$/i.test(path)) {
+    content = <TablePreview text={text} tabs={/\.tsv$/i.test(path)} />
+  } else {
+    content = <DocumentMarkdown text={text} path={path} />
+  }
+  return <article className="file-preview" aria-label={t('Preview')}>{content}</article>
 }
