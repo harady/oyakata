@@ -10,6 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -233,7 +234,8 @@ try {
   })()
   check('its branch tracks nothing, so a plain push makes a branch of its own', upstream === '', upstream)
   check('the ignored file .worktreeinclude names is copied in', readFileSync(join(tree.path, '.env'), 'utf8') === 'SECRET=1\n')
-  check('the repository’s own status stays clean', git(repo, 'status', '--porcelain') === '', git(repo, 'status', '--porcelain'))
+  const repoStatus = git(repo, 'status', '--porcelain')
+  check('the repository’s own status stays clean', repoStatus === '', repoStatus)
   const header = await page.locator('.pane .p-folder').first().innerText()
   check('the pane names the repository and the branch', header.replace(/\s+/g, ' ').trim() === `app ${tree.branch}`, header)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
@@ -253,7 +255,6 @@ try {
   await removeSessionRow(started.title)
   check('removing the first says its worktree stays, as another session works in it', await until(page, async () => (await questions.asked()).some((m) => m.includes('another session works in it'))), (await questions.asked()).join(' | '))
   check('and the session goes', await until(page, async () => !saved().sessions.some((s) => s.id === started.id)), JSON.stringify(saved().sessions.map((s) => [s.id, s.title, s.cwd === tree.path])))
-  await page.waitForTimeout(1500)
   check('but the worktree and its branch stay, for the other', existsSync(join(tree.path, 'README.md')) && branches().includes(tree.branch))
   await removeSessionRow(beside.title)
   await until(page, async () => !saved().sessions.some((s) => s.id === beside.id))
@@ -273,8 +274,11 @@ try {
   await questions.sayNoTo('not committed')
   await removeSessionRow(second.title)
   check('changes not committed are asked about, naming them', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('draft.txt'))), (await questions.asked()).join(' | '))
-  await page.waitForTimeout(1500)
-  check('a no leaves the session as it was: listed, running, its worktree there', saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle'), await secondRow.innerText())
+  check(
+    'a no leaves the session as it was: listed, running, its worktree there',
+    await until(page, async () => saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle')),
+    await secondRow.innerText(),
+  )
   await questions.clear()
   await questions.sayNoTo(null)
   await removeSessionRow(second.title)
@@ -325,13 +329,19 @@ try {
     check('one more starts in a new worktree', await until(page, async () => saved().sessions.some(mine), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
     const held = saved().sessions.find(mine)
     const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held.worktree.path, stdio: 'ignore' })
-    await page.waitForTimeout(500)
-    await questions.clear()
-    await removeSessionRow(held.title)
-    check('a worktree in use is said not to be deleted', await until(page, async () => (await questions.asked()).some((m) => m.includes('could not be deleted')), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
-    check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
-    holder.kill()
-    await page.waitForTimeout(1000)
+    try {
+      await once(holder, 'spawn')
+      await questions.clear()
+      await removeSessionRow(held.title)
+      check('a worktree in use is said not to be deleted', await until(page, async () => (await questions.asked()).some((m) => m.includes('could not be deleted')), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+      check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
+    } finally {
+      if (holder.pid && holder.exitCode === null && holder.signalCode === null) {
+        const exited = once(holder, 'exit')
+        holder.kill()
+        await exited
+      }
+    }
     await removeSessionRow(held.title)
     check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
   }
@@ -345,7 +355,6 @@ try {
   await questions.clear()
   await removeSessionRow('Handed work')
   check('removing the first keeps its worktree for the other', await until(page, async () => (await questions.asked()).some((m) => m.includes('another session works in it')) && !saved().sessions.some((s) => s.id === 's_claude')), (await questions.asked()).join(' | '))
-  await page.waitForTimeout(1000)
   check('which is still there', existsSync(join(handed, 'README.md')) && branches().includes('worktree-handed'))
   await questions.clear()
   await removeSessionRow(codex.title)
@@ -386,7 +395,6 @@ try {
   await removeSessionRow(inLane.title)
   check('removing it does not speak of deleting its worktree', await until(page, async () => (await questions.asked()).length > 0) && !(await questions.asked()).some((m) => m.includes('deleted too')), (await questions.asked()).join(' | '))
   await until(page, async () => !saved().sessions.some((s) => s.id === inLane.id))
-  await page.waitForTimeout(1500)
   check('and its worktree and branch stay', existsSync(join(lane, 'README.md')) && git(repo, 'branch', '--list', 'feature/lane') !== '')
 
   // One made as `claude --worktree` makes its own (in .claude/worktrees, on a worktree-* branch, as
@@ -401,7 +409,6 @@ try {
   await questions.clear()
   await removeSessionRow(inCli.title)
   await until(page, async () => !saved().sessions.some((s) => s.id === inCli.id))
-  await page.waitForTimeout(1500)
   check('removing it leaves that worktree and its branch, unasked', existsSync(join(cli, 'README.md')) && branches().includes('worktree-from-cli') && !(await questions.asked()).some((m) => m.includes('deleted too')), (await questions.asked()).join(' | '))
 
   // A worktree taken away outside the app: the session says so, and does not start elsewhere.
