@@ -11,7 +11,7 @@ export interface ChatTerminal {
    */
   readonly remote?: true
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
-  sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean
+  sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean>
   statusOf(sessionId: string): SessionStatus
   /** Esc: stops the agent's turn. */
   sendEscape(sessionId: string): void

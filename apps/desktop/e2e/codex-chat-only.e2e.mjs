@@ -11,6 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,18 +23,28 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const userData = tempFolder()
 const codexHome = join(userData, 'codex-home')
-const work = join(userData, 'work')
+const local = join(userData, 'local')
+const worktree = join(userData, 'worktree')
+const work = join(local, 'project')
+const destination = join(worktree, 'project')
 mkdirSync(work, { recursive: true })
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgSign=false', ...args], { cwd, windowsHide: true, encoding: 'utf8' }).trim()
+writeFileSync(join(work, 'tracked.txt'), 'example\n')
+git(local, 'init', '-b', 'main')
+git(local, 'add', 'project/tracked.txt')
+git(local, 'commit', '-m', 'Fixture')
+git(local, 'worktree', 'add', '-b', 'feature', worktree)
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const badResume = join(userData, 'bad-resume')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -75,14 +86,19 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
   while ((i = rest.indexOf('\\n')) >= 0) {
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
-    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
+    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, processCwd: process.cwd() }) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       if (m.method === 'thread/resume') {
         threadId = m.params.threadId
         file = rollout(threadId)
       }
-      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+      if (m.method === 'thread/resume' && m.params.cwd === ${JSON.stringify(destination)} && existsSync(${JSON.stringify(badResume)})) {
+        await new Promise((r) => setTimeout(r, 350))
+        out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
+      } else {
+        out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+      }
     } else if (m.method === 'thread/fork') {
       threadId = '${FORK}'
       file = rollout(threadId)
@@ -297,9 +313,67 @@ try {
   await settled(page)
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
 
+  const currentChat = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')
+  const menu = page.locator('.tab-menu')
+  const worktreeDialog = page.getByRole('dialog', { name: 'Change working location' })
+  const moveButton = worktreeDialog.getByRole('button', { name: 'Move conversation' })
+  const openMove = async () => {
+    await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
+    await menu.getByText('Change working location…').click()
+    await worktreeDialog.getByRole('button', { name: 'Cancel' }).waitFor()
+  }
+  const dirty = join(destination, 'untracked.txt')
+  writeFileSync(dirty, 'not committed\n')
+  await openMove()
+  check('a dirty destination is shown and the move is unavailable', await until(() => worktreeDialog.getByText('feature · Uncommitted changes').isVisible()) && await moveButton.isDisabled())
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  rmSync(dirty)
+  git(worktree, 'commit', '--allow-empty', '-m', 'Different commit')
+  await openMove()
+  check('different commits block a move', await until(() => worktreeDialog.getByText('Both locations must be on the same commit.').isVisible()) && await moveButton.isDisabled())
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  git(worktree, 'switch', '--detach', 'HEAD^')
+
+  await openMove()
+  check('a clean destination shows its detached commit', await until(async () => await moveButton.isEnabled() && (await worktreeDialog.innerText()).includes(git(worktree, 'rev-parse', '--short=12', 'HEAD'))))
+  await capture('codex-worktree-handoff.png')
+  writeFileSync(dirty, 'changed after confirmation\n')
+  const resumes = () => sent().filter((m) => m.method === 'thread/resume' && m.params.threadId === THREAD)
+  const beforeMove = resumes().length
+  await moveButton.click()
+  check('a change made after preview is found before stopping Codex', await until(() => worktreeDialog.getByText('The work areas changed. Review them again before moving.').isVisible()) && resumes().length === beforeMove && currentChat()?.cwd === work)
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  rmSync(dirty)
+
+  writeFileSync(badResume, '')
+  const rejected = await page.evaluate(async (path) => {
+    const id = 's_codex'
+    const plan = await window.oyakata.codexWorktreePlan(id, path)
+    const started = window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const duplicate = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const sent = await window.oyakata.streamSend(id, 'do not send during the move', [])
+    return { first: await started, duplicate, sent }
+  }, worktree)
+  check('a concurrent move and a send during it are refused', rejected.duplicate.error === 'This conversation is already moving.' && !rejected.sent)
+  check('a resume in the wrong folder reopens the original conversation', rejected.first.error === 'The move failed. The conversation reopened in its original folder.' && resumes().at(-1)?.processCwd === work && currentChat()?.cwd === work)
+  rmSync(badResume)
+
+  await openMove()
+  await moveButton.click()
+  check('the same session and thread move into the corresponding subfolder', await until(() => currentChat()?.cwd === destination && currentChat()?.vendorSessionId === THREAD && currentChat()?.existingWorktree?.path === worktree))
+  check('Codex starts in that folder and resumes the same thread there', resumes().at(-1)?.processCwd === destination && resumes().at(-1)?.params.cwd === destination)
+  await worktreeDialog.waitFor({ state: 'hidden' })
+  await box.fill('after handoff')
+  await box.press('Enter')
+  check('the next turn runs from the new working directory', await until(() => sent().some((m) => m.method === 'turn/start' && m.processCwd === destination && m.params.threadId === THREAD && m.params.input.some((x) => x.text === 'after handoff'))))
+  await settled(page)
+  await openMove()
+  await moveButton.click()
+  check('the same tab can move back to Local', await until(() => currentChat()?.cwd === work && currentChat()?.vendorSessionId === THREAD && !currentChat()?.existingWorktree) && resumes().at(-1)?.processCwd === work)
+  await worktreeDialog.waitFor({ state: 'hidden' })
+
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
-  const menu = page.locator('.tab-menu')
   await menu.waitFor({ timeout: 5000 })
   check('its tab offers Continue in terminal, not Show as', (await menu.getByText('Continue in terminal').count()) === 1 && (await menu.getByText('Show as').count()) === 0, await menu.innerText())
   await menu.getByText('Continue in terminal').click()

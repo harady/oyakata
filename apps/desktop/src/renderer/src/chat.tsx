@@ -1818,30 +1818,37 @@ function Composer(props: {
   const steeringSince = useRef(0)
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
+  const sending = useRef(false)
+  const latestAttachments = useRef(attachments)
+  latestAttachments.current = attachments
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading) return
     setSendQueued(false)
-    send()
+    void send()
   })
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
    * seems to be waiting in the terminal, for when the screen was misread.
    */
-  const send = (anyway = false): boolean => {
+  const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (!hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || !hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
     }
-    if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
+    sending.current = true
+    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
+    const accepted = typeof result === 'boolean' ? result : await result
+    sending.current = false
+    if (accepted) {
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
-      setText('')
-      props.onClearAttachments()
+      if (draftText(session.id) === text) setText('')
+      if (latestAttachments.current === attachments) props.onClearAttachments()
       setFailed(false)
       return true
     }
@@ -1891,7 +1898,7 @@ function Composer(props: {
     if (e.shiftKey) return
     e.preventDefault()
     // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
-    if (send() && chord && working) steer()
+    void send().then((sent) => { if (sent && chord && working) steer() })
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.

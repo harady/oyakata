@@ -348,6 +348,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .image-viewer-body.actual img { max-width: none; max-height: none; cursor: zoom-out; }
 .modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
+.codex-worktree { color: var(--ink); }
+.codex-worktree::backdrop { background: var(--backdrop); }
+.codex-worktree label { display: grid; gap: 6px; }
+.codex-worktree select { width: 100%; }
+.codex-worktree dl { display: grid; gap: 12px; }
+.codex-worktree dt { font-weight: 600; }
+.codex-worktree dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.codex-worktree footer { display: flex; justify-content: flex-end; gap: 8px; }
 .modal h1 { font-size: 16px; margin: 0; }
 .modal h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .modal .hint { font-size: 12px; margin-bottom: 10px; }

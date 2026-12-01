@@ -32,6 +32,7 @@ import {
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
+import { sameFolder } from './worktrees'
 
 interface CodexSession {
   p: Terminal
@@ -69,6 +70,8 @@ export interface CodexServerStart {
   options?: LaunchOptions
   /** The session's conversation, to go on with; unset starts one. */
   resume?: string
+  /** A handoff has to open this thread in the requested folder before it can be saved. */
+  verifyResume?: true
   /** The conversation to copy when starting a new fork. */
   fork?: string
   /** The app's version, which it gives Codex when it says who it is. */
@@ -130,8 +133,10 @@ export function codexServerStarted(
     write(ready!)
     const thread = codexThreadOptions(start.cwd, start.options)
     const then = (result: unknown, error?: string) => {
-      const id = (result as { thread?: { id?: unknown } } | undefined)?.thread?.id
-      if (typeof id === 'string' && id !== start.fork) opened(id)
+      const thread = (result as { thread?: { id?: unknown; cwd?: unknown } } | undefined)?.thread
+      const id = thread?.id
+      const verified = !start.verifyResume || (id === start.resume && typeof thread?.cwd === 'string' && sameFolder(thread.cwd, start.cwd))
+      if (typeof id === 'string' && id !== start.fork && verified) opened(id)
       else onFailed(error ?? 'Codex did not open the conversation')
     }
     if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
@@ -202,6 +207,12 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   if (sessions.get(sessionId)?.p !== p) return
   sessions.delete(sessionId)
   releaseSession(sessionId)
+}
+
+/** A handoff may stop this process only while it holds the requested thread idle. */
+export function codexServerIdle(sessionId: string, threadId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s && s.threadId === threadId && !s.turnId && !s.startingTurns && !s.compaction && !s.queued.length
 }
 
 /**

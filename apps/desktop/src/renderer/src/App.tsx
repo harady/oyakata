@@ -164,6 +164,7 @@ import {
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
+import { CodexWorktreeDialog } from './codexWorktree'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
@@ -312,6 +313,7 @@ export function App() {
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
+  const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
@@ -1182,6 +1184,10 @@ export function App() {
     },
     // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
     onContinueIn: (session: Session, form: ContinueIn) => {
+      if (form === 'change-worktree') {
+        setCodexWorktreeSession(session)
+        return
+      }
       if (form === 'fork-chat') {
         const title = t('{title} (fork)', { title: session.title })
         update((s) => forkCodexChat(s, session.id, title)?.state ?? s)
@@ -1486,6 +1492,7 @@ export function App() {
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
+      {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu {...linkMenu} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
@@ -2613,7 +2620,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
  * A tab's right-click menu: whether the session is shown as a chat
  * or as its terminal (two views of the same running agent), and closing the tab.
  */
-type ContinueIn = 'chat' | 'terminal' | 'fork-chat'
+type ContinueIn = 'chat' | 'terminal' | 'fork-chat' | 'change-worktree'
 
 function TabMenu(props: {
   at: { x: number; y: number }
@@ -2692,11 +2699,14 @@ function TabMenu(props: {
         {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>
             {usesCodexAppServer(props.session) && (
-              <MenuItem
-                label={t('Fork conversation')}
-                detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
-                onPick={pick(() => props.onContinueIn('fork-chat'))}
-              />
+              <>
+                <MenuItem
+                  label={t('Fork conversation')}
+                  detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
+                  onPick={pick(() => props.onContinueIn('fork-chat'))}
+                />
+                <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
+              </>
             )}
             <MenuItem
               label={t('Continue in terminal')}
