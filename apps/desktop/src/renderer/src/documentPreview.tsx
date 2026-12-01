@@ -1,0 +1,53 @@
+import { useSyncExternalStore, useCallback, useEffect, useRef, useState } from 'react'
+import type { editor } from 'monaco-editor/editor/editor.api'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { t } from './i18n'
+import { openFile } from './files'
+
+function DocumentImage({ path, src, alt }: { path: string; src: string; alt: string }) {
+  const holder = useRef<HTMLSpanElement>(null)
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return
+      observer.disconnect()
+      let ref: string
+      try { ref = decodeURIComponent(src.split(/[?#]/, 1)[0]!) } catch { return }
+      void window.oyakata.documentImage(path, ref).then((value) => { if (live) setUrl(value) })
+    })
+    if (holder.current) observer.observe(holder.current)
+    return () => { live = false; observer.disconnect() }
+  }, [path, src])
+  return <span ref={holder} className="document-image">{url ? <img src={url} alt={alt} /> : alt}</span>
+}
+
+/** A document can contain raw HTML. Render Markdown as React elements and open links only on a click. */
+function DocumentMarkdown({ text, path }: { text: string; path: string }) {
+  const directory = path.replace(/[\\/][^\\/]+$/, '')
+  return <div className="md"><Markdown remarkPlugins={[remarkGfm]} components={{
+    a: ({ href, children }) => {
+      if (!href) return <>{children}</>
+      if (/^https?:\/\//i.test(href)) return <a href={href} target="_blank" rel="noreferrer">{children}</a>
+      if (/^[a-z]+:|^[\\/#]/i.test(href)) return <>{children}</>
+      return <a href={href} onClick={(e) => {
+        e.preventDefault()
+        try { void openFile(decodeURIComponent(href.split('#')[0]!), directory) } catch { /* Malformed link. */ }
+      }}>{children}</a>
+    },
+    img: ({ alt, src }) => typeof src === 'string' ? <DocumentImage key={src} path={path} src={src} alt={alt ?? ''} /> : null,
+  }}>{text}</Markdown></div>
+}
+
+export default function DocumentPreview({ model, path }: { model: editor.ITextModel; path: string }) {
+  const subscribe = useCallback((changed: () => void) => {
+    const listener = model.onDidChangeContent(changed)
+    return () => listener.dispose()
+  }, [model])
+  const snapshot = useCallback(() => model.getValue(), [model])
+  const text = useSyncExternalStore(subscribe, snapshot)
+  return <article className="file-preview" aria-label={t('Preview')}>
+    {text.length > 256 * 1024 ? <p>{t('This document is too large to preview. Open the source to read it.')}</p> : <DocumentMarkdown text={text} path={path} />}
+  </article>
+}

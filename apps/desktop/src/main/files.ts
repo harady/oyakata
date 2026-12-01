@@ -7,7 +7,7 @@
 
 import { constants, watch, type FSWatcher } from 'node:fs'
 import { copyFile, cp, lstat, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
@@ -162,6 +162,21 @@ async function fileInSession(path: unknown): Promise<string | null> {
   }
 }
 
+/** A Markdown image relative to its document, read only inside the same session folder. */
+async function documentImage(document: unknown, ref: unknown): Promise<string | null> {
+  if (typeof document !== 'string' || typeof ref !== 'string' || !ref || /^[\\/]|[:\0]/.test(ref)) return null
+  const folder = sessionFolderHolding(document)
+  if (!folder) return null
+  const path = resolve(dirname(document), ref)
+  if (!insidePath(relative(folder, path).split(sep).join('/'))) return null
+  const real = await fileInSession(path)
+  if (!real || !insidePath(relative(await realpath(folder), real).split(sep).join('/'))) return null
+  const types: Record<string, string> = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp', '.gif': 'gif', '.svg': 'svg+xml' }
+  const type = types[extname(real).toLowerCase()]
+  if (!type || (await stat(real)).size > 4 * 1024 * 1024) return null
+  return 'data:image/' + type + ';base64,' + (await readFile(real)).toString('base64')
+}
+
 /** A local PDF in a session's folder, to open in the sandboxed browser. */
 export async function sessionPdfUrl(path: string | null): Promise<string | null> {
   if (!path || !isPdfFile(path)) return null
@@ -297,6 +312,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 
 export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
+  ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))

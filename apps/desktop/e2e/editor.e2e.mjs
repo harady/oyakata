@@ -166,6 +166,12 @@ try {
   check('manual edits are not saved by a pause, blur or tab switch', disk(notes) === before)
   await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
   check('the draft is still in the file tab', await until(page, async () => (await editorText()).includes('Manual draft.')))
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const preview = page.getByRole('article', { name: 'Preview' })
+  await preview.getByRole('heading', { name: 'Notes' }).waitFor()
+  check('Markdown preview shows the unsaved buffer and leaves the file alone', (await preview.innerText()).includes('Manual draft.') && disk(notes) === before)
+  await shot('editor-markdown-preview.png')
+  await page.getByRole('button', { name: 'Show source' }).click()
   await shot('editor-4-manual-save.png')
   if (process.platform === 'win32' || process.platform === 'darwin') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
