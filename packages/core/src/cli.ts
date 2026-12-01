@@ -117,8 +117,6 @@ export const CLI_HELP = [
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
   'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 5).',
-  'On Windows, PowerShell and cmd may change text given as words: cut at its first line break, quotes dropped,',
-  '%NAME% replaced, and & | < > read as theirs. Send such a message with --file, or run this from Git Bash.',
 ].join('\n')
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
@@ -437,6 +435,9 @@ export const CLI_SCRIPT_NAME = 'oyakata-cli.js'
  * for POSIX shells (also Git Bash on Windows) and `oyakata.cmd` for Windows
  * shells. They run `CLI_SCRIPT_NAME` from their own folder with the app's
  * executable (`OYAKATA_CLI_RUNTIME`) as Node, through ELECTRON_RUN_AS_NODE.
+ * On Windows the app puts its own `oyakata.exe` there instead of the `.cmd`,
+ * which is written only where that program cannot be: cmd reads a batch file's
+ * arguments again (see the desktop app's launcher/oyakata.cs).
  *
  * No path is written into them: cmd reads a .cmd file in the console's code
  * page, so a path with, say, Japanese characters written as UTF-8 would not be found.

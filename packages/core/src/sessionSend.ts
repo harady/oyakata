@@ -291,7 +291,7 @@ export function sessionMailText(from: Pick<Session, 'title' | 'vendor'>, message
   if (from.vendor === 'shell') return `[Oyakata: a message sent with oyakata session send from the shell session ${name}.]\n\n${message}`
   return (
     `[Oyakata: a message from the session ${name} (${vendorById(from.vendor).label}), another agent, not the person you work for. ` +
-    `Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to ${name} --message "..." (more than a line: --file <path>)]\n\n${message}`
+    `Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to ${name} --message "..."]\n\n${message}`
   )
 }
 

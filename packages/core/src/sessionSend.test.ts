@@ -127,7 +127,7 @@ test('a session sends at most 3 messages a minute, and all of them together 5', 
 test('what is typed says who it came from, how to answer, and never reads as a command', () => {
   const text = sessionMailText({ title: 'Lead "A"', vendor: 'codex' }, 'Please rebase.')
   assert.match(text, /^\[Oyakata: a message from the session "Lead \\"A\\"" \(Codex\), another agent, not the person you work for\./)
-  assert.match(text, /If it asks for an answer, send one with: oyakata session send --to "Lead \\"A\\"" --message "\.\.\." \(more than a line: --file <path>\)\]\n\nPlease rebase\.$/)
+  assert.match(text, /If it asks for an answer, send one with: oyakata session send --to "Lead \\"A\\"" --message "\.\.\."\]\n\nPlease rebase\.$/)
   // From a shell: no answer to give (a shell is never sent to).
   const fromShell = sessionMailText({ title: 'Terminal', vendor: 'shell' }, '!rm -rf')
   assert.match(fromShell, /^\[Oyakata: a message sent with oyakata session send from the shell session "Terminal"\.\]\n\n!rm -rf$/)

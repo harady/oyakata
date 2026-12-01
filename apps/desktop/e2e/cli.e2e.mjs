@@ -147,9 +147,18 @@ try {
   await page.waitForTimeout(800)
   check('the other workbench keeps its name', saved().workbenches.map((w) => w.name).join(',') === 'Main,Auth', saved().workbenches.map((w) => w.name).join(','))
 
-  // cmd reads oyakata.cmd in the console's code page, which a path written into it would not survive.
+  // The launcher finds its script from where it is, whatever the folder's name.
   await run('cmd /c oyakata session rename "From cmd"')
   check('cmd runs the command from a folder with Japanese in its name', await waitForText(/Renamed the session to "From cmd"/), (await terminalText()).slice(-300))
+
+  // What a command is given reaches the app as written: no shell on the way reads it again, so
+  // "&" runs nothing, "%OS%" stays, and a second line is kept.
+  await run('oyakata session note "A&ver`nsecond %OS% a>b | c"')
+  await waitForText(/Noted on "From cmd"/)
+  await page.waitForTimeout(800)
+  check('a note reaches the app as typed, line breaks and the marks of cmd included', saved().sessions[0].note === 'A&ver\nsecond %OS% a>b | c', JSON.stringify(saved().sessions[0].note))
+  await run('oyakata session note --clear')
+  await waitForText(/Took the note away/)
 
   await run('oyakata session rename')
   check('a missing name is explained', await waitForText(/give the new name/))

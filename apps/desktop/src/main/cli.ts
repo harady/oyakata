@@ -6,7 +6,7 @@
 // which owns the app state, and its answer goes back to the command.
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
@@ -27,14 +27,40 @@ import {
 } from '@oyakata/core'
 import { runAsk } from './ask'
 
+/**
+ * Puts the Windows launcher built with the app (see electron.vite.config.ts) in `dir`; whether one
+ * is there now. One in use cannot be written over, and stays: it does the same.
+ */
+function installWindowsLauncher(dir: string): boolean {
+  const path = join(dir, 'oyakata.exe')
+  const written = `${path}.new`
+  try {
+    const built = readFileSync(join(__dirname, 'oyakata.exe'))
+    if (!existsSync(path) || !readFileSync(path).equals(built)) {
+      // Whole or not at all: half a program in its place would leave no command.
+      writeFileSync(written, built)
+      renameSync(written, path)
+    }
+  } catch {
+    rmSync(written, { force: true })
+  }
+  return existsSync(path)
+}
+
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
 export function installCli(userData: string, platform: string): string | null {
   const dir = join(userData, 'cli')
   try {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, CLI_SCRIPT_NAME), CLI_SCRIPT, 'utf8')
+    const exe = platform === 'win32' && installWindowsLauncher(dir)
     for (const file of cliLauncherFiles(platform)) {
       const path = join(dir, file.name)
+      // The batch file stands in only where there is no program: cmd reads what it is given.
+      if (exe && file.name.endsWith('.cmd')) {
+        rmSync(path, { force: true })
+        continue
+      }
       writeFileSync(path, file.content, 'utf8')
       if (platform !== 'win32') chmodSync(path, 0o755)
     }
