@@ -11,7 +11,7 @@
 // before. One for a session not running again yet (the app quit, stopping it) waits for it to
 // start; one sent over an hour before is dropped, and its sender told.
 
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { unlinkSync, writeFileSync } from 'node:fs'
 import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
@@ -57,6 +57,8 @@ export interface MailParts {
 }
 
 interface Held {
+  /** Its own name (see KeptMail.id), kept with it in the file. */
+  id: string
   /** The session it came from; unset for the app's own word (a message that could not be delivered). */
   from?: { id: string; title: string }
   text: string
@@ -181,7 +183,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   let typed = false
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
-  queue.push({ from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, typed: () => ((typed = true), answer()) })
+  queue.push({ id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, typed: () => ((typed = true), answer()) })
   held.set(target.id, queue)
   keep()
   // To an agent at rest it is typed at once, or after a moment (its screen still drawing, say):
@@ -291,7 +293,7 @@ function tell(to: string, text: string): void {
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
   if (!waitsForStart.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
-  held.set(to, [...(held.get(to) ?? []), { text, at: Date.now() }])
+  held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now() }])
   keep()
   void deliver(to)
 }
@@ -333,11 +335,17 @@ function lost(sessionId: string): void {
 
 /** What is held, as kept in its file. */
 function keptNow(): KeptMail[] {
-  return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at })))
+  return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id })))
 }
 
-/** When this run of the app started, which names its own file beside the file (see sideFileOf). */
+/** When this run of the app started, which names its own file beside the file (see sideFileOf), and its messages. */
 const startedAt = Date.now()
+let mails = 0
+
+/** A name for a message held, its own among all runs of the app (see KeptMail.id). */
+function newMailId(): string {
+  return `${startedAt.toString(36)}-${(mails++).toString(36)}`
+}
 
 /**
  * Where what is held goes while the file cannot be read (it is never written over then): a file
@@ -476,32 +484,6 @@ async function readAllKept(file: string): Promise<{ messages: unknown[]; sides: 
   return { messages, sides }
 }
 
-/** What the file holds, read at once (as the app goes before it was read back); null when it cannot be read. */
-function keptInFileNow(file: string): KeptMail[] | null {
-  for (let tries = 0; ; tries++) {
-    let text: string
-    try {
-      text = readFileSync(file, 'utf8')
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return []
-      if (tries >= 3) return null
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * 2 ** tries)
-      continue
-    }
-    try {
-      const { kept, tooOld } = readKeptMail(JSON.parse(text), Date.now())
-      return [...tooOld, ...kept]
-    } catch {
-      try {
-        renameSync(file, `${file}.unreadable`)
-        return []
-      } catch {
-        return null
-      }
-    }
-  }
-}
-
 /**
  * The app is going (quitting, or restarting to update): what is held is left as it is in its
  * file, written now if a write is still on its way, for the next start to deliver. Nothing more is
@@ -521,13 +503,10 @@ export function keepMailForNextStart(): void {
       removeSidesNow(keptIn)
       return
     }
-    // Going before the file was read back (as the app starts, or while it could not be read): what
-    // it holds stays, ahead of what came since. One that cannot be read now is left as it is, and
-    // what came since goes to this run's own file beside it, taken in at the next start.
-    const before = keptInFileNow(keptIn)
-    if (!before) return writeNow(sideFileOf(keptIn), keptNow())
-    writeNow(keptIn, [...before, ...keptNow()])
-    if (sideWritten) unlinkSync(sideFileOf(keptIn))
+    // Going before the file was read back (as the app starts, or while it could not be read): it is
+    // left as it is, and the files beside it too; what came since goes to this run's own file
+    // beside it, taken in after them at the next start, so each session's stay in order.
+    if (keptNow().length || sideWritten) writeNow(sideFileOf(keptIn), keptNow())
   } catch (err) {
     console.warn('Oyakata could not keep the held messages:', err)
   }
@@ -583,17 +562,10 @@ function readLater(file: string): void {
  */
 function takeBack(messages: unknown[], sides: string[]): void {
   const sessions = parts?.state()?.sessions ?? []
-  const seen = new Set<string>()
-  const once = messages.filter((m) => {
-    const r = m && typeof m === 'object' ? (m as Record<string, unknown>) : {}
-    const key = JSON.stringify([r.to, (r.from as { id?: unknown } | undefined)?.id, r.text, r.at])
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-  const { kept, tooOld } = readKeptMail({ messages: once }, Date.now())
+  // Each one once, by its name (see readKeptMail).
+  const { kept, tooOld } = readKeptMail({ messages }, Date.now())
   const restoredFor = new Map<string, Held[]>()
-  for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at }])
+  for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).

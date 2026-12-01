@@ -17,6 +17,11 @@ export interface KeptMail {
   text: string
   /** When it was sent (milliseconds since 1970). */
   at: number
+  /**
+   * Its own name, kept with it: one read twice (from the file and a file beside it, see
+   * sessionMail.ts in the app) is taken once. Two sent alike at once stay two.
+   */
+  id?: string
 }
 
 /**
@@ -54,24 +59,32 @@ export function readKeptMail(data: unknown, now: number): { kept: KeptMail[]; to
   const kept: KeptMail[] = []
   const tooOld: KeptMail[] = []
   const messages = data && typeof data === 'object' ? (data as { messages?: unknown }).messages : undefined
-  for (const m of Array.isArray(messages) ? messages.slice(-KEPT_MAIL_MAX) : []) {
-    const read = keptMailOf(m)
-    if (!read) continue
+  // Each one once, by its name (read twice, from the file and a file beside it); one with no name stays.
+  const names = new Set<string>()
+  const read: KeptMail[] = []
+  for (const m of Array.isArray(messages) ? messages : []) {
+    const one = keptMailOf(m)
+    if (!one || (one.id && names.has(one.id))) continue
+    if (one.id) names.add(one.id)
+    read.push(one)
+  }
+  for (const one of read.slice(-KEPT_MAIL_MAX)) {
     // A clock put back since: counted from now.
-    if (read.at > now) read.at = now
-    ;(now - read.at > KEPT_MAIL_MAX_AGE_MS ? tooOld : kept).push(read)
+    if (one.at > now) one.at = now
+    ;(now - one.at > KEPT_MAIL_MAX_AGE_MS ? tooOld : kept).push(one)
   }
   return { kept, tooOld }
 }
 
 function keptMailOf(m: unknown): KeptMail | null {
   if (!m || typeof m !== 'object') return null
-  const { to, from, text, at } = m as Record<string, unknown>
+  const { to, from, text, at, id } = m as Record<string, unknown>
   if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
   if (from !== undefined && (typeof sender?.id !== 'string' || typeof sender.title !== 'string')) return null
-  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at }
+  const name = typeof id === 'string' && id && id.length <= 64 ? id : undefined
+  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}) }
 }
 
 /** What is typed into a session whose message, held across a restart, was dropped as too old. */
