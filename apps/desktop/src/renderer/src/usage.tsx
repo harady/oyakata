@@ -7,6 +7,7 @@ import {
   formatAgo,
   formatResetIn,
   fullestWindow,
+  keepAwakeMode,
   sortUsage,
   usageLevel,
   vendorById,
@@ -16,7 +17,7 @@ import {
   type VendorId,
   type VendorUsage,
 } from '@oyakata/core'
-import { useAgentCheck } from './agents'
+import { MenuItem, MenuList, menuKeys, useAgentCheck } from './agents'
 import { currentLanguage, t } from './i18n'
 import { KeepAwakeChip } from './keepAwake'
 
@@ -27,6 +28,15 @@ const REFRESH_MS = 5 * 60_000
 
 type Show = 'used' | 'left'
 const SHOW_KEY = 'oyakata.usageShow'
+const visibilityKey = (vendor: VendorId) => `oyakata.usageHidden.${vendor}`
+
+function loadHidden(): VendorId[] {
+  try {
+    return USAGE_VENDORS.filter((vendor) => localStorage.getItem(visibilityKey(vendor)) === 'true')
+  } catch {
+    return []
+  }
+}
 
 function loadShow(): Show {
   try {
@@ -70,7 +80,11 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [show, setShowState] = useState<Show>(loadShow)
-  const ref = useRef<HTMLDivElement>(null)
+  const [hidden, setHidden] = useState(loadHidden)
+  const [menuLeft, setMenuLeft] = useState<number | null>(null)
+  const ref = useRef<HTMLElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const beforeMenu = useRef<HTMLElement | null>(null)
 
   const refresh = useCallback(
     (force: boolean) => {
@@ -91,22 +105,46 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     return () => clearInterval(timer)
   }, [refresh])
   useEffect(() => window.oyakata.onUsage(setReadings), [])
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || USAGE_VENDORS.some((vendor) => event.key === visibilityKey(vendor))) setHidden(loadHidden())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   // Reset times count down.
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
   }, [])
   useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false)
-    window.addEventListener('keydown', onKey)
+    if (menuLeft !== null) menu.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+  }, [menuLeft])
+  useEffect(() => {
+    if (!open && menuLeft === null) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return
+      if (menuLeft !== null) {
+        e.preventDefault()
+        e.stopPropagation()
+        setMenuLeft(null)
+        const previous = beforeMenu.current
+        if (previous?.isConnected) previous.focus()
+        else ref.current?.focus()
+      }
+      setOpen(false)
+    }
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+      if (!menu.current?.contains(e.target as Node)) setMenuLeft(null)
+    }
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
-  }, [open])
+  }, [open, menuLeft])
 
   const setShow = (s: Show) => {
     setShowState(s)
@@ -117,8 +155,20 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     }
   }
 
-  // One entry per vendor that is installed (or not known to be missing).
-  const shown: VendorUsage[] = USAGE_VENDORS.flatMap((vendor) => {
+  const installed = USAGE_VENDORS.filter((vendor) => checks[vendor]?.installed === true)
+  const toggleVendor = (vendor: VendorId) => {
+    const hide = !hidden.includes(vendor)
+    setHidden((current) => (hide ? [...current, vendor] : current.filter((entry) => entry !== vendor)))
+    try {
+      if (hide) localStorage.setItem(visibilityKey(vendor), 'true')
+      else localStorage.removeItem(visibilityKey(vendor))
+    } catch {
+      // Remembered for this window only.
+    }
+  }
+
+  // One entry per visible vendor that is installed (or not known to be missing).
+  const shown: VendorUsage[] = USAGE_VENDORS.filter((vendor) => !hidden.includes(vendor)).flatMap((vendor) => {
     const check = checks[vendor]
     if (check?.installed === false) return []
     // Grok only once it is known to be here, with a reading.
@@ -131,7 +181,20 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
 
   return (
     // Along the bottom: usage on the left, keep awake at the right end.
-    <footer className="usage-bar" ref={ref}>
+    <footer
+      className="usage-bar"
+      ref={ref}
+      aria-label={t('Subscription usage')}
+      tabIndex={installed.length ? 0 : undefined}
+      onContextMenu={(e) => {
+        if (!installed.length || menu.current?.contains(e.target as Node)) return
+        e.preventDefault()
+        if (menuLeft === null) beforeMenu.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        const bounds = e.currentTarget.getBoundingClientRect()
+        setOpen(false)
+        setMenuLeft(Math.max(0, Math.min(e.clientX - bounds.left, bounds.width - 260)))
+      }}
+    >
       {shown.length > 0 && (
         <button
           className={`usage-summary ${open ? 'on' : ''}`}
@@ -145,7 +208,23 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
           ))}
         </button>
       )}
-      <KeepAwakeChip state={props.state} update={props.update} />
+      {keepAwakeMode(props.state.settings) !== 'off' && <KeepAwakeChip state={props.state} update={props.update} />}
+      {menuLeft !== null && installed.length > 0 && (
+        <div
+          className="options-menu usage-menu"
+          ref={menu}
+          role="menu"
+          aria-label={t('Subscription usage')}
+          style={{ left: menuLeft }}
+          onKeyDown={(e) => menuKeys(e.nativeEvent)}
+        >
+          <MenuList>
+            {installed.map((vendor) => (
+              <MenuItem key={vendor} label={vendorById(vendor).label} toggle checked={!hidden.includes(vendor)} onPick={() => toggleVendor(vendor)} />
+            ))}
+          </MenuList>
+        </div>
+      )}
       {open && shown.length > 0 && (
         <div className="usage-panel" role="dialog" aria-label={t('Usage')}>
           <div className="usage-panel-head">
