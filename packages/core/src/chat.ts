@@ -473,6 +473,9 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     const output = commandOutput(uuid, content)
     if (output !== undefined) {
       const command = str((entry.commandRun as { command?: unknown } | undefined)?.command)
+      // With no terminal (the stream mode), what /context prints is its report in Markdown itself.
+      const report = command === 'context' ? contextReport(uuid, COMMAND_OUTPUT.exec(content)?.[2]) : null
+      if (report) return [report]
       return output && REPORTING_COMMANDS.has(command) ? [{ ...output, command }] : []
     }
     const e = userText(uuid, content)

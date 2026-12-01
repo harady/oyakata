@@ -478,6 +478,11 @@ test('what /context reports is shown in the chat, as its tables, in place of wha
   assert.deepEqual(reduceChat([], entries.slice(0, 2))[1], { kind: 'command-output', id: 'o', text: 'Context usage\n⛁ ⛁  12k/200k tokens (6%)', isError: false, command: 'context' })
   // Other lines Claude Code writes for itself stay out.
   assert.deepEqual(parseClaudeTranscriptLine(JSON.stringify({ type: 'user', uuid: 'm', isMeta: true, message: { content: 'Caveat: the messages below…' } })), [])
+  // With no terminal (the stream mode), what it prints is the report in Markdown itself.
+  const streamed = { type: 'system', uuid: 's', subtype: 'local_command', commandRun: { command: 'context', args: '' }, content: '<local-command-stdout>## Context Usage\n\n| Category | Tokens |\n|---|---|\n| Messages | 9k |</local-command-stdout>' }
+  assert.deepEqual(parseClaudeTranscriptLine(JSON.stringify(streamed)), [
+    { kind: 'command-output', id: 's', text: '## Context Usage\n\n| Category | Tokens |\n|---|---|\n| Messages | 9k |', isError: false, command: 'context', markdown: true },
+  ])
 })
 
 test('an old call is kept short: a long result and its edit lines go, what its row shows stays', () => {
