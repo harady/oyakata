@@ -8,10 +8,11 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   CLI_SCRIPT,
   CLI_SCRIPT_NAME,
+  claudeGuidePluginFiles,
   SESSION_SEND_FILE_MAX_BYTES,
   checkedMessage,
   cliLauncherFiles,
@@ -37,6 +38,25 @@ export function installCli(userData: string, platform: string): string | null {
       const path = join(dir, file.name)
       writeFileSync(path, file.content, 'utf8')
       if (platform !== 'win32') chmodSync(path, 0o755)
+    }
+    return dir
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Writes the app's Claude Code plugin with the guide to the `oyakata` command (see agentGuide.ts in
+ * @oyakata/core), loaded only by the sessions the app starts (`--plugin-dir`). Written on every
+ * start, so it follows the app's version. Returns its folder, or null if it cannot be written.
+ */
+export function installGuidePlugin(userData: string): string | null {
+  const dir = join(userData, 'agent-guide', 'claude-plugin')
+  try {
+    for (const file of claudeGuidePluginFiles()) {
+      const path = join(dir, file.path)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, file.content, 'utf8')
     }
     return dir
   } catch {
