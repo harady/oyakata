@@ -36,9 +36,11 @@ import {
   CURSOR_ANSWER,
   CURSOR_ANSWER_MS,
   CURSOR_AT_TOP,
+  CURSOR_QUESTION,
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
   HOST_PROTOCOL,
+  OutputTail,
   HOST_TOKEN_VAR,
   MAX_LINE,
   messageLine,
@@ -60,8 +62,8 @@ export interface Terminal {
   kill(): void
   /** What it prints; `again`: what it printed lately, given again for a page that draws it anew (see replay). */
   onData(listener: (data: string, again: boolean) => void): void
-  /** `error`: why a pipe failed, from its error output, when it said. */
-  onExit(listener: (e: { exitCode: number; error?: string }) => void): void
+  /** `error`: why a pipe failed. `tail`: the last terminal output, for a released view. */
+  onExit(listener: (e: TerminalExit) => void): void
   /** Its session's status as it changes (see statusTracker.ts), the current one first. */
   onStatus(listener: (status: TrackedStatus) => void): void
   /**
@@ -74,10 +76,15 @@ export interface Terminal {
   /**
    * What it printed lately comes again (as `again` output), for a page that draws it anew (one
    * loaded again, a window opened again after it was folded, or another window). False when it
-   * will not come: a terminal run in this process keeps nothing to give again, and one that
-   * ended has nothing more to say.
+   * will not come because the terminal has ended.
    */
-  replay(): boolean
+  replay(viewOnly?: boolean): boolean
+}
+
+interface TerminalExit {
+  exitCode: number
+  error?: string
+  tail?: string
 }
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
@@ -131,7 +138,7 @@ class Listeners<T> {
  */
 class HostedTerminal implements Terminal {
   readonly data = new Listeners<{ data: string; again: boolean }>()
-  readonly exit = new Listeners<{ exitCode: number; error?: string }>()
+  readonly exit = new Listeners<TerminalExit>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
   ended = false
@@ -150,9 +157,9 @@ class HostedTerminal implements Terminal {
     if (!again) this.local?.output(data)
     this.data.emit({ data, again })
   }
-  replay(): boolean {
+  replay(viewOnly = false): boolean {
     if (this.ended) return false
-    this.host.send({ t: 'attach', id: this.id, pid: this.pid })
+    this.host.send({ t: 'attach', id: this.id, pid: this.pid, viewOnly })
     return true
   }
   onStatus(listener: (status: TrackedStatus) => void): void {
@@ -186,17 +193,17 @@ class HostedTerminal implements Terminal {
   onData(listener: (data: string, again: boolean) => void): void {
     this.data.add(({ data, again }) => listener(data, again))
   }
-  onExit(listener: (e: { exitCode: number; error?: string }) => void): void {
+  onExit(listener: (e: TerminalExit) => void): void {
     this.exit.add(listener)
   }
-  end(exitCode: number, error?: string): void {
+  end(exitCode: number, error?: string, tail?: string): void {
     if (this.ended) return
     this.ended = true
     this.local?.exited()
     this.local?.dispose()
     // Ended with the host, which can no longer say so.
     if (this.status?.status !== 'exited') this.setStatus({ status: 'exited', source: this.status?.source ?? 'none' })
-    this.exit.emit(error ? { exitCode, error } : { exitCode })
+    this.exit.emit({ exitCode, error, tail })
   }
 }
 
@@ -353,7 +360,7 @@ class HostConnection {
         const untaken = this.found.get(m.id)?.pid === m.pid
         if (untaken) this.found.delete(m.id)
         if (untaken && !terminal) foundStatusListener?.(m.id, { status: 'exited', source: 'none' })
-        terminal?.end(m.exitCode, typeof m.error === 'string' ? m.error.slice(0, 4096) : undefined)
+        terminal?.end(m.exitCode, typeof m.error === 'string' ? m.error.slice(0, 4096) : undefined, typeof m.tail === 'string' ? m.tail : undefined)
         return
       }
       case 'status': {
@@ -453,14 +460,17 @@ function inProcess(spawn: HostSpawn): Terminal {
   let size = { cols: spawn.cols, rows: spawn.rows }
   let killed = false
   let cursorAsked = false
+  let ended = false
+  const kept = new OutputTail()
+  const output = new Listeners<{ data: string; again: boolean }>()
+  const exit = new Listeners<TerminalExit>()
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
-  const data = new Listeners<string>()
-  const exit = new Listeners<{ exitCode: number }>()
   const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
   const printed = (d: string) => {
+    kept.add(cursorAsked ? d.split(CURSOR_QUESTION).join('') : d)
     tracker.output(d)
-    data.emit(d)
+    output.emit({ data: d, again: false })
   }
   // As in the host: a shell started after an agent that ended by itself (see HostSpawn.then).
   const watch = (q: pty.IPty, first: boolean) => {
@@ -484,9 +494,10 @@ function inProcess(spawn: HostSpawn): Terminal {
           // It cannot be started: the terminal ends.
         }
       }
+      ended = true
       tracker.exited()
       tracker.dispose()
-      exit.emit({ exitCode })
+      exit.emit({ exitCode, tail: kept.text() })
     })
   }
   watch(p, true)
@@ -506,15 +517,21 @@ function inProcess(spawn: HostSpawn): Terminal {
       killed = true
       p.kill()
     },
-    onData: (listener) => void data.add((d) => listener(d, false)),
-    onExit: (listener) => void exit.add(listener),
+    onData: (listener) => output.add(({ data, again }) => listener(data, again)),
+    onExit: (listener) => exit.add(listener),
     onStatus: (listener) => {
       statuses.add(listener)
       listener(tracker.current())
     },
     statusHook: (event) => tracker.hook(event),
     approvalAnswered: () => tracker.approvalAnswered(),
-    replay: () => false,
+    replay: () => {
+      if (ended) return false
+      queueMicrotask(() => {
+        if (!ended) output.emit({ data: kept.text(), again: true })
+      })
+      return true
+    },
   }
 }
 

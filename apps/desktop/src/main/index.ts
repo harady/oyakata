@@ -33,6 +33,8 @@ import {
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   claudeStreamArgs,
+  claudeShowsThinking,
+  isClaudeProgram,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
@@ -97,7 +99,7 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
@@ -111,11 +113,12 @@ import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, reportTo, restoreHeldMail, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
+import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
-import { registerFileIpc } from './files'
+import { registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -145,6 +148,7 @@ import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOpt
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import {
+  codexPlanMode,
   codexServerEnded,
   codexServerIdle,
   codexServerInterrupt,
@@ -243,6 +247,7 @@ let cliBinDir: string | null = null
  */
 const isDevBuild = !app.isPackaged
 const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
+const baseWindowTitle = isDevBuild ? `${productName} (development build)` : productName
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
@@ -627,11 +632,11 @@ function send(channel: string, ...args: unknown[]): void {
 }
 
 /**
- * The pages drawing each session's terminal, in the order they came, and whether each waits for
- * what it printed lately (a page that has just drawn it anew; see pty:spawn). What it prints goes
- * to them. The first one looks after it (see owners).
+ * The pages attached to each terminal, in the order they came. A page can stop drawing output
+ * without losing its place as owner, then request a replay before receiving live output again.
  */
-const viewers = new Map<string, Map<number, boolean>>()
+type ViewerState = 'live' | 'replay' | 'parked'
+const viewers = new Map<string, Map<number, ViewerState>>()
 
 /** Each running terminal's size, as last set (see pty:resize). */
 const terminalSizes = new Map<string, string>()
@@ -641,7 +646,7 @@ function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
   let pages = viewers.get(sessionId)
   if (!pages) viewers.set(sessionId, (pages = new Map()))
   const had = pages.has(pageId)
-  pages.set(pageId, waiting)
+  pages.set(pageId, waiting ? 'replay' : 'live')
   if (!had) tellOwners()
 }
 
@@ -656,12 +661,12 @@ function dropViewer(pageId: number): void {
 function terminalOutput(sessionId: string, data: string, again: boolean): void {
   const pages = viewers.get(sessionId)
   if (!pages) return
-  for (const [pageId, waiting] of pages) {
-    if (waiting !== again) continue
+  for (const [pageId, state] of pages) {
+    if (state !== (again ? 'replay' : 'live')) continue
     const w = appWindows.get(pageId)
     if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data)
-    if (again) pages.set(pageId, false)
+    w.win.webContents.send('pty:data', sessionId, data, again)
+    if (again) pages.set(pageId, 'live')
   }
 }
 
@@ -1058,6 +1063,7 @@ function registerIpc(): void {
   })
   // What a session's folder has changed (see changes.ts). Only read.
   ipcMain.handle('changes:list', (_e, folder: unknown, scope: unknown) => branchChanges(folder, scope))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope) => changeImages(folder, group, path, oldPath, scope))
   ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown) => changeDiff(folder, group, path, oldPath ?? undefined, scope))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
@@ -1122,6 +1128,7 @@ function registerIpc(): void {
   })
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
+  ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -1344,6 +1351,22 @@ function registerIpc(): void {
     starting.set(req.sessionId, started)
     return started
   })
+  ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.has(e.sender.id)) pages.set(e.sender.id, 'parked')
+  })
+  ipcMain.on('pty:restore-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.get(e.sender.id) !== 'parked') return
+    pages.set(e.sender.id, 'replay')
+    if (!ptys.get(sessionId)?.replay(true)) {
+      // An exit and its last output may already be on the way to the page.
+      pages.set(e.sender.id, 'live')
+      e.sender.send('pty:data', sessionId, '', true)
+    }
+  })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
@@ -1461,9 +1484,12 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
+      // Its thoughts written out where it can (an older Claude Code refuses the option). Only
+      // Claude Code itself is asked: a command of the user's own runs only as the session.
+      const showThinking = isClaudeProgram(base) && claudeShowsThinking(await claudeVersion(file, args, env, req.cwd))
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}) })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}), showThinking })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -1633,7 +1659,7 @@ function registerIpc(): void {
         noteStatus(req.sessionId, before, status.status)
         mailStatusChanged(req.sessionId, status.status)
       })
-      p.onExit(({ exitCode, error: printed }) => {
+      p.onExit(({ exitCode, error: printed, tail }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
@@ -1657,7 +1683,10 @@ function registerIpc(): void {
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
         stopWatchingGrok(req.sessionId)
-        send('pty:exit', req.sessionId, exitCode, error)
+        for (const { win, pageId } of openWindows()) {
+          // An attached page may just have released its view while the terminal ended.
+          win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
+        }
         sessionEndedForKeepAwake()
       })
   }
@@ -1696,6 +1725,7 @@ function registerIpc(): void {
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
+  ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
     const base = branch === null ? null : cleanStartingPoint(branch)
     return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
@@ -1925,7 +1955,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : beside ? { x: beside.x + 32, y: beside.y + 32 } : {}),
     minWidth: WINDOW_MIN_SIZE.width,
     minHeight: WINDOW_MIN_SIZE.height,
-    title: isDevBuild ? `${productName} (development build)` : productName,
+    title: baseWindowTitle,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
     // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
@@ -1967,7 +1997,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     w.on('closed', () => nativeTheme.off('updated', recolor))
   }
 
-  // Keep the window title, so a development build is told apart in the taskbar.
+  // The native title follows this window's workbench, even when its page reloads.
   w.on('page-title-updated', (e) => e.preventDefault())
 
   // The window never leaves the app's page: a file dropped outside the chat's message box
@@ -2131,21 +2161,27 @@ function shownElsewhere(w: AppWindow | undefined): string[] {
   return openWindows().flatMap((o) => (o !== w && o.workbenchId ? [o.workbenchId] : []))
 }
 
-/** Each page is told the workbenches other windows show (the sidebar marks them), when that changes. */
+/** Updates native window titles and tells each page which workbenches are shown elsewhere. */
 let workbenchesTold = new Map<number, string>()
 let workbenchesShown = ''
 function tellWorkbenchesShown(): void {
+  const windows = openWindows()
   // Which window shows which workbench is kept for the next launch too.
-  const now = openWindows()
+  const now = windows
     .map((w) => w.workbenchId ?? '')
     .join('\n')
   if (now !== workbenchesShown) windowPlacesChanged()
   workbenchesShown = now
+  const workbenches = (appState() as { workbenches?: unknown } | null)?.workbenches
   const told = new Map<number, string>()
-  for (const w of openWindows()) {
+  for (const w of windows) {
+    const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
+    const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
+    if (w.win.getTitle() !== title) w.win.setTitle(title)
     const ids = shownElsewhere(w).sort()
-    told.set(w.pageId, ids.join('\n'))
-    if (workbenchesTold.get(w.pageId) !== ids.join('\n')) w.win.webContents.send('window:elsewhere', ids)
+    const key = ids.join('\n')
+    told.set(w.pageId, key)
+    if (workbenchesTold.get(w.pageId) !== key) w.win.webContents.send('window:elsewhere', ids)
   }
   workbenchesTold = told
 }
@@ -2637,7 +2673,7 @@ app.whenReady().then(async () => {
   // The windows open when the app last went, each where it was, showing its workbench.
   for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
-    void startTray({ title: leadWindow()?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
+    void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))

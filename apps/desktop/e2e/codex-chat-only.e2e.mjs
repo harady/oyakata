@@ -532,6 +532,34 @@ try {
   check('a late start response does not steer the next message into the ended turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after the late answer'))))
   await settled(page)
 
+  await box.fill('/plan')
+  await box.press('Enter')
+  const planMode = page.getByText('Plan mode', { exact: true })
+  check('the plan command shows the selected mode without starting a turn', await until(() => planMode.isVisible()) && !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === '/plan')))
+  const pickOptions = await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_codex', {
+    model: 'chosen-model', effort: 'high', approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' },
+  }))
+  check('a new model, effort and permission can be supplied before the next turn', pickOptions)
+  const turnFor = (prompt) => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === prompt))?.params
+  await box.fill('plan the task')
+  await box.press('Enter')
+  check('the next turn uses plan mode and keeps the chosen model, effort and permission', await until(() => {
+    const p = turnFor('plan the task')
+    return p?.collaborationMode?.mode === 'plan' && p.collaborationMode.settings.model === 'chosen-model' &&
+      p.collaborationMode.settings.reasoning_effort === 'high' && p.approvalPolicy === 'on-request' && p.sandboxPolicy?.type === 'readOnly'
+  }))
+  await settled(page)
+  await box.fill('/plan')
+  await box.press('Enter')
+  check('the same command returns to implementation', await until(async () => !(await planMode.isVisible())))
+  await box.fill('implement the plan')
+  await box.press('Enter')
+  check('the next turn restores the default collaboration mode and keeps the model and effort', await until(() => {
+    const mode = turnFor('implement the plan')?.collaborationMode
+    return mode?.mode === 'default' && mode.settings.model === 'chosen-model' && mode.settings.reasoning_effort === 'high'
+  }))
+  await settled(page)
+
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
   await menu.waitFor({ timeout: 5000 })
