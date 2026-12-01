@@ -189,7 +189,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { needsFileChoice, forgetFileEdits, hasFileEdits } from './editorDocument'
+import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
@@ -308,18 +308,31 @@ const SWEEP_FIRST_MS = 15_000
 const SWEEP_EVERY_MS = 6 * 60 * 60_000
 
 /** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
-function mayCloseFileTabs(state: AppState, workbenchId: string, remaining?: LayoutNode): boolean {
-  if (!hasFileEdits()) return true
-  const wb = state.workbenches.find((w) => w.id === workbenchId)
-  if (!wb) return true
-  const tabs = new Set(panesOf(wb.layout).flatMap(tabsOf).filter(isFileTab))
-  const closing = [...tabs]
-    .filter((id) => needsFileChoice(fileTabPath(id)) && !(remaining && paneHolding(remaining, id)) && !state.workbenches.some((w) => w !== wb && paneHolding(w.layout, id)))
-    .map(fileTabPath)
-  if (!closing.length) return true
-  if (!confirm(t('Discard unsaved changes to {files}?', { files: closing.join(', ') }))) return false
-  for (const path of closing) forgetFileEdits(path)
-  return true
+function closeFileTabs(
+  currentState: () => AppState | null,
+  workbenchId: string,
+  close: () => void,
+  remainingLayout?: (layout: LayoutNode) => LayoutNode,
+): void {
+  const state = currentState()
+  const wb = state?.workbenches.find((w) => w.id === workbenchId)
+  if (!state || !wb) return
+  if (hasFileEdits()) {
+    const remaining = remainingLayout?.(wb.layout)
+    const tabs = new Set(panesOf(wb.layout).flatMap(tabsOf).filter(isFileTab))
+    const closing = [...tabs]
+      .filter((id) => !(remaining && paneHolding(remaining, id)) && !state.workbenches.some((w) => w !== wb && paneHolding(w.layout, id)))
+      .map(fileTabPath)
+    const saving = pendingFileSaves(closing)
+    if (saving) {
+      void saving.then(() => closeFileTabs(currentState, workbenchId, close, remainingLayout))
+      return
+    }
+    const drafts = closing.filter(needsFileChoice)
+    if (drafts.length && !confirm(t('Discard unsaved changes to {files}?', { files: drafts.join(', ') }))) return
+    for (const path of drafts) forgetFileEdits(path)
+  }
+  close()
 }
 
 export function App() {
@@ -934,7 +947,7 @@ export function App() {
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
-    if (mayCloseFileTabs(state, wb.id, fn(wb.layout))) update((s) => forgetClosedPages(updateLayout(s, wb.id, fn)))
+    closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
   /**
    * Gives the keyboard to a session a key just showed: its chat's message box when it shows
@@ -1542,6 +1555,7 @@ export function App() {
             }
           }}
           onRemove={(id) => void removeWithWorktree(id)}
+          onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
             const title = state.sessions.find((s) => s.id === id)?.title ?? ''
@@ -2041,6 +2055,7 @@ function Sidebar(props: {
   onScheduled: () => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
+  onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (id: string) => void
   onUnarchive: (id: string) => void
@@ -2073,7 +2088,7 @@ function Sidebar(props: {
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const removeWb = (w: Workbench) => {
-    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name })) && mayCloseFileTabs(props.state, w.id)) props.update((s) => removeWorkbench(s, w.id))
+    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
   }
   const [listView, setListView] = useState<ListView>(loadListView)
   const changeListView = (view: ListView) => {
