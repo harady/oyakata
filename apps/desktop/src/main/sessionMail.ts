@@ -33,6 +33,10 @@ import {
   sessionMailDeliveredText,
   sessionMailLostText,
   sessionMailText,
+  sessionCompactCommand,
+  sessionCompactLostText,
+  sessionCompactRefusal,
+  sessionCompactStartedText,
   sessionMailTooOldText,
   sessionMailUnsureText,
   sessionReadRefusal,
@@ -52,6 +56,7 @@ import {
   type SessionWatchRequest,
   type SessionSendRequest,
   type SessionStatus,
+  type SessionCompactRequest,
   type VendorId,
 } from '@oyakata/core'
 import { defaultPermission } from './agentCheck'
@@ -76,6 +81,8 @@ export interface MailParts {
    * neither for a while ('unknown'); what it says after that, or its stopping first, goes to `later`.
    */
   steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown'>
+  /** Types one of the agent's own commands (its /compact) and sends it, if it is at rest at its prompt now. */
+  command?(sessionId: string, text: string): Promise<boolean>
 }
 
 interface Held {
@@ -157,6 +164,21 @@ const unanswered = new Map<string, Held[]>()
 /** Messages given into a turn under way now, their answer not come yet: kept in the file as not known meanwhile. */
 const steering = new Set<Held>()
 
+/** A compaction asked for a session (`oyakata session compact`), till it begins: one for each session, while the app runs. */
+interface Compaction {
+  from: { id: string; title: string }
+  /** What is typed into its agent: its /compact. */
+  text: string
+  /** Its sender was told it is held: it is told again once it begins. */
+  toldHeld?: boolean
+  /** Called once it begins. */
+  begun?: () => void
+  /** Its session stopped first; and what to call then, for the command still waiting. */
+  lost?: boolean
+  lostNow?: () => void
+}
+const compactions = new Map<string, Compaction>()
+
 /**
  * A session `oyakata session new` started: one started with --report reports to the one that started
  * it, and one an agent gave a first message is at work for it.
@@ -190,7 +212,89 @@ function listSessions(callerId: string): CliReply {
 }
 
 /** Answers `oyakata session list`, `send` (with its message read already) and `read`. */
-export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
+/**
+ * `oyakata session compact`, run in `callerId`: the other session's agent is given its /compact
+ * (see sessionCompact.ts in @oyakata/core), as a held message is typed in: once it is at rest, after
+ * what is held for it. Waited for a while, so the answer says whether it began or is held.
+ */
+async function compactCommand(callerId: string, request: SessionCompactRequest, p: MailParts, state: AppState): Promise<CliReply> {
+  const caller = state.sessions.find((s) => s.id === callerId)
+  if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+  const found = findSession(state, request.name)
+  if ('error' in found) return { ok: false, message: found.error }
+  const target = found.session
+  const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd), defaultPermission(target.vendor, target.cwd)])
+  const refusal =
+    sessionCompactRefusal(caller, target, p.status(target.id), p.agentEnded(target.id)) ??
+    sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
+    sessionSendRateRefusal(recent, callerId, Date.now())
+  if (refusal) return { ok: false, message: refusal }
+  if (compactions.has(target.id)) return { ok: false, message: `oyakata: "${target.title}" is to be compacted already, once it is at rest` }
+  const at = Date.now()
+  recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
+  let begun = false
+  let answer: () => void = () => {}
+  const begunSoon = new Promise<void>((resolve) => (answer = resolve))
+  const compaction: Compaction = { from: { id: caller.id, title: caller.title }, text: sessionCompactCommand(target, caller, request.keep), begun: () => ((begun = true), answer()) }
+  compactions.set(target.id, compaction)
+  void deliver(target.id)
+  const waiting = !!held.get(target.id)?.length
+  if (!waiting && atRest(p.status(target.id)) && !waitsForTurn(target.id)) {
+    await Promise.race([begunSoon, new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS)), new Promise<void>((resolve) => (compaction.lostNow = resolve))])
+  }
+  const codexNote = target.vendor === 'codex' && request.keep ? ' (Codex takes no "what to keep": it chooses what to keep itself)' : ''
+  if (begun) return { ok: true, message: `Compacting "${target.title}" now${codexNote}` }
+  if (compaction.lost) return { ok: false, message: `oyakata: "${target.title}" stopped before it could be compacted` }
+  // Told it is held: an agent is told again once it begins (a shell is not: it would run as a command).
+  compaction.toldHeld = caller.vendor !== 'shell'
+  const once = waiting ? 'what is held for it has gone in and it is at rest' : waitingFor(p.status(target.id), waitsForTurn(target.id)).replace(/^once /, '')
+  return { ok: true, message: `Held for "${target.title}": compacted once ${once}${caller.vendor === 'shell' ? '' : '; this session is told when it begins'}${codexNote}` }
+}
+
+/** Gives a session's agent the /compact asked for it, if it may be now (at rest, nothing held before it); whether it was given. */
+async function compactNow(sessionId: string): Promise<boolean> {
+  const p = parts
+  const c = compactions.get(sessionId)
+  if (!p?.command || !c || typing.has(sessionId) || going || !ready) return false
+  const status = p.status(sessionId)
+  if (status === undefined || status === 'not-started' || status === 'exited' || p.agentEnded(sessionId)) {
+    compactionLost(sessionId)
+    return false
+  }
+  if (!atRest(status)) return false
+  const last = started.get(sessionId)
+  if (last && !last.left) {
+    const wait = TURN_START_MS - (Date.now() - last.at)
+    if (wait > 0) {
+      later(sessionId, wait)
+      return false
+    }
+  }
+  typing.add(sessionId)
+  const done = await p.command(sessionId, c.text).catch(() => false)
+  typing.delete(sessionId)
+  if (done && compactions.get(sessionId) === c) {
+    compactions.delete(sessionId)
+    started.set(sessionId, { at: Date.now(), left: false })
+    c.begun?.()
+    const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+    if (c.toldHeld) tell(c.from.id, sessionCompactStartedText(target))
+  } else if (compactions.has(sessionId)) later(sessionId, AGAIN_MS)
+  return done
+}
+
+/** What was asked for a session that stopped first is not done, and its sender told so (if it was told it is held). */
+function compactionLost(sessionId: string): void {
+  const c = compactions.get(sessionId)
+  if (!c || going) return
+  compactions.delete(sessionId)
+  c.lost = true
+  c.lostNow?.()
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  if (c.toldHeld && c.from.id !== sessionId) tell(c.from.id, sessionCompactLostText(target))
+}
+
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
   if (request.kind === 'session-list') return listSessions(callerId)
   const p = parts
   const state = p?.state()
@@ -212,6 +316,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     watches.set(target.id, (watches.get(target.id) ?? new Set()).add(callerId))
     return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
+  if (request.kind === 'session-compact') return compactCommand(callerId, request, p, state)
   const caller = state.sessions.find((s) => s.id === callerId)
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
   const found = findSession(state, request.to)
@@ -240,15 +345,24 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // says what happened.
   void deliver(target.id)
   const status = p.status(target.id)
-  if (ahead === 0 && ((atRest(status) && !started.has(target.id)) || (status === 'working' && p.midTurn?.(target.id)))) {
+  if (ahead === 0 && ((atRest(status) && !waitsForTurn(target.id)) || (status === 'working' && p.midTurn?.(target.id)))) {
     await Promise.race([typedSoon, new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS))])
   }
   if (typed === 'mid-turn') return { ok: true, message: `Sent to "${target.title}", into the turn it is working on` }
   if (typed) return { ok: true, message: `Sent to "${target.title}"` }
   // Told it is held: an agent is told again once it goes in (a shell is not: it would run as a command).
   mail.toldHeld = true
-  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), started.has(target.id))
+  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), waitsForTurn(target.id))
   return { ok: true, message: `Held for "${target.title}": typed in ${why}${caller.vendor === 'shell' ? '' : '; this session is told when it is'}` }
+}
+
+/**
+ * Whether what was just typed into a session has not started its turn yet, so the next waits for
+ * it (see deliver). One whose turn has begun since (and, at rest now, ended) does not hold the next.
+ */
+function waitsForTurn(sessionId: string): boolean {
+  const last = started.get(sessionId)
+  return !!last && !last.left
 }
 
 function waitingFor(status: SessionStatus | undefined, justTyped: boolean): string {
@@ -269,6 +383,8 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean): stri
 async function deliver(sessionId: string): Promise<boolean> {
   const p = parts
   const queue = held.get(sessionId)
+  // Nothing held: a compaction asked for it may go now.
+  if (!queue?.length) return compactNow(sessionId)
   // Not before what was held when the app last went has been read back: that goes first.
   if (!p || !queue?.length || typing.has(sessionId) || going || !ready) return false
   const status = p.status(sessionId)
@@ -332,7 +448,7 @@ async function deliver(sessionId: string): Promise<boolean> {
     noSteer.add(sessionId)
   }
   const typed = result !== 'refused'
-  if (held.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : AGAIN_MS)
+  if (held.has(sessionId) || compactions.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : AGAIN_MS)
   return typed
 }
 
@@ -434,7 +550,7 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   const last = started.get(sessionId)
   if (last && !atRest(status)) last.left = true
   if (status === 'exited') started.delete(sessionId)
-  if (held.has(sessionId)) void deliver(sessionId)
+  if (held.has(sessionId) || compactions.has(sessionId)) void deliver(sessionId)
   const to = reports.get(sessionId)
   const watchers = watches.get(sessionId)
   const what = to || watchers ? sessionReportOf(before, status) : null
@@ -480,6 +596,7 @@ export function mailSessionStopped(sessionId: string): void {
   const stopped = parts?.state()?.sessions.find((s) => s.id === sessionId)
   if (stopped) for (const w of watchers ?? []) tell(w, sessionWatchStoppedText(stopped))
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
+  if (!typing.has(sessionId)) compactionLost(sessionId)
 }
 
 /** Drops what was held for a session that stopped, and tells each sender, the same way. */

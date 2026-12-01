@@ -78,6 +78,9 @@ export const SESSION_SEND_HELP = [
   `                            Code, Codex): what it was asked and answered (default ${SESSION_READ_DEFAULT_TURNS})`,
   '  session watch <name>      Be told once, the next time a session finishes its turn',
   '                            (with its answer) or waits for a person',
+  '  session compact <name> [<what to keep>]',
+  '                            Compact a session\'s conversation (Claude Code, Codex), as',
+  '                            /compact there does, once its turn is over; no other command',
 ]
 
 type Refused = { ok: false; message: string }

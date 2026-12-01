@@ -1172,6 +1172,15 @@ const MAIL_AFTER_INPUT_MS = 5000
  * message never takes in someone's half-written words. False when not now: the app tries again.
  */
 export function typeMail(sessionId: string, text: string, vendor: string): boolean | Promise<boolean> {
+  return readyForAnother(sessionId, vendor) && sendMessage(sessionId, text, vendor)
+}
+
+/**
+ * Whether the agent is at rest at its prompt, for what another session sends it: its turn over,
+ * nobody typing there, and in a terminal its screen drawn and still, no selector open, and Claude
+ * Code's input box empty.
+ */
+function readyForAnother(sessionId: string, vendor: string): boolean {
   const e = entries.get(sessionId)
   if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
@@ -1183,7 +1192,18 @@ export function typeMail(sessionId: string, text: string, vendor: string): boole
     if (vendor === 'claude' && empty !== true) return false
     if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return false
   }
-  return sendMessage(sessionId, text, vendor)
+  return true
+}
+
+/**
+ * Types one of the agent's own commands asked from another session (its /compact), if it is at
+ * rest at its prompt now, as typeMail: in a terminal as the agent's command (one paste, one Enter,
+ * never pressed again); in a chat, sent as the chat's /compact is.
+ */
+export function typeAgentCommand(sessionId: string, command: string, vendor: string): boolean | Promise<boolean> {
+  if (!readyForAnother(sessionId, vendor)) return false
+  // Enter is held back only if someone starts typing there meanwhile (the command is in the box by then).
+  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor) : sendCommand(sessionId, command, () => true)
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */
