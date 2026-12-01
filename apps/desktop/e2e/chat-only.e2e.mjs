@@ -13,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -176,9 +176,10 @@ if (!args.includes('-p')) {
 )
 
 const quote = (p) => `'${p}'`
-// The stand-in started through a file named claude, as Claude Code is installed (npm's .cmd file
+// The stand-in is `claude` on PATH, as Claude Code is installed (npm's .cmd file
 // on Windows): only Claude Code itself is asked its version, never a command of the user's own.
 const claudeProgram = join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 writeFileSync(
   claudeProgram,
   process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${fake}' "$@"\n`,
@@ -192,7 +193,7 @@ writeFileSync(
     sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: quote(claudeProgram) } },
+    settings: { commands: { claude: 'claude' } },
   }),
 )
 
@@ -218,7 +219,7 @@ const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
+  env: { ...process.env, [pathKey]: userData + delimiter + (process.env[pathKey] ?? ''), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
 })
 try {
   const page = await app.firstWindow()
