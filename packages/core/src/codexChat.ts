@@ -12,7 +12,7 @@
 // that cannot be understood is skipped. Text Codex adds to a turn (the
 // project's AGENTS.md, the environment, image wrappers) is left out.
 
-import { askQuestions, parseTodos, todoSummary, TOOL_RESULT_LIMIT, MAX_RESULT_IMAGES, type ChatEntry } from './chat.ts'
+import { askQuestions, compactionNotice, parseTodos, todoSummary, TOOL_RESULT_LIMIT, MAX_RESULT_IMAGES, type ChatEntry } from './chat.ts'
 import { patchEdits } from './fileChanges.ts'
 
 /** A call's JSON arguments, or null when they are not JSON. */
@@ -194,6 +194,9 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
   const type = payload.type
   const id = str(payload.id) || fallbackId
 
+  // Where the conversation was compacted (by /compact or on its own). The history it was replaced
+  // with is the agent's, not shown again.
+  if (entry.type === 'compacted') return [compactionNotice(id)]
   if (entry.type === 'event_msg') {
     return type === 'turn_aborted' ? [{ kind: 'notice', id: str(payload.turn_id) || id, text: 'Interrupted' }] : []
   }

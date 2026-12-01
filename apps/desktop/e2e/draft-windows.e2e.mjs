@@ -1,0 +1,129 @@
+// End-to-end check of a New session page with another window open: a change made in the other
+// window (a session renamed there) reaches this one, and the page stays, with what was typed and
+// chosen on it. Each window takes the other's changes from the state they share, and a page not
+// started yet was dropped from it there and sent back without it, closing its tab here.
+// Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/draft-windows.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs: every window stays off screen and never takes the focus.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const work = join(userData, 'work')
+mkdirSync(work)
+
+// A shell that only says it is ready.
+const shell = join(userData, 'stand-in-shell.mjs')
+writeFileSync(shell, `process.stdout.write('shell-ready\\r\\n')\nprocess.stdin.resume()\n`)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [
+      { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
+      { id: 's_two', vendor: 'shell', cwd: work, title: 'Two', createdAt: 2 },
+    ],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } },
+      { id: 'wb_docs', name: 'Docs', layout: { kind: 'pane', id: 'p_2', sessionId: 's_two' } },
+    ],
+    activeWorkbenchId: 'wb_main',
+    settings: { shell: `"${process.execPath}" "${shell}"` },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 10_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await fn().catch(() => false)) return true
+  return false
+}
+
+const launch = () =>
+  electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
+  })
+let app = await launch()
+try {
+  const first = await app.firstWindow()
+  await first.waitForSelector('.sidebar')
+  const opened = app.waitForEvent('window')
+  await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
+  const second = await opened
+  await second.waitForSelector('.sidebar')
+  check('a second window shows the other workbench', app.windows().length === 2)
+
+  // A New session page in the first window's pane, with a task typed and an agent chosen.
+  await first.locator('.pane .tab-new').first().click()
+  const page = first.locator('.new-page')
+  check('+ opens a New session page in the pane', await until(async () => (await page.count()) === 1))
+  await page.getByRole('radio', { name: /Codex/ }).click()
+  await page.getByRole('textbox').first().fill('half-written task')
+  const kept = async () =>
+    (await page.count()) === 1 &&
+    (await page.getByRole('textbox').first().inputValue()) === 'half-written task' &&
+    (await page.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true'
+  check('it holds what was typed and chosen', await until(kept))
+  const tabs = () => first.locator('.pane .tab-title').allInnerTexts()
+  const tabsBefore = await tabs()
+
+  // A change made in the second window reaches the first.
+  const title = second.locator('.pane .tab-title').first()
+  await title.dblclick()
+  const edit = second.getByRole('textbox', { name: 'Session name' })
+  await edit.fill('Renamed in the second')
+  await edit.press('Enter')
+  check('a change made in the other window reaches this one', await until(async () => (await first.locator('.sidebar').innerText()).includes('Renamed in the second')))
+  // And another a few seconds on, as sessions' statuses and titles come.
+  await first.waitForTimeout(2500)
+  await title.dblclick()
+  await edit.fill('Renamed again')
+  await edit.press('Enter')
+  await until(async () => (await first.locator('.sidebar').innerText()).includes('Renamed again'))
+  await first.waitForTimeout(2500)
+
+  check('the New session page is still there', (await page.count()) === 1, JSON.stringify(await tabs()))
+  check('its tab is still there', JSON.stringify(await tabs()) === JSON.stringify(tabsBefore), `${JSON.stringify(tabsBefore)} then ${JSON.stringify(await tabs())}`)
+  check('with what was typed and chosen on it', await kept().catch(() => false))
+
+  // An empty pane's page too.
+  first.on('dialog', (d) => void d.accept())
+  await first.locator('.pane .tab', { hasText: 'One' }).first().hover()
+  await first.getByRole('button', { name: 'Close tab One' }).click()
+  check('closing the other tab leaves the page as the pane’s only one', await until(async () => (await page.count()) === 1 && (await first.locator('.pane .tab-title').count()) <= 1))
+  await title.dblclick()
+  await edit.fill('Renamed a third time')
+  await edit.press('Enter')
+  await until(async () => (await first.locator('.sidebar').innerText()).includes('Renamed a third time'))
+  await first.waitForTimeout(2500)
+  check('a page alone in its pane stays too', await kept().catch(() => false))
+
+  // Quit and started again: a page nothing was started on is not opened again.
+  await app.close()
+  app = await launch()
+  const again = await app.firstWindow()
+  await again.waitForSelector('.sidebar')
+  await again.waitForTimeout(1500)
+  check('started again, the app opens with no New session page left from before', (await again.locator('.new-page').count()) === 0 && !(await again.locator('.pane .tab-title').allInnerTexts()).includes('New session'), JSON.stringify(await again.locator('.pane .tab-title').allInnerTexts()))
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

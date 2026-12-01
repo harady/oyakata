@@ -36,6 +36,7 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  compactionNews,
   signInCommand,
   signInNews,
   signedInShown,
@@ -52,6 +53,7 @@ import {
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
+import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
@@ -67,6 +69,8 @@ interface Entry {
   search: SearchAddon | null
   /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus
+  /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */
+  starting?: boolean
   opened: boolean
   statusSource: StatusSource
   /** Counts every status change, so a sender can tell whether anything happened since. */
@@ -163,6 +167,7 @@ function wireIpc(): void {
     if (first) first.lastOutputAt = Date.now()
   })
   window.oyakata.onExit((id, code, error) => {
+    noteCompacting(id, false)
     setupEnded(id, code)
     const e = entries.get(id)
     if (!e) {
@@ -183,6 +188,7 @@ function wireIpc(): void {
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
+    if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
     if (news && session) noteSignIn(id, session.vendor, news)
@@ -206,6 +212,8 @@ function wireIpc(): void {
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
+    const compaction = compactionNews(event)
+    if (compaction !== null) noteCompacting(id, compaction)
     const news = signInNews(event)
     if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
@@ -376,6 +384,7 @@ function setStatus(id: string, status: SessionStatus): void {
   if (!e) return
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
+  if (status !== 'not-started') e.starting = false
   e.changes++
   for (const l of statusListeners) l(id, status)
 }
@@ -473,6 +482,7 @@ function ensure(session: Session): Entry {
 }
 
 async function start(session: Session, e: Entry): Promise<void> {
+  e.starting = true
   e.stream = runsChatOnly(session)
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
@@ -622,7 +632,7 @@ export function attach(session: Session, container: HTMLElement): void {
   container.appendChild(e.host)
   openTerminal(e)
   safeFit(e)
-  if (e.status === 'not-started' && !held.has(session.id)) void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
 }
 
 /**
@@ -632,7 +642,38 @@ export function attach(session: Session, container: HTMLElement): void {
 export function startHidden(session: Session): void {
   const e = ensure(session)
   openTerminal(e)
-  if (e.status === 'not-started' && !held.has(session.id)) void start(session, e)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
+}
+
+/** The pause between two sessions started in turn, so a window opened on many is not slowed. */
+const IN_TURN_GAP_MS = 300
+
+/** Sessions waiting to be started in turn, and whether the turn is going. */
+const inTurn: Session[] = []
+let inTurnRunning = false
+
+/**
+ * Starts these sessions one after another, in the hidden pool, each once the one before has
+ * started, their conversations continued: the tabs of the panes when the app opens, so a tab behind
+ * another runs as the one in front does. One the session host runs still is left running there:
+ * its status comes from the main process, and its terminal is made when it is shown (taken up
+ * then). One started meanwhile (shown, say) is passed over.
+ */
+export function startInTurn(sessions: readonly Session[]): void {
+  void (async () => {
+    const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
+    inTurn.push(...sessions.filter((_, i) => !runs[i]))
+    if (inTurnRunning) return
+    inTurnRunning = true
+    for (let s = inTurn.shift(); s; s = inTurn.shift()) {
+      const e = ensure(s)
+      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      openTerminal(e)
+      await start(s, e)
+      await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
+    }
+    inTurnRunning = false
+  })()
 }
 
 /** Sessions that start once their new worktree's setup is done (see runSetup). */
@@ -1165,6 +1206,15 @@ export function dispose(sessionId: string): void {
   entries.delete(sessionId)
   // It no longer runs: a session brought back (from the archive) starts from not started.
   for (const l of statusListeners) l(sessionId, 'not-started')
+}
+
+/**
+ * Puts sessions to sleep (their workbench's): each one's process is stopped, wherever it runs (in a
+ * window, or in the session host unshown), and its terminal let go of, to free memory and CPU. Its
+ * conversation is kept: woken, it is continued.
+ */
+export function sleepSessions(sessionIds: readonly string[]): void {
+  for (const id of sessionIds) dispose(id)
 }
 
 /** As dispose, once its process has ended: its folder is no longer in use (to delete it). */

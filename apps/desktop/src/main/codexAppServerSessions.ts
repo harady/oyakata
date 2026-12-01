@@ -135,6 +135,9 @@ export function codexServerStarted(
             if (s.reviewRequest) s.reviewRequest.endedTurnId = event.turnId
             break
           }
+          case 'compacting':
+            page('stream:event', sessionId, { kind: 'compacting', on: event.on } satisfies ClaudeStreamEvent)
+            break
           case 'text-delta':
             if (s.replyItem !== event.itemId) {
               s.replyItem = event.itemId

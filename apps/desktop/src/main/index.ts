@@ -12,6 +12,7 @@ import {
   type StatePatch,
   type WindowPlace,
   parseState,
+  withoutDrafts,
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
@@ -95,7 +96,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli } from './cli'
-import { mailSessionStopped, mailStatusChanged, sessionsCommand, startSessionMail } from './sessionMail'
+import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -115,6 +116,8 @@ import {
   prepareSessionHost,
   sessionHostOutlivesUpdate,
   sessionHostRunning,
+  endFound,
+  onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
   spawnTerminal,
@@ -785,7 +788,7 @@ function registerIpc(): void {
   ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) => {
     if (typeof sessionId !== 'string') return false
     const page = e.sender
-    const send = (entries: ChatEntry[], reset: boolean, at: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at)
+    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp)
     if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
     return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId))
@@ -1510,6 +1513,8 @@ function killSession(sessionId: string): void {
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
   ptys.delete(sessionId)
+  // One a host left running runs, that no window took up: ended there.
+  endFound(sessionId)
   statusSources.delete(sessionId)
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
@@ -1840,7 +1845,8 @@ function appState(): unknown {
   if (stateNow === undefined) {
     let read: unknown = null
     try {
-      read = existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null
+      // New session pages written before are not opened again: nothing was started on them.
+      read = withoutDrafts(existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null)
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }
@@ -2263,6 +2269,7 @@ app.whenReady().then(async () => {
         (id) => endedAgents.has(id),
         (id) => sessionFolders.get(id),
         sessionsCommand,
+        reportTo,
       ),
   }
   startSessionMail({
@@ -2273,6 +2280,16 @@ app.whenReady().then(async () => {
     type: (id, text) => phoneAct(id, { kind: 'mail', text }),
   })
   setHostHookHandlers(hookHandlers)
+  // A session the host left running runs on before any window takes it up (a tab behind another,
+  // a workbench not shown): its status is known as it is, and marks it as a running one's does.
+  onFoundStatus((id, status) => {
+    if (ptys.has(id)) return
+    const before = statuses.get(id)?.status ?? 'not-started'
+    statuses.set(id, status)
+    send('agent:status', id, status.status, status.source)
+    noteWorking(id, status.status)
+    noteStatus(id, before, status.status)
+  })
   grokHook = hookHandlers.event
   removeOldGrokHooks()
   try {

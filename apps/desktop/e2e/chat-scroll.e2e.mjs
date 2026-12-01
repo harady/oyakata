@@ -55,6 +55,9 @@ const TURNS = 450
 const line = (o) => JSON.stringify(o) + '\n'
 let text = ''
 for (let t = 0; t < TURNS; t++) {
+  // Halfway, lines the chat does not show, many megabytes of them (as a long session's file
+  // has): the file is read in pieces, the older half first.
+  if (t === TURNS / 2) for (let i = 0; i < 8; i++) text += line({ type: 'file-history-snapshot', messageId: `pad${i}`, snapshot: 'x'.repeat(600_000) })
   text += line({ type: 'user', uuid: `u${t}`, message: { role: 'user', content: `Question ${t}` } })
   // Now and then a turn with work before its answer, which shows folded into a row of its steps.
   if (t % 50 === 10) {
@@ -324,6 +327,18 @@ With a second paragraph about it.` }] } })
     last.style.paddingBottom = '400px'
   })
   check('a block growing at the end keeps the view at the end', await until(page, atEnd), String(await fromEnd()))
+
+  // Brought to the end, and the end moves on before the page hears of that scroll (a busy
+  // start: more arrives, a picture is laid out): it is still following the end.
+  await page.evaluate(() => {
+    const list = document.querySelector('.chat-list')
+    const last = list.children[list.children.length - 1]
+    last.style.paddingBottom = '700px'
+    list.scrollTop = list.scrollHeight
+    last.style.paddingBottom = '1400px'
+  })
+  await page.waitForTimeout(600)
+  check('growth arriving with the scroll to the end does not leave the view behind', (await atEnd()) && !(await button.isVisible()), String(await fromEnd()))
 
   // Folded (the window closed a while, its page let go) and opened again: the chat is read where
   // it was, and the message box holds what was typed.
