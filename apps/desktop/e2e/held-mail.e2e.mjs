@@ -280,6 +280,7 @@ try {
     await until(() => !host || !alive(host), 15_000)
     writeFileSync(heldFile, JSON.stringify({ messages: [{ to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: '[Oyakata: a test message.]\n\nKept while unreadable (old)', at: Date.now() - 60_000 }] }))
     const locker = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [System.IO.File]::Open('${heldFile}', 'Open', 'ReadWrite', 'None'); Write-Output held; Start-Sleep -Seconds 600`], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const letGo = new Promise((r) => locker.once('exit', r))
     try {
       await new Promise((r) => locker.stdout.once('data', r))
       const count = (who) => read(who, 'started').split('\n').filter(Boolean).length
@@ -294,9 +295,10 @@ try {
       await quit(run)
     } finally {
       locker.kill()
+      await letGo
     }
     const beside = () => readdirSync(userData).filter((n) => n.startsWith('held-messages.json.more-'))
-    check('gone before the file could be read: the file is left as it was', heldNow()?.length === 1 && heldNow()[0].text.endsWith('(old)'), JSON.stringify(heldNow()))
+    check('gone before the file could be read: the file is left as it was', await until(() => heldNow()?.length === 1 && heldNow()[0].text.endsWith('(old)'), 5_000), JSON.stringify(heldNow()))
     check('and the new one is kept in a file beside it', beside().length === 1 && readFileSync(join(userData, beside()[0]), 'utf8').includes('Sent while unreadable (new)'), JSON.stringify(beside()))
     const run = await launch(false)
     check('started again, the one the file held goes in', await until(() => typedInLead('Kept while unreadable \\(old\\)') === 1, 60_000), read('claude', 'paste').slice(-400))
