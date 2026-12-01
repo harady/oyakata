@@ -33,6 +33,9 @@ import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from '
 import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import {
+  CURSOR_ANSWER,
+  CURSOR_ANSWER_MS,
+  CURSOR_AT_TOP,
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
   HOST_PROTOCOL,
@@ -449,6 +452,7 @@ function inProcess(spawn: HostSpawn): Terminal {
   const pid = p.pid
   let size = { cols: spawn.cols, rows: spawn.rows }
   let killed = false
+  let cursorAsked = false
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
   const data = new Listeners<string>()
@@ -465,7 +469,15 @@ function inProcess(spawn: HostSpawn): Terminal {
       if (first && spawn.then && !killed) {
         printed(AGENT_ENDED_MARK)
         try {
-          p = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env })
+          // Going on from where the agent left the cursor (see spawnTerminal in the host).
+          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as pty.IWindowsPtyForkOptions)
+          p = shell
+          cursorAsked = true
+          setTimeout(() => {
+            if (!cursorAsked || p !== shell) return
+            cursorAsked = false
+            shell.write(CURSOR_AT_TOP)
+          }, CURSOR_ANSWER_MS)
           watch(p, false)
           return
         } catch {
@@ -482,6 +494,7 @@ function inProcess(spawn: HostSpawn): Terminal {
   return {
     pid,
     write: (d) => {
+      if (cursorAsked && CURSOR_ANSWER.test(d)) cursorAsked = false
       p.write(d)
       tracker.input(d)
     },

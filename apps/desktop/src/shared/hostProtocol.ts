@@ -27,6 +27,16 @@ export const HOST_INFO_FILE = 'session-host.json'
  */
 export type HostProcessKind = 'terminal' | 'pipe'
 
+/**
+ * A terminal asked where its cursor is (DSR 6), the shape of its answer (CPR), and the answer the
+ * host gives for one nobody draws: the shell started after an agent (HostSpawn.then) asks, so its
+ * pseudo-console goes on from there rather than from a cleared screen, and waits for the answer.
+ */
+export const CURSOR_QUESTION = '\x1b[6n'
+export const CURSOR_ANSWER = /\x1b\[\d+;\d+R/
+export const CURSOR_AT_TOP = '\x1b[1;1R'
+export const CURSOR_ANSWER_MS = 1500
+
 export interface HostSpawn {
   file: string
   args: string[]

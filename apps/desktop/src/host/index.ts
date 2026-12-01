@@ -20,7 +20,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
-import type { IPty } from 'node-pty'
+import type { IPty, IWindowsPtyForkOptions } from 'node-pty'
 import * as pty from 'node-pty'
 import {
   JsonLineSplitter,
@@ -39,6 +39,10 @@ import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerp
 import { StatusTracker } from '../shared/statusTracker'
 import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
 import {
+  CURSOR_ANSWER,
+  CURSOR_ANSWER_MS,
+  CURSOR_AT_TOP,
+  CURSOR_QUESTION,
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
   HOST_PROTOCOL,
@@ -91,6 +95,8 @@ interface Running {
   agentEnded: boolean
   /** The end of its last output, where the mark that its agent ended may have been cut in two. */
   markTail: string
+  /** The shell started after its agent waits to be told where the cursor is (see spawnTerminal). */
+  cursorAsked?: boolean
   /** Its session's status, from what its agent reports, what it prints and what is sent to it. */
   status: StatusTracker
 }
@@ -253,7 +259,9 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   lastStatusLines.delete(id)
   terminals.set(id, r)
   const printed = (data: string) => {
-    r.kept.add(data)
+    // The shell started after an agent asks where the cursor is (see below): a terminal that draws
+    // what is kept later must not answer it again, into the shell's prompt.
+    r.kept.add(r.cursorAsked ? data.split(CURSOR_QUESTION).join('') : data)
     status.output(data)
     if (r.agent && !r.agentEnded) {
       const read = readAgentEndedMark(r.markTail, data)
@@ -271,8 +279,18 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
       if (first && spawn.then && terminals.get(id) === r) {
         printed(AGENT_ENDED_MARK)
         try {
-          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: r.cols, rows: r.rows, cwd: spawn.cwd, env: spawn.env })
+          // Its pseudo-console goes on from where the agent left the cursor, not from a cleared
+          // screen (which would wipe the agent's last words): it asks the terminal where that is,
+          // and waits for the answer. The window's terminal answers; one nobody draws gets the
+          // top left from here.
+          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: r.cols, rows: r.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as IWindowsPtyForkOptions)
           r.p = proc(shell)
+          r.cursorAsked = true
+          setTimeout(() => {
+            if (!r.cursorAsked || r.p.pid !== shell.pid) return
+            r.cursorAsked = false
+            r.p.write(CURSOR_AT_TOP)
+          }, CURSOR_ANSWER_MS)
           watch(shell, false)
           return
         } catch {
@@ -448,6 +466,8 @@ function handle(socket: Socket, raw: unknown): void {
     case 'write': {
       const r = typeof m.data === 'string' ? terminals.get(m.id) : undefined
       if (!r) return
+      // The terminal told the shell started after an agent where its cursor is (see spawnTerminal).
+      if (r.cursorAsked && CURSOR_ANSWER.test(m.data as string)) r.cursorAsked = false
       r.p.write(m.data)
       // Keys typed into a terminal say something of its status; JSON written to a pipe does not.
       if (r.kind === 'terminal') r.status.input(m.data)
