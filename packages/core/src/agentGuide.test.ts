@@ -54,6 +54,22 @@ test('Codex settings with developer instructions of their own are left to them',
   assert.equal(codexSetsDeveloperInstructions('[profiles.work]\n  developer_instructions = """\nBe terse.\n"""\n'), true)
   assert.equal(codexSetsDeveloperInstructions('# developer_instructions = "off"\n'), false)
   assert.equal(codexSetsDeveloperInstructions(''), false)
+  // Every way TOML names the key.
+  for (const config of [
+    '"developer_instructions" = "Be terse."\n',
+    "'developer_instructions' = 'Be terse.'\n",
+    '[profiles.work]\n"developer_instructions"="Be terse."\n',
+    'profiles.work.developer_instructions = "Be terse."\n',
+    'profiles."work" . "developer_instructions" = "Be terse."\n',
+    '[profiles]\nwork = { model = "gpt", developer_instructions = "Be terse." }\n',
+    '[profiles]\nwork = {developer_instructions="Be terse."}\n',
+    '"developer\\u005finstructions" = "Be terse."\n',
+    'model = "gpt"\r\n\t developer_instructions\t= "Be terse."\r\n',
+  ]) {
+    assert.equal(codexSetsDeveloperInstructions(config), true, config)
+  }
+  // Other keys that only share part of its name.
+  assert.equal(codexSetsDeveloperInstructions('my_developer_instructions = "x"\ndeveloper_instructions_file = "y"\n'), false)
 })
 
 test('a Claude Code chat loads the plugin for its session alone', () => {
