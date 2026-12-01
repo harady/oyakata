@@ -63,6 +63,18 @@ word arrives as a message.
 A tab beside this session. With --report, it tells this session each time it finishes a turn,
 with its answer. Never looser than this session's own permission mode.
 
+## Run one task on several agents
+
+To try a task with several agents and keep the best result, start each in a worktree of its
+own, with the same first message, reporting back:
+
+    oyakata session new --agent claude --worktree new --name "Login fix (Claude)" --message "<task>" --report
+    oyakata session new --agent codex --worktree new --name "Login fix (Codex)" --message "<task>" --report
+
+End your turn: each tells this session when it finishes, with its answer. Compare what they
+changed (git diff in each worktree, or oyakata session read), and say which you would keep and
+why. Leave keeping one and removing the others to the person. At most 3 sessions a minute.
+
 ## Ask another vendor's agent a question
 
     oyakata ask --agent <codex|grok|antigravity> "<question>"
