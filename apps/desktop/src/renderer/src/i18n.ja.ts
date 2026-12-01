@@ -11,7 +11,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Destination': '移動先',
   'Choose a worktree': '作業ブランチを選択',
   'Current location': '現在の作業場所',
-  'Uncommitted changes': '未コミットの変更あり',
+  'Has uncommitted changes': '未コミットの変更あり',
   'Clean': '未コミットの変更なし',
   'Save or remove the uncommitted changes in both locations before moving.': '両方の作業場所にある未コミットの変更を整理してから移動してください。',
   'Both locations must be on the same commit.': '両方の作業場所が同じコミットである必要があります。',

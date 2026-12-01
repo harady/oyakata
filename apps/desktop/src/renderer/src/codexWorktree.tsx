@@ -75,7 +75,7 @@ export function CodexWorktreeDialog({ session, onClose }: { session: Session; on
             <div key={label}>
               <dt>{t(label)}</dt>
               <dd>{where.cwd}</dd>
-              <dd>{where.branch ?? where.commit.slice(0, 12)} · {t(where.dirty ? 'Uncommitted changes' : 'Clean')}</dd>
+              <dd>{where.branch ?? where.commit.slice(0, 12)} · {t(where.dirty ? 'Has uncommitted changes' : 'Clean')}</dd>
             </div>
           ))}
         </dl>

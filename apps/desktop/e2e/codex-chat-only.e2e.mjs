@@ -441,7 +441,7 @@ try {
   const dirty = join(destination, 'untracked.txt')
   writeFileSync(dirty, 'not committed\n')
   await openMove()
-  check('a dirty destination is shown and the move is unavailable', await until(() => worktreeDialog.getByText('feature · Uncommitted changes').isVisible()) && await moveButton.isDisabled())
+  check('a dirty destination is shown and the move is unavailable', await until(() => worktreeDialog.getByText('feature · Has uncommitted changes').isVisible()) && await moveButton.isDisabled())
   await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
   rmSync(dirty)
   git(worktree, 'commit', '--allow-empty', '-m', 'Different commit')
