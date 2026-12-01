@@ -4,7 +4,7 @@
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch } from '@oyakata/core'
+import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
@@ -26,32 +26,33 @@ const BACK_GAP_MS = 5000
  * Looks again at a folder's changes, one look at a time per folder. `unlessWithin` skips it when
  * the folder was looked at that recently.
  */
-export function refreshChanges(folder: string, unlessWithin = 0): void {
-  if (unlessWithin && Date.now() - (lookedAt.get(folder) ?? 0) < unlessWithin) return
-  if (looking.has(folder)) {
-    askedAgain.add(folder)
+export function refreshChanges(folder: string, unlessWithin = 0, scope: UncommittedScope = 'all'): void {
+  const key = `${folder}\0${scope}`
+  if (unlessWithin && Date.now() - (lookedAt.get(key) ?? 0) < unlessWithin) return
+  if (looking.has(key)) {
+    askedAgain.add(key)
     return
   }
-  looking.add(folder)
-  lookedAt.set(folder, Date.now())
+  looking.add(key)
+  lookedAt.set(key, Date.now())
   const done = () => {
-    looking.delete(folder)
-    if (askedAgain.delete(folder)) refreshChanges(folder)
+    looking.delete(key)
+    if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
   }
-  void window.oyakata.branchChanges(folder).then((changes) => {
-    found.set(folder, changes)
+  void window.oyakata.branchChanges(folder, scope).then((changes) => {
+    found.set(key, changes)
     for (const l of listeners) l()
     done()
   }, done)
 }
 
-function useChanges(folder: string): BranchChanges {
+function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l)
       return () => listeners.delete(l)
     },
-    () => found.get(folder) ?? NONE,
+    () => found.get(`${folder}\0${scope}`) ?? NONE,
   )
 }
 
@@ -104,8 +105,14 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 
 /** A folder's changes in two groups, each file opening its diff in place. */
 export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
-  const changes = useChanges(props.folder)
+  const [scope, setScope] = useState<UncommittedScope>('all')
+  const all = useChanges(props.folder)
+  const changes = useChanges(props.folder, scope)
   useLookAgain(props.folder, props.busy)
+  useEffect(() => {
+    if (scope !== 'all') refreshChanges(props.folder, 0, scope)
+  }, [props.folder, scope, all])
+  const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
   const empty = !changes.uncommitted.length && !changes.committed.length
   return (
     <div className="changes-view">
@@ -113,8 +120,16 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} />
       )}
       {props.notes && <NotesBar notes={props.notes} />}
+      <label className="changes-review">
+        {t('Show uncommitted changes')}
+        <select value={scope} onChange={(e) => setScope(e.currentTarget.value as UncommittedScope)}>
+          <option value="all">{t('All uncommitted changes')}</option>
+          <option value="staged">{t('Staged changes')}</option>
+          <option value="unstaged">{t('Unstaged changes')}</option>
+        </select>
+      </label>
       {empty && <p className="changes-none">{t('No changes')}</p>}
-      <ChangeGroupList folder={props.folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} notes={props.notes} />
+      <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more} notes={scope === 'all' ? props.notes : undefined} />
       <ChangeGroupList
         folder={props.folder}
         group="committed"
@@ -198,7 +213,7 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
   )
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -207,14 +222,14 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: str
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={`${f.oldPath ?? ''}>${f.path}`} folder={props.folder} group={props.group} file={f} notes={props.notes} />
+          <ChangedFileRow key={`${f.oldPath ?? ''}>${f.path}`} folder={props.folder} group={props.group} scope={props.scope} file={f} notes={props.notes} />
         ))}
       </ul>
     </section>
   )
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: BranchFile; notes?: ChangesNotes }) {
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile; notes?: ChangesNotes }) {
   const { file, notes } = props
   const [shown, setShown] = useState(false)
   // The line a note is being written on, if any.
@@ -227,11 +242,11 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; file: Branc
     if (!shown) return
     let live = true
     setDiff(undefined)
-    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath).then((d) => live && setDiff(d))
+    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope).then((d) => live && setDiff(d))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, file.path, file.oldPath, counts])
+  }, [shown, props.folder, props.group, props.scope, file.path, file.oldPath, counts])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   return (

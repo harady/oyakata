@@ -4,6 +4,10 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Show uncommitted changes': '未コミットの変更の表示範囲',
+  'All uncommitted changes': '未コミットの変更すべて',
+  'Staged changes': 'ステージ済み',
+  'Unstaged changes': '未ステージ',
   // Agents, model and permission choices
   'Checking {agent}': '{agent} を確認しています',
   '{command} was not found. Install {agent}, or set its command in Settings.': '{command} が見つかりません。{agent} を入れるか、設定でコマンドを指定してください。',
