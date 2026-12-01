@@ -34,6 +34,7 @@ import {
   sessionMailLostText,
   sessionMailText,
   sessionMailTooOldText,
+  sessionMailUnsureText,
   sessionReadRefusal,
   sessionReportOf,
   sessionReportText,
@@ -70,8 +71,11 @@ export interface MailParts {
   delegated(sessionId: string, plain?: number): void
   /** Whether the session's agent takes a message in the middle of its turn now (a Codex chat, through its app-server, with a turn under way). */
   midTurn?(sessionId: string): boolean
-  /** Gives the agent a message in the middle of its turn; whether it took it. */
-  steer?(sessionId: string, text: string): Promise<boolean>
+  /**
+   * Gives the agent a message in the middle of its turn: whether it took it, refused it, or has said
+   * neither for a while ('unknown'); what it says after that, or its stopping first, goes to `later`.
+   */
+  steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown'>
 }
 
 interface Held {
@@ -82,11 +86,17 @@ interface Held {
   text: string
   /** When it was sent (milliseconds since 1970). */
   at: number
+  /** Where it comes in the order messages were held (see heldOrder): one held again goes back to its place by it. */
+  order: number
   /** Its sender was told it is held (the command did not wait for it to go in): it is told again once it does. */
   toldHeld?: boolean
   /** Called once it is typed in; `steered`: into the turn under way. */
   typed?: (steered: boolean) => void
 }
+
+/** The order of the messages held since the app started; those read back come before them all. */
+let heldOrder = 0
+let readBackOrder = -1_000_000_000
 
 /** How long to wait before trying again, when the agent was at rest but could not take it yet (someone typing there, its screen still drawing). */
 const AGAIN_MS = 2000
@@ -139,6 +149,13 @@ const waitsForStart = new Set<string>()
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
 const noSteer = new Set<string>()
+/**
+ * Messages given into a turn under way and not said to be taken in time (see answeredLater), by the
+ * session they went to: never given again, as they may have gone in; kept in the file marked so.
+ */
+const unanswered = new Map<string, Held[]>()
+/** Messages given into a turn under way now, their answer not come yet: kept in the file as not known meanwhile. */
+const steering = new Set<Held>()
 
 /**
  * A session `oyakata session new` started: one started with --report reports to the one that started
@@ -214,7 +231,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   let typed: 'at rest' | 'mid-turn' | null = null
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
-  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
+  const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, order: heldOrder++, typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
   queue.push(mail)
   held.set(target.id, queue)
   keep()
@@ -278,9 +295,24 @@ async function deliver(sessionId: string): Promise<boolean> {
   typing.add(sessionId)
   const batch = queue.slice(0, sessionMailBatch(queue.map((m) => m.text)))
   const text = sessionMailBundleText(batch.map((m) => m.text))
-  const typed = await (midTurn ? p.steer!(sessionId, text) : p.type(sessionId, text)).catch(() => false)
+  // Given mid-turn, it may go in before its answer comes: kept in the file as not known meanwhile,
+  // so the app going before the answer never gives it again.
+  if (midTurn) {
+    for (const m of batch) steering.add(m)
+    keep()
+  }
+  const result = midTurn
+    ? await p.steer!(sessionId, text, (what) => answeredLater(sessionId, batch, what)).catch(() => 'refused' as const)
+    : (await p.type(sessionId, text).catch(() => false))
+      ? 'taken'
+      : 'refused'
   typing.delete(sessionId)
-  if (typed) {
+  if (midTurn) {
+    for (const m of batch) steering.delete(m)
+    // Refused, it is held as before; otherwise it is taken out of what is held below.
+    if (result === 'refused') keep()
+  }
+  if (result === 'taken') {
     if (!midTurn) {
       started.set(sessionId, { at: Date.now(), left: false })
       // Another agent's words, or word of what an agent asked for: the turn they start is for it.
@@ -290,30 +322,88 @@ async function deliver(sessionId: string): Promise<boolean> {
       if (receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
     }
     settle(sessionId, batch, midTurn)
+  } else if (result === 'unknown') {
+    // Not said to be taken, nor refused: never given again (it may have gone in), its sender told
+    // nothing till it is known.
+    unanswered.set(sessionId, [...(unanswered.get(sessionId) ?? []), ...batch])
+    takeOut(sessionId, batch)
   } else if (midTurn) {
     // Not taken mid-turn (the turn ended meanwhile, say): it goes once the turn is over.
     noSteer.add(sessionId)
   }
+  const typed = result !== 'refused'
   if (held.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : AGAIN_MS)
   return typed
 }
 
-/**
- * What was typed in goes from what is held (as it is now: a word told meanwhile may have joined),
- * each command waiting for its message is answered, and each sender told it was held is told it
- * went in, once for all of its own.
- */
-function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): void {
+/** What was given goes from what is held as it is now (a word told meanwhile may have joined). */
+function takeOut(sessionId: string, batch: readonly Held[]): void {
   const rest = (held.get(sessionId) ?? []).filter((m) => !batch.includes(m))
   if (rest.length) held.set(sessionId, rest)
   else held.delete(sessionId)
   keep()
+}
+
+/**
+ * What was typed in goes from what is held, each command waiting for its message is answered, and
+ * each sender told it was held is told it went in.
+ */
+function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): void {
+  takeOut(sessionId, batch)
   for (const m of batch) m.typed?.(midTurn)
+  tellWentIn(sessionId, batch)
+}
+
+/** Each sender told its message was held is told it went in, once for all of its own. */
+function tellWentIn(sessionId: string, batch: readonly Held[]): void {
   const bySender = new Map<string, Held[]>()
   for (const m of batch) if (m.from && m.toldHeld && m.from.id !== sessionId) bySender.set(m.from.id, [...(bySender.get(m.from.id) ?? []), m])
   if (!bySender.size) return
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   for (const [from, mails] of bySender) tell(from, sessionMailDeliveredText(target, mails.length, clockTime(mails[0]!.at)))
+}
+
+/** Each sender of these is told its message may not have gone in (see sessionMailUnsureText). */
+function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>[], why: 'stopped' | 'restarted'): void {
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  for (const m of mails) {
+    if (!m.from || m.from.id === sessionId) continue
+    if (why === 'restarted') awaitStart(m.from.id)
+    tell(m.from.id, sessionMailUnsureText(target, clockTime(m.at), why))
+  }
+}
+
+/**
+ * Given mid-turn and not said to be taken in time ('unknown'), what became of it after all: taken,
+ * its sender is told it went in; refused, it is held again, to go once the turn is over; its session
+ * stopping first, its sender is told it may not have gone in. The app going meanwhile: left as it is
+ * (kept in the file so), its sender told at the next start.
+ */
+function answeredLater(sessionId: string, batch: readonly Held[], what: 'taken' | 'refused' | 'stopped'): void {
+  if (going) return
+  const left = (unanswered.get(sessionId) ?? []).filter((m) => !batch.includes(m))
+  if (left.length) unanswered.set(sessionId, left)
+  else unanswered.delete(sessionId)
+  if (what === 'refused') return goAgain(sessionId, batch)
+  keep()
+  if (what === 'taken') tellWentIn(sessionId, batch)
+  else tellUnsure(sessionId, batch, 'stopped')
+}
+
+/**
+ * What was given mid-turn, not said to be taken in time, turned out refused: held again, in its own
+ * place among what is held (the order they were held in, whichever was refused first), to go as
+ * usual (once the turn is over). Its command was answered already, so it is not again; its sender,
+ * told it was held, is told when it goes in.
+ */
+function goAgain(sessionId: string, batch: readonly Held[]): void {
+  if (going) return
+  // Refused while it works: not offered mid-turn again till this turn is over (as one refused at once).
+  if (parts?.status(sessionId) === 'working') noSteer.add(sessionId)
+  const again = batch.map((m) => ({ id: m.id, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, order: m.order, ...(m.toldHeld ? { toldHeld: true } : {}) }))
+  held.set(sessionId, [...again, ...(held.get(sessionId) ?? [])].sort((a, b) => a.order - b.order))
+  keep()
+  void deliver(sessionId)
 }
 
 /** A time as the computer's clock shows it, hours and minutes (13:05). */
@@ -370,7 +460,7 @@ function tell(to: string, text: string): void {
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
   if (!waitsForStart.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
-  held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now() }])
+  held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now(), order: heldOrder++ }])
   keep()
   void deliver(to)
 }
@@ -413,7 +503,12 @@ function lost(sessionId: string): void {
 
 /** What is held, as kept in its file. */
 function keptNow(): KeptMail[] {
-  return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id })))
+  // Given mid-turn and not answered for yet, or not said to be taken in time: marked not known.
+  const kept = (of: Map<string, Held[]>, unsure: boolean): KeptMail[] =>
+    [...of].flatMap(([to, queue]) =>
+      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}) })),
+    )
+  return [...kept(held, false), ...kept(unanswered, true)]
 }
 
 /** This run of the app, as the names of its messages say it (see newMailId): never the same as another's, whatever the clock says. */
@@ -672,7 +767,10 @@ function takeBack(messages: unknown[], sides: string[]): void {
   const { kept, tooOld } = readKeptMail({ messages }, Date.now())
   const restoredFor = new Map<string, Held[]>()
   // Its sender was told it is held (or the app quit before it could answer): told once it goes in.
-  for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at }])
+  // One given mid-turn and never said to be taken before the app went is never given again: its
+  // sender is told it may not have gone in, however long ago (it may have, all the same).
+  for (const m of [...kept, ...tooOld].filter((k) => k.unsure)) tellUnsure(m.to, [m], 'restarted')
+  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at, order: readBackOrder++ }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).
@@ -680,7 +778,7 @@ function takeBack(messages: unknown[], sides: string[]): void {
   }
   const told = new Set<string>()
   for (const m of tooOld) {
-    if (!m.from || m.from.id === m.to || told.has(`${m.from.id}\n${m.to}`)) continue
+    if (m.unsure || !m.from || m.from.id === m.to || told.has(`${m.from.id}\n${m.to}`)) continue
     told.add(`${m.from.id}\n${m.to}`)
     awaitStart(m.from.id)
     tell(m.from.id, sessionMailTooOldText(sessions.find((s) => s.id === m.to) ?? { title: m.to }))

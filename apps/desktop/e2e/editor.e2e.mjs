@@ -289,6 +289,15 @@ try {
   check('after saving, the undone text is still a draft and closing or quitting asks about it',
     await until(page, async () => (await closeAsked()) && (await quitAsked()) && (await notesTab.count()) === 1 &&
       !(await editorText()).includes('x') && disk(notes) === saved + 'x'))
+  const editorsBeforeClosing = await fileTabs.count()
+  await page.evaluate(() => { globalThis.oyakataTestDialogs = [] })
+  await page.keyboard.press('Control+Alt+w')
+  check('closing all editors asks about the draft and keeps all editors when canceled',
+    await until(page, async () => (await closeAsked()) && (await fileTabs.count()) === editorsBeforeClosing && editorsBeforeClosing > 1))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await page.keyboard.press('Control+Alt+w')
+  check('closing all editors leaves the session tab open',
+    await until(page, async () => (await fileTabs.count()) === 0 && (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1))
   check('the editor’s helper started as a worker (not on the page)', !consoleLines.some((l) => /Could not create web worker/i.test(l)), consoleLines.filter((l) => /worker/i.test(l)).join(' | '))
 } finally {
   await app.evaluate(() => {
