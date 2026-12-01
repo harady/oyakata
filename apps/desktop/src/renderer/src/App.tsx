@@ -2559,14 +2559,16 @@ function SessionRowMenu(props: {
     onClose()
     fn()
   }
-  const { session } = props
+  const { session, pullRequest } = props
+  const { worktree } = session
+  const top = Math.max(8, Math.min(props.at.y, window.innerHeight - 320))
   return (
     <div
       ref={ref}
       className="options-menu tab-menu session-menu"
       role="menu"
       aria-label={t('Session')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 240) }}
+      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top, maxHeight: `calc(100vh - ${top + 8}px)`, overflowY: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -2574,12 +2576,15 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
-        {props.pullRequest && session.worktree && (
-          <MenuItem
-            label={t('Open pull request #{number}', { number: String(props.pullRequest.number) })}
-            detail={t(PULL_REQUEST_STATE_LABEL[props.pullRequest.state])}
-            onPick={pick(() => void window.oyakata.openPullRequest(session.worktree!.root, session.worktree!.branch))}
-          />
+        {pullRequest && worktree && (
+          <>
+            <MenuItem
+              label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
+              detail={t(PULL_REQUEST_STATE_LABEL[pullRequest.state])}
+              onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
+            />
+            <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
+          </>
         )}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
