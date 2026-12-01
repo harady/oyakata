@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, groupCommands, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, groupCommands, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
 
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
@@ -8,6 +8,14 @@ test('a command that opens the agent’s own screen is known, offered in the pic
   assert.equal(opensOwnScreen('codex', 'login'), true)
   assert.equal(opensOwnScreen('claude', 'compact'), false)
   assert.equal(opensOwnScreen('shell', 'login'), false)
+  // By what is sent: alone; a side question's answer shows on that screen, whatever is asked.
+  assert.equal(messageOpensOwnScreen('claude', ' /model '), true)
+  assert.equal(messageOpensOwnScreen('claude', '/model sonnet'), false)
+  assert.equal(messageOpensOwnScreen('claude', '/btw which file was it?'), true)
+  assert.equal(messageOpensOwnScreen('claude', '/btw\nwhich file\nwas it?'), true)
+  assert.equal(messageOpensOwnScreen('claude', '/btw'), true)
+  assert.equal(messageOpensOwnScreen('claude', 'see /btw'), false)
+  assert.equal(messageOpensOwnScreen('codex', '/btw anything'), false)
 })
 
 test('the picker lists commands, then skills, and highlights the best match of all', () => {

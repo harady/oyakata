@@ -2,7 +2,7 @@
 // date, or not at all, and sorted by last activity, creation or name.
 
 import type { AppState, Session } from './index.ts'
-import type { SessionStatus } from './status.ts'
+import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import { projectFolder } from './worktrees.ts'
 
 export type GroupBy = 'folder' | 'status' | 'date' | 'none'
@@ -13,6 +13,7 @@ export interface ListView {
   sortBy: SortBy
   /** Oldest (or A) first when true. */
   ascending: boolean
+  statusFilter?: StatusGroup
 }
 
 export const DEFAULT_LIST_VIEW: ListView = { groupBy: 'folder', sortBy: 'updated', ascending: false }
@@ -23,10 +24,12 @@ const SORT_BYS: readonly SortBy[] = ['updated', 'created', 'name']
 /** Reads a saved list view, falling back to the default for anything unknown. */
 export function parseListView(raw: unknown): ListView {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof ListView, unknown>>
+  const statusFilter = STATUS_GROUPS.find((g) => g.key === r.statusFilter)?.key
   return {
     groupBy: GROUP_BYS.includes(r.groupBy as GroupBy) ? (r.groupBy as GroupBy) : DEFAULT_LIST_VIEW.groupBy,
     sortBy: SORT_BYS.includes(r.sortBy as SortBy) ? (r.sortBy as SortBy) : DEFAULT_LIST_VIEW.sortBy,
     ascending: typeof r.ascending === 'boolean' ? r.ascending : DEFAULT_LIST_VIEW.ascending,
+    ...(statusFilter && { statusFilter }),
   }
 }
 
@@ -34,7 +37,8 @@ export function isDefaultListView(view: ListView): boolean {
   return (
     view.groupBy === DEFAULT_LIST_VIEW.groupBy &&
     view.sortBy === DEFAULT_LIST_VIEW.sortBy &&
-    view.ascending === DEFAULT_LIST_VIEW.ascending
+    view.ascending === DEFAULT_LIST_VIEW.ascending &&
+    view.statusFilter === undefined
   )
 }
 
@@ -70,14 +74,17 @@ function lastParts(path: string, count: number): string {
   return parts.slice(-count).join('/') || path
 }
 
-/** Status groups, in the order they are shown: Needs you, Working, Done, Idle. */
-const STATUS_GROUPS: readonly { key: string; label: string; statuses: SessionStatus[] }[] = [
-  { key: 'status:needs-approval', label: 'Needs you', statuses: ['needs-approval'] },
-  { key: 'status:working', label: 'Working', statuses: ['working'] },
-  { key: 'status:waiting', label: 'Done', statuses: ['waiting', 'quiet'] },
-  { key: 'status:running', label: 'Idle', statuses: ['running'] },
+/** The choices shared by grouping and filtering. */
+export const STATUS_GROUPS = [
+  { key: 'status:needs-approval', label: STATUS_LABEL['needs-approval'], statuses: ['needs-approval'] },
+  { key: 'status:working', label: STATUS_LABEL.working, statuses: ['working'] },
+  { key: 'status:background', label: STATUS_LABEL.background, statuses: ['background'] },
+  { key: 'status:waiting', label: STATUS_LABEL.waiting, statuses: ['waiting', 'quiet'] },
+  { key: 'status:running', label: STATUS_LABEL.running, statuses: ['running'] },
   { key: 'status:stopped', label: 'Not running', statuses: ['not-started', 'exited'] },
-]
+] as const satisfies readonly { key: string; label: string; statuses: readonly SessionStatus[] }[]
+
+type StatusGroup = (typeof STATUS_GROUPS)[number]['key']
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -110,16 +117,20 @@ function compareSessions(view: ListView): (a: Session, b: Session) => number {
   }
 }
 
-/** Sorts the sessions, then groups them. Groups keep the order of their first session, except fixed orders for status and date. */
+/** Filters and sorts the sessions, then groups them. Status and date groups have a fixed order. */
 export function groupSessions(sessions: readonly Session[], view: ListView, ctx: ListContext): SessionGroup[] {
-  const sorted = [...sessions].sort(compareSessions(view))
+  const filter: readonly SessionStatus[] | undefined = STATUS_GROUPS.find((g) => g.key === view.statusFilter)?.statuses
+  const sorted = (filter ? sessions.filter((s) => filter.includes(ctx.statusOf(s.id))) : [...sessions]).sort(compareSessions(view))
   if (view.groupBy === 'none') return sorted.length ? [{ key: 'all', label: '', sessions: sorted }] : []
 
   if (view.groupBy === 'status') {
     return STATUS_GROUPS.map((g) => ({
       key: g.key,
       label: g.label,
-      sessions: sorted.filter((s) => g.statuses.includes(ctx.statusOf(s.id))),
+      sessions: sorted.filter((s) => {
+        const status = ctx.statusOf(s.id)
+        return g.statuses.some((value) => value === status)
+      }),
     })).filter((g) => g.sessions.length > 0)
   }
 

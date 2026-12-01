@@ -42,6 +42,9 @@ function itemLine(item: ChatItem, from: string): string | null {
     case 'command-output':
       // What a command such as /rename printed is for the user, not for the next agent.
       return null
+    case 'thinking':
+      // The agent's own thoughts on the way: its answers and calls say what came of them.
+      return null
   }
 }
 
