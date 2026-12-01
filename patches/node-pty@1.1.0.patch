@@ -1,5 +1,105 @@
+diff --git a/lib/windowsConoutConnection.js b/lib/windowsConoutConnection.js
+index 1be15ca061370127d2e24e943067538ab395a566..facba230c979eb33111ee33dabd2cde49edf7979 100644
+--- a/lib/windowsConoutConnection.js
++++ b/lib/windowsConoutConnection.js
+@@ -62,27 +62,53 @@ var FLUSH_DATA_INTERVAL = 1000;
+  * - https://github.com/microsoft/terminal/issues/1810
+  * - https://docs.microsoft.com/en-us/windows/console/closepseudoconsole
+  */
++/**
++ * One worker for every terminal's conout socket, instead of one each: a worker thread costs an
++ * engine of its own (well over 10 MB), and all a worker does is pipe each socket on. Started with
++ * the first terminal and ended with the last. It is told which sockets to take up (`add`) and let
++ * go of (`remove`), and says when each is ready (`{ ready }`).
++ */
++var shared = null;
++function sharedWorker() {
++    if (shared) {
++        return shared;
++    }
++    var scriptPath = __dirname.replace('node_modules.asar', 'node_modules.asar.unpacked');
++    var worker = new worker_threads_1.Worker(path_1.join(scriptPath, 'worker/conoutSocketWorker.js'));
++    var state = { worker: worker, users: 0, ready: new Map() };
++    worker.on('message', function (message) {
++        var fire = message && typeof message === 'object' ? state.ready.get(message.ready) : undefined;
++        if (!fire) {
++            console.warn('Unexpected ConoutWorkerMessage', message);
++            return;
++        }
++        state.ready.delete(message.ready);
++        fire();
++    });
++    // A worker that ends by itself serves no one: the next terminal starts another.
++    worker.on('exit', function () {
++        if (shared === state) {
++            shared = null;
++        }
++    });
++    worker.on('error', function (err) {
++        console.warn('Conout worker failed', err);
++    });
++    shared = state;
++    return state;
++}
+ var ConoutConnection = /** @class */ (function () {
+     function ConoutConnection(_conoutPipeName, _useConptyDll) {
+         var _this = this;
+         this._conoutPipeName = _conoutPipeName;
+         this._useConptyDll = _useConptyDll;
+         this._isDisposed = false;
++        this._removed = false;
+         this._onReady = new eventEmitter2_1.EventEmitter2();
+-        var workerData = {
+-            conoutPipeName: _conoutPipeName
+-        };
+-        var scriptPath = __dirname.replace('node_modules.asar', 'node_modules.asar.unpacked');
+-        this._worker = new worker_threads_1.Worker(path_1.join(scriptPath, 'worker/conoutSocketWorker.js'), { workerData: workerData });
+-        this._worker.on('message', function (message) {
+-            switch (message) {
+-                case 1 /* READY */:
+-                    _this._onReady.fire();
+-                    return;
+-                default:
+-                    console.warn('Unexpected ConoutWorkerMessage', message);
+-            }
+-        });
++        this._shared = sharedWorker();
++        this._shared.users++;
++        this._shared.ready.set(_conoutPipeName, function () { return _this._onReady.fire(); });
++        this._shared.worker.postMessage({ add: _conoutPipeName });
+     }
+     Object.defineProperty(ConoutConnection.prototype, "onReady", {
+         get: function () { return this._onReady.event; },
+@@ -109,9 +135,26 @@ var ConoutConnection = /** @class */ (function () {
+     };
+     ConoutConnection.prototype._destroySocket = function () {
+         return __awaiter(this, void 0, void 0, function () {
++            var state;
+             return __generator(this, function (_a) {
+                 switch (_a.label) {
+-                    case 0: return [4 /*yield*/, this._worker.terminate()];
++                    case 0:
++                        if (this._removed) {
++                            return [2 /*return*/];
++                        }
++                        this._removed = true;
++                        state = this._shared;
++                        state.ready.delete(this._conoutPipeName);
++                        state.users--;
++                        // The last terminal gone: the worker goes too (it holds an engine of its own).
++                        if (state.users <= 0) {
++                            if (shared === state) {
++                                shared = null;
++                            }
++                            return [4 /*yield*/, state.worker.terminate()];
++                        }
++                        state.worker.postMessage({ remove: this._conoutPipeName });
++                        return [2 /*return*/];
+                     case 1:
+                         _a.sent();
+                         return [2 /*return*/];
 diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
-index a358ffb177357e177661033c1b092f9c9d0e5f5a..bc2592373b58711684e66a6a7785415dea30c16c 100644
+index a358ffb177357e177661033c1b092f9c9d0e5f5a..e815b1f214ed832f5f22ae7718f8855cae5e890e 100644
 --- a/lib/windowsPtyAgent.js
 +++ b/lib/windowsPtyAgent.js
 @@ -181,7 +181,7 @@ var WindowsPtyAgent = /** @class */ (function () {
@@ -11,3 +111,74 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..bc2592373b58711684e66a6a7785415d
              agent.on('message', function (message) {
                  clearTimeout(timeout);
                  resolve(message.consoleProcessList);
+diff --git a/lib/worker/conoutSocketWorker.js b/lib/worker/conoutSocketWorker.js
+index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..838c5b1790f9c8836f4317735b67e645ba0ebeca 100644
+--- a/lib/worker/conoutSocketWorker.js
++++ b/lib/worker/conoutSocketWorker.js
+@@ -6,17 +6,56 @@ Object.defineProperty(exports, "__esModule", { value: true });
+ var worker_threads_1 = require("worker_threads");
+ var net_1 = require("net");
+ var conout_1 = require("../shared/conout");
+-var conoutPipeName = worker_threads_1.workerData.conoutPipeName;
+-var conoutSocket = new net_1.Socket();
+-conoutSocket.setEncoding('utf8');
+-conoutSocket.connect(conoutPipeName, function () {
+-    var server = net_1.createServer(function (workerSocket) {
+-        conoutSocket.pipe(workerSocket);
++/**
++ * Pipes every terminal's conout socket on to the socket the main thread reads, on this one
++ * thread for all of them (see sharedWorker in windowsConoutConnection.js). Each is taken up when
++ * the main thread says `add`, and let go of on `remove`. A socket that fails ends only its own
++ * terminal's connection, never the worker the others share.
++ */
++var connections = new Map();
++function remove(pipeName) {
++    var c = connections.get(pipeName);
++    if (!c) {
++        return;
++    }
++    connections.delete(pipeName);
++    c.conoutSocket.destroy();
++    c.sockets.forEach(function (s) { s.destroy(); });
++    if (c.server) {
++        c.server.close();
++    }
++}
++function add(pipeName) {
++    remove(pipeName);
++    var c = { conoutSocket: new net_1.Socket(), server: null, sockets: new Set() };
++    connections.set(pipeName, c);
++    c.conoutSocket.setEncoding('utf8');
++    c.conoutSocket.on('error', function () { remove(pipeName); });
++    c.conoutSocket.connect(pipeName, function () {
++        if (connections.get(pipeName) !== c) {
++            c.conoutSocket.destroy();
++            return;
++        }
++        c.server = net_1.createServer(function (workerSocket) {
++            c.sockets.add(workerSocket);
++            workerSocket.on('error', function () { });
++            workerSocket.on('close', function () { c.sockets.delete(workerSocket); });
++            c.conoutSocket.pipe(workerSocket);
++        });
++        c.server.on('error', function () { remove(pipeName); });
++        c.server.listen(conout_1.getWorkerPipeName(pipeName));
++        worker_threads_1.parentPort.postMessage({ ready: pipeName });
+     });
+-    server.listen(conout_1.getWorkerPipeName(conoutPipeName));
+-    if (!worker_threads_1.parentPort) {
+-        throw new Error('worker_threads parentPort is null');
++}
++if (!worker_threads_1.parentPort) {
++    throw new Error('worker_threads parentPort is null');
++}
++worker_threads_1.parentPort.on('message', function (message) {
++    if (message && typeof message.add === 'string') {
++        add(message.add);
++    }
++    else if (message && typeof message.remove === 'string') {
++        remove(message.remove);
+     }
+-    worker_threads_1.parentPort.postMessage(1 /* READY */);
+ });
+ //# sourceMappingURL=conoutSocketWorker.js.map

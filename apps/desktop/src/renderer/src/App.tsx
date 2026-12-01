@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
+  defaultSessionView,
+  newSessionView,
   canHandOffFrom,
   handOffSession,
   shellBeside,
@@ -52,6 +54,9 @@ import {
   findPane,
   folderName,
   activateTab,
+  htmlPreviewPath,
+  htmlPreviewTabId,
+  isHtmlPreviewTab,
   fileTabId,
   fileTabPath,
   isFileTab,
@@ -183,6 +188,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { HtmlPreview } from './htmlPreview'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
@@ -408,7 +414,7 @@ export function App() {
     if (!setup) return
     const shellId = newId('s')
     terminals.runSetup(sessionId, shellId, setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings)), setup.wait === true)
-    update((s) => shellBeside(s, sessionId, t('Setup: {branch}', { branch }), shellId)?.state ?? s)
+    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch }), id: shellId })?.state ?? s)
   }
   // Succeeded: its shell has nothing more to show.
   useEffect(
@@ -684,7 +690,8 @@ export function App() {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
     const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
-    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now() }
+    const view = newSessionView(current.settings, task.vendor)
+    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     window.oyakata.setUnread(session.id, true)
@@ -830,7 +837,8 @@ export function App() {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
     const launch = vendor === 'shell' ? undefined : { ...defaults, ...(permission.permission ? { permission: permission.permission } : {}) }
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now() }
+    const view = newSessionView(current.settings, vendor, request.view)
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     // Unread until it is looked at: the main process keeps the mark.
@@ -927,7 +935,9 @@ export function App() {
   }
   // (A file shown: the session's folder it is in.)
   const sideFolder =
-    shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere)) : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
+    shownHere && isHtmlPreviewTab(shownHere) ? folderOfFile(htmlPreviewPath(shownHere))
+      : shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere))
+      : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
   /**
@@ -993,6 +1003,18 @@ export function App() {
    * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
    * it is edited.
    */
+  const previewHtmlBeside = (path: string) => {
+    const tab = htmlPreviewTabId(path)
+    const holder = paneHolding(wb.layout, tab)
+    if (holder) {
+      changeLayout(layout => activateTab(layout, holder.id, tab))
+      setFocusedPaneId(holder.id)
+      return
+    }
+    const placed = splitPane(wb.layout, focusedId, 'right', tab)
+    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, focusedId, 'right', tab).layout)
+    setFocusedPaneId(placed.paneId)
+  }
   const openFileTab = (path: string, keep: boolean) => {
     const id = fileTabId(path)
     const holder = paneHolding(wb.layout, id)
@@ -1058,6 +1080,7 @@ export function App() {
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
+    defaultSessionView: defaultSessionView(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
@@ -1152,6 +1175,12 @@ export function App() {
       setFocusedPaneId(paneId)
       setDrag(null)
     },
+    onOpenShellTab: (paneId: string, sessionId: string) => {
+      const id = newId('s')
+      update((s) => shellBeside(s, sessionId, { id, asTab: true })?.state ?? s)
+      setFocusedPaneId(paneId)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
     onHandOff: async (session: Session, vendor: VendorId) => {
       // The brief is read first, so the new session is opened with everything it needs.
@@ -1172,7 +1201,7 @@ export function App() {
       }
       const id = newId('s')
       const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
-      update((s) => shellBeside(s, session.id, title, id)?.state ?? s)
+      update((s) => shellBeside(s, session.id, { title, id })?.state ?? s)
       terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
     },
     onStartFresh: (session: Session) => {
@@ -1476,13 +1505,20 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
-        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} history={historyProps} notes={sideNotes} />}
+        {side.open && <RightSidebar
+          folder={sideFolder}
+          busy={sideBusy}
+          onOpenFile={openFileTab}
+          history={historyProps}
+          notes={sideNotes}
+          reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+        />}
         <BrowserLayer pages={shownPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
-      {linkMenu && <TerminalLinkMenu {...linkMenu} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
+      {linkMenu && <TerminalLinkMenu {...linkMenu} onPreviewHtml={previewHtmlBeside} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
         <JumpPalette
           state={state}
@@ -1508,6 +1544,7 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   folders: string[]
   onNewHere: (paneId: string) => void
+  defaultSessionView: SessionView
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
@@ -1549,6 +1586,7 @@ type PaneProps = {
   onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
+  onOpenShellTab: (paneId: string, sessionId: string) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number } | null
   onCloseSearch: () => void
@@ -1570,7 +1608,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -1578,14 +1616,14 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
   if (node.kind === 'pane') {
     const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
     // Tabs of sessions and pages no longer there are left out; files stay.
-    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
+    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isHtmlPreviewTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
     return (
       <Pane
         key={node.id}
         paneId={node.id}
         session={session}
         tabIds={tabIds}
-        shownFile={node.sessionId && isFileTab(node.sessionId) ? node.sessionId : null}
+        shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
         scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession }}
@@ -1606,6 +1644,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
+        onOpenShellTab={(sessionId) => props.onOpenShellTab(node.id, sessionId)}
         searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
         onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
@@ -2616,6 +2655,7 @@ function TabMenu(props: {
   onContinueIn: (form: 'chat' | 'terminal') => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
+  onOpenShell?: () => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -2627,7 +2667,6 @@ function TabMenu(props: {
   /** Shown with more than one pane. */
   onEvenPanes?: () => void
   /** Shows the session's changes in the right sidebar. */
-  onShowChanges: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -2714,7 +2753,6 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(props.onShowChanges)} />}
         {props.session.worktree?.branch && (
           <>
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
@@ -2722,6 +2760,7 @@ function TabMenu(props: {
           </>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
+        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(props.onOpenShell)} />}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
@@ -2903,6 +2942,7 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
+  onOpenShellTab: (sessionId: string) => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
   onCloseSearch: () => void
@@ -3072,8 +3112,10 @@ function Pane(props: {
 
   /** A file's tab: its name, slanted while it is only looked at (the next file opened takes its place). */
   const fileTab = (id: string, i: number) => {
-    const path = fileTabPath(id)
-    const name = path.split(/[\\/]/).pop() || path
+    const html = isHtmlPreviewTab(id)
+    const path = html ? htmlPreviewPath(id) : fileTabPath(id)
+    const filename = path.split(/[\\/]/).pop() || path
+    const name = html ? t('Preview of {name}', { name: filename }) : filename
     const on = id === shownTab
     const preview = props.previewFiles.has(id)
     return (
@@ -3165,7 +3207,7 @@ function Pane(props: {
 
   /** One tab of the row: a session, a file (see fileTab), a page (see webTab) or the scheduled tasks' page. */
   const renderTab = (id: string, i: number) => {
-    if (isFileTab(id)) return fileTab(id, i)
+    if (isFileTab(id) || isHtmlPreviewTab(id)) return fileTab(id, i)
     if (isScheduledTab(id)) return scheduledTab(id, i)
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
@@ -3259,6 +3301,26 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
+      {tabMenu && menuSession && (
+        <TabMenu
+          at={tabMenu}
+          session={menuSession}
+          onView={(view) => {
+            if (menuSession.id !== shownTab) props.onActivate(menuSession.id)
+            props.onSetView(menuSession, view)
+          }}
+          onContinueIn={(form) => props.onContinueIn(menuSession, form)}
+          onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
+          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : () => props.onOpenShellTab(menuSession.id)}
+          onCloseTab={() => props.onCloseTab(menuSession.id)}
+          onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
+          onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
+          onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
+          onClosePane={props.canClosePane ? props.onClose : undefined}
+          onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
+          onClose={closeTabMenu}
+        />
+      )}
       {shownFile || shownPage || props.shownScheduled ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
@@ -3268,7 +3330,9 @@ function Pane(props: {
             </div>
             {paneButtons}
           </header>
-          {shownFile ? (
+          {shownFile && isHtmlPreviewTab(shownFile) ? (
+            <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
+          ) : shownFile ? (
             <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
@@ -3320,29 +3384,6 @@ function Pane(props: {
                 {t('Cancel')}
               </button>
             )}
-            {tabMenu && menuSession && (
-              <TabMenu
-                at={tabMenu}
-                session={menuSession}
-                onView={(view) => {
-                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
-                  props.onSetView(menuSession, view)
-                }}
-                onContinueIn={(form) => props.onContinueIn(menuSession, form)}
-                onShowChanges={() => {
-                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
-                  showSideTab('changes')
-                }}
-                onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
-                onCloseTab={() => props.onCloseTab(menuSession.id)}
-                onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
-                onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
-                onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
-                onClosePane={props.canClosePane ? props.onClose : undefined}
-                onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
-                onClose={closeTabMenu}
-              />
-            )}
             {branchFolder && <ChangesChip folder={branchFolder} trigger={branchBusy} shown={props.focused && side.open && side.tab === 'changes'} onClick={(wasShown) => (wasShown ? toggleSideTab('changes') : showSideTab('changes'))} />}
             {!isDraft && <StatusBadge status={props.status} short />}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
@@ -3379,6 +3420,7 @@ function Pane(props: {
             <NewSessionPage
               key={session.id}
               session={session}
+              defaultView={props.draft.defaultSessionView}
               folders={props.draft.folders}
               commandFor={props.commandFor}
               shownFor={props.shownFor}

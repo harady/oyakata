@@ -413,9 +413,24 @@ try {
   check('the steered message is recorded in the conversation', await until(() =>
     page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
   check('Ctrl+Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
-  for (const text of ['first follow-up', 'second follow-up', 'removed follow-up']) {
+  const queueButton = page.getByRole('button', { name: 'Queue', exact: true })
+  const nextDraft = 'a draft written while queuing'
+  await box.fill('first follow-up')
+  // The queue reply cannot run in the renderer until this evaluation yields.
+  await queueButton.evaluate((button, draft) => {
+    const box = button.closest('.composer-box').querySelector('textarea')
+    button.click()
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    setValue.call(box, draft)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }, nextDraft)
+  await pending.getByText('first follow-up').waitFor()
+  await queueButton.click({ trial: true })
+  check('a draft edited while the queue reply is pending stays in the box', await box.inputValue() === nextDraft)
+  for (const text of ['second follow-up', 'removed follow-up']) {
     await box.fill(text)
-    await page.getByRole('button', { name: 'Queue', exact: true }).click()
+    await queueButton.click()
     await until(async () => (await box.inputValue()) === '')
   }
   const records = pending.getByRole('listitem')
@@ -436,6 +451,8 @@ try {
       !turns.some((m) => m.params.input.some((x) => x.text === 'removed follow-up'))
   }))
   await settled(page)
+  const firstFollowUp = sent().filter((m) => m.params?.input?.some((x) => x.text === 'first follow-up'))
+  check('Ctrl+Enter before the queue reply sends the same draft only on its queued turn', firstFollowUp.length === 1 && firstFollowUp[0].method === 'turn/start')
 
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

@@ -215,7 +215,7 @@ function wireIpc(): void {
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
     setChildren(id, childrenAfter(childrenOf(id), event))
     const compaction = compactionNews(event)
-    if (compaction !== null) noteCompacting(id, compaction)
+    if (compaction !== null) noteCompacting(id, compaction, event.trigger === 'auto')
     const news = signInNews(event)
     if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
@@ -915,7 +915,7 @@ export function sendWhenReady(
       if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
       clearInterval(timer)
       firstMessageDone(sessionId)
-      onDone?.(running && sendMessage(sessionId, text, files.vendor, files.attachments))
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
     }, 100)
     return
   }

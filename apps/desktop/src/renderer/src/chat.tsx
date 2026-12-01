@@ -8,6 +8,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
+  beginCompaction,
   isCompactCommand,
   pathPieces,
   fileLinkTarget,
@@ -57,7 +58,7 @@ import {
 } from '@oyakata/core'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import type { CodexFollowUpEdit } from '../../shared/api'
-import { useStreamingReply } from './streamingReplies'
+import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -65,7 +66,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
-import { useCompacting } from './compacting'
+import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -855,12 +856,10 @@ function useRememberedOpen(key: string): { open: boolean; onToggle: (e: Syntheti
 /** Brings the conversation back to its latest and follows it again (answering the agent does). */
 const FollowLatest = createContext<() => void>(() => {})
 
-/**
- * Blocks of the conversation kept on the page while it follows its end. A long conversation
- * has thousands, and the browser lays out every one of them on each key typed in the box; the
- * older ones come in as the person scrolls up to them.
- */
+/** Keep the number of blocks the browser lays out bounded, even when reading far back. */
 const CHAT_WINDOW = 80
+const CHAT_OVERSCAN = 20
+const CHAT_ESTIMATED_ROW = 64
 
 /**
  * Where each session's chat was, for when it is shown again (another workbench, another tab,
@@ -1441,15 +1440,18 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
   const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
   const listRef = useRef<HTMLDivElement>(null)
+  const beforeRef = useRef<HTMLDivElement>(null)
+  const afterRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
   // it is (see `reading`), and a button brings it back.
   const remembered = chatViews.get(session.id)
   const stick = useRef(remembered?.atEnd ?? true)
   const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
-  // While reading above, the first block on the page: it stays put (blocks above only come in as
-  // the person scrolls up to them), so what was opened there stays as it was. Null at the end.
+  // While reading above, the first block on the page. Null follows the window at the end.
   const [from, setFrom] = useState<number | null>(remembered?.atEnd === false ? remembered.from : null)
+  const [estimatedRow, setEstimatedRow] = useState<number | null>(null)
+  const jump = useRef<{ index: number; inset: number | null } | null>(null)
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
   const reading = useRef<{ el: HTMLElement; top: number }[]>([])
@@ -1476,22 +1478,35 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const followLatest = () => {
     stick.current = true
     reading.current = []
+    jump.current = null
     chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
     setAtEnd(true)
     setFrom(null)
     const el = listRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el) {
+      el.scrollTop = el.scrollHeight
+      lastTop.current = el.scrollTop
+    }
   }
   const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
-    setSent((list) => [...list, { id: nextSent.current++, text, files, before }])
+    // Its place taken now, before any key goes to the agent: before what the agent then says of it.
+    const order = nextNoted()
+    setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
   const waiting = unshownMessages(sent, items)
   useEffect(() => {
     if (waiting.length !== sent.length) setSent(waiting)
   }, [waiting, sent])
+  // A /compact that has begun shows as a message of the person's, not as one waiting to be
+  // taken: the conversation gets it only once the compaction is done.
+  const compactionSince = useCompactionAskedSince(session.id)
+  useEffect(() => {
+    if (compactionSince !== null) setSent((list) => beginCompaction(list, compactionSince))
+  }, [compactionSince, sent])
+  const begun = waiting.filter((m) => m.begun)
   // The first message of a session just started waits for its agent to be ready (see
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
@@ -1506,15 +1521,16 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const latestItems = useRef(items)
   latestItems.current = items
   const waitingCount = sent.filter((m) => !m.lost).length
+  const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
-    if (busy || firstWaiting || !loaded || !waitingCount) return
+    if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
     const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, waitingCount])
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id) ?? [])
+  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id)?.files ?? [])
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
@@ -1524,13 +1540,21 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       addPaths(paths)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
+    const onDraftChange = (e: Event) => {
+      const update = (e as CustomEvent<ChatDraftUpdate>).detail
+      if (update.sessionId === session.id && update.clearAttachments) clear()
+    }
     window.addEventListener(ATTACH_EVENT, onAttach)
-    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+    window.addEventListener(CHAT_DRAFT_EVENT, onDraftChange)
+    return () => {
+      window.removeEventListener(ATTACH_EVENT, onAttach)
+      window.removeEventListener(CHAT_DRAFT_EVENT, onDraftChange)
+    }
   })
-  useEffect(() => {
-    if (attachments.length) draftAttachments.set(session.id, attachments)
+  useLayoutEffect(() => {
+    if (attachments.length || attachmentsLoading) draftAttachments.set(session.id, { files: attachments, loading: attachmentsLoading })
     else draftAttachments.delete(session.id)
-  }, [session.id, attachments])
+  }, [session.id, attachments, attachmentsLoading])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -1543,9 +1567,25 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
   const todos = useMemo(() => latestTodos(items), [items])
-  const end = Math.max(0, blocks.length - CHAT_WINDOW)
-  const start = from === null ? end : Math.min(from, end)
-  const onPage = start ? blocks.slice(start) : blocks
+  const lastStart = Math.max(0, blocks.length - CHAT_WINDOW)
+  const start = from === null ? lastStart : Math.min(from, lastStart)
+  const end = Math.min(start + CHAT_WINDOW, blocks.length)
+  const onPage = lastStart ? blocks.slice(start, end) : blocks
+  const rowHeight = estimatedRow ?? CHAT_ESTIMATED_ROW
+  const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
+  const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
+  const spaceHeight = (count: number) => `calc(${count * rowHeight}px - var(--chat-row-gap))`
+
+  // Sample the first window once. Re-estimating the whole history as each page comes into view
+  // would move the scrollbar repeatedly, especially when a row is opened or an image loads.
+  useLayoutEffect(() => {
+    if (!loaded || !lastStart || estimatedRow !== null) return
+    const first = blockElement(0)
+    const last = blockElement(onPage.length - 1)
+    if (!first || !last || last.offsetTop <= first.offsetTop) return
+    const average = (last.offsetTop - first.offsetTop) / (onPage.length - 1)
+    setEstimatedRow(Math.round(Math.max(24, Math.min(average, 256))))
+  }, [loaded, lastStart, estimatedRow, start, onPage.length])
 
   // After each change: the newest in view while following the end; else the block being read
   // where it was.
@@ -1557,11 +1597,27 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       lastTop.current = el.scrollTop
       return
     }
+    // A scrollbar drag can land in empty space. Once that part is drawn, put its estimated
+    // first visible block in view using its actual position.
+    const target = jump.current
+    if (target && target.index >= start && target.index < end) {
+      const block = blockElement(target.index - start)
+      if (block) {
+        jump.current = null
+        el.scrollTop = target.inset === null ? 0 : block.offsetTop + Math.min(target.inset, Math.max(0, block.offsetHeight - 1))
+        lastTop.current = el.scrollTop
+        rememberView(noteReading(el))
+        return
+      }
+    }
     // The first block read that is still on the page: one folded away gives way to the next.
     const at = reading.current.find((r) => r.el.isConnected)
     if (at) {
       const want = at.el.offsetTop - at.top
-      if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want
+      if (Math.abs(el.scrollTop - want) > 1) {
+        el.scrollTop = want
+        lastTop.current = el.scrollTop
+      }
     }
   }
   useLayoutEffect(keepView)
@@ -1580,49 +1636,81 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     }
     // The block itself (the blocks before it may have changed: a page loaded anew shows the rows
     // of its turns as they were folded then); by its place only for a view kept without one.
-    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : -1
-    // Before the blocks on the page: they come in first, and it is looked for again.
-    if (at >= 0 && at < start) return setFrom(at)
-    const block = (at >= 0 ? el.children[at - start] : was.key ? undefined : el.children[was.index]) as HTMLElement | undefined
+    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : was.index >= 0 ? (was.from ?? start) + was.index : -1
+    if (at >= 0 && at < blocks.length && (at < start || at >= end)) {
+      setFrom(windowStart(at))
+      return
+    }
+    const block = at >= start && at < end ? blockElement(at - start) : undefined
     restoredFor.current = session.id
     // Gone (or never found): the latest, not some other place far back.
     if (!block) return followLatest()
     el.scrollTop = block.offsetTop - was.top
-    noteReading(el)
-  }, [session.id, loaded, blocks.length > 0, start])
+    lastTop.current = el.scrollTop
+    rememberView(noteReading(el))
+  }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
   // where it was: at the end, or on the block being read.
   useEffect(() => {
     const el = listRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const watch = new ResizeObserver(() => keepView())
-    for (const child of el.children) watch.observe(child, { box: 'border-box' })
+    for (const child of el.children) {
+      if (child !== beforeRef.current && child !== afterRef.current) watch.observe(child, { box: 'border-box' })
+    }
     return () => watch.disconnect()
   })
   // Where it was, for the next time it is shown.
-  const rememberView = (el: HTMLElement) => {
-    const top = reading.current[0]
-    const index = top ? Array.prototype.indexOf.call(el.children, top.el) : -1
+  const rememberView = (index: number) => {
     const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
-    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: top?.top ?? 0, ...(key ? { key } : {}) })
+    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: reading.current[0]?.top ?? 0, ...(key ? { key } : {}) })
   }
   const noteReading = (el: HTMLElement) => {
     const seen: { el: HTMLElement; top: number }[] = []
     const above: { el: HTMLElement; top: number }[] = []
-    for (const child of el.children) {
-      const c = child as HTMLElement
-      const at = { el: c, top: c.offsetTop - el.scrollTop }
-      if (c.offsetTop + c.offsetHeight <= el.scrollTop) {
+    const top = el.scrollTop
+    const height = el.clientHeight
+    const beforeCount = beforeRef.current ? 1 : 0
+    for (let index = beforeCount; index < beforeCount + onPage.length; index++) {
+      const c = el.children[index] as HTMLElement | undefined
+      if (!c) break
+      const at = { el: c, top: c.offsetTop - top }
+      if (at.top + c.offsetHeight <= 0) {
         above.push(at)
         continue
       }
       seen.push(at)
       // Those in view, and a few below them.
-      if (c.offsetTop > el.scrollTop + el.clientHeight && seen.length >= 10) break
+      if (at.top > height && seen.length >= 10) break
     }
     // Then those above, nearest first: when all in view fold up into one row (the turn's
     // steps), its question above keeps the view where it was.
     reading.current = [...seen, ...above.slice(-40).reverse()]
+    return seen.length ? above.length : above.length - 1
+  }
+
+  const readAtScroll = (el: HTMLElement) => {
+    const first = blockElement(0)
+    const last = blockElement(onPage.length - 1)
+    if (!first || !last) return
+    const top = el.scrollTop
+    const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
+    const inBefore = start > 0 && top < first.offsetTop
+    if (inBefore || (end < blocks.length && top >= bottom)) {
+      const relative = (top - (inBefore ? first.offsetTop : bottom)) / rowHeight
+      const shift = Math.floor(relative)
+      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, (inBefore ? start : end) + shift))
+      reading.current = []
+      jump.current = { index, inset: top === 0 ? null : (relative - shift) * rowHeight }
+      setFrom(windowStart(index))
+      return
+    }
+    const index = noteReading(el)
+    rememberView(index)
+    const nearStart = start > 0 && index < CHAT_OVERSCAN / 2
+    const nearEnd = end < blocks.length && index > CHAT_OVERSCAN && top + el.clientHeight * 2 > bottom
+    if (nearStart || nearEnd) setFrom(windowStart(start + index))
+    else if (from === null) setFrom(start)
   }
 
   return (
@@ -1644,6 +1732,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={(e) => {
           const el = e.currentTarget
+          if (!loaded || el.scrollTop === lastTop.current) return
           const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
           const movedUp = el.scrollTop < lastTop.current - 1
           lastTop.current = el.scrollTop
@@ -1663,21 +1752,24 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             if (from !== null) setFrom(null)
             return
           }
-          noteReading(el)
-          rememberView(el)
-          // Near the top of what is on the page: the blocks before come in. Else the first stays.
-          if (start > 0 && el.scrollTop < el.clientHeight) setFrom(Math.max(0, start - CHAT_WINDOW))
-          else if (from === null) setFrom(start)
+          readAtScroll(el)
         }}
       >
-        {(items.length === 0 || !loaded) && !streamingText.length ? (
+        {(items.length === 0 || !loaded) && !streamingText.length && !begun.length ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className="chat-empty">
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
           </p>
         ) : (
-          onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)
+          <>
+            {start > 0 && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start) }} />}
+            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)}
+            {end < blocks.length && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end) }} />}
+          </>
         )}
+        {begun.map((m) => (
+          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
+        ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
             <MessageText text={text} />
@@ -1713,7 +1805,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       <Composer
         session={session}
         status={status}
-        sent={waiting}
+        sent={waiting.filter((m) => !m.begun)}
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         attachments={attachments}
@@ -1738,7 +1830,20 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
 // and across restarts (kept in this window's storage, which only this app reads). Attached
 // files stay while the app runs.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
-const draftAttachments = new Map<string, PendingAttachment[]>()
+const draftAttachments = new Map<string, { files: PendingAttachment[]; loading: boolean }>()
+// A reservation can still be in flight when the session's composer is reopened.
+const queueingDrafts = new Set<string>()
+const queueingListeners = new Set<() => void>()
+const subscribeQueueing = (listener: () => void) => {
+  queueingListeners.add(listener)
+  return () => { queueingListeners.delete(listener) }
+}
+
+function setDraftQueueing(sessionId: string, queueing: boolean): void {
+  if (queueing) queueingDrafts.add(sessionId)
+  else queueingDrafts.delete(sessionId)
+  for (const listener of queueingListeners) listener()
+}
 
 function readDrafts(): Record<string, string> {
   try {
@@ -1754,8 +1859,12 @@ function draftText(sessionId: string): string {
   return typeof text === 'string' ? text : ''
 }
 
-/** A message put in a session's chat draft from elsewhere: its box shows it (see addToChatDraft). */
+/** A change to a session's saved draft, reflected in the composer that's showing it. */
 const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
+interface ChatDraftUpdate {
+  sessionId: string
+  clearAttachments?: boolean
+}
 
 /**
  * Adds a message to the end of a session's chat draft, without sending it (a person reads it over
@@ -1764,7 +1873,7 @@ const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
 export function addToChatDraft(sessionId: string, text: string): void {
   const now = draftText(sessionId)
   saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
-  window.dispatchEvent(new CustomEvent(CHAT_DRAFT_EVENT, { detail: sessionId }))
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
 }
 
 function saveDraftText(sessionId: string, text: string): void {
@@ -1816,7 +1925,7 @@ function Composer(props: {
   const picker = usePicker(session, text, setText, ref, codex)
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
-  const queueing = useRef(false)
+  const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
   const changingMode = useRef(false)
@@ -1848,9 +1957,11 @@ function Composer(props: {
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {
-      if ((e as CustomEvent).detail !== session.id) return
+      const update = (e as CustomEvent<ChatDraftUpdate>).detail
+      if (update.sessionId !== session.id) return
       const value = draftText(session.id)
       setTextState(value)
+      if (update.clearAttachments) return
       requestAnimationFrame(() => {
         const box = ref.current
         if (!box || box.value !== value) return
@@ -1893,24 +2004,31 @@ function Composer(props: {
     setFollowUpError(!ok)
     return ok
   }
+  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
+  const [sendQueued, setSendQueued] = useState(false)
   const queueFollowUp = async () => {
-    if (!canQueue || queueing.current) return
-    queueing.current = true
-    const ok = await editFollowUp({ kind: 'add', text, attachments })
-    if (ok && draftText(session.id) === text) {
-      setText('')
-      props.onClearAttachments()
+    if (!canQueue || queueingDrafts.has(session.id)) return
+    setDraftQueueing(session.id, true)
+    setSendQueued(false)
+    try {
+      if (!(await editFollowUp({ kind: 'add', text, attachments }))) return
+      const currentText = ref.current?.value ?? draftText(session.id)
+      const currentFiles = draftAttachments.get(session.id)
+      if (currentText !== text || currentFiles?.loading || (currentFiles ? currentFiles.files !== attachments : attachments.length > 0)) return
+      // The draft that went into the queue may now be shown in a different composer.
+      saveDraftText(session.id, '')
+      draftAttachments.delete(session.id)
+      window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+    } finally {
+      setDraftQueueing(session.id, false)
     }
-    queueing.current = false
   }
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
   // When steering last started, so a quick second press does not steer twice.
   const steeringSince = useRef(0)
-  // Sent while a pasted image is still being saved: it goes once the file is in, with it.
-  const [sendQueued, setSendQueued] = useState(false)
   useEffect(() => {
-    if (!sendQueued || props.attachmentsLoading) return
+    if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
     send()
   })
@@ -1920,7 +2038,7 @@ function Composer(props: {
    */
   const send = (anyway = false): boolean => {
     // Looked at again now: a screen may have opened since the last look.
-    if (!hasMessage || (!anyway && lookForSelector())) return false
+    if (queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -1966,6 +2084,8 @@ function Composer(props: {
   // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
   // messages at once instead of after the step.
   const working = status === 'working'
+  // Not while the conversation is compacted: Esc would stop the compaction.
+  const compacting = useCompacting(session.id)
   // A message sent a moment ago may not be in the agent's queue yet: Esc then would stop the
   // step with nothing to take in, and the message would wait for the turn after all. Steering
   // waits until a fresh message has had time to arrive.
@@ -1976,7 +2096,7 @@ function Composer(props: {
     const press = () => {
       // Pressed late (the message had to arrive first): only while the agent still works. If the
       // turn ended meanwhile, the agent takes the message in its next turn, and an Esc would stop that.
-      if (chatTerminal().statusOf(session.id) !== 'working') return
+      if (chatTerminal().statusOf(session.id) !== 'working' || isCompacting(session.id)) return
       // The time is noted, so the interruption this causes shows as the message sent now.
       recordSteer(session.id)
       chatTerminal().sendEscape(session.id)
@@ -2086,7 +2206,7 @@ function Composer(props: {
                   </button>
                 </>
               )}
-              {m === firstQueued && working && (
+              {m === firstQueued && working && !compacting && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
@@ -2141,14 +2261,14 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        {canQueue && <button className="mini" title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
+        {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend} onClick={() => send()} aria-label={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')}>
             ↑
           </button>
         )}
