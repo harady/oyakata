@@ -499,9 +499,13 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     return true
   })
   host.addEventListener('contextmenu', (ev) => {
-    if (hovered?.sessionId !== session.id) return
     ev.preventDefault()
-    window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, x: ev.clientX, y: ev.clientY } }))
+    const at = { x: ev.clientX, y: ev.clientY }
+    if (hovered?.sessionId === session.id) {
+      window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, ...at, terminalSessionId: session.id } }))
+    } else {
+      window.dispatchEvent(new CustomEvent(TERMINAL_MENU_EVENT, { detail: { sessionId: session.id, ...at } }))
+    }
   })
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
@@ -597,6 +601,8 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   if (plan.resumed && (await wasInterrupted(session.id))) {
     sendWhenReady(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'))
   }
+  const commandShell = commandShells.get(session.id)
+  commandShells.delete(session.id)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -611,7 +617,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? (setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
+    shell: session.vendor === 'shell' ? (commandShell ?? setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
@@ -773,7 +779,15 @@ export function startInTurn(sessions: readonly Session[]): void {
 const held = new Set<string>()
 /** The shells that run a setup command in place of a shell. */
 const setupShells = new Map<string, { file: string; args: string[] }>()
+const commandShells = new Map<string, { file: string; args: string[] }>()
 const setupDoneListeners = new Set<(shellId: string) => void>()
+
+export const TERMINAL_MENU_EVENT = 'oyakata:terminal-menu'
+
+/** The new tab uses this launch once; a later restart opens an ordinary shell. */
+export function prepareCommandShell(id: string, launch: { file: string; args: string[] }): void {
+  commandShells.set(id, launch)
+}
 
 /** Told when a setup command succeeded, so its shell can go. */
 export function onSetupDone(listener: (shellId: string) => void): () => void {
@@ -1158,6 +1172,15 @@ const MAIL_AFTER_INPUT_MS = 5000
  * message never takes in someone's half-written words. False when not now: the app tries again.
  */
 export function typeMail(sessionId: string, text: string, vendor: string): boolean | Promise<boolean> {
+  return readyForAnother(sessionId, vendor) && sendMessage(sessionId, text, vendor)
+}
+
+/**
+ * Whether the agent is at rest at its prompt, for what another session sends it: its turn over,
+ * nobody typing there, and in a terminal its screen drawn and still, no selector open, and Claude
+ * Code's input box empty.
+ */
+function readyForAnother(sessionId: string, vendor: string): boolean {
   const e = entries.get(sessionId)
   if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
@@ -1169,7 +1192,18 @@ export function typeMail(sessionId: string, text: string, vendor: string): boole
     if (vendor === 'claude' && empty !== true) return false
     if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return false
   }
-  return sendMessage(sessionId, text, vendor)
+  return true
+}
+
+/**
+ * Types one of the agent's own commands asked from another session (its /compact), if it is at
+ * rest at its prompt now, as typeMail: in a terminal as the agent's command (one paste, one Enter,
+ * never pressed again); in a chat, sent as the chat's /compact is.
+ */
+export function typeAgentCommand(sessionId: string, command: string, vendor: string): boolean | Promise<boolean> {
+  if (!readyForAnother(sessionId, vendor)) return false
+  // Enter is held back only if someone starts typing there meanwhile (the command is in the box by then).
+  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor) : sendCommand(sessionId, command, () => true)
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */
