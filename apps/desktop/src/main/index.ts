@@ -24,6 +24,7 @@ import {
   vendorById,
   isPersonsPrompt,
   isValidOptionValue,
+  isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   claudeStreamArgs,
@@ -1405,6 +1406,10 @@ function registerIpc(): void {
    */
   async function startCodexServer(req: SpawnRequest): Promise<SpawnReply> {
     const base = req.command.trim() || 'codex'
+    const fork = req.stream?.fork
+    if (fork !== undefined && !isValidVendorSessionId(fork)) {
+      return { ok: false, error: 'Invalid conversation to fork' }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -1428,6 +1433,7 @@ function registerIpc(): void {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
         ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
+        ...(fork ? { fork } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
       })

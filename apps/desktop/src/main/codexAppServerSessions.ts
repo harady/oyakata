@@ -88,6 +88,8 @@ export interface CodexServerStart {
   options?: LaunchOptions
   /** The session's conversation, to go on with; unset starts one. */
   resume?: string
+  /** The conversation to copy when starting a new fork. */
+  fork?: string
   /** The app's version, which it gives Codex when it says who it is. */
   version: string
   /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
@@ -182,10 +184,11 @@ export function codexServerStarted(
       const id = openedThread?.thread?.id
       if (typeof openedThread?.model === 'string') s.model = openedThread.model
       if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
-      if (typeof id === 'string') opened(id)
+      if (typeof id === 'string' && id !== start.fork) opened(id)
       else onFailed(error ?? 'Codex did not open the conversation')
     }
     if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
+    else if (start.fork) request('thread/fork', { ...thread, threadId: start.fork, excludeTurns: true }, then)
     else request('thread/start', thread, then)
   }
   return (data) => {

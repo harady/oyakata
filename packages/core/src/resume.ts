@@ -118,9 +118,10 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
   if (vendorSessionId !== null && !isValidVendorSessionId(vendorSessionId)) return state
   let changed = false
   const sessions = state.sessions.map((s) => {
-    if (s.id !== sessionId || (s.vendorSessionId ?? null) === vendorSessionId) return s
+    if (s.id !== sessionId || ((s.vendorSessionId ?? null) === vendorSessionId && !s.forkOf)) return s
     changed = true
     const next: Session = { ...s }
+    delete next.forkOf
     if (vendorSessionId === null) delete next.vendorSessionId
     else next.vendorSessionId = vendorSessionId
     return next

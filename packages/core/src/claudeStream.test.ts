@@ -10,6 +10,8 @@ import {
   claudeStreamApproval,
   continueInChat,
   continueInTerminal,
+  forkCodexChat,
+  setVendorSessionId,
   pane,
   parseState,
   permissionReply,
@@ -430,6 +432,32 @@ test('a chat-only conversation continues in a terminal as a copy, and a terminal
   const codexChat: Session = { ...chat, vendor: 'codex', launch: undefined }
   const codexMoved = continueInTerminal({ ...state, sessions: [codexChat] }, 's_chat', 's_ct')!
   assert.deepEqual(planLaunch(codexMoved.session, 'x'), { command: `codex fork ${conv}`, resumed: false })
+})
+
+test('a Codex chat forks into a named chat in the same folder and resumes by its new ID', () => {
+  const source = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const own = 'aaaaaaaa-375c-4363-ab0a-9f192e0a26f5'
+  const chat: Session = {
+    id: 's_chat', vendor: 'codex', cwd: '/work/feature', title: 'Work', createdAt: 0,
+    chatOnly: true, view: 'chat', vendorSessionId: source,
+    worktree: { root: '/work', path: '/work/feature', branch: 'feature' },
+    launch: { permission: 'read-only' }, chosenPermission: 'read-only',
+  }
+  const state: AppState = { version: 2, sessions: [chat], workbenches: [{ id: 'w', name: 'W', layout: pane(chat.id) }], activeWorkbenchId: 'w' }
+  const fork = forkCodexChat(state, chat.id, 'Work (fork)', 's_fork')!
+  assert.equal(fork.state.sessions[0], chat)
+  assert.deepEqual(fork.session, {
+    id: 's_fork', vendor: 'codex', title: 'Work (fork)', createdAt: fork.session.createdAt, cwd: chat.cwd,
+    chatOnly: true, view: 'chat', forkOf: source, worktree: chat.worktree,
+    launch: chat.launch, chosenPermission: chat.chosenPermission,
+  })
+  const layout = fork.state.workbenches[0]!.layout
+  assert.equal(layout.kind === 'pane' && layout.sessionId, 's_fork')
+  assert.equal(parseState(fork.state)?.sessions[1]?.forkOf, source)
+  const opened = setVendorSessionId(fork.state, 's_fork', own)
+  assert.equal(opened.sessions[1]?.forkOf, undefined)
+  assert.deepEqual(parseState(opened)?.sessions.map((s) => s.vendorSessionId), [source, own])
+  assert.equal(forkCodexChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'Work (fork)'), null)
 })
 
 test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {
