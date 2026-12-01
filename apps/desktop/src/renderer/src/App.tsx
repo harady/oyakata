@@ -746,7 +746,8 @@ export function App() {
     if (!session) return false
     // Drawn here or not, it may only now be taking the terminal up (a window just made again).
     if (!terminals.drawsHere(sessionId)) terminals.startHidden(session)
-    for (let i = 0; i < 100 && terminals.statusOf(sessionId) === 'not-started'; i++) await wait(100)
+    for (let i = 0; i < 100 && (!terminals.drawsHere(sessionId) || terminals.statusOf(sessionId) === 'not-started'); i++) await wait(100)
+    if (!terminals.drawsHere(sessionId)) return false
     if (act.kind === 'escape') {
       terminals.sendEscape(sessionId)
       return true
@@ -3113,7 +3114,7 @@ function Pane(props: {
     ro.observe(el)
     return () => {
       ro.disconnect()
-      terminals.detach(shownId)
+      terminals.detach(shownId, el)
     }
   }, [shownId])
 

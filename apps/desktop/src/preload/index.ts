@@ -212,15 +212,17 @@ const api: OyakataApi = {
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
+  releaseTerminalView: (sessionId) => ipcRenderer.send('pty:release-view', sessionId),
+  restoreTerminalView: (sessionId) => ipcRenderer.send('pty:restore-view', sessionId),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
   stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
   onData: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, data: string) => listener(id, data)
+    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean) => listener(id, data, again)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
   onExit: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string) => listener(id, code, typeof error === 'string' ? error : undefined)
+    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string, tail?: string) => listener(id, code, error, tail)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },

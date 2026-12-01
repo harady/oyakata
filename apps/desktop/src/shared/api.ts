@@ -422,12 +422,16 @@ export interface OyakataApi {
   keepOnlySessions(sessionIds: string[]): void
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
+  /** Suspend this page's terminal output while keeping its session running. */
+  releaseTerminalView(sessionId: string): void
+  /** Replay the output kept by the session host, then resume live output on this page. */
+  restoreTerminalView(sessionId: string): void
   kill(sessionId: string): void
   /** Stops a session's process, resolving once it has ended (or after a few seconds). */
   stopProcess(sessionId: string): Promise<void>
-  onData(listener: (sessionId: string, data: string) => void): () => void
+  onData(listener: (sessionId: string, data: string, again: boolean) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
-  onExit(listener: (sessionId: string, exitCode: number, error?: string) => void): () => void
+  onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
