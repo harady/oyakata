@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cmdShimTarget, commandWords, powershellWords } from './index.ts'
+import { cmdShimTarget, codexGuideConfig, commandWords, powershellWords, quoteShellArg } from './index.ts'
 
 test('splits a command into its words, as a shell does', () => {
   assert.deepEqual(commandWords('claude'), ['claude'])
@@ -61,6 +61,8 @@ test('a command line read as PowerShell passes it to a program, for the plain pa
     '-c',
     "hooks.Stop=[{hooks=[{type='command',command='C:\\h.cmd',timeout=30}]}]",
   ])
+  // The pointer to the guide a Codex session is given: its commas, colons and brackets are quoted.
+  assert.deepEqual(powershellWords(`codex -c ${quoteShellArg(codexGuideConfig(), 'win32')}`), ['codex', '-c', codexGuideConfig()])
   assert.deepEqual(powershellWords('node "C:\\agent dir\\run.mjs" --x=1'), ['node', 'C:\\agent dir\\run.mjs', '--x=1'])
   assert.deepEqual(powershellWords("node 'C:\\stand-in.mjs' codex"), ['node', 'C:\\stand-in.mjs', 'codex'])
   assert.deepEqual(powershellWords("claude --name 'It''s'"), ['claude', '--name', "It's"])
