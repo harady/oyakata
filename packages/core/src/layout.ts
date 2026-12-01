@@ -88,6 +88,11 @@ function withoutTab(p: PaneNode, sessionId: string): PaneNode {
  * A file open as a tab: a pane's tabs hold sessions and files alike, a file by this ID (its full
  * path after `file:`). A session's ID never starts so.
  */
+const HTML_TAB = 'html-preview:'
+export const htmlPreviewTabId = (path: string): string => HTML_TAB + path
+export const isHtmlPreviewTab = (id: string): boolean => id.startsWith(HTML_TAB)
+export const htmlPreviewPath = (id: string): string => id.slice(HTML_TAB.length)
+
 const FILE_TAB = 'file:'
 export const fileTabId = (path: string): string => `${FILE_TAB}${path}`
 export const isFileTab = (id: string): boolean => id.startsWith(FILE_TAB)
@@ -98,7 +103,7 @@ export const SCHEDULED_TAB = 'scheduled:'
 export const isScheduledTab = (id: string): boolean => id === SCHEDULED_TAB
 
 /** A tab that holds no session: a file, a web page (`web:`, see browserPages.ts), or the scheduled tasks' page. */
-export const isOtherTab = (id: string): boolean => isFileTab(id) || id.startsWith('web:') || isScheduledTab(id)
+export const isOtherTab = (id: string): boolean => isFileTab(id) || isHtmlPreviewTab(id) || id.startsWith('web:') || isScheduledTab(id)
 
 /** Session IDs held in a layout, every tab included, once each, in reading order. Not the files nor the pages. */
 export function sessionsInLayout(node: LayoutNode): string[] {

@@ -209,6 +209,7 @@ export * from './devData.ts'
 export * from './cli.ts'
 export * from './ask.ts'
 export * from './sessionSend.ts'
+export * from './agentGuide.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './scheduled.ts'
@@ -386,16 +387,27 @@ export function handOffSession(
 }
 
 /**
- * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
- * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
- * session.
+ * A shell in a session's folder. A tab goes just after that session's tab, even when it is
+ * inactive. A shell for sign-in or worktree setup goes in its own pane, if the session is shown.
  */
-export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function shellBeside(
+  state: AppState,
+  fromSessionId: string,
+  options: { title?: string; id?: string; asTab?: boolean } = {},
+): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
+  const pane = paneHolding(activeWorkbench(state).layout, from.id)
+  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab } = options
+  if (asTab && (!pane || from.draft || !from.cwd)) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+  const place = (layout: LayoutNode) => {
+    if (!pane) return layout
+    if (asTab) return setPaneSession(layout, pane.id, id, tabsOf(pane).indexOf(from.id) + 1)
+    return placeBeside(layout, from.id, id)
+  }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, place), session }
 }
 
 /**

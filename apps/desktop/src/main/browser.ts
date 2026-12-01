@@ -5,6 +5,7 @@
 // opens a tab of the app's browser instead; a link to anything but a web page or a file is not
 // followed.
 
+import { HTML_PARTITION, isPreviewAddress } from './htmlPreview'
 import { session, webContents, type WebContents } from 'electron'
 
 /** The session every page of the app's browser shares (kept on disk: signing in to a site lasts). */
@@ -38,9 +39,19 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void):
     prefs.webSecurity = true
     prefs.allowRunningInsecureContent = false
     // Only into the browser's own session (the page asks for it), and only a page or a file.
+    if (params.partition === HTML_PARTITION && params.src && isPreviewAddress(params.src)) {
+      prefs.javascript = false
+      prefs.webviewTag = false
+      return
+    }
     if (params.partition !== BROWSER_PARTITION || (params.src && !loadable(params.src))) e.preventDefault()
   })
   page.on('did-attach-webview', (_e, guest) => {
+    if (guest.session === session.fromPartition(HTML_PARTITION)) {
+      guest.setWindowOpenHandler(() => ({ action: 'deny' }))
+      guest.on('will-frame-navigate', event => event.preventDefault())
+      return
+    }
     guest.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) onOpen(url)
       return { action: 'deny' }
