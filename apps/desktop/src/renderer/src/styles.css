@@ -227,6 +227,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .vendor[data-vendor] { color: var(--agent); font-weight: 700; }
 .p-folder { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
 .p-branch { margin-left: 5px; }
+button.p-branch { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button.p-branch:hover { text-decoration: underline; }
 .p-branch.detached { font-style: italic; }
 .mini { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 0 7px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
 .mini.icon { padding: 0 5px; min-width: 22px; color: var(--muted); }
@@ -383,12 +385,18 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* Settings: groups on the left, one group's settings on the right. */
 .modal.settings { width: min(760px, calc(100vw - 32px)); height: min(560px, 80vh); display: flex; flex-direction: column; overflow: hidden; }
 .settings-body { display: grid; grid-template-columns: 150px 1fr; gap: 16px; flex: 1; min-height: 0; margin-top: 10px; }
+.settings-search { width: min(340px, 100%); margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; }
+.settings-results { list-style: none; margin: 0; padding: 0; }
+.settings-results button { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.settings-results button:hover, .settings-results button:focus-visible { background: var(--side); }
+.settings-results small { color: var(--muted); }
 .settings-nav { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); padding-right: 10px; }
 .settings-nav button { text-align: left; border: 0; background: transparent; border-radius: 6px; padding: 6px 10px; }
 .settings-nav button:hover { background: var(--side); }
 .settings-nav button.on { background: var(--accent-soft); font-weight: 700; }
 .settings-page { overflow: auto; min-width: 0; padding-right: 4px; }
 .settings-page h2:first-child { margin-top: 0; }
+.settings-page [data-setting]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .setting { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .setting-name { font-weight: 600; }
 .setting select { justify-self: start; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); }
@@ -429,6 +437,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .file-editor-box { flex: 1; min-height: 0; }
 .file-editor-box.hidden { display: none; }
+.file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
+.document-image { display: inline-block; min-width: 1px; min-height: 1px; }
+.notebook-cell { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.notebook-cell pre { margin: 4px 0; }
+.notebook-output { margin-top: 8px; padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
+.document-table { border-collapse: collapse; }
+.document-table th, .document-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: start; white-space: pre-wrap; vertical-align: top; }
+.document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.file-preview img { max-width: 100%; }
+.file-preview pre { white-space: pre-wrap; }
+.pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
 .file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
 .file-editor-bar > span { flex: 1; min-width: 12em; }
 .tab.file-tab.preview .tab-title { font-style: italic; }

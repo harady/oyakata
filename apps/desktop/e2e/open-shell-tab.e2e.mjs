@@ -90,6 +90,38 @@ try {
   assert.equal(session().cwd, folder)
   assert.deepEqual(session().worktree, worktree)
   console.log('PASS Open terminal here uses the configured shell in the inactive tab’s actual worktree folder, beside that tab')
+
+  // Give the split panes room to show their folders and branch labels at any screen size.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(0.5))
+  const clipboard = () => app.evaluate(() => globalThis.oyakataTestClipboard)
+  const copied = async (expected) => {
+    for (const end = Date.now() + 5000; Date.now() < end;) {
+      if (await clipboard() === expected) return
+      await delay(50)
+    }
+    assert.equal(await clipboard(), expected)
+  }
+  git('-C', checkout, 'switch', '-q', '-c', 'current-topic')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const currentBranch = pane.getByRole('button', { name: 'Copy branch name: current-topic', exact: true })
+  await currentBranch.click()
+  await copied('current-topic')
+  git('-C', checkout, 'switch', '-q', '-c', 'while-focused')
+  await currentBranch.click()
+  await copied('while-focused')
+  await pane.getByRole('button', { name: 'Copy branch name: while-focused', exact: true }).waitFor()
+
+  await pane.getByRole('tab', { name: 'Active session' }).click()
+  const mainBranch = pane.getByRole('button', { name: 'Copy branch name: main', exact: true })
+  await mainBranch.click()
+  await copied('main')
+  await app.evaluate(() => { globalThis.oyakataTestClipboard = 'unchanged' })
+  git('switch', '-q', '--detach')
+  await mainBranch.click()
+  await pane.locator('.p-branch.detached').waitFor()
+  assert.equal(await clipboard(), 'unchanged')
+  assert.equal(await pane.getByRole('button', { name: /^Copy branch name:/ }).count(), 0)
+  console.log('PASS The pane header reads the current branch at click time, including after a switch without refocusing, and keeps the clipboard on a detached HEAD')
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
