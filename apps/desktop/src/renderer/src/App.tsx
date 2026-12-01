@@ -108,6 +108,7 @@ import {
   updateSettings,
   themeSetting,
   vendorCommand,
+  vendorEnv,
   agentShown,
   worktreeOptions,
   type LaunchOptions,
@@ -142,6 +143,7 @@ import {
   wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
+  rewindConversation,
   splitPane,
   updateLayout,
   openDraft,
@@ -185,7 +187,7 @@ import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { addToChatDraft, ChatView, keptChatViews, restoreChatViews } from './chat'
+import { addToChatDraft, ChatView, keptChatViews, restoreChatViews, type RewindRequest } from './chat'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
@@ -369,6 +371,8 @@ function closeFileTabs(
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
+  // Sessions a rewind is under way for (see onRewind): one at a time each.
+  const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
@@ -1291,6 +1295,50 @@ export function App() {
       update((s) => shellBeside(s, session.id, { title, id })?.state ?? s)
       terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
     },
+    // Back to before one of its messages. Its files first, where asked (by Claude Code itself, the
+    // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
+    // that message back in its box to send again or change. Says why, when the files could not be.
+    onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
+      const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
+      if (!moved || moved === session || !session.vendorSessionId) return null
+      // As things are now, not as when the menu opened: a turn begun since is never stopped by a
+      // rewind. And one rewind at a time for a session.
+      const now = terminals.statusOf(session.id)
+      if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
+      const conversation = session.vendorSessionId
+      rewinding.current.add(session.id)
+      try {
+        if (req.mode !== 'conversation') {
+          // Its files are put back only once it has really stopped: never under a running agent.
+          // Nor is it started again while the old one may still run: Restart, in the pane's header, does.
+          if (!(await window.oyakata.stopProcess(session.id))) {
+            return t('The session did not stop in time, so its files were not put back. Once it has, restart it from the pane header.')
+          }
+          const settings = stateRef.current?.settings
+          const res = await window.oyakata.rewindClaudeFiles({
+            command: vendorCommand(settings, session.vendor),
+            cwd: session.cwd,
+            env: vendorEnv(settings, session.vendor),
+            conversation,
+            messageId: req.messageId,
+          })
+          if (!res.ok) {
+            void terminals.continueInChat(session)
+            return res.output || t('The files could not be put back.')
+          }
+          if (req.mode === 'code') {
+            void terminals.continueInChat(session)
+            return null
+          }
+        }
+        update((s) => rewindConversation(s, session.id, req.after))
+        if (req.text.trim()) addToChatDraft(session.id, req.text)
+        void terminals.continueInChat(moved)
+        return null
+      } finally {
+        rewinding.current.delete(session.id)
+      }
+    },
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
@@ -1684,6 +1732,8 @@ type PaneProps = {
   onClose: (paneId: string) => void
   onResize: (splitId: string, index: number, delta: number) => void
   onStartFresh: (session: Session) => void
+  /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
+  onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -1770,6 +1820,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         draft={props}
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
+        onRewind={props.onRewind}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
         onContinueIn={props.onContinueIn}
@@ -3124,6 +3175,8 @@ function Pane(props: {
   onNewHere: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
+  /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
+  onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -3623,7 +3676,7 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div className="pane-main">
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}            </div>
+              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} onRewind={(req) => props.onRewind(session, req)} />}            </div>
           )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
