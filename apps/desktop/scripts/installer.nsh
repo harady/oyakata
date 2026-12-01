@@ -1,6 +1,38 @@
 !include "LogicLib.nsh"
 
 !ifdef BUILD_UNINSTALLER
+  # Check before removing any files if a host without a usable note still holds the runtime.
+  Function un.CheckSessionHostRuntime
+    ClearErrors
+    FindFirst $1 $2 "$0\runtime-electron-*"
+    ${If} ${Errors}
+      ClearErrors
+      Return
+    ${EndIf}
+    ${Do}
+      System::Call 'kernel32::GetFileAttributesW(w "$0\$2") i .r3'
+      IntOp $3 $3 & 0x410
+      ${If} $3 = 0x10
+        System::Call 'kernel32::GetFileAttributesW(w "$0\$2\oyakata-host.exe") i .r3'
+        IntOp $3 $3 & 0x410
+        ${If} $3 = 0
+          # Open with DELETE access and allow sharing. This does not change the file.
+          System::Call 'kernel32::CreateFileW(w "$0\$2\oyakata-host.exe", i 0x10000, i 7, p 0, i 3, i 0, p 0) p .r3'
+          ${If} $3 = -1
+            FindClose $1
+            SetErrors
+            Return
+          ${EndIf}
+          System::Call 'kernel32::CloseHandle(p r3)'
+        ${EndIf}
+      ${EndIf}
+      ClearErrors
+      FindNext $1 $2
+    ${LoopUntil} ${Errors}
+    FindClose $1
+    ClearErrors
+  FunctionEnd
+
   # Remove host copies without following reparse points, including junctions and symbolic links.
   Function un.RemoveSessionHostDirectory
     Exch $0
@@ -40,6 +72,51 @@
     Pop $0
   FunctionEnd
 !endif
+
+!macro customUnInit
+  # The builder has closed the app by this point. Ask only this installation's host to stop.
+  ${IfNot} ${isUpdated}
+    ${If} $LOCALAPPDATA != ""
+      Push $0
+      Push $1
+      Push $2
+      Push $3
+      System::Call 'kernel32::GetFileAttributesW(w "$LOCALAPPDATA\${PRODUCT_NAME}") i .r0'
+      IntOp $0 $0 & 0x410
+      ${If} $0 = 0x10
+        StrCpy $0 "$LOCALAPPDATA\${PRODUCT_NAME}\host"
+        System::Call 'kernel32::GetFileAttributesW(w r0) i .r3'
+        IntOp $3 $3 & 0x410
+        ${If} $3 = 0x10
+          ClearErrors
+          ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+            ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --stop-session-host-for-uninstall' $3
+            ${If} ${Errors}
+            ${OrIf} $3 != 0
+              Goto sessionHostStillRunning
+            ${EndIf}
+          ${EndIf}
+          Call un.CheckSessionHostRuntime
+          ${If} ${Errors}
+            Goto sessionHostStillRunning
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      Pop $3
+      Pop $2
+      Pop $1
+      Pop $0
+    ${EndIf}
+  ${EndIf}
+  Goto sessionHostReady
+
+sessionHostStillRunning:
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDOK
+  SetErrorLevel 1
+  Abort
+
+sessionHostReady:
+!macroend
 
 !macro customUnInstall
   # Updates run the old uninstaller. Its host can still be serving live sessions.
