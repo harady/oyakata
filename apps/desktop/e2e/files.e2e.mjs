@@ -170,7 +170,7 @@ try {
   check('writing on and on is told at most once every 2 seconds', told.length >= 2 && gaps.every((g) => g >= 1950), `${told.length} times, gaps ${gaps.join(',')}ms`)
   check('and the last writing is told too', await until(page, async () => (await row('src/busy.log').count()) === 1))
 
-  writeFileSync(join(repo, 'src', 'report.html'), '<title>Field report</title><link rel="stylesheet" href="report.css"><h1>Results</h1><img src="report.svg">')
+  writeFileSync(join(repo, 'src', 'report.html'), '<title>Field report</title><link rel="stylesheet" href="report.css"><h1>Results</h1><img src="report.svg"><script>document.title = "Interactive report";</script>')
   writeFileSync(join(repo, 'src', 'report.css'), 'h1 { color: rgb(12, 34, 56) }')
   writeFileSync(join(repo, 'src', 'report.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="9"></svg>')
   await row('src/report.html').click({ button: 'right' })
@@ -199,6 +199,22 @@ try {
   const outside = join(userData, 'outside.html')
   writeFileSync(outside, '<title>Outside</title>')
   check('a document outside all session folders is refused', await page.evaluate(p => window.oyakata.openHtmlPreview(p), outside) === null)
+  const previewPane = page.locator('.pane', { has: report })
+  await previewPane.getByRole('button', { name: 'Open in Oyakata browser', exact: true }).click()
+  const browserTab = previewPane.locator('.web-tab.on', { hasText: 'Interactive report' })
+  check('the preview hands the local file to the built-in browser in the same pane', await until(page, async () => await browserTab.count() === 1 && await report.count() === 1))
+  check('the built-in browser runs page scripts in a sandbox without Node or app APIs', await app.evaluate(async ({ session, webContents }) => {
+    const guest = webContents.getAllWebContents().find(w => w.getType() === 'webview' && w.getTitle() === 'Interactive report')
+    if (!guest) return false
+    const prefs = guest.getLastWebPreferences()
+    return guest.getURL().startsWith('file:') &&
+      guest.session === session.fromPartition('persist:oyakata-browser') &&
+      guest.session !== session.defaultSession &&
+      guest.session !== session.fromPartition('oyakata-html-preview') &&
+      prefs.sandbox && prefs.contextIsolation && prefs.nodeIntegration === false && !prefs.preload &&
+      await guest.executeJavaScript("typeof require === 'undefined' && typeof process === 'undefined' && typeof window.oyakata === 'undefined'")
+  }))
+  await browserTab.locator('.tab-x').click()
   await report.locator('.tab-x').click()
   await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
 
