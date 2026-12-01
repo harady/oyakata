@@ -1104,3 +1104,8 @@ button.check-name:hover { text-decoration: underline; }
 .page-note textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; padding: 4px 7px; font: inherit; font-size: 12px; resize: vertical; }
 .page-note textarea:focus { outline: none; border-color: var(--focus); }
 .page-notes .notes-bar { margin: 6px 8px; }
+
+.change-images { display: flex; gap: 8px; padding: 8px; }
+.change-images figure { flex: 1; min-width: 0; margin: 0; }
+.change-images figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.change-images img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }

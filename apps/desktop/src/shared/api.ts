@@ -162,6 +162,12 @@ export type UpdateStatus =
   | { kind: 'ready'; version: string }
   | { kind: 'failed'; message: string }
 
+export interface ImageChange {
+  /** null for an absent side; 'unavailable' for a side too large or unreadable. */
+  before: string | null
+  after: string | null
+}
+
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
 export interface OyakataApi {
@@ -297,6 +303,8 @@ export interface OyakataApi {
   readTextFile(path: string): Promise<TextFile>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
+  /** The two image versions for one file in this changes view. */
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
