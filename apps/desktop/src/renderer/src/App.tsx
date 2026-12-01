@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
+  defaultSessionView,
+  newSessionView,
   canHandOffFrom,
   handOffSession,
   shellBeside,
@@ -691,7 +693,8 @@ export function App() {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
     const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
-    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now() }
+    const view = newSessionView(current.settings, task.vendor)
+    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     window.oyakata.setUnread(session.id, true)
@@ -837,7 +840,8 @@ export function App() {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
     const launch = vendor === 'shell' ? undefined : { ...defaults, ...(permission.permission ? { permission: permission.permission } : {}) }
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now() }
+    const view = newSessionView(current.settings, vendor, request.view)
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     // Unread until it is looked at: the main process keeps the mark.
@@ -1079,6 +1083,7 @@ export function App() {
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
+    defaultSessionView: defaultSessionView(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
@@ -1511,7 +1516,14 @@ export function App() {
         <main className="layout-root">
           <LayoutView node={wb.layout} {...paneProps} />
         </main>
-        {side.open && <RightSidebar folder={sideFolder} busy={sideBusy} onOpenFile={openFileTab} history={historyProps} notes={sideNotes} />}
+        {side.open && <RightSidebar
+          folder={sideFolder}
+          busy={sideBusy}
+          onOpenFile={openFileTab}
+          history={historyProps}
+          notes={sideNotes}
+          reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+        />}
         <BrowserLayer pages={shownPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
@@ -1544,6 +1556,7 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   folders: string[]
   onNewHere: (paneId: string) => void
+  defaultSessionView: SessionView
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
@@ -1607,7 +1620,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -3431,6 +3444,7 @@ function Pane(props: {
             <NewSessionPage
               key={session.id}
               session={session}
+              defaultView={props.draft.defaultSessionView}
               folders={props.draft.folders}
               commandFor={props.commandFor}
               shownFor={props.shownFor}

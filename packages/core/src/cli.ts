@@ -6,12 +6,13 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type VendorId, type Workbench } from './index.ts'
+import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
 import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
+import { canStartAsChat, newSessionViewFields } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
@@ -48,6 +49,8 @@ export interface SessionNewRequest {
   /** Its folder (made absolute, and found to be there, before it reaches the window); unset is the caller's. */
   cwd?: string
   name?: string
+  /** By default the app's new-session setting is used. */
+  view?: SessionView
   /** Its first message; a shell's is a command it runs. */
   message?: string
   /** `new`, or a worktree of the repository there already, by its folder's name or path. */
@@ -106,6 +109,7 @@ export const CLI_HELP = [
   '      --cwd <folder>        Its folder (default: this session\'s); it must be there',
   '      --name <name>         Its name',
   '      --message <text>      Its first message (for a shell, a command it runs)',
+  '      --view <chat|terminal> How to start it (default: the app setting; shell is terminal only)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
   '      --report              Tell this session each time it finishes a turn (with its',
@@ -158,9 +162,9 @@ function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   return { kind: 'session-note', note }
 }
 
-const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'worktree', 'permission'] as const
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'permission'] as const
 
-/** `oyakata session new --agent … [--cwd …] [--name …] [--message …] [--worktree …] [--permission …] [--report]`. */
+/** Reads the options for starting a session from the command line. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
   const usage = 'as in: oyakata session new --agent claude --cwd ../docs --name "Docs"'
   const given: Partial<Record<(typeof SESSION_NEW_FLAGS)[number], string>> = {}
@@ -201,6 +205,11 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
   if (given.message !== undefined) {
     if (given.message.length > SESSION_NEW_MESSAGE_MAX) return { ok: false, message: `oyakata: --message is longer than ${SESSION_NEW_MESSAGE_MAX} characters` }
     if (given.message.trim()) request.message = given.message
+  }
+  if (given.view !== undefined) {
+    if (given.view !== 'chat' && given.view !== 'terminal') return { ok: false, message: 'oyakata: --view needs "chat" or "terminal"' }
+    if (given.view === 'chat' && !canStartAsChat(agent)) return { ok: false, message: 'oyakata: this agent can only start in a terminal' }
+    request.view = given.view
   }
   if (given.worktree !== undefined) {
     if (!given.worktree.trim() || /[\0\r\n]/.test(given.worktree)) return { ok: false, message: 'oyakata: --worktree needs "new" or the name of a worktree' }
@@ -321,7 +330,7 @@ export function sessionNewRefusal(recent: readonly { at: number; by: string }[],
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? input.launch : undefined
@@ -332,6 +341,7 @@ export function addStartedSession(
     title: input.title || defaultTitle(input.vendor, input.cwd),
     createdAt: input.now,
     unread: true,
+    ...newSessionViewFields(state.settings, input.vendor, input.view),
     ...(caller ? { startedBy: caller.title } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(launch ? { launch } : {}),

@@ -180,6 +180,8 @@ export type UpdateStatus =
   | { kind: 'ready'; version: string }
   | { kind: 'failed'; message: string }
 
+export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
+
 export interface OyakataApi {
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -297,7 +299,7 @@ export interface OyakataApi {
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
   /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
-  branchChanges(folder: string): Promise<BranchChanges>
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope): Promise<BranchChanges>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -315,7 +317,7 @@ export interface OyakataApi {
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
@@ -443,6 +445,8 @@ export interface OyakataApi {
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
+  /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */
+  codexReview(sessionId: string, branch: string | null): Promise<CodexReviewResult>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
