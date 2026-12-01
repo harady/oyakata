@@ -11,7 +11,7 @@
 // before. One for a session not running again yet (the app quit, stopping it) waits for it to
 // start; one sent over an hour before is dropped, and its sender told.
 
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { readFile, unlink, writeFile } from 'node:fs/promises'
 import {
   atRest,
@@ -91,8 +91,9 @@ const watches = new Map<string, Set<string>>()
 
 /** The file what is held is kept in; null until the app says (see startSessionMail). */
 let keptIn: string | null = null
-/** What was held when the app last went has been read back (see restoreHeldMail). */
+/** Reading back what was held when the app last went has begun, and is done (see restoreHeldMail): till then nothing is written or typed in. */
 let restored = false
+let ready = false
 /** The app is going: what is held stays as it is in its file, for the next start. */
 let going = false
 /** A write of the file is on its way, and whether what is held has changed since it began. */
@@ -198,7 +199,8 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean): stri
 async function deliver(sessionId: string): Promise<boolean> {
   const p = parts
   const queue = held.get(sessionId)
-  if (!p || !queue?.length || typing.has(sessionId) || going) return false
+  // Not before what was held when the app last went has been read back: that goes first.
+  if (!p || !queue?.length || typing.has(sessionId) || going || !ready) return false
   const status = p.status(sessionId)
   // Held across a restart for one not running again yet: it waits for it to start.
   if (waitsForStart.has(sessionId) && (status === undefined || status === 'not-started')) return false
@@ -221,8 +223,10 @@ async function deliver(sessionId: string): Promise<boolean> {
   const typed = await p.type(sessionId, next.text).catch(() => false)
   typing.delete(sessionId)
   if (typed) {
-    queue.shift()
-    if (!queue.length) held.delete(sessionId)
+    // Taken from what is held as it is now (a word told meanwhile makes it anew), not as it was.
+    const rest = (held.get(sessionId) ?? []).filter((m) => m !== next)
+    if (rest.length) held.set(sessionId, rest)
+    else held.delete(sessionId)
     keep()
     started.set(sessionId, { at: Date.now(), left: false })
     next.typed?.()
@@ -322,11 +326,14 @@ function keptNow(): KeptMail[] {
   return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at })))
 }
 
-/** What is held changed: written to its file (once more after a write on its way, if it changed meanwhile). */
+/**
+ * What is held changed: written to its file (once more after a write on its way, if it changed
+ * meanwhile). Not before what the file held has been read back (see restoreHeldMail): written then.
+ */
 function keep(): void {
   if (!keptIn || going) return
   changed = true
-  if (!writing) void writeKept(keptIn)
+  if (ready && !writing) void writeKept(keptIn)
 }
 
 async function writeKept(file: string): Promise<void> {
@@ -341,11 +348,24 @@ async function writeKept(file: string): Promise<void> {
         if (going) return void (await unlink(part).catch(() => {}))
         await renameInTime(part, file, () => !going)
       } catch (err) {
+        // Not written: written with the next change, or as the app goes.
+        changed = true
         console.warn('Oyakata could not keep the held messages:', err)
+        break
       }
     }
   } finally {
     writing = false
+  }
+}
+
+/** What the file holds, read at once (as the app goes before it was read back). */
+function keptInFile(file: string): KeptMail[] {
+  try {
+    const { kept, tooOld } = readKeptMail(JSON.parse(readFileSync(file, 'utf8')), Date.now())
+    return [...tooOld, ...kept]
+  } catch {
+    return []
   }
 }
 
@@ -363,7 +383,8 @@ export function keepMailForNextStart(): void {
   if (!keptIn || !(changed || writing)) return
   try {
     const part = `${keptIn}.last`
-    writeFileSync(part, keptMailFile(keptNow()), 'utf8')
+    // Going before what the file held was read back (as the app starts): that stays, ahead of what came since.
+    writeFileSync(part, keptMailFile([...(ready ? [] : keptInFile(keptIn)), ...keptNow()]), 'utf8')
     renameSyncInTime(part, keptIn)
   } catch (err) {
     console.warn('Oyakata could not keep the held messages:', err)
@@ -380,12 +401,11 @@ export async function restoreHeldMail(): Promise<void> {
   const file = keptIn
   if (!file || restored || going) return
   restored = true
-  let data: unknown
+  let data: unknown = null
   try {
     data = JSON.parse(await readFile(file, 'utf8'))
   } catch {
-    // None (nothing was held), or not readable: nothing to deliver.
-    return
+    // None (nothing was held), or not readable: nothing to read back.
   }
   if (going) return
   const sessions = parts?.state()?.sessions ?? []
@@ -394,9 +414,9 @@ export async function restoreHeldMail(): Promise<void> {
   for (const m of kept) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
+    // Ahead of any sent since the app started (held, not typed, until now).
     held.set(to, [...queue, ...(held.get(to) ?? [])])
   }
-  keep()
   const told = new Set<string>()
   for (const m of tooOld) {
     if (!m.from || m.from.id === m.to || told.has(`${m.from.id}\n${m.to}`)) continue
@@ -404,7 +424,10 @@ export async function restoreHeldMail(): Promise<void> {
     awaitStart(m.from.id)
     tell(m.from.id, sessionMailTooOldText(sessions.find((s) => s.id === m.to) ?? { title: m.to }))
   }
-  for (const to of restoredFor.keys()) void deliver(to)
+  // Read back: what is held is written and typed in from now on, all of it.
+  ready = true
+  if (changed || data !== null) keep()
+  for (const to of [...held.keys()]) void deliver(to)
   expireLater()
 }
 
