@@ -198,6 +198,11 @@ export const ja: Readonly<Record<string, string>> = {
   Context: 'コンテキスト',
   '{used} of {size} tokens of context used': 'コンテキストを {used} / {size} トークン使っています',
   'Compact the conversation': '会話を圧縮する',
+  'Could not compact the conversation: {error}': '会話を圧縮できませんでした：{error}',
+  'Wait for Codex to open the conversation, then try again.': 'Codex が会話を開いてから、もう一度お試しください。',
+  'Wait for the current turn to finish, then try again.': 'いまのターンが終わってから、もう一度お試しください。',
+  'Compaction was interrupted.': '圧縮が中断されました。',
+  'Codex could not finish compaction.': 'Codex が圧縮を完了できませんでした。',
   'See what fills it': '中身の内訳を見る',
   'Shell and its arguments': 'シェルとその引数',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':
