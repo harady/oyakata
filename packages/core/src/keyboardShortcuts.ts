@@ -23,6 +23,7 @@ export interface KeyPress {
 
 export type ShortcutId =
   | 'newSession'
+  | 'newTerminalTab'
   | 'closeTab'
   | 'closeEditorTabs'
   | 'closePane'
@@ -63,6 +64,7 @@ export interface Shortcut {
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
+  { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
   { id: 'jump', keys: 'Ctrl+Shift+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
@@ -135,6 +137,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (shift && e.key === 'F11') return 'toggleView'
   if (slash(e)) return shift ? null : 'shortcuts'
   if (letter(e, 'n') && !shift) return 'newSession'
+  if (letter(e, 't') && !shift) return 'newTerminalTab'
   if (letter(e, 'f') && !shift) return 'findInTerminal'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (shift && letter(e, 'j')) return 'jump'
