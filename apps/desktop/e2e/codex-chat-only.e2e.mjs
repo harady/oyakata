@@ -9,9 +9,9 @@
 //
 //   pnpm build && pnpm e2e codex-chat-only
 
-import { _electron as electron } from 'playwright-core'
+import { _electron as electron, chromium } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +38,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const badResume = join(userData, 'bad-resume')
+const activeOnRead = join(userData, 'thread-active')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const permissionMethod = 'item/permissions/requestApproval'
@@ -108,6 +109,10 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else {
         out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
       }
+    } else if (m.method === 'thread/read') {
+      const active = turn || existsSync(${JSON.stringify(activeOnRead)})
+      const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
+      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: status } } } })
     } else if (m.method === 'thread/fork') {
       threadId = '${FORK}'
       file = rollout(threadId)
@@ -178,17 +183,15 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
 `,
 )
 
-writeFileSync(
-  join(userData, 'state.json'),
-  JSON.stringify({
-    version: 2,
-    chosenPermissions: true,
-    sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
-    activeWorkbenchId: 'wb_main',
-    settings: { commands: { codex: `node '${fake}'` } },
-  }),
-)
+const initialState = {
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { codex: `node '${fake}'` } },
+}
+writeFileSync(join(userData, 'state.json'), JSON.stringify(initialState))
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -210,10 +213,67 @@ const until = async (fn, ms = 15000) => {
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 const settled = (page) => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+async function checkAdoptedHandoff() {
+  const data = join(userData, 'adopted')
+  mkdirSync(data)
+  const stateFile = join(data, 'state.json')
+  writeFileSync(stateFile, JSON.stringify(initialState))
+  const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions[0]
+  const host = () => JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid
+  const appServers = () => sent().filter((m) => m.method === 'initialize').length
+  const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome }
+  const port = 9700 + Math.floor(Math.random() * 500)
+  // Use the debugging port so closing this app does not make the driver kill its retained host.
+  const retained = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+    env: { ...env, OYAKATA_KEEP_SESSIONS: '1' },
+    stdio: 'ignore',
+    windowsHide: true,
+  })
+  let browser, reopened
+  try {
+    if (!(await until(async () => {
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 900 }).catch(() => null)
+      return !!browser
+    }, 30000))) throw new Error('Could not reach the app with a retained host')
+    let first
+    if (!(await until(() => first = browser.contexts()[0]?.pages()[0], 20000))) throw new Error('No first window')
+    await first.waitForSelector('.chat')
+    if (!(await until(() => session()?.vendorSessionId === THREAD && host()))) throw new Error('The original chat did not open')
+    const hostPid = host()
+    const starts = appServers()
+    await first.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+    if (!(await until(() => retained.exitCode !== null || retained.signalCode !== null, 20000))) throw new Error('The first app did not quit')
+    await browser.close().catch(() => {})
+    browser = null
+    reopened = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_KEEP_SESSIONS: '0' } })
+    const page = await reopened.firstWindow()
+    const dialog = page.getByRole('dialog', { name: 'Change working location' })
+    const move = dialog.getByRole('button', { name: 'Move conversation' })
+    await page.waitForSelector('.chat')
+    await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
+    await page.locator('.tab-menu').getByText('Change working location…').click()
+    check('the restarted app takes up the same host and Codex server', await until(() => move.isEnabled()) && host() === hostPid && appServers() === starts)
+
+    writeFileSync(activeOnRead, '')
+    await move.click()
+    check('the adopted server must report the conversation idle before moving', await until(() =>
+      dialog.getByText('Wait for Codex to finish and try again.').isVisible()) && session()?.cwd === work && appServers() === starts)
+    rmSync(activeOnRead)
+    await move.click()
+    check('an idle adopted conversation can move to its worktree', await until(() => session()?.cwd === destination && session()?.vendorSessionId === THREAD))
+    check('the adopted thread was checked without loading turns', sent().some((m) =>
+      m.method === 'thread/read' && m.params.threadId === THREAD && m.params.includeTurns === false))
+  } finally {
+    if (browser) await browser.close().catch(() => {})
+    if (retained.exitCode === null && retained.signalCode === null) retained.kill()
+    if (reopened) await reopened.close().catch(() => {})
+  }
+}
+
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
 const capture = async (name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -482,6 +542,8 @@ try {
     const history = await original.innerText()
     return history.includes('Got it: hello') && !history.includes('only in the fork')
   }))
+  await app.close()
+  await checkAdoptedHandoff()
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

@@ -36,6 +36,8 @@ import { sameFolder } from './worktrees'
 
 interface CodexSession {
   p: Terminal
+  /** This app attached to a server that was already running. */
+  adopted: boolean
   lines: JsonLineSplitter
   nextId: number
   /** What each request the app sent does with its answer. */
@@ -96,7 +98,8 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
 ): (data: string) => void {
-  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), startingTurns: 0, turnEvents: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {} }
+  // Replies sent before this app was attached may still arrive from the old client.
+  const s: CodexSession = { p, adopted: start === null, lines: new JsonLineSplitter(), nextId: start ? 1 : Date.now(), answers: new Map(), startingTurns: 0, turnEvents: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {} }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
@@ -224,9 +227,29 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
 }
 
 /** A handoff may stop this process only while it holds the requested thread idle. */
-export function codexServerIdle(sessionId: string, threadId: string): boolean {
+export async function codexServerIdle(sessionId: string, threadId: string, cwd: string): Promise<boolean> {
   const s = sessions.get(sessionId)
-  return !!s && s.threadId === threadId && !s.turnId && !s.startingTurns && !s.compaction && !s.queued.length
+  if (!s) return false
+  const idle = () => !s.turnId && !s.startingTurns && !s.compaction && !s.queued.length
+  if (!idle()) return false
+  if (!s.adopted) return s.threadId === threadId
+
+  // The previous app opened the thread. Check the live server without loading history or
+  // resuming a thread that it doesn't have open.
+  return new Promise<boolean>((done) => {
+    const id = s.nextId++
+    const timer = setTimeout(() => {
+      s.answers.delete(id)
+      done(false)
+    }, 3000)
+    s.answers.set(id, (result) => {
+      clearTimeout(timer)
+      const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: { type?: unknown } } } | undefined)?.thread
+      done(sessions.get(sessionId) === s && idle() && thread?.id === threadId &&
+        typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd) && thread.status?.type === 'idle')
+    })
+    s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')
+  })
 }
 
 /**

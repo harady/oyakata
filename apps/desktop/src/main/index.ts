@@ -1187,9 +1187,12 @@ function registerIpc(): void {
     if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The work areas changed. Review them again before moving.' }
     const oldProcess = ptys.get(id)
     const runningIn = sessionFolders.get(id)
-    const status = statuses.get(id)?.status
-    if (!oldProcess || !runningIn || !sameFolder(runningIn, original.cwd) || !codexServerIdle(id, original.vendorSessionId) ||
-        status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === id)) {
+    const busy = () => {
+      const status = statuses.get(id)?.status
+      return status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === id)
+    }
+    if (!oldProcess || !runningIn || !sameFolder(runningIn, original.cwd) || busy() ||
+        !(await codexServerIdle(id, original.vendorSessionId, original.cwd)) || ptys.get(id) !== oldProcess || !stillThere() || busy()) {
       return { ok: false, error: 'Wait for Codex to finish and try again.' }
     }
     const session = stillThere()!
