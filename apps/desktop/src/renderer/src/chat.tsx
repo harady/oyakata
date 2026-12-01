@@ -1163,6 +1163,24 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   )
 }
 
+/** What the agent thought on the way, as one faint row that opens to show it. */
+function ThinkingRow(props: { id: string; text: string }) {
+  const remembered = useRememberedOpen(`thinking:${props.id}`)
+  return (
+    <details className="chat-thinking" {...remembered}>
+      <summary>
+        <span className="chat-thinking-mark" aria-hidden="true">
+          ∴
+        </span>
+        {t('Thought')}
+      </summary>
+      <div className="chat-thinking-body">
+        <MessageText text={props.text} />
+      </div>
+    </details>
+  )
+}
+
 function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
   const { kinds, failed, running } = summarizeToolRun(tools)
@@ -1238,6 +1256,8 @@ function ChatMessage(props: { item: ChatItem }) {
       )
     case 'text':
       return <MessageText text={item.text} quotable />
+    case 'thinking':
+      return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':

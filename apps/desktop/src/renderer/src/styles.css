@@ -893,6 +893,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .turn-steps-count { flex-shrink: 0; }
 .turn-steps-sentence { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turn-steps-body { margin: 4px 0 4px 10px; padding-left: 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+/* What the agent thought on the way: one faint row, opened to show it. */
+.chat-thinking { font-size: var(--chat-text, 13px); }
+.chat-thinking > summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; list-style: none; width: fit-content; }
+.chat-thinking > summary::-webkit-details-marker { display: none; }
+.chat-thinking > summary::after { content: '›'; display: inline-block; transition: transform .12s; }
+.chat-thinking[open] > summary::after { transform: rotate(90deg); }
+.chat-thinking > summary:hover { background: var(--off-soft); }
+.chat-thinking-body { margin: 4px 0 4px 10px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
 
 /* Changed lines: in tool rows, and the files a finished turn changed. */
 .line-counts { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
