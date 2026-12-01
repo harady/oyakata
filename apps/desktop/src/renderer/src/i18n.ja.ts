@@ -353,6 +353,7 @@ export const ja: Readonly<Record<string, string>> = {
   'What the branch committed cannot be told: no base branch to compare with was found': 'ブランチでコミットしたものは出せません：比べる元のブランチが見つかりませんでした',
   'Pull request #{number}: {state}': 'プルリクエスト #{number}：{state}',
   'Open pull request #{number}': 'プルリクエスト #{number} を開く',
+  'Copy pull request link': 'プルリクエストのリンクをコピー',
   'Open for review': 'オープン',
   Draft: '下書き',
   Merged: 'マージ済み',
