@@ -19,6 +19,13 @@ export interface PermissionSuggestion {
   update: Record<string, unknown>
 }
 
+/** Access that the user can grant for the current turn. */
+export interface TurnPermissions {
+  network: boolean
+  read: string[]
+  write: string[]
+}
+
 export interface ApprovalRequest {
   id: string
   sessionId: string
@@ -27,6 +34,8 @@ export interface ApprovalRequest {
   summary: string
   /** The full command, file or input the agent wants to use. */
   detail: string
+  /** Additional access, shown separately from the agent's reason. */
+  turnPermissions?: TurnPermissions
   suggestions: PermissionSuggestion[]
   /** Tools whose prompt is more than a yes or no (a question, a plan), answered in the terminal. */
   answerInTerminal: boolean
