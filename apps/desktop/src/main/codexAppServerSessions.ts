@@ -54,6 +54,8 @@ interface CodexSession {
   turnId: string | null
   /** A separate operation, even before Codex identifies its turn. */
   compaction: { turnId?: string } | null
+  /** Messages given into the turn under way that Codex has not answered for yet: each told so if the app-server stops first (see codexServerSteer). */
+  steering: Set<() => void>
   compact: () => void
   /** Chat messages waiting to start a regular turn, including those sent during a review. */
   queued: ReturnType<typeof codexUserInput>[]
@@ -127,6 +129,7 @@ export function codexServerStarted(
     threadId: start?.verifyResume ? null : start?.resume ?? null,
     turnId: null,
     compaction: null,
+    steering: new Set(),
     compact,
     queued: [],
     showQueued,
@@ -286,6 +289,9 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   }
   s.queued.length = 0
   if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
+  // What it never said it took did not go in, as far as is known.
+  for (const stopped of [...s.steering]) stopped()
+  s.steering.clear()
   releaseSession(sessionId)
 }
 
@@ -419,36 +425,51 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
 
 /**
  * Whether the session has a turn under way that a message can join (see codexServerSteer): as the
- * chat's send steers, a turn of its own (not a review), with none starting or waiting before it.
+ * chat's send steers, a turn of its own (not a review, nor the conversation being compacted), with
+ * none starting or waiting before it.
  */
 export function codexServerTurnUnderWay(sessionId: string): boolean {
   const s = sessions.get(sessionId)
-  return !!s?.threadId && !!s.turnId && !s.reviewTurnId && !s.startingTurn && !s.queued.length
+  return !!s?.threadId && !!s.turnId && !s.reviewTurnId && !s.compaction && !s.startingTurn && !s.queued.length
 }
 
-/** How long Codex has to say it took a message into the turn under way. */
+/** How long Codex has to say whether it took a message into the turn under way, before it is not known. */
 const STEER_ANSWER_MS = 10_000
+
+/** What became of a message given into the turn under way (see codexServerSteer). */
+export type SteerResult = 'taken' | 'refused' | 'unknown'
+/** What Codex said, or what happened, after a message's result was not known (see codexServerSteer). */
+export type SteerLater = 'taken' | 'refused' | 'stopped'
 
 /**
  * A message from another session (see sessionMail.ts) joins the turn under way (`turn/steer`):
- * Codex reads it as it works, not once the turn is over. Resolves whether Codex took it; not when
- * no turn is under way, Codex refuses it (the turn ended meanwhile, say), or does not answer.
+ * Codex reads it as it works, not once the turn is over. Resolves 'taken' once Codex says it took it;
+ * 'refused' when no turn is under way, Codex refuses it (the turn ended meanwhile, say), or the
+ * app-server stops first; 'unknown' when Codex has said neither within a while (it may yet: most
+ * likely it is only slow, and given again, Codex would read it twice). What it says after that, or
+ * the app-server stopping without saying, goes to `later`.
  */
-export function codexServerSteer(sessionId: string, text: string): Promise<boolean> {
+export function codexServerSteer(sessionId: string, text: string, later: (what: SteerLater) => void = () => {}): Promise<SteerResult> {
   const s = sessions.get(sessionId)
   const body = chatInput(text) ?? ''
-  if (!s?.threadId || !s.turnId || !body || !codexServerTurnUnderWay(sessionId)) return Promise.resolve(false)
+  if (!s?.threadId || !s.turnId || !body || !codexServerTurnUnderWay(sessionId)) return Promise.resolve('refused')
   const { threadId, turnId } = s
   return new Promise((resolve) => {
     const id = s.nextId++
+    let unknown = false
     const timer = setTimeout(() => {
-      s.answers.delete(id)
-      resolve(false)
+      unknown = true
+      resolve('unknown')
     }, STEER_ANSWER_MS)
-    s.answers.set(id, (_result, error) => {
+    const answered = (what: SteerLater) => {
+      s.steering.delete(stopped)
+      if (unknown) return later(what)
       clearTimeout(timer)
-      resolve(!error)
-    })
+      resolve(what === 'taken' ? 'taken' : 'refused')
+    }
+    const stopped = () => answered('stopped')
+    s.steering.add(stopped)
+    s.answers.set(id, (_result, error) => answered(error ? 'refused' : 'taken'))
     s.p.write(codexRequestLine(id, 'turn/steer', { threadId, input: codexUserInput(body, []), expectedTurnId: turnId }) + '\n')
   })
 }
