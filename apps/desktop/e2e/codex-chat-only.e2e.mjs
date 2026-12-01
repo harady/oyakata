@@ -27,6 +27,7 @@ mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const permissionMethod = 'item/permissions/requestApproval'
 const requestedAccess = {
@@ -41,7 +42,7 @@ const requestedAccess = {
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -95,11 +96,18 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
       const compactingTurn = turn
       const fails = compactions === 3
-      setTimeout(() => {
+      const finish = () => {
         turn = null
         if (!fails) appendFileSync(file, JSON.stringify({ type: 'compacted', payload: { message: '', replacement_history: [] } }) + '\\n')
         out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: compactingTurn, status: fails ? 'failed' : 'completed', error: fails ? { message: 'Compaction failed during the turn.' } : null } } })
-      }, 2200)
+      }
+      if (compactions === 1) {
+        const timer = setInterval(() => {
+          if (!existsSync(${JSON.stringify(finishFirstCompaction)})) return
+          clearInterval(timer)
+          finish()
+        }, 50)
+      } else setTimeout(finish, 2200)
     }
     else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
@@ -214,17 +222,44 @@ try {
     await page.locator('.context-chip').click()
     await page.getByText('Compact the conversation', { exact: true }).click()
   }
+  // Hold just the first start notice to simulate sending while the main process already knows
+  // the thread is compacting but the composer has not learned it yet.
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    const send = contents.send
+    contents.send = function (channel, ...args) {
+      if (channel === 'stream:event' && args[1]?.kind === 'compaction') {
+        contents.send = send
+        globalThis.releaseCompactionNotice = () => send.call(contents, channel, ...args)
+      } else send.call(contents, channel, ...args)
+    }
+  })
   await box.fill('/compact')
   await box.press('Enter')
   check('the composer requests compaction for the thread', await until(() => compactRequests().length === 1 && compactRequests()[0].params.threadId === THREAD))
+  check('the main process has the compaction before the composer sees it', await until(() => app.evaluate(() => typeof globalThis.releaseCompactionNotice === 'function')) && !(await compacting.isVisible()))
+  const duringCompaction = 'Send when compaction is done'
+  const received = () => sent().filter((m) => m.params?.input?.some((item) => item.text === duringCompaction))
+  await box.fill(duringCompaction)
+  await box.press('Enter')
+  check('a message sent before the notice waits for compaction', await until(async () => (await box.inputValue()) === '') && received().length === 0)
+  await app.evaluate(() => {
+    globalThis.releaseCompactionNotice?.()
+    delete globalThis.releaseCompactionNotice
+  })
   check('progress is shown for the compaction', await until(() => compacting.isVisible()))
   await openCompact()
   check('a repeated request does not start a second compaction', compactRequests().length === 1)
   check('the command is not sent as text', !sent().some((m) => m.params?.input?.some((x) => x.text === '/compact')))
   check('it is not left waiting to appear in the conversation', (await page.locator('.chat-sent-text').filter({ hasText: '/compact' }).count()) === 0)
+  writeFileSync(finishFirstCompaction, '')
   check('progress clears when the compaction ends', await until(async () => !(await compacting.isVisible())))
   const completed = page.locator('.chat-list .chat-compaction')
   check('the completed compaction is shown once', await until(async () => (await completed.count()) === 1 && (await completed.innerText()) === 'Session compacted'))
+  check('the queued message starts a normal turn after compaction', await until(() => received()[0]?.method === 'turn/start'))
+  check('its reply is shown', await until(async () => (await page.locator('.chat-list').innerText()).includes(`Got it: ${duringCompaction}`)))
+  await settled(page)
+  check('the queued message was sent exactly once', received().length === 1)
 
   await openCompact()
   check('the context ring requests the same operation', await until(() => compactRequests().length === 2))
