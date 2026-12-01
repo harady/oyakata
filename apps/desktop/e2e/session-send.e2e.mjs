@@ -36,6 +36,8 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const [who, ...args] = process.argv.slice(2)
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
+// The oyakata command's address for this session, for the test to ask it as this session.
+writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SESSION_ID + '.txt'), process.env.OYAKATA_CLI_URL ?? '')
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
 let conversation = 'stand-in-' + who
@@ -349,8 +351,16 @@ try {
 
   // A session none chose a permission mode for runs in its agent's own default. Set only in its
   // folder's settings, that came with the folder: it may do no more than asking first.
+  // Each asked at its own address, as its agent would: started from the list, its stand-in writes it.
+  const urlOf = async (id, title) => {
+    await page.locator('.sidebar .session', { hasText: title }).first().click()
+    const file = join(userData, `url.${id}.txt`)
+    await until(() => existsSync(file) && readFileSync(file, 'utf8').startsWith('http'), 30_000)
+    return existsSync(file) ? readFileSync(file, 'utf8') : ''
+  }
+  const urls = { s_folder: await urlOf('s_folder', 'Folder settings'), s_plain: await urlOf('s_plain', 'Nothing chosen') }
   const as = (id, cwd, ...args) =>
-    fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: id, cwd, args }) }).then((r) => r.json())
+    fetch(urls[id], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: id, cwd, args }) }).then((r) => r.json())
   const fromFolder = await as('s_folder', folderWithSettings, 'session', 'new', '--agent', 'codex', '--name', 'From the folder')
   check('a default set only in the folder’s settings starts nothing looser than asking', fromFolder.ok && /\(Codex, Read only\)/.test(fromFolder.message), JSON.stringify(fromFolder))
   const folderSends = await as('s_folder', folderWithSettings, 'session', 'send', '--to', 'Codex lane', '--message', 'hi')
@@ -361,6 +371,8 @@ try {
   check('a default set in the person’s own settings starts Codex in its own default', fromOwn.ok && /\(Codex, Workspace\)/.test(fromOwn.message) && !/not the default/.test(fromOwn.message), JSON.stringify(fromOwn))
   const claudeFromOwn = await as('s_plain', userData, 'session', 'new', '--agent', 'claude', '--name', 'Claude from my settings')
   check('and Claude Code in the default those settings set, as started by hand', claudeFromOwn.ok && /\(Claude, Bypass permissions\)/.test(claudeFromOwn.message), JSON.stringify(claudeFromOwn))
+  // Each running before the app closes, so none is left starting.
+  for (const started of [fromFolder, fromOwn, claudeFromOwn]) if (started.started) await until(() => existsSync(join(userData, `url.${started.started}.txt`)), 30_000)
 } finally {
   await app.close()
   try {
