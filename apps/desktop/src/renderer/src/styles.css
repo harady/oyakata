@@ -416,6 +416,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .file-editor-box.hidden { display: none; }
 .file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
 .document-image { display: inline-block; min-width: 1px; min-height: 1px; }
+.document-table { border-collapse: collapse; }
+.document-table th, .document-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: start; white-space: pre-wrap; vertical-align: top; }
+.document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
 .pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }

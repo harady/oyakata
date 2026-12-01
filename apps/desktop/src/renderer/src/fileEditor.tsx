@@ -50,8 +50,8 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
 
 export function FileEditor(props: { path: string; folder: string | null; tools: HTMLElement | null; onEdited: () => void }) {
   const { path, folder } = props
-  const canPreview = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
-  const [preview, setPreview] = useState(false)
+  const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv)$/i.test(path)
+  const [preview, setPreview] = useState(() => /\.[ct]sv$/i.test(path))
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
