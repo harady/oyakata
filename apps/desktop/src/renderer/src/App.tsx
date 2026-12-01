@@ -333,7 +333,7 @@ export function App() {
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
   // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
-  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(hasFileEdits() ? { keepEditorOpen: true } : keptChatViews())), [])
+  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)

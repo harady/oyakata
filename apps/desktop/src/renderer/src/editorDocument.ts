@@ -31,6 +31,14 @@ export function hasFileEdits(): boolean {
   return [...documents.values()].some((doc) => doc.dirty)
 }
 
+let reportedDirty = false
+function reportFileEdits() {
+  const dirty = hasFileEdits()
+  if (dirty === reportedDirty) return
+  reportedDirty = dirty
+  window.oyakata.setFileEdits(dirty)
+}
+
 export function forgetFileEdits(path: string) {
   documents.get(path)?.abandon()
 }
@@ -61,13 +69,14 @@ export class EditorDocument {
     this.model.onDidChangeContent(() => {
       if (this.taking) return
       this.version++
+      const wasDirty = this.dirty
       this.dirty = this.model.getAlternativeVersionId() !== this.savedVersion
       if (!this.dirty && this.problem) {
         this.problem = null
         this.refresh()
       }
       this.schedule()
-      this.notify()
+      if (wasDirty !== this.dirty) this.notify()
     })
   }
 
@@ -81,6 +90,7 @@ export class EditorDocument {
   }
 
   private notify() {
+    reportFileEdits()
     for (const listener of this.listeners) listener()
   }
 
@@ -164,6 +174,7 @@ export class EditorDocument {
   abandon() {
     clearTimeout(this.timer)
     this.dirty = false
+    reportFileEdits()
     this.releaseWhenIdle()
   }
 }

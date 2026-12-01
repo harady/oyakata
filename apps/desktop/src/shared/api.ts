@@ -364,6 +364,8 @@ export interface OyakataApi {
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
+  /** Whether this window holds unsaved file edits, so folding or quitting can keep them. */
+  setFileEdits(dirty: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
   setUnread(sessionId: string, on: boolean): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */

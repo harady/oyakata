@@ -173,6 +173,12 @@ try {
     await app.evaluate(() => globalThis.oyakataTestTray.open())
     check('a window hidden to its icon keeps its manual draft', (await editorText()).includes('Manual draft.') && disk(notes) === before)
   }
+  await app.evaluate(({ app }) => {
+    globalThis.oyakataTestMainSayNo = true
+    app.quit()
+  })
+  check('cancelling quit preserves the draft before ending the session host', await until(page, () => app.evaluate(() => globalThis.oyakataTestMainQuestions?.includes('Discard unsaved file edits?'))) && (await editorText()).includes('Manual draft.'))
+  await app.evaluate(() => { globalThis.oyakataTestMainSayNo = false })
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard unsaved changes' })
   await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).locator('.tab-x').click({ force: true })
   check('cancelling close keeps the tab and its draft', (await editorText()).includes('Manual draft.') && disk(notes) === before)
