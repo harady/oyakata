@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
 import { git } from './worktrees'
+import type { ImageChange } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -191,4 +192,61 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
   }
   const out = await gitIn(repo, ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', from, ...to, '--', ...paths.map(pathspec)])
   return out.ok ? parseUnifiedDiff(out.out) : null
+}
+
+const IMAGE_MAX = 4 * 1024 * 1024
+const imagePath = (p: unknown): p is string => typeof p === 'string' && insidePath(p) && /\.(?:png|jpe?g)$/i.test(p)
+
+function imageData(data: string): string {
+  if (data.startsWith('iVBORw0KGgo')) return 'data:image/png;base64,' + data
+  if (data.startsWith('/9j/')) return 'data:image/jpeg;base64,' + data
+  return 'unavailable'
+}
+
+/** Read a regular blob by its immutable ID after checking its size. */
+async function revisionImage(repo: Repo, ref: string, path: string): Promise<string | null> {
+  const entry = await gitIn(repo, ['--literal-pathspecs', 'ls-tree', '-l', '-z', ref, '--', path])
+  if (!entry.ok) return 'unavailable'
+  if (!entry.out) return null
+  const blob = /^100(?:644|755) blob ([0-9a-f]{40,64}) +(\d+)\t/.exec(entry.out)
+  if (!blob || Number(blob[2]) > IMAGE_MAX) return 'unavailable'
+  const data = await git(tmpdir(), ['--git-dir=' + repo.gitDir, 'cat-file', 'blob', blob[1]!], 10_000, undefined,
+    { about: repo.top, optional: true, base64Limit: IMAGE_MAX * 2 })
+  return data.ok ? imageData(data.out) : 'unavailable'
+}
+
+async function workingImage(repo: Repo, folder: string, path: string): Promise<string | null> {
+  // Only files git tracks or would list as new. Never read an ignored or linked image.
+  const listed = await gitIn(repo, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', pathspec(path)])
+  if (!listed.ok || !listed.out.split('\0').includes(path)) return null
+  const file = join(repo.top, path)
+  try {
+    const info = await lstat(file)
+    if (!info.isFile() || info.size > IMAGE_MAX) return 'unavailable'
+    const real = await realpath(file)
+    if (!insidePath(toSlash(relative(await realpath(folder), real)))) return 'unavailable'
+    return imageData((await readFile(real)).toString('base64'))
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unavailable'
+  }
+}
+
+export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown): Promise<ImageChange | null> {
+  if (!folderOk(folder) || !imagePath(path) || (oldPath !== undefined && !imagePath(oldPath))) return null
+  if (group !== 'committed' && group !== 'uncommitted') return null
+  const repo = await repoOf(folder)
+  const fromPath = typeof oldPath === 'string' ? oldPath : path
+  if (!repo || ![fromPath, path].every((p) => insidePath(toSlash(relative(folder, join(repo.top, p)))))) return null
+  let from = 'HEAD'
+  if (group === 'committed') {
+    const base = await baseOf(repo)
+    const ancestor = base && await mergeBaseOf(repo, base)
+    if (!ancestor) return null
+    from = ancestor
+  }
+  const [before, after] = await Promise.all([
+    revisionImage(repo, from, fromPath),
+    group === 'committed' ? revisionImage(repo, 'HEAD', path) : workingImage(repo, folder, path),
+  ])
+  return before || after ? { before, after } : null
 }

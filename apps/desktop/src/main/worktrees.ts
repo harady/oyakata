@@ -66,6 +66,8 @@ export interface GitRun {
   about?: string
   /** A read that can be left out: not run while the folder it is about is being taken away. */
   optional?: boolean
+  /** Read a bounded image blob without decoding its bytes as text. */
+  base64Limit?: number
 }
 
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
@@ -85,7 +87,8 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
       {
         cwd,
         timeout,
-        maxBuffer: 64 * 1024 * 1024,
+        maxBuffer: run.base64Limit ?? 64 * 1024 * 1024,
+        encoding: run.base64Limit ? 'base64' : 'utf8',
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
       },
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),

@@ -85,7 +85,7 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
 import { guardWebviews, picturePart } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
@@ -971,6 +971,7 @@ function registerIpc(): void {
   })
   // What a session's folder has changed (see changes.ts). Only read.
   ipcMain.handle('changes:list', (_e, folder: unknown) => branchChanges(folder))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath) => changeImages(folder, group, path, oldPath))
   ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown) => changeDiff(folder, group, path, oldPath ?? undefined))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.

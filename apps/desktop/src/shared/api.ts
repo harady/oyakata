@@ -162,6 +162,12 @@ export type UpdateStatus =
   | { kind: 'ready'; version: string }
   | { kind: 'failed'; message: string }
 
+export interface ImageChange {
+  /** null for an absent side; 'unavailable' for a side too large or unreadable. */
+  before: string | null
+  after: string | null
+}
+
 export interface OyakataApi {
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -293,6 +299,7 @@ export interface OyakataApi {
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<ImageChange | null>
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
