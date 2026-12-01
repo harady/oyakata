@@ -1,0 +1,83 @@
+// The messages `oyakata session send` holds for a session at work, kept in a file in the app's data
+// folder as they change, so that a restart (an update, say) does not lose them: read back when the
+// app starts again, and typed in, in order, once their sessions are at rest. One held so long it
+// may no longer be wanted is dropped instead, and its sender told. This file decides what the file
+// holds and what is read back from it; the app does the rest (see sessionMail.ts in the app).
+
+import type { Session } from './index.ts'
+import { SESSION_SEND_MESSAGE_MAX } from './sessionSend.ts'
+
+/** A message held for a session, as kept in its file. */
+export interface KeptMail {
+  /** The session it is for. */
+  to: string
+  /** The session it came from; unset for the app's own word (one telling a sender of a message not delivered, say). */
+  from?: { id: string; title: string }
+  /** What is typed in: the message with the line saying where it came from. */
+  text: string
+  /** When it was sent (milliseconds since 1970). */
+  at: number
+}
+
+/**
+ * How long after it was sent a message held across a restart may still be typed in: one older when
+ * the app starts again, or still waiting then for its session to run again, is dropped.
+ */
+export const KEPT_MAIL_MAX_AGE_MS = 60 * 60_000
+
+/** The longest text kept: a message at its longest, with the line before it. */
+const KEPT_TEXT_MAX = SESSION_SEND_MESSAGE_MAX + 1000
+/** The most messages kept, oldest dropped first (far more than are ever held: a few a minute may be sent). */
+export const KEPT_MAIL_MAX = 200
+
+/**
+ * What the file holds: of the messages held (each session's in its own order, one session's after
+ * another's), the newest KEPT_MAIL_MAX by when they were sent, in that order. Each session's stay
+ * in their own order: a clock put back never turns one ahead of another it came after.
+ */
+export function keptMailFile(messages: readonly KeptMail[]): string {
+  const latest = new Map<string, number>()
+  const timed = messages.map((m, i) => {
+    const at = Math.max(m.at, latest.get(m.to) ?? -Infinity)
+    latest.set(m.to, at)
+    return { m, at, i }
+  })
+  timed.sort((a, b) => a.at - b.at || a.i - b.i)
+  return JSON.stringify({ messages: timed.slice(-KEPT_MAIL_MAX).map((t) => t.m) })
+}
+
+/**
+ * The messages read back from their file, in the order they were held: those that may still be
+ * typed in, and those too old (each sender is told). Anything not in the form written is passed over.
+ */
+export function readKeptMail(data: unknown, now: number): { kept: KeptMail[]; tooOld: KeptMail[] } {
+  const kept: KeptMail[] = []
+  const tooOld: KeptMail[] = []
+  const messages = data && typeof data === 'object' ? (data as { messages?: unknown }).messages : undefined
+  for (const m of Array.isArray(messages) ? messages.slice(-KEPT_MAIL_MAX) : []) {
+    const read = keptMailOf(m)
+    if (!read) continue
+    // A clock put back since: counted from now.
+    if (read.at > now) read.at = now
+    ;(now - read.at > KEPT_MAIL_MAX_AGE_MS ? tooOld : kept).push(read)
+  }
+  return { kept, tooOld }
+}
+
+function keptMailOf(m: unknown): KeptMail | null {
+  if (!m || typeof m !== 'object') return null
+  const { to, from, text, at } = m as Record<string, unknown>
+  if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
+  if (typeof at !== 'number' || !Number.isFinite(at)) return null
+  const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
+  if (from !== undefined && (typeof sender?.id !== 'string' || typeof sender.title !== 'string')) return null
+  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at }
+}
+
+/** What is typed into a session whose message, held across a restart, was dropped as too old. */
+export function sessionMailTooOldText(to: Pick<Session, 'title'>): string {
+  return (
+    `[Oyakata: your message to the session ${JSON.stringify(to.title)} was not delivered: Oyakata restarted while it waited, ` +
+    `and an hour passed before the session could take it. Send it again if it is still wanted.]`
+  )
+}
