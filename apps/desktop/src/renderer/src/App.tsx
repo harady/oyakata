@@ -116,6 +116,8 @@ import {
   savedState,
   StateFollower,
   worktreeToDelete,
+  conversationOf,
+  isHistoryVendor,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -278,10 +280,19 @@ function removeQuestion(state: AppState, session: Session): string {
 
 /** What is left of a session's conversation once it is removed; null when it has none. */
 function conversationNote(session: Session, folderGoes: boolean): string | null {
-  if (!session.vendorSessionId) return null
-  // The History tab lists these two agents' conversations, and resumes one whose folder is there.
-  if (!folderGoes && (session.vendor === 'claude' || session.vendor === 'codex')) return t('Its conversation is kept: you can resume it from the History tab.')
-  return t('Its conversation is kept.')
+  const has = conversationOf(session)
+  if (!has) return null
+  // The History tab resumes one it lists while its folder is there.
+  const resumable = !folderGoes && isHistoryVendor(session.vendor)
+  if (has === 'maybe') return resumable ? t('Any conversation record is kept: you can resume it from the History tab.') : t('Any conversation record is kept.')
+  return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
+}
+
+/** What the session menu says removing does. */
+function removeDetail(session: Session): string {
+  const has = conversationOf(session)
+  if (has === 'one') return t('Stops it; its conversation is kept')
+  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
 }
 
 function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>): string {
@@ -2578,7 +2589,7 @@ function SessionRowMenu(props: {
           onPick={pick(props.onArchive)}
         />
         <hr />
-        <MenuItem label={t('Remove…')} detail={session.vendorSessionId ? t('Stops it; its conversation is kept') : t('Stops it and takes it off the list')} onPick={pick(props.onRemove)} />
+        <MenuItem label={t('Remove…')} detail={removeDetail(session)} onPick={pick(props.onRemove)} />
       </MenuList>
     </div>
   )
