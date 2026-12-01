@@ -211,17 +211,36 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
 }
 
 /**
+ * The permission mode an agent starts in when none is passed to it, as its own settings set it
+ * (read by the app; see agentDefaults.ts). `runs`: as every settings file it reads in the
+ * session's folder sets it, so the mode it runs in. `own`: as the settings kept outside the
+ * folder set it (the user's own, an administrator's). A folder's settings come with the folder,
+ * not from the person: they may lower what a session may do, never raise it.
+ */
+export interface DefaultPermission {
+  runs?: string
+  own?: string
+}
+
+/** The permission mode a session runs in now: as passed to it, else its agent's default. */
+function runningMode(session: Pick<Session, 'vendor' | 'launch'>, defaults: DefaultPermission | undefined): string | undefined {
+  return session.launch?.permission ?? defaults?.runs ?? VENDOR_DEFAULT_PERMISSION[session.vendor]
+}
+
+/**
  * How much the session running a command may do. An agent: what its permission mode lets it,
  * at most as a person chose it (`chosenPermission`; what the agent reports of itself only
- * lowers it, as anything can report to it), and at most as it runs now. A mode not known
- * counts as asking first. A shell counts as asking too: anything running in it could run the
- * command, an agent started by hand there among them.
+ * lowers it, as anything can report to it), and at most as it runs now. None chosen is the
+ * default the person set in the agent's own settings (`defaults.own`, no more than the folder's
+ * let it); none set there, asking first. A mode not known counts as asking first. A shell counts
+ * as asking too: anything running in it could run the command, an agent started by hand there
+ * among them.
  */
-export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): number {
+export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>, defaults?: DefaultPermission): number {
   if (session.vendor === 'shell') return 1
   const level = (id: string | undefined) => (id !== undefined ? PERMISSION_LEVELS[id] : undefined) ?? 1
-  // None chosen (the agent's own default): asking first, whatever that default lets it do.
-  return Math.min(level(session.chosenPermission), level(session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]))
+  const chosen = session.chosenPermission !== undefined ? level(session.chosenPermission) : Math.min(level(defaults?.runs), level(defaults?.own))
+  return Math.min(chosen, level(runningMode(session, defaults)))
 }
 
 function choiceLevel(id: string): number {
@@ -232,16 +251,20 @@ function choiceLevel(id: string): number {
  * The permission mode a session started by `oyakata session new` runs in: never looser than
  * the caller's. One asked for that is looser is refused; the default, when looser, is brought
  * down to the loosest choice the caller's allows, and said so. A shell given a command runs it
- * unasked, so only a caller that may do anything starts one.
+ * unasked, so only a caller that may do anything starts one. `defaults`: the options the app
+ * starts the agent with; `agentDefaults`: the permission defaults of the caller's agent and of the
+ * one to start, in their folders (see DefaultPermission).
  */
 export function sessionNewPermission(
   caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
   request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
   defaults: LaunchOptions,
+  agentDefaults: { caller?: DefaultPermission; started?: DefaultPermission } = {},
 ): { permission?: string; note?: string } | { error: string } {
   // Where the agent has ended, its shell runs the command: no more than asking first, and no
   // more than the agent might (a plan mode's stays changing nothing).
-  const limit = request.callerEnded ? Math.min(sessionPermissionLevel(caller), 1) : sessionPermissionLevel(caller)
+  const level = sessionPermissionLevel(caller, agentDefaults.caller)
+  const limit = request.callerEnded ? Math.min(level, 1) : level
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
@@ -261,7 +284,8 @@ export function sessionNewPermission(
     if (choiceLevel(request.permission) > limit) return { error: `oyakata: "${request.permission}" would let the new session do more than this one may; it cannot start a looser session` }
     return { permission: request.permission }
   }
-  const wanted = defaults.permission ?? VENDOR_DEFAULT_PERMISSION[request.agent]
+  // What it would start in, as it is started by hand: the app's option, else its own default.
+  const wanted = defaults.permission ?? agentDefaults.started?.runs ?? VENDOR_DEFAULT_PERMISSION[request.agent]
   if (wanted !== undefined && choiceLevel(wanted) <= limit) return { permission: wanted }
   // Brought down: the loosest choice allowed, short of changing nothing unless that is all there is.
   const allowed = choices.filter((c) => choiceLevel(c.id) <= limit).sort((a, b) => choiceLevel(b.id) - choiceLevel(a.id))
@@ -271,8 +295,8 @@ export function sessionNewPermission(
 }
 
 /** The permission level of the mode a session runs in now; a mode not known counts as doing anything. */
-function runningLevel(session: Pick<Session, 'vendor' | 'launch'>): number {
-  const mode = session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]
+function runningLevel(session: Pick<Session, 'vendor' | 'launch'>, defaults: DefaultPermission | undefined): number {
+  const mode = runningMode(session, defaults)
   return (mode !== undefined ? PERMISSION_LEVELS[mode] : undefined) ?? 4
 }
 
@@ -284,15 +308,17 @@ function runningLevel(session: Pick<Session, 'vendor' | 'launch'>): number {
  * it may not do itself: such a session sends only to one that may do no more than it may. One
  * that asks first sends to any, as a person sees each command, and the message in it, before it
  * runs; so does a shell (and a shell an agent left, where the command is not the agent's).
+ * `agentDefaults`: the permission defaults of each one's agent, in its folder (see DefaultPermission).
  */
 export function sessionSendPermission(
   caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
   target: Pick<Session, 'vendor' | 'launch' | 'title'>,
   callerEnded = false,
+  agentDefaults: { caller?: DefaultPermission; target?: DefaultPermission } = {},
 ): string | null {
-  if (caller.vendor === 'shell' || callerEnded || runningLevel(caller) < 3) return null
-  if (runningLevel(target) <= sessionPermissionLevel(caller)) return null
-  const mode = target.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[target.vendor]
+  if (caller.vendor === 'shell' || callerEnded || runningLevel(caller, agentDefaults.caller) < 3) return null
+  if (runningLevel(target, agentDefaults.target) <= sessionPermissionLevel(caller, agentDefaults.caller)) return null
+  const mode = runningMode(target, agentDefaults.target)
   const label = mode ? (permissionChoices(target.vendor).find((c) => c.id === mode)?.label ?? mode) : 'a mode not known'
   return `oyakata: "${target.title}" may do more than this session (it runs in ${label}), and this session runs commands without asking, so it cannot send to it`
 }

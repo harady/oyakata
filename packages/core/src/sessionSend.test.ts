@@ -107,6 +107,13 @@ test('a session that runs commands unasked sends only to one that may do no more
   assert.match(sessionSendPermission(as('codex'), bypass)!, /may do more/)
   // A mode not known counts as doing anything, for the one sent to.
   assert.match(sessionSendPermission(as('codex', 'workspace-write'), as('cursor'))!, /a mode not known/)
+  // Each runs in the default its settings set when none is passed to it.
+  const ownBypass = { runs: 'bypassPermissions', own: 'bypassPermissions' }
+  assert.equal(sessionSendPermission(as('claude'), bypass, false, { caller: ownBypass }), null)
+  assert.match(sessionSendPermission(auto, as('claude'), false, { target: ownBypass })!, /may do more than this session \(it runs in Bypass permissions\)/)
+  // Set only in its folder: it runs commands unasked, yet may do no more than asking.
+  assert.match(sessionSendPermission(as('claude'), fullAccess, false, { caller: { runs: 'bypassPermissions' } })!, /may do more/)
+  assert.equal(sessionSendPermission(as('claude'), asking, false, { caller: { runs: 'bypassPermissions' } }), null)
 })
 
 test('a session sends at most 3 messages a minute, and all of them together 5', () => {

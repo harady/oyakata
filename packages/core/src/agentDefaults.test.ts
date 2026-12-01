@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  claudeDefaultPermission,
   claudeDefaults,
   codexDefaults,
   defaultEffort,
@@ -144,6 +145,25 @@ test('Codex’s defaults come from config.toml, or the active profile', () => {
   assert.deepEqual(codexDefaults(`profile = "fast"\n${config}`), { model: 'gpt-test-mini', efforts: { '*': 'low' } })
   assert.deepEqual(defaultEffort({ id: 'gpt-test', label: 'GPT Test', defaultEffort: 'medium' }, codexDefaults(config)), { effort: 'high', from: 'settings' })
   assert.deepEqual(codexDefaults(''), {})
+})
+
+test('Codex’s permission mode comes from its sandbox and approval policy, when they are one of its presets', () => {
+  const mode = (text: string) => codexDefaults(text).permission
+  assert.equal(mode('sandbox_mode = "danger-full-access"\napproval_policy = "never"'), 'full-access')
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"'), 'workspace-write')
+  assert.equal(mode('sandbox_mode = "read-only"'), 'read-only')
+  assert.equal(mode('profile = "yolo"\nsandbox_mode = "read-only"\n[profiles.yolo]\nsandbox_mode = "danger-full-access"\napproval_policy = "never"'), 'full-access')
+  // Not one of them (or not all of it set): no mode is claimed.
+  assert.equal(mode('sandbox_mode = "danger-full-access"'), undefined)
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "never"'), undefined)
+  assert.equal(mode('approval_policy = "never"'), undefined)
+})
+
+test('Claude Code’s permission mode comes from the settings file that wins', () => {
+  assert.equal(claudeDefaultPermission([{}, { permissions: { defaultMode: 'plan' } }, { permissions: { defaultMode: 'bypassPermissions' } }]), 'plan')
+  assert.equal(claudeDefaultPermission([undefined, { permissions: { allow: [] } }, { permissions: { defaultMode: 'default' } }]), 'manual')
+  assert.equal(claudeDefaultPermission([{ permissions: { defaultMode: 'not valid!' } }, { permissions: { defaultMode: 'plan' } }]), undefined)
+  assert.equal(claudeDefaultPermission([]), undefined)
 })
 
 test('Grok Build’s default model comes from grok models', () => {

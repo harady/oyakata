@@ -12,8 +12,8 @@
 //                `permissions.defaultMode`. (Checked with 2.1.332: started
 //                with nothing, it said "Opus 5.5 with medium effort", as
 //                worked out here.)
-//   Codex        config.toml: `model` and `model_reasoning_effort`, or the
-//                active profile's.
+//   Codex        config.toml: `model`, `model_reasoning_effort`, `sandbox_mode`
+//                and `approval_policy`, or the active profile's.
 //   Grok Build   `grok models`, already run as the sign-in check, prints
 //                "Default model: <id>".
 
@@ -198,16 +198,29 @@ export function claudeDefaults(input: {
   }
   if (Object.keys(efforts).length) out.efforts = efforts
 
-  const mode = first((s) => str(obj(s.permissions)?.defaultMode))
-  if (mode && isValidOptionValue(mode)) out.permission = PERMISSION_ALIASES[mode] ?? mode
+  const permission = claudeDefaultPermission(input.settings)
+  if (permission) out.permission = permission
   return out
+}
+
+/**
+ * The permission mode Claude Code's settings start it in (`permissions.defaultMode`), from the
+ * settings files' contents in its order: the one that wins first.
+ */
+export function claudeDefaultPermission(settings: readonly unknown[]): string | undefined {
+  for (const s of settings) {
+    const mode = str(obj(obj(s)?.permissions)?.defaultMode)
+    if (mode === undefined) continue
+    return isValidOptionValue(mode) ? (PERMISSION_ALIASES[mode] ?? mode) : undefined
+  }
+  return undefined
 }
 
 // --- Codex ----------------------------------------------------------------------
 
 /**
- * Codex's config.toml: the model and effort at the top, or in the profile
- * `profile` names. Only plain `key = "value"` lines are read.
+ * Codex's config.toml: the model, effort and permission mode at the top, or in
+ * the profile `profile` names. Only plain `key = "value"` lines are read.
  */
 export function codexDefaults(configText: string): AgentDefaults {
   const tables = new Map<string, Record<string, string>>()
@@ -233,6 +246,19 @@ export function codexDefaults(configText: string): AgentDefaults {
   const effort = profile?.model_reasoning_effort ?? top.model_reasoning_effort
   if (isValidOptionValue(model)) out.model = model
   if (isValidOptionValue(effort)) out.efforts = { '*': effort }
+  // A permission mode when the sandbox and approval policy set are one of the presets Codex's
+  // /permissions offers (a read-only sandbox lets it change nothing, whatever it asks).
+  const sandbox = profile?.sandbox_mode ?? top.sandbox_mode
+  const approval = profile?.approval_policy ?? top.approval_policy
+  const preset =
+    sandbox === 'read-only'
+      ? 'read-only'
+      : sandbox === 'workspace-write' && approval === 'on-request'
+        ? 'workspace-write'
+        : sandbox === 'danger-full-access' && approval === 'never'
+          ? 'full-access'
+          : undefined
+  if (preset) out.permission = preset
   return out
 }
 

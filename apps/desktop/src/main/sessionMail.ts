@@ -29,6 +29,7 @@ import {
   type SessionSendRequest,
   type SessionStatus,
 } from '@oyakata/core'
+import { defaultPermission } from './agentCheck'
 import { lastAnswer, readSession } from './sessionRead'
 
 export interface MailParts {
@@ -125,9 +126,11 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   const found = findSession(state, request.to)
   if ('error' in found) return { ok: false, message: found.error }
   const target = found.session
+  // Each one's agent runs in the default its settings set, when none is passed to it.
+  const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd), defaultPermission(target.vendor, target.cwd)])
   const refusal =
     sessionSendRefusal(caller, target, p.status(target.id), p.agentEnded(target.id)) ??
-    sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited') ??
+    sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
     sessionSendRateRefusal(recent, callerId, Date.now())
   if (refusal) return { ok: false, message: refusal }
   const at = Date.now()
