@@ -2,25 +2,30 @@
 // when the agent's turn starts or ends (it switches branches during a turn, so the end
 // shows the new one) and when the window comes back to the front; nothing runs on a timer.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
 
-export function useGitHead(folder: string | undefined, busy: boolean): GitHead | null {
-  const [head, setHead] = useState<GitHead | null>(null)
-  // A new folder starts over.
-  useEffect(() => setHead(null), [folder])
+export function useGitHead(folder: string | undefined, busy: boolean) {
+  const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()
+  const latestRead = useRef(0)
+  const readHead = useCallback(async (): Promise<GitHead | null> => {
+    if (!folder) return null
+    const request = ++latestRead.current
+    try {
+      const next = await window.oyakata.gitHead(folder)
+      if (request !== latestRead.current) return null
+      setCurrent((was) => (
+        was?.folder === folder && JSON.stringify(was.head) === JSON.stringify(next) ? was : { folder, head: next }
+      ))
+      return next
+    } catch {
+      return null
+    }
+  }, [folder])
+  useEffect(() => { void readHead() }, [readHead, busy])
   useEffect(() => {
     if (!folder) return
-    let gone = false
-    const read = () => {
-      void window.oyakata.gitHead(folder).then(
-        (next) => {
-          if (!gone) setHead((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
-        },
-        () => {},
-      )
-    }
     // Coming back to the front can say so twice at once (focus, then visibility): the second,
     // right after the first, is dropped.
     let lastBack = 0
@@ -30,18 +35,18 @@ export function useGitHead(folder: string | undefined, busy: boolean): GitHead |
       const now = Date.now()
       const twice = now - lastBack < 200
       lastBack = now
-      if (!twice) read()
+      if (!twice) void readHead()
     }
-    read()
     window.addEventListener('focus', back)
     document.addEventListener('visibilitychange', back)
     return () => {
-      gone = true
+      latestRead.current++
       window.removeEventListener('focus', back)
       document.removeEventListener('visibilitychange', back)
     }
-  }, [folder, busy])
-  return head
+  }, [folder, readHead])
+  const head = current?.folder === folder ? current?.head ?? null : null
+  return { head, readHead }
 }
 
 /** The words for a checkout: the branch, or where it is left without one. */

@@ -32,6 +32,7 @@ import {
 } from '@oyakata/core'
 import { holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
+import { sameFolder } from './worktrees'
 import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult } from '../shared/api'
 
 interface StartingTurn {
@@ -42,6 +43,8 @@ interface StartingTurn {
 
 interface CodexSession {
   p: Terminal
+  /** This app attached to a server that was already running. */
+  adopted: boolean
   lines: JsonLineSplitter
   nextId: number
   /** What each request the app sent does with its answer. */
@@ -51,6 +54,8 @@ interface CodexSession {
   turnId: string | null
   /** A separate operation, even before Codex identifies its turn. */
   compaction: { turnId?: string } | null
+  /** Messages given into the turn under way that Codex has not answered for yet: each told so if the app-server stops first (see codexServerSteer). */
+  steering: Set<() => void>
   compact: () => void
   /** Chat messages waiting to start a regular turn, including those sent during a review. */
   queued: ReturnType<typeof codexUserInput>[]
@@ -73,6 +78,8 @@ interface CodexSession {
   nextFollowUp: number
   advanceFollowUps: boolean
   reportFollowUps: () => void
+  /** A follow-up the person queued was sent: into the turn under way, or as the next one. */
+  followUpSent: () => void
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -86,6 +93,10 @@ export interface CodexServerStart {
   options?: LaunchOptions
   /** The session's conversation, to go on with; unset starts one. */
   resume?: string
+  /** A handoff has to open this thread in the requested folder before it can be saved. */
+  verifyResume?: true
+  /** The conversation to copy when starting a new fork. */
+  fork?: string
   /** The app's version, which it gives Codex when it says who it is. */
   version: string
   /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
@@ -95,7 +106,7 @@ export interface CodexServerStart {
 /**
  * A session's app-server started, or was taken up (`start` unset: it was opened before): returns
  * what to do with what it prints. `onThread` learns the conversation's ID; `onRateLimits` takes
- * the plan's limits.
+ * the plan's limits; `onFollowUpSent` is told when a queued follow-up is sent.
  */
 export function codexServerStarted(
   sessionId: string,
@@ -105,16 +116,20 @@ export function codexServerStarted(
   onThread: (threadId: string) => void,
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
+  onFollowUpSent: () => void,
 ): (data: string) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const s: CodexSession = {
     p,
+    adopted: start === null,
     lines: new JsonLineSplitter(),
-    nextId: 1,
+    // Replies sent before this app was attached may still arrive from the old client.
+    nextId: start ? 1 : Date.now(),
     answers: new Map(),
-    threadId: start?.resume ?? null,
+    threadId: start?.verifyResume ? null : start?.resume ?? null,
     turnId: null,
     compaction: null,
+    steering: new Set(),
     compact,
     queued: [],
     showQueued,
@@ -127,6 +142,7 @@ export function codexServerStarted(
     nextFollowUp: 1,
     advanceFollowUps: false,
     reportFollowUps,
+    followUpSent: onFollowUpSent,
   }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
@@ -174,14 +190,17 @@ export function codexServerStarted(
     write(ready!)
     const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
-      const openedThread = result as { thread?: { id?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
-      const id = openedThread?.thread?.id
+      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
+      const resumedThread = openedThread?.thread
+      const id = resumedThread?.id
+      const verified = !start.verifyResume || (id === start.resume && typeof resumedThread?.cwd === 'string' && sameFolder(resumedThread.cwd, start.cwd))
       if (typeof openedThread?.model === 'string') s.model = openedThread.model
       if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
-      if (typeof id === 'string') opened(id)
+      if (typeof id === 'string' && id !== start.fork && verified) opened(id)
       else onFailed(error ?? 'Codex did not open the conversation')
     }
     if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
+    else if (start.fork) request('thread/fork', { ...thread, threadId: start.fork, excludeTurns: true }, then)
     else request('thread/start', thread, then)
   }
   return (data) => {
@@ -270,7 +289,37 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   }
   s.queued.length = 0
   if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
+  // What it never said it took did not go in, as far as is known.
+  for (const stopped of [...s.steering]) stopped()
+  s.steering.clear()
   releaseSession(sessionId)
+}
+
+/** A handoff may stop this process only while it holds the requested thread idle. */
+export async function codexServerIdle(sessionId: string, threadId: string, cwd: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  // A follow-up can return to the queue if its server reply is still pending.
+  const idle = () => !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length && !s.followUps.length && !s.answers.size
+  if (!idle()) return false
+  if (!s.adopted) return s.threadId === threadId
+
+  // The previous app opened the thread. Check the live server without loading history or
+  // resuming a thread that it doesn't have open.
+  return new Promise<boolean>((done) => {
+    const id = s.nextId++
+    const timer = setTimeout(() => {
+      s.answers.delete(id)
+      done(false)
+    }, 3000)
+    s.answers.set(id, (result) => {
+      clearTimeout(timer)
+      const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: { type?: unknown } } } | undefined)?.thread
+      done(sessions.get(sessionId) === s && idle() && thread?.id === threadId &&
+        typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd) && thread.status?.type === 'idle')
+    })
+    s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')
+  })
 }
 
 export function codexFollowUps(sessionId: string): CodexFollowUp[] {
@@ -320,8 +369,10 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
     s.reportFollowUps()
   }
   const sent = codexServerSend(sessionId, item.text, item.attachments, restore)
-  if (sent) s.reportFollowUps()
-  else restore()
+  if (sent) {
+    s.reportFollowUps()
+    s.followUpSent()
+  } else restore()
   return sent
 }
 
@@ -374,36 +425,51 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
 
 /**
  * Whether the session has a turn under way that a message can join (see codexServerSteer): as the
- * chat's send steers, a turn of its own (not a review), with none starting or waiting before it.
+ * chat's send steers, a turn of its own (not a review, nor the conversation being compacted), with
+ * none starting or waiting before it.
  */
 export function codexServerTurnUnderWay(sessionId: string): boolean {
   const s = sessions.get(sessionId)
-  return !!s?.threadId && !!s.turnId && !s.reviewTurnId && !s.startingTurn && !s.queued.length
+  return !!s?.threadId && !!s.turnId && !s.reviewTurnId && !s.compaction && !s.startingTurn && !s.queued.length
 }
 
-/** How long Codex has to say it took a message into the turn under way. */
+/** How long Codex has to say whether it took a message into the turn under way, before it is not known. */
 const STEER_ANSWER_MS = 10_000
+
+/** What became of a message given into the turn under way (see codexServerSteer). */
+export type SteerResult = 'taken' | 'refused' | 'unknown'
+/** What Codex said, or what happened, after a message's result was not known (see codexServerSteer). */
+export type SteerLater = 'taken' | 'refused' | 'stopped'
 
 /**
  * A message from another session (see sessionMail.ts) joins the turn under way (`turn/steer`):
- * Codex reads it as it works, not once the turn is over. Resolves whether Codex took it; not when
- * no turn is under way, Codex refuses it (the turn ended meanwhile, say), or does not answer.
+ * Codex reads it as it works, not once the turn is over. Resolves 'taken' once Codex says it took it;
+ * 'refused' when no turn is under way, Codex refuses it (the turn ended meanwhile, say), or the
+ * app-server stops first; 'unknown' when Codex has said neither within a while (it may yet: most
+ * likely it is only slow, and given again, Codex would read it twice). What it says after that, or
+ * the app-server stopping without saying, goes to `later`.
  */
-export function codexServerSteer(sessionId: string, text: string): Promise<boolean> {
+export function codexServerSteer(sessionId: string, text: string, later: (what: SteerLater) => void = () => {}): Promise<SteerResult> {
   const s = sessions.get(sessionId)
   const body = chatInput(text) ?? ''
-  if (!s?.threadId || !s.turnId || !body || !codexServerTurnUnderWay(sessionId)) return Promise.resolve(false)
+  if (!s?.threadId || !s.turnId || !body || !codexServerTurnUnderWay(sessionId)) return Promise.resolve('refused')
   const { threadId, turnId } = s
   return new Promise((resolve) => {
     const id = s.nextId++
+    let unknown = false
     const timer = setTimeout(() => {
-      s.answers.delete(id)
-      resolve(false)
+      unknown = true
+      resolve('unknown')
     }, STEER_ANSWER_MS)
-    s.answers.set(id, (_result, error) => {
+    const answered = (what: SteerLater) => {
+      s.steering.delete(stopped)
+      if (unknown) return later(what)
       clearTimeout(timer)
-      resolve(!error)
-    })
+      resolve(what === 'taken' ? 'taken' : 'refused')
+    }
+    const stopped = () => answered('stopped')
+    s.steering.add(stopped)
+    s.answers.set(id, (_result, error) => answered(error ? 'refused' : 'taken'))
     s.p.write(codexRequestLine(id, 'turn/steer', { threadId, input: codexUserInput(body, []), expectedTurnId: turnId }) + '\n')
   })
 }

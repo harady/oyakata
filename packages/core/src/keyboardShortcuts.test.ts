@@ -8,6 +8,9 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('n', 'KeyN')), 'newSession')
   assert.equal(matchShortcut(press('f', 'KeyF')), 'findInTerminal')
   assert.equal(matchShortcut(press('w', 'KeyW')), 'closeTab')
+  assert.equal(matchShortcut(press('w', 'KeyW', { altKey: true })), 'closeEditorTabs')
+  assert.equal(matchShortcut(press('w', 'KeyW', { altKey: true, getModifierState: (key) => key === 'AltGraph' })), null)
+  assert.equal(matchShortcut(press('W', 'KeyW', { altKey: true, shiftKey: true })), null)
   assert.equal(matchShortcut(press('W', 'KeyW', { shiftKey: true })), 'closePane')
   assert.equal(matchShortcut(press('J', 'KeyJ', { shiftKey: true })), 'jump')
   assert.equal(matchShortcut(press('I', 'KeyI', { shiftKey: true })), 'modelMenu')
@@ -43,7 +46,7 @@ test('keys typed into an input method are none of the app’s; the typed letter 
 
 test('held keys repeat moving between tabs, never closing or splitting', () => {
   assert.equal(repeatsWhileHeld('nextTab'), true)
-  for (const id of ['closeTab', 'closePane', 'splitRight', 'splitDown', 'newSession'] as const) assert.equal(repeatsWhileHeld(id), false, id)
+  for (const id of ['closeTab', 'closeEditorTabs', 'closePane', 'splitRight', 'splitDown', 'newSession'] as const) assert.equal(repeatsWhileHeld(id), false, id)
 })
 
 test('split and tab keys work on US and Japanese keyboards', () => {

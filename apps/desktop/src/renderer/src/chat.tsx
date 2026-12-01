@@ -22,6 +22,7 @@ import {
   type ShownCache,
   formatChatQuote,
   type ChangedFile,
+  filesChangedSince,
   type DiffLine,
   toolsIn,
   type ChatShown,
@@ -70,6 +71,7 @@ import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from 
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
+import { ChatTasks } from './chatTasks'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -1241,6 +1243,116 @@ function PastedText(props: { text: string }) {
   )
 }
 
+/**
+ * Taking the chat back to before one of its messages, where it can be (a chat-only Claude Code
+ * session): `busy` while a turn goes on, when it waits.
+ */
+const Rewind = createContext<{
+  busy: boolean
+  /** Resolves with why it could not, or null once done. */
+  go: (req: RewindRequest) => Promise<string | null>
+  /** The files putting them back to before this message changes. */
+  filesSince: (messageId: string) => ChangedFile[]
+} | null>(null)
+
+/**
+ * What a rewind puts back, as the agent's own rewind offers it: the files and the conversation,
+ * only the conversation, or only the files. `after`: where the conversation stood before the
+ * message `messageId`; `text`: the message, put back in the box.
+ */
+export interface RewindRequest {
+  mode: 'both' | 'conversation' | 'code'
+  after: string | null
+  messageId: string
+  text: string
+}
+
+/** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */
+function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
+  const rewind = useContext(Rewind)
+  const [open, setOpen] = useState(false)
+  const [doing, setDoing] = useState(false)
+  const [failed, setFailed] = useState('')
+  const { item } = props
+  const files = useMemo(() => (open && rewind ? rewind.filesSince(item.id) : []), [open, rewind, item.id])
+  const busy = !!rewind?.busy
+  // A turn begun while the menu is open (a message sent, one from another session) closes it.
+  useEffect(() => {
+    if (busy && !doing) {
+      setOpen(false)
+      setFailed('')
+    }
+  }, [busy, doing])
+  if (!rewind || item.after === undefined) return null
+  const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
+  const close = () => {
+    setOpen(false)
+    setFailed('')
+  }
+  const go = (mode: RewindRequest['mode']) => {
+    setDoing(true)
+    setFailed('')
+    void rewind.go({ mode, after: item.after ?? null, messageId: item.id, text }).then((why) => {
+      setDoing(false)
+      if (why) setFailed(why)
+      else close()
+    })
+  }
+  const choice = (mode: RewindRequest['mode'], label: string, first = false) => (
+    <button type="button" role="menuitem" autoFocus={first} disabled={doing || busy} onClick={() => go(mode)}>
+      {label}
+    </button>
+  )
+  return (
+    <div className={`chat-rewind${open ? ' open' : ''}`}>
+      <button
+        type="button"
+        className="chat-rewind-button"
+        disabled={rewind.busy}
+        title={rewind.busy ? t('Available when the chat is idle') : t('Rewind to here')}
+        aria-label={t('Rewind to here')}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        ↶
+      </button>
+      {open && (
+        <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
+          <p className="chat-rewind-note">
+            {item.images.length
+              ? t('Go on from before this message. Its text is put back in the box, but not its pictures. The conversation as it is now stays in the history.')
+              : t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}
+          </p>
+          {files.length > 0 && (
+            <div className="chat-rewind-files">
+              <p className="chat-rewind-note">{t('Putting the code back changes these files:')}</p>
+              <ul>
+                {files.map((f) => (
+                  <li key={f.path} title={f.path}>
+                    <span className="chat-rewind-path">{f.path}</span> <LineCounts added={f.added} removed={f.removed} />
+                  </li>
+                ))}
+              </ul>
+              <p className="chat-rewind-note">{t('What a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
+            </div>
+          )}
+          {files.length > 0 && choice('both', t('Restore code and conversation'), true)}
+          {choice('conversation', t('Restore conversation'), files.length === 0)}
+          {files.length > 0 && choice('code', t('Restore code'))}
+          <button type="button" role="menuitem" disabled={doing} onClick={close}>
+            {t('Never mind')}
+          </button>
+          {failed && (
+            <p className="chat-rewind-failed" role="alert">
+              {failed}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   const sentNow = useContext(SentNow)
@@ -1259,6 +1371,7 @@ function ChatMessage(props: { item: ChatItem }) {
           {item.parts
             ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text">{part.text}</div>))
             : item.text && <div className="chat-user-text">{item.text}</div>}
+          <RewindOffer item={item} />
         </div>
       )
     case 'text':
@@ -1444,9 +1557,26 @@ const sentCards = new Map<string, SentMessage[]>()
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
-export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
-  const { session, status } = props
+export function ChatView(props: {
+  session: Session
+  status: SessionStatus
+  onShowTerminal: () => void
+  /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
+  onRewind?: (req: RewindRequest) => Promise<string | null>
+}) {
+  const { session, status, onRewind } = props
   const { items, loaded } = useConversation(session)
+  // Offered for a chat-only Claude Code session with a conversation, at rest between turns.
+  const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background'
+  const itemsNow = useRef(items)
+  itemsNow.current = items
+  const rewind = useMemo(
+    () =>
+      onRewind && session.vendor === 'claude' && session.chatOnly && session.vendorSessionId
+        ? { busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => filesChangedSince(itemsNow.current, messageId) }
+        : null,
+    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, rewindBusy],
+  )
   const compacting = useCompacting(session.id)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
@@ -1737,6 +1867,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     <ChatFolder.Provider value={session.cwd}>
     <ReadWhole.Provider value={readWholeHere}>
     <SentNow.Provider value={steered.messages}>
+    <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
     <div
       ref={chatRef}
@@ -1822,6 +1953,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           {t('Drop to attach')}
         </div>
       )}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       <Composer
         session={session}
         status={status}
@@ -1840,6 +1972,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       />
     </div>
     </FollowLatest.Provider>
+    </Rewind.Provider>
     </SentNow.Provider>
     </ReadWhole.Provider>
     </ChatFolder.Provider>
@@ -2026,8 +2159,11 @@ function Composer(props: {
   }
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
+  const sending = useRef(false)
+  const latestAttachments = useRef(attachments)
+  latestAttachments.current = attachments
   const queueFollowUp = async () => {
-    if (!canQueue || queueingDrafts.has(session.id)) return
+    if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
     setDraftQueueing(session.id, true)
     setSendQueued(false)
     try {
@@ -2050,15 +2186,15 @@ function Composer(props: {
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
-    send()
+    void send()
   })
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
    * seems to be waiting in the terminal, for when the screen was misread.
    */
-  const send = (anyway = false): boolean => {
+  const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -2079,15 +2215,19 @@ function Composer(props: {
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
       return false
     }
-    if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
+    sending.current = true
+    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
+    const accepted = typeof result === 'boolean' ? result : await result
+    sending.current = false
+    if (accepted) {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
-      setText('')
-      props.onClearAttachments()
+      if (draftText(session.id) === text) setText('')
+      if (latestAttachments.current === attachments) props.onClearAttachments()
       setFailed(false)
       return true
     }
@@ -2139,7 +2279,7 @@ function Composer(props: {
     if (e.shiftKey) return
     e.preventDefault()
     // Codex already steers a running turn on send. Other agents can need an explicit steer.
-    if (send() && chord && working && !codex) steer()
+    void send().then((sent) => { if (sent && chord && working && !codex) steer() })
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.

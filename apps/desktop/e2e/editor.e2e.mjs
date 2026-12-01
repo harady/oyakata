@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -28,6 +28,14 @@ const other = join(work, 'other.txt')
 writeFileSync(main, 'export const a = 1\n')
 writeFileSync(notes, '# Notes\n\nFirst line.\n')
 writeFileSync(other, 'other\n')
+writeFileSync(join(work, 'table.csv'), 'Name,Value\r\n"two, parts","one\nline"\r\n' + Array.from({ length: 100 }, (_, i) => 'row,' + i).join('\r\n'))
+writeFileSync(join(work, 'table.tsv'), 'Name\tValue\nexample\t"say ""yes"""\n')
+writeFileSync(join(work, 'report.ipynb'), JSON.stringify({ nbformat: 4, cells: [
+  { cell_type: 'markdown', source: ['# Results'] },
+  { cell_type: 'code', source: 'print(42)', outputs: [{ output_type: 'stream', text: ['42', '\n'] }] },
+  ...Array.from({ length: 19 }, () => ({ cell_type: 'raw', source: 'Saved note' })),
+] }))
+writeFileSync(join(work, 'broken.ipynb'), '{')
 writeFileSync(join(work, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0, 5]))
 
 writeFileSync(
@@ -51,7 +59,7 @@ const until = async (page, fn, timeout = 10000) => {
 }
 const disk = (path) => readFileSync(path, 'utf8')
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '250' } })
 const page = await app.firstWindow()
 const consoleLines = []
 page.on('console', (m) => consoleLines.push(m.text()))
@@ -151,6 +159,66 @@ try {
   check('taking the file on disk shows it, and drops the edits', await until(page, async () => (await editorText()).includes('The agent once more.') && !(await editorText()).includes('Again.') && (await bar.count()) === 0))
   check('and leaves the file as the agent wrote it', disk(notes) === '# Notes\n\nThe agent once more.\n', JSON.stringify(disk(notes)))
 
+  // Manual save holds a draft through typing pauses, blur and switching tabs.
+  await page.getByRole('button', { name: 'File editor options' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Auto save' }).click()
+  const edit = async (text) => {
+    await page.locator('.pane .file-editor .view-lines').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(text)
+  }
+  const before = disk(notes)
+  await edit('Manual draft.')
+  await page.locator('.pane .tab.file-tab', { hasText: 'other.txt' }).click()
+  await page.waitForTimeout(1300)
+  check('manual edits are not saved by a pause, blur or tab switch', disk(notes) === before)
+  await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
+  check('the draft is still in the file tab', await until(page, async () => (await editorText()).includes('Manual draft.')))
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const preview = page.getByRole('article', { name: 'Preview' })
+  await preview.getByRole('heading', { name: 'Notes' }).waitFor()
+  check('Markdown preview shows the unsaved buffer and leaves the file alone', (await preview.innerText()).includes('Manual draft.') && disk(notes) === before)
+  await shot('editor-markdown-preview.png')
+  await page.getByRole('button', { name: 'Show source' }).click()
+  await shot('editor-4-manual-save.png')
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await page.waitForTimeout(3000)
+    await app.evaluate(() => globalThis.oyakataTestTray.open())
+    check('a window hidden to its icon keeps its manual draft', (await editorText()).includes('Manual draft.') && disk(notes) === before)
+  }
+  await app.evaluate(({ app }) => {
+    globalThis.oyakataTestMainSayNo = true
+    app.quit()
+  })
+  check('cancelling quit preserves the draft before ending the session host', await until(page, () => app.evaluate(() => globalThis.oyakataTestMainQuestions?.includes('Discard unsaved file edits?'))) && (await editorText()).includes('Manual draft.'))
+  await app.evaluate(() => { globalThis.oyakataTestMainSayNo = false })
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard unsaved changes' })
+  await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).locator('.tab-x').click({ force: true })
+  check('cancelling close keeps the tab and its draft', (await editorText()).includes('Manual draft.') && disk(notes) === before)
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await bar.getByRole('button', { name: 'Discard changes' }).click()
+  check('discard restores the disk contents without writing', await until(page, async () => !(await editorText()).includes('Manual draft.') && (await bar.count()) === 0) && disk(notes) === before)
+  await edit('Manual save.')
+  await bar.getByRole('button', { name: 'Save', exact: true }).click()
+  check('Save writes the manual edit and clears its indicator', await until(page, async () => disk(notes) === before + 'Manual save.' && (await bar.count()) === 0))
+  await edit(' Shortcut.')
+  await page.keyboard.press('Control+S')
+  check('Ctrl+S also writes in manual mode', await until(page, async () => disk(notes).endsWith(' Shortcut.') && (await bar.count()) === 0))
+  await edit('Unpublished.')
+  check('the manual draft is visible before leaving its tab', await until(page, async () => (await editorText()).includes('Unpublished.') && (await bar.innerText()).includes('Unsaved changes')))
+  await page.locator('.pane .tab.file-tab', { hasText: 'other.txt' }).click()
+  await page.locator('.pane .tab.file-tab.on', { hasText: 'other.txt' }).waitFor()
+  writeFileSync(notes, 'Edited elsewhere.\n')
+  await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
+  const takeDisk = bar.getByRole('button', { name: 'Take the file on disk' })
+  await takeDisk.waitFor()
+  // The conflict bar can paint before Monaco lays out the lines of the restored buffer.
+  const bothKept = await until(page, async () => (await editorText()).includes('Unpublished.') && disk(notes) === 'Edited elsewhere.\n')
+  check('a disk change while the manual draft was hidden keeps both versions', bothKept, JSON.stringify({ editor: await editorText().catch(() => ''), disk: disk(notes) }))
+  await takeDisk.click()
+  check('taking the disk version shows it and clears the conflict', await until(page, async () => (await editorText()).includes('Edited elsewhere.') && (await bar.count()) === 0))
+
   // Ctrl+P finds a file by a few letters, from a terminal and from the editor alike.
   const palette = page.locator('.quick-open')
   await page.locator('.pane .tab', { hasText: 'Work' }).click()
@@ -174,6 +242,29 @@ try {
   await page.keyboard.press('Escape')
   check('Esc closes it', await palette.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 
+  await row('table.csv').click()
+  const table = page.locator('.document-table')
+  await table.waitFor()
+  const fields = await table.locator('tbody tr').first().locator('td').allTextContents()
+  check('quoted commas and newlines stay in their cells', fields[0] === 'two, parts' && /^one\r?\nline$/.test(fields[1]), JSON.stringify(fields))
+  await shot('editor-table-preview.png')
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  check('the next page retains the headings and shows the remaining record', await table.locator('th').last().textContent() === 'Value' && await table.locator('td').last().textContent() === '99')
+  await row('table.tsv').click()
+  check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
+  await page.getByRole('button', { name: 'Show source', exact: true }).click()
+  check('table source is still editable', await until(page, async () => (await editorText()).includes('example')))
+  await row('report.ipynb').click()
+  const cells = page.locator('.notebook-cell')
+  check('notebook markdown and saved outputs appear in cell order', await until(page, async () => await cells.count() === 20 && await cells.first().locator('h1').textContent() === 'Results' && (await cells.nth(1).innerText()).includes('42')))
+  check('the saved stream is shown separately from the code', (await cells.nth(1).locator('.notebook-output').innerText()).trim() === '42')
+  await shot('editor-notebook-preview.png')
+  await page.getByRole('button', { name: 'Show more cells' }).click()
+  check('additional cells can be read', await cells.count() === 21)
+  await row('broken.ipynb').click()
+  check('invalid notebooks keep a path to their source', await until(page, async () => (await page.locator('.file-preview').innerText()).includes('could not be read')))
+  await page.getByRole('button', { name: 'Show source', exact: true }).click()
+  check('the invalid notebook source can be fixed', await until(page, async () => (await editorText()).includes('{')))
   // Not text: said so, not shown.
   await row('blob.bin').click()
   check('a file that is not text says so', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not text.')))
@@ -186,6 +277,27 @@ try {
   await notesTab.locator('.tab-x').click({ force: true })
   check('× closes a file’s tab', await until(page, async () => (await notesTab.count()) === 0))
   check('the session’s tab is still there', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
+
+  // A relative image that fits the Markdown preview's limit is read and displayed.
+  const illustrated = join(work, 'illustrated.md')
+  const largeImage = join(work, 'large.png')
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg==', 'base64')
+  writeFileSync(join(work, 'pixel.png'), pixel)
+  writeFileSync(largeImage, pixel)
+  truncateSync(largeImage, 4 * 1024 * 1024 + 1)
+  writeFileSync(illustrated, '# Illustrated\n\n![A pixel](pixel.png)\n')
+  await page.locator('.pane .tab', { hasText: 'Work' }).click()
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Control+P')
+  await palette.waitFor()
+  await page.keyboard.type('illustrated')
+  await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === 'illustrated.md')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const image = page.getByRole('img', { name: 'A pixel' })
+  check('a relative image renders in the Markdown preview', await until(page, () => image.evaluate((img) => img.naturalWidth === 1, undefined, { timeout: 500 })))
+  const tooLarge = await page.evaluate((document) => window.oyakata.documentImage(document, 'large.png'), illustrated)
+  check('a relative image over the size limit is not sent to the preview', tooLarge === null)
 
   // Only a session's files are read or written.
   const outside = join(userData, 'outside.txt')
@@ -200,8 +312,56 @@ try {
   check('a save over a file changed since the editor knew it is refused, the file left as it is', 'error' in stale && stale.error === 'changed' && disk(other) === 'the agent wrote this\n', JSON.stringify(stale))
   const current = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'mine\n', 'the agent wrote this\n', false), other)
   check('and written when the file is as the editor knew it', !('error' in current) && disk(other) === 'mine\n', JSON.stringify(current))
+  // Hold one save after it starts, then undo the edit and try to close and quit.
+  await row('notes.md').dblclick()
+  await page.locator('.pane .file-editor .view-lines').waitFor()
+  const saved = disk(notes)
+  await app.evaluate(({ ipcMain }, path) => {
+    const fs = process.getBuiltinModule('node:fs/promises')
+    ipcMain.removeHandler('files:write')
+    ipcMain.handle('files:write', async (_event, file, text) => {
+      if (file !== path) throw new Error('Unexpected file in the held save')
+      await new Promise((finish) => { globalThis.oyakataTestFinishSave = finish })
+      await fs.writeFile(file, text, 'utf8')
+      return { mtimeMs: (await fs.stat(file)).mtimeMs }
+    })
+    globalThis.oyakataTestMainQuestions = []
+    globalThis.oyakataTestMainSayNo = true
+  }, notes)
+  await page.evaluate(() => {
+    globalThis.oyakataTestDialogs = []
+    globalThis.oyakataTestSayNoTo = 'Discard unsaved changes'
+  })
+  await edit('x')
+  await page.keyboard.press('Control+S')
+  check('the save is held before writing', await until(page, () => app.evaluate(() => !!globalThis.oyakataTestFinishSave)))
+  await page.keyboard.press('Control+Z')
+  check('undo restores the old text while the save is held', await until(page, async () => !(await editorText()).includes('x') && disk(notes) === saved))
+  await notesTab.locator('.tab-x').click({ force: true })
+  await app.evaluate(({ app }) => app.quit())
+  await page.waitForTimeout(400)
+  const closeAsked = () => page.evaluate(() => globalThis.oyakataTestDialogs?.some((message) => message.includes('Discard unsaved changes')))
+  const quitAsked = () => app.evaluate(() => globalThis.oyakataTestMainQuestions?.includes('Discard unsaved file edits?'))
+  check('closing and quitting wait for the save without asking yet', (await notesTab.count()) === 1 && !(await closeAsked()) && !(await quitAsked()))
+  await app.evaluate(() => { globalThis.oyakataTestFinishSave?.() })
+  check('after saving, the undone text is still a draft and closing or quitting asks about it',
+    await until(page, async () => (await closeAsked()) && (await quitAsked()) && (await notesTab.count()) === 1 &&
+      !(await editorText()).includes('x') && disk(notes) === saved + 'x'))
+  const editorsBeforeClosing = await fileTabs.count()
+  await page.evaluate(() => { globalThis.oyakataTestDialogs = [] })
+  await page.keyboard.press('Control+Alt+w')
+  check('closing all editors asks about the draft and keeps all editors when canceled',
+    await until(page, async () => (await closeAsked()) && (await fileTabs.count()) === editorsBeforeClosing && editorsBeforeClosing > 1))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await page.keyboard.press('Control+Alt+w')
+  check('closing all editors leaves the session tab open',
+    await until(page, async () => (await fileTabs.count()) === 0 && (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1))
   check('the editor’s helper started as a worker (not on the page)', !consoleLines.some((l) => /Could not create web worker/i.test(l)), consoleLines.filter((l) => /worker/i.test(l)).join(' | '))
 } finally {
+  await app.evaluate(() => {
+    globalThis.oyakataTestMainSayNo = false
+    globalThis.oyakataTestFinishSave?.()
+  }).catch(() => {})
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }

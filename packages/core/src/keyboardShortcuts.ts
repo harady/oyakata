@@ -18,11 +18,13 @@ export interface KeyPress {
   isComposing?: boolean
   /** 229 while an input method has the key. */
   keyCode?: number
+  getModifierState?(key: string): boolean
 }
 
 export type ShortcutId =
   | 'newSession'
   | 'closeTab'
+  | 'closeEditorTabs'
   | 'closePane'
   | 'splitRight'
   | 'splitDown'
@@ -64,6 +66,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'jump', keys: 'Ctrl+Shift+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
+  { id: 'closeEditorTabs', keys: 'Ctrl+Alt+W', label: 'Close all editor tabs', group: 'Sessions and tabs' },
   { id: 'nextTab', keys: 'Ctrl+Shift+]', label: 'Next tab', group: 'Sessions and tabs' },
   { id: 'previousTab', keys: 'Ctrl+Shift+[', label: 'Previous tab', group: 'Sessions and tabs' },
   { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
@@ -113,11 +116,12 @@ export function repeatsWhileHeld(id: ShortcutId): boolean {
   return REPEATING.has(id)
 }
 
-/** The shortcut a key press is, or null. Keys pressed with Alt or the Windows key are none of the app's. */
+/** The shortcut a key press is, or null. */
 export function matchShortcut(e: KeyPress): ShortcutId | null {
-  if (e.altKey || e.metaKey || e.isComposing || e.keyCode === 229) return null
+  if (e.metaKey || e.isComposing || e.keyCode === 229) return null
   const ctrl = e.ctrlKey
   const shift = e.shiftKey
+  if (e.altKey) return ctrl && !shift && letter(e, 'w') && !e.getModifierState?.('AltGraph') ? 'closeEditorTabs' : null
   if (!ctrl) {
     if (e.key === 'F11' && !shift) return 'fullScreen'
     if (e.key === 'F12' && !shift) return 'devTools'

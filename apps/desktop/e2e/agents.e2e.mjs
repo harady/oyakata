@@ -21,11 +21,12 @@ mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work)
-// A stand-in for GitHub Copilot: it says it is ready, and repeats what it is given.
+// A stand-in for GitHub Copilot: it says it is ready, and repeats what it is given. It reads as a
+// plain program does, not in raw mode, so on Linux and macOS the terminal hands it Enter as \n.
 const fake = join(userData, 'fake-copilot.mjs')
 writeFileSync(
   fake,
-  "process.stdout.write('copilot stand-in ready, greeting=' + process.env.GREETING + ', hook=' + (process.env.OYAKATA_HOOK_URL === 'nope' ? 'replaced' : 'kept') + '\\r\\n> ')\nprocess.stdin.setEncoding('utf8')\nlet typed = ''\nprocess.stdin.on('data', (d) => { typed += d; if (typed.includes('\\r')) { process.stdout.write('\\r\\ngot: ' + typed.replace(/\\x1b\\[20[01]~/g, '').trim() + '\\r\\n> '); typed = '' } })\n",
+  "process.stdout.write('copilot stand-in ready, greeting=' + process.env.GREETING + ', hook=' + (process.env.OYAKATA_HOOK_URL === 'nope' ? 'replaced' : 'kept') + '\\r\\n> ')\nprocess.stdin.setEncoding('utf8')\nlet typed = ''\nprocess.stdin.on('data', (d) => { typed += d; if (/[\\r\\n]/.test(typed)) { process.stdout.write('\\r\\ngot: ' + typed.replace(/\\x1b\\[20[01]~/g, '').trim() + '\\r\\n> '); typed = '' } })\n",
 )
 writeFileSync(
   join(userData, 'state.json'),

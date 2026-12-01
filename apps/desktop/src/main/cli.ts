@@ -23,6 +23,7 @@ import {
   type SessionReadRequest,
   type SessionWatchRequest,
   type SessionCompactRequest,
+  type SessionNewRequest,
   type SessionSendRequest,
   type WindowCliRequest,
 } from '@oyakata/core'
@@ -90,8 +91,8 @@ export function handleCli(
   folderOf: (sessionId: string) => string | undefined = () => undefined,
   /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
   sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
-  /** A session started with `oyakata session new --report`, to report to the one that started it (see sessionMail.ts). */
-  reportTo: (startedId: string, callerId: string) => void = () => {},
+  /** A session `oyakata session new` started, with what was asked of it (see sessionMail.ts). */
+  started: (startedId: string, callerId: string, request: SessionNewRequest) => void = () => {},
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -127,10 +128,10 @@ export function handleCli(
   }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
   const parsed: WindowCliRequest = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
-  // The window's answer; a session started with --report then reports to this one.
+  // The window's answer; a session it started is then told of (its report, its first message).
   const fromWindow = (request: WindowCliRequest): Promise<CliReply> =>
     askWindow(request, sessionId, ask).then((reply) => {
-      if (request.kind === 'session-new' && request.report && reply.ok && reply.started) reportTo(reply.started, sessionId)
+      if (request.kind === 'session-new' && reply.ok && reply.started) started(reply.started, sessionId, request)
       return { ok: reply.ok, message: reply.message }
     })
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {

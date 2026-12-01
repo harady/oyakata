@@ -20,13 +20,23 @@ import {
   type SessionMailAct,
   type SessionCommandAct,
   type AppState,
+  type Session,
+  usesCodexAppServer,
+  startLaunchOptions,
+  sameLaunchOptions,
+  vendorCommand,
+  vendorEnv,
   claudeHookSettings,
   acpAgentArgs,
   vendorById,
+  isPersonsPrompt,
   isValidOptionValue,
+  isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   claudeStreamArgs,
+  claudeRewindFilesArgs,
+  CLAUDE_FILE_CHECKPOINTS_ENV,
   claudeShowsThinking,
   isClaudeProgram,
   VENDORS,
@@ -83,16 +93,17 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
+import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
@@ -102,9 +113,9 @@ import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
+import { attentionMarks, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
-import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, reportTo, restoreHeldMail, sessionsCommand, startSessionMail } from './sessionMail'
+import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { claudeVersion } from './claudeVersion'
@@ -138,13 +149,14 @@ import {
 } from './sessionHost'
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
+import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted, streamStopTask, streamTaskOutput, streamTasks } from './claudeStreamSessions'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import {
   codexFollowUps,
   codexPlanMode,
   codexServerEnded,
+  codexServerIdle,
   codexServerInterrupt,
   codexServerReview,
   codexServerSend,
@@ -158,11 +170,17 @@ import {
 } from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
+import { execFileHidden } from '../shared/hiddenChild'
 
 const ptys = new Map<string, Terminal>()
+/** Sessions' programs told to stop and not ended yet (see pty:stop), by session. */
+const ending = new Map<string, Promise<void>>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 const starting = new Map<string, Promise<SpawnReply>>()
 const stops = new Map<string, number>()
+const movingCodex = new Map<string, Promise<CodexWorktreeResult>>()
+/** A destination process cannot receive messages until the move is committed or reverted. */
+const unconfirmedCodex = new Set<string>()
 /** Settings files left behind cleared, once the session host is found or started (see whenReady). */
 let oldSettingsCleared: Promise<void> = Promise.resolve()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -185,6 +203,9 @@ interface AppWindow {
   /** The sessions in its panes (see attention:shown), and those shown as chats (approval:chats). */
   shown: Set<string>
   chats: string[]
+  hasFileEdits?: boolean
+  fileSaves?: { done: Promise<void>; finish: () => void }
+  closeAfterFileSaves?: boolean
   /** Its page's state patches applied here, up to this one (see state:patch). */
   applied: number
   /** The sessions whose terminal its page looks after (see owners). */
@@ -822,20 +843,36 @@ function registerIpc(): void {
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
-  ipcMain.on('update:restart', () => {
-    if (!updateReady()) return
-    quitAgreed = true
-    // Before the sessions are let go: what is held for them waits for the new version.
-    keepMailForNextStart()
-    // The session host runs apart from the app's files: it stays, with its sessions, and the
-    // new version takes them up. Otherwise it runs from the app's files, and ends before the
-    // installer starts.
-    if (sessionHostOutlivesUpdate()) {
-      hostLeft = true
-      void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
+    const entry = appWindows.get(e.sender.id)
+    if (!entry) return
+    entry.hasFileEdits = dirty === true
+    if (saving === true) {
+      if (!entry.fileSaves) {
+        let finish!: () => void
+        const done = new Promise<void>((resolve) => { finish = resolve })
+        entry.fileSaves = { done, finish }
+      }
       return
     }
-    void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+    finishFileSaves(entry)
+    if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
+  })
+  ipcMain.on('update:restart', () => {
+    if (!updateReady()) return
+    quitAfterFileSaves(() => {
+      // Before the sessions are let go: what is held for them waits for the new version.
+      keepMailForNextStart()
+      // The session host runs apart from the app's files: it stays, with its sessions, and the
+      // new version takes them up. Otherwise it runs from the app's files, and ends before the
+      // installer starts.
+      if (sessionHostOutlivesUpdate()) {
+        hostLeft = true
+        void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+        return
+      }
+      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+    })
   })
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
@@ -1196,9 +1233,127 @@ function registerIpc(): void {
     hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
   )
 
+  ipcMain.handle('codex:worktree-plan', (_e, id: unknown, target: unknown) => {
+    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target)) return null
+    const session = handoffSession(id)
+    return session ? codexWorktreePlan(session.cwd, target) : null
+  })
+
+  ipcMain.handle('codex:move-worktree', (_e, id: unknown, target: unknown, revision: unknown): CodexWorktreeResult | Promise<CodexWorktreeResult> => {
+    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target) || typeof revision !== 'string') {
+      return { ok: false, error: 'The worktree could not be verified.' }
+    }
+    if (movingCodex.has(id)) return { ok: false, error: 'This conversation is already moving.' }
+    const moving = moveCodexWorktree(id, target, revision).finally(() => movingCodex.delete(id))
+    movingCodex.set(id, moving)
+    return moving
+  })
+
+  function handoffSession(id: string): (Session & { vendorSessionId: string }) | null {
+    const session = parseState(appState())?.sessions.find((s) => s.id === id)
+    if (!session || !usesCodexAppServer(session) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
+    return { ...session, vendorSessionId: session.vendorSessionId! }
+  }
+
+  async function moveCodexWorktree(id: string, target: string, revision: string): Promise<CodexWorktreeResult> {
+    const original = handoffSession(id)
+    if (!original) return { ok: false, error: 'This conversation is no longer available.' }
+    const stopCount = stops.get(id)
+    const stillThere = () => {
+      const current = handoffSession(id)
+      return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
+    }
+    const plan = await codexWorktreePlan(original.cwd, target)
+    if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The work areas changed. Review them again before moving.' }
+    const oldProcess = ptys.get(id)
+    const runningIn = sessionFolders.get(id)
+    const busy = () => {
+      const status = statuses.get(id)?.status
+      return status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === id)
+    }
+    if (!oldProcess || !runningIn || !sameFolder(runningIn, original.cwd) || busy() ||
+        !(await codexServerIdle(id, original.vendorSessionId, original.cwd)) || ptys.get(id) !== oldProcess || !stillThere() || busy()) {
+      return { ok: false, error: 'Wait for Codex to finish and try again.' }
+    }
+    const session = stillThere()!
+    if (!(await stopCodexProcess(oldProcess))) return { ok: false, error: 'Codex did not stop in the original folder.' }
+    if (!stillThere()) return { ok: false, error: 'This conversation is no longer available.' }
+
+    unconfirmedCodex.add(id)
+    const resumed = await resumeForHandoff(session, plan.to.cwd)
+    const checked = resumed.ok ? await codexWorktreePlan(original.cwd, target) : null
+    const current = stillThere()
+    if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
+        sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session))) {
+      const toLocal = sameFolder(plan.root, plan.to.path)
+      const patch: StatePatch = { sessions: { change: [{
+        id,
+        set: { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
+        unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
+      }] } }
+      keepState(applyStatePatch(appState(), patch))
+      for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+      unconfirmedCodex.delete(id)
+      return { ok: true }
+    }
+
+    const failedProcess = ptys.get(id)
+    if (failedProcess && !(await stopCodexProcess(failedProcess))) {
+      return { ok: false, error: 'Codex did not stop in the destination folder.' }
+    }
+    const restore = stillThere()
+    if (!restore) return { ok: false, error: 'This conversation is no longer available.' }
+    const restored = await resumeForHandoff(restore, restore.cwd)
+    if (!restored.ok) {
+      const failed = ptys.get(id)
+      if (failed) await stopCodexProcess(failed)
+      return { ok: false, error: 'Could not reopen the original conversation. Start it again from the same tab.' }
+    }
+    unconfirmedCodex.delete(id)
+    return { ok: false, error: 'The move failed. The conversation reopened in its original folder.' }
+  }
+
+  function stopCodexProcess(p: Terminal): Promise<boolean> {
+    return new Promise((done) => {
+      const timer = setTimeout(() => done(false), 5000)
+      p.onExit(() => {
+        clearTimeout(timer)
+        done(true)
+      })
+      p.kill()
+    })
+  }
+
+  async function resumeForHandoff(session: Session, cwd: string): Promise<SpawnReply> {
+    let finish!: (error?: string) => void
+    const ready = new Promise<string | undefined>((resolve) => { finish = resolve })
+    const settings = savedSettings()
+    const started = await startCodexServer({
+      sessionId: session.id,
+      vendor: 'codex',
+      cwd,
+      cols: 0,
+      rows: 0,
+      command: vendorCommand(settings, 'codex'),
+      env: vendorEnv(settings, 'codex'),
+      stream: { resume: session.vendorSessionId, options: startLaunchOptions(session) },
+    }, finish)
+    if (!started.ok) return started
+    const timer = setTimeout(() => finish('Codex did not reopen the conversation.'), 15_000)
+    const error = await ready
+    clearTimeout(timer)
+    return error ? { ok: false, error } : started
+  }
+
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
+    const moving = movingCodex.get(req.sessionId)
+    if (moving) {
+      addViewer(req.sessionId, e.sender.id, false)
+      return moving.then(() => ptys.has(req.sessionId) && !unconfirmedCodex.has(req.sessionId) ? { ok: true, statusSource: 'hooks' } : { ok: false, error: 'The conversation is not running.' })
+    }
     const running = ptys.get(req.sessionId)
     if (running) {
+      if (unconfirmedCodex.has(req.sessionId)) return { ok: false, error: 'Restart the conversation from its original tab.' }
       // A page that draws it anew (loaded again, a window opened again after it was folded, or
       // another window): what it printed lately comes again to that page alone, and its status.
       addViewer(req.sessionId, e.sender.id, running.replay())
@@ -1214,7 +1369,20 @@ function registerIpc(): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const started = (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
+    const start = (): Promise<SpawnReply> => (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req))
+    // Its last run told to stop and not ended yet: started once that has, never beside it (its
+    // files may be being put back meanwhile).
+    const last = req.adopt ? undefined : ending.get(req.sessionId)
+    // Stopped while it waits: not started at all.
+    const stopsAt = stops.get(req.sessionId) ?? 0
+    const ended = last && Promise.race([last.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 10_000))])
+    const afterWait = (ok: boolean): Promise<SpawnReply> | SpawnReply =>
+      (stops.get(req.sessionId) ?? 0) !== stopsAt
+        ? { ok: false, error: 'Stopped before it started.' }
+        : ok
+          ? start()
+          : { ok: false, error: 'Its last run has not ended yet. Try again in a moment.' }
+    const started = (ended ? ended.then(afterWait) : start()).finally(() => starting.delete(req.sessionId))
     // Grok Build in a terminal: its status from its record of the conversation, as it grows.
     if (req.vendor === 'grok' && !req.stream && req.conversationId) {
       const conversation = req.conversationId
@@ -1266,6 +1434,10 @@ function registerIpc(): void {
     const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
     const got = await adoptTerminal(req.sessionId, statusSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
+    if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
+      await stopCodexProcess(got.terminal)
+      return { ok: false, error: 'The saved conversation is in a different folder' }
+    }
     if ((stops.get(req.sessionId) ?? 0) !== stopped) {
       got.terminal.kill()
       return { ok: false, error: 'Stopped before it started' }
@@ -1363,7 +1535,8 @@ function registerIpc(): void {
         cols: 0,
         rows: 0,
         cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        // Its edits kept to be put back (Rewind to here), for this session only.
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...CLAUDE_FILE_CHECKPOINTS_ENV },
         statusSource,
       })
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -1383,8 +1556,12 @@ function registerIpc(): void {
    * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
    * the session host, its status read from the protocol itself, and no shell in between.
    */
-  async function startCodexServer(req: SpawnRequest): Promise<SpawnReply> {
+  async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void): Promise<SpawnReply> {
     const base = req.command.trim() || 'codex'
+    const fork = req.stream?.fork
+    if (fork !== undefined && !isValidVendorSessionId(fork)) {
+      return { ok: false, error: 'Invalid conversation to fork' }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -1403,14 +1580,17 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
+      if (!ready) unconfirmedCodex.delete(req.sessionId)
       const pointer = codexGuidePointer(req.cwd)
       runTerminal(req, p, 'hooks', {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
         ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
+        ...(ready ? { verifyResume: true } : {}),
+        ...(fork ? { fork } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
-      })
+      }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -1456,7 +1636,7 @@ function registerIpc(): void {
    * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
    * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
    */
-  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null): void {
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
       const streamed = !req.stream
         ? null
         : acpStart
@@ -1475,14 +1655,20 @@ function registerIpc(): void {
               p,
               send,
               codexStart,
-              (threadId) => send('agent:vendor-session', req.sessionId, threadId),
+              (threadId) => {
+                send('agent:vendor-session', req.sessionId, threadId)
+                codexReady?.()
+              },
               (rateLimits) => recordCodexRateLimits(rateLimits),
               (message) => {
                 codexFailures.set(req.sessionId, message)
-                p.kill()
+                if (codexReady) codexReady(message)
+                else p.kill()
               },
+              // The person's words, as what they send from the message box (see stream:send).
+              () => delegated.personPrompted(req.sessionId),
             )
-          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId))
+          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
@@ -1491,10 +1677,16 @@ function registerIpc(): void {
       sessionFolders.set(req.sessionId, req.cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
+      let replayClaudeTasks = req.adopt && req.vendor === 'claude'
       p.onData((data, again) => {
-        // A stream-mode session's lines go to its reader (not what it printed lately, read already).
         if (streamed) {
           if (!again) streamed(data)
+          // When taking over a live Claude process, recover its task rows from the host's recent
+          // output without replaying approvals or old replies into the chat.
+          else if (replayClaudeTasks) {
+            replayClaudeTasks = false
+            streamed(data, true)
+          }
           return
         }
         // The agent's shell says it has ended: kept here until the agent is started again.
@@ -1520,6 +1712,7 @@ function registerIpc(): void {
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
+        codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
         else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
@@ -1572,12 +1765,22 @@ function registerIpc(): void {
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
   ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
-    if (typeof sessionId !== 'string' || typeof text !== 'string') return false
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const clean = cleanChatAttachments(attachments)
-    if (isAcpSession(sessionId)) return acpSend(sessionId, text, clean)
-    return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    const acp = isAcpSession(sessionId)
+    const codex = !acp && isCodexServerSession(sessionId)
+    const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    // Files with no words are the person's (another agent sends words). Words say whose they are
+    // where no hook does (Claude Code's does).
+    if (sent && (text.trim() ? (acp || codex) && isPersonsPrompt(text) : clean.length > 0)) delegated.personPrompted(sessionId)
+    return sent
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
+  ipcMain.handle('stream:tasks', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamTasks(sessionId) : [])
+  ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' ? streamTaskOutput(sessionId, taskId) : null)
+  ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' && streamStopTask(sessionId, taskId))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
     const c = change as { model?: unknown; permission?: unknown }
@@ -1590,6 +1793,7 @@ function registerIpc(): void {
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
   ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
+    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const { kind, text, attachments, id, by } = edit as Record<string, unknown>
     if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
     if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false
@@ -1623,16 +1827,42 @@ function registerIpc(): void {
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
     const p = ptys.get(sessionId)
-    const ended = new Promise<void>((done) => {
-      if (!p) return done()
-      const timer = setTimeout(done, 5000)
-      p.onExit(() => {
-        clearTimeout(timer)
-        done()
-      })
-    })
+    // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
+    // still waited for, not taken as gone.
+    if (p && !ending.has(sessionId)) {
+      ending.set(
+        sessionId,
+        new Promise<void>((done) =>
+          p.onExit(() => {
+            ending.delete(sessionId)
+            done()
+          }),
+        ),
+      )
+    }
+    const exit = ending.get(sessionId)
     killSession(sessionId)
-    return ended
+    // True once it has ended (or there was none); false if it had not after 5 s.
+    if (!exit) return true
+    return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
+  })
+  // A chat's files put back as they were before one of its messages, by Claude Code itself (its
+  // session stopped first: see the renderer's onRewind). What it said is returned.
+  ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+    const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
+    if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
+    const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
+    let program: { file: string; args: string[] }
+    try {
+      program = pipeCommand(req.command.trim() || 'claude', env)
+    } catch (err) {
+      return { ok: false, output: err instanceof Error ? err.message : String(err) }
+    }
+    return new Promise<{ ok: boolean; output: string }>((resolve) => {
+      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+        resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
+      )
+    })
   })
 }
 
@@ -1875,6 +2105,10 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
   page.on('will-navigate', (e) => e.preventDefault())
+  // The editor holds an unsaved draft. A native question also works during page unload.
+  page.on('will-prevent-unload', (event) => {
+    if (quitAgreed || (!me.fileSaves && confirmDiscardFileEdits(w))) event.preventDefault()
+  })
   // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
   // until it says so again.
   const pageGone = () => {
@@ -1885,6 +2119,12 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
   }
+  const clearFileEdits = () => {
+    me.hasFileEdits = false
+    finishFileSaves(me)
+  }
+  page.on('did-finish-load', clearFileEdits)
+  page.on('render-process-gone', clearFileEdits)
   page.on('render-process-gone', pageGone)
   page.on('did-start-loading', pageGone)
 
@@ -1920,7 +2160,20 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // one leaves the app running by its icon (see closesToTray); where it has none, closing quits,
   // and the page is asked first whether agents are working.
   w.on('close', (e) => {
-    if (quitAgreed || openWindows().some((o) => o !== me)) return
+    if (quitAgreed) return
+    if (openWindows().some((o) => o !== me)) {
+      if (me.fileSaves) {
+        e.preventDefault()
+        if (!me.closeAfterFileSaves) {
+          me.closeAfterFileSaves = true
+          void me.fileSaves.done.then(() => {
+            me.closeAfterFileSaves = false
+            if (!w.isDestroyed() && !quitAgreed) w.close()
+          })
+        }
+      }
+      return
+    }
     e.preventDefault()
     if (closesToTray) closeToTray(w)
     else askToQuit()
@@ -1938,6 +2191,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
+    finishFileSaves(me)
     // Opened again next time: the last one (folded, or closed where the app has no icon), and
     // every one when the app quits. One closed while others stay is not.
     windowGone(w, quitAgreed || !openWindows().length)
@@ -2297,6 +2551,7 @@ async function fold(): Promise<void> {
   })
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
+  if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {
@@ -2397,6 +2652,8 @@ app.whenReady().then(async () => {
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
+      // A prompt of the person's own: what the session does from here is theirs to hear of.
+      if (event.byPerson && event.sessionId) delegated.personPrompted(event.sessionId)
       send('agent:event', event)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
@@ -2424,7 +2681,7 @@ app.whenReady().then(async () => {
         agentEndedHere,
         (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
-        reportTo,
+        sessionStarted,
       ),
   }
   startSessionMail(
@@ -2437,6 +2694,7 @@ app.whenReady().then(async () => {
       agentEnded: agentEndedHere,
       type: (id, text) => phoneAct(id, { kind: 'mail', text }),
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
+      delegated: (id, plain) => delegated.asked(id, plain),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
       midTurn: codexServerTurnUnderWay,
       steer: codexServerSteer,
@@ -2564,9 +2822,60 @@ let quitAsked = false
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
-function quitNow(): void {
+function confirmDiscardFileEdits(w: BrowserWindow): boolean {
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), 'Discard unsaved file edits?']
+    return !test.oyakataTestMainSayNo
+  }
+  const ja = uiLanguage === 'ja'
+  return dialog.showMessageBoxSync(w, {
+    type: 'question',
+    message: ja ? '未保存のファイルの変更を破棄しますか？' : 'Discard unsaved file edits?',
+    buttons: ja ? ['キャンセル', '破棄'] : ['Cancel', 'Discard'],
+    defaultId: 0,
+    cancelId: 0,
+  }) === 1
+}
+
+/** Ask before stopping the host or starting an update, while cancelling still keeps everything running. */
+function allowDiscardOnQuit(): boolean {
+  const draft = openWindows().find((entry) => entry.hasFileEdits)
+  if (!draft) return true
+  showWindow(draft.win)
+  return confirmDiscardFileEdits(draft.win)
+}
+
+function finishFileSaves(entry: AppWindow): void {
+  const saves = entry.fileSaves
+  entry.fileSaves = undefined
+  saves?.finish()
+}
+
+let quitWaitingForFileSaves = false
+
+/** Wait for the renderer to report the final draft state before offering to discard it. */
+function quitAfterFileSaves(quit: () => void): void {
+  if (quitAgreed || quitWaitingForFileSaves) return
+  const saves = openWindows().flatMap((entry) => entry.fileSaves ? [entry.fileSaves.done] : [])
+  if (saves.length) {
+    quitWaitingForFileSaves = true
+    void Promise.all(saves).then(() => {
+      quitWaitingForFileSaves = false
+      quitAfterFileSaves(quit)
+    })
+    return
+  }
+  if (!allowDiscardOnQuit()) {
+    forgetQuitQuestion()
+    return
+  }
   quitAgreed = true
-  app.quit()
+  quit()
+}
+
+function quitNow(): void {
+  quitAfterFileSaves(() => app.quit())
 }
 
 function askToQuit(): void {
@@ -2595,7 +2904,7 @@ function askHere(): void {
   quitAsked = true
   const ja = uiLanguage === 'ja'
   const message = ja
-    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに続きをお願いします。`
+    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。`
     : n === 1
       ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
       : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`
@@ -2686,6 +2995,7 @@ app.on('before-quit', (e) => {
     stopUpdater()
     stopKeepAwake()
     stopAsks()
+    stopHiddenRuns()
     return
   }
   // The session host ends first: an update installed on quitting must not find the app's
@@ -2707,6 +3017,7 @@ app.on('before-quit', (e) => {
   stopUpdater()
   stopKeepAwake()
   stopAsks()
+  stopHiddenRuns()
   stopMobile()
   stopScheduledTasks()
   removeQuietly(hooksDir())
