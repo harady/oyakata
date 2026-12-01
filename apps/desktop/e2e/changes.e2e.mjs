@@ -159,13 +159,18 @@ try {
     (await committed.locator('.changes-name').allTextContents()).join(',') + ' / ' + (await uncommitted.locator('.changes-name').allTextContents()).join(','),
   )
 
-  // Ctrl+Shift+D hides and shows them; so does the tab's menu.
+  // Ctrl+Shift+D hides and shows them. The tab menu does not repeat the command.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('Control+Shift+D')
   check('Ctrl+Shift+D hides the changes', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click({ button: 'right' })
-  await page.locator('.tab-menu .menu-item', { hasText: 'Show changes' }).click()
-  check('the tab’s menu shows them again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  const tabMenu = page.getByRole('menu', { name: 'Tab', exact: true })
+  await tabMenu.waitFor()
+  check('the tab menu does not offer Show changes', (await tabMenu.getByText('Show changes', { exact: true }).count()) === 0)
+  await page.keyboard.press('Escape')
+  await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+Shift+D')
+  check('Ctrl+Shift+D shows the changes again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
 
   // A repository's own commands never run, though its files were counted and diffed.
   check('no command the repository names is run (a file system monitor, a diff converter)', readdirSync(marks).length === 0, readdirSync(marks).join(','))

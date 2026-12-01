@@ -101,6 +101,54 @@ test('questions become the chat’s question card, and the answers go back by qu
   assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, null)), { id: 'q-7', result: { answers: {} } })
 })
 
+const PERMISSIONS_METHOD = 'item/permissions/requestApproval'
+const REQUESTED_ACCESS = {
+  network: { enabled: true },
+  fileSystem: {
+    read: ['/work/reference'],
+    write: null,
+    entries: [
+      { access: 'read', path: { type: 'path', path: '/work/reference' } },
+      { access: 'write', path: { type: 'path', path: 'C:/work/output' } },
+    ],
+  },
+}
+const requestPermissions = (permissions: unknown) => one(JSON.stringify({
+  method: PERMISSIONS_METHOD, id: 7,
+  params: { threadId: 't-1', turnId: 'u-1', reason: 'Read the reference and save the result', permissions },
+}))
+
+test('shows the precise network and file access and grants it only for this turn', () => {
+  const ask = requestPermissions(REQUESTED_ACCESS)
+  if (ask.kind !== 'permissions') throw new Error('not a permissions request')
+  const card = codexServerApproval('a3', 's_1', ask)
+  assert.deepEqual(card.turnPermissions, { network: true, read: ['/work/reference'], write: ['C:/work/output'] })
+  assert.equal(card.detail, 'Read the reference and save the result')
+  assert.deepEqual(card.suggestions, [])
+  assert.deepEqual(codexServerStatusEvent(ask), { name: 'Notification', notificationType: 'permission_prompt' })
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, { behavior: 'allow' })), { id: 7, result: { permissions: REQUESTED_ACCESS, scope: 'turn' } })
+  for (const answer of [null, { behavior: 'deny' }, { behavior: 'allow', suggestion: 0 }] as const) {
+    assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, answer)), { id: 7, result: { permissions: {}, scope: 'turn' } })
+  }
+})
+
+test('handles legacy paths and declines requests whose scope cannot be shown', () => {
+  const requested = { fileSystem: { read: ['C:\\work\\input'], write: null } }
+  const ask = requestPermissions(requested)
+  if (ask.kind !== 'permissions') throw new Error('not a permissions request')
+  assert.deepEqual(codexServerApproval('a4', 's_1', ask).turnPermissions, { network: false, read: requested.fileSystem.read, write: [] })
+  assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, { behavior: 'allow' })).result.permissions, requested)
+  for (const invalid of [
+    {},
+    { network: { enabled: 'yes' } },
+    { fileSystem: { read: ['relative/path'] } },
+    { fileSystem: { entries: [{ access: 'write', path: { type: 'glob_pattern', pattern: '/work/**' } }] } },
+  ]) {
+    assert.deepEqual(requestPermissions(invalid), { kind: 'unsupported-request', rpcId: 7, method: PERMISSIONS_METHOD })
+  }
+  assert.deepEqual(JSON.parse(codexServerDeclineLine(7, PERMISSIONS_METHOD)), { id: 7, result: { permissions: {}, scope: 'turn' } })
+})
+
 test('anything else Codex asks is declined at once', () => {
   assert.deepEqual(one(TOOL_CALL), { kind: 'unsupported-request', rpcId: 9, method: 'item/tool/call' })
   assert.equal(JSON.parse(codexServerDeclineLine(9, 'item/tool/call')).id, 9)
