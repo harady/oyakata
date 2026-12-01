@@ -210,7 +210,7 @@ async function compactCommand(callerId: string, request: SessionCompactRequest, 
   compactions.set(target.id, compaction)
   void deliver(target.id)
   const waiting = !!held.get(target.id)?.length
-  if (!waiting && atRest(p.status(target.id)) && !started.has(target.id)) {
+  if (!waiting && atRest(p.status(target.id)) && !waitsForTurn(target.id)) {
     await Promise.race([begunSoon, new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS)), new Promise<void>((resolve) => (compaction.lostNow = resolve))])
   }
   const codexNote = target.vendor === 'codex' && request.keep ? ' (Codex takes no "what to keep": it chooses what to keep itself)' : ''
@@ -218,7 +218,7 @@ async function compactCommand(callerId: string, request: SessionCompactRequest, 
   if (compaction.lost) return { ok: false, message: `oyakata: "${target.title}" stopped before it could be compacted` }
   // Told it is held: an agent is told again once it begins (a shell is not: it would run as a command).
   compaction.toldHeld = caller.vendor !== 'shell'
-  const once = waiting ? 'what is held for it has gone in and it is at rest' : waitingFor(p.status(target.id), started.has(target.id)).replace(/^once /, '')
+  const once = waiting ? 'what is held for it has gone in and it is at rest' : waitingFor(p.status(target.id), waitsForTurn(target.id)).replace(/^once /, '')
   return { ok: true, message: `Held for "${target.title}": compacted once ${once}${caller.vendor === 'shell' ? '' : '; this session is told when it begins'}${codexNote}` }
 }
 
@@ -316,15 +316,24 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // says what happened.
   void deliver(target.id)
   const status = p.status(target.id)
-  if (ahead === 0 && ((atRest(status) && !started.has(target.id)) || (status === 'working' && p.midTurn?.(target.id)))) {
+  if (ahead === 0 && ((atRest(status) && !waitsForTurn(target.id)) || (status === 'working' && p.midTurn?.(target.id)))) {
     await Promise.race([typedSoon, new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS))])
   }
   if (typed === 'mid-turn') return { ok: true, message: `Sent to "${target.title}", into the turn it is working on` }
   if (typed) return { ok: true, message: `Sent to "${target.title}"` }
   // Told it is held: an agent is told again once it goes in (a shell is not: it would run as a command).
   mail.toldHeld = true
-  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), started.has(target.id))
+  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), waitsForTurn(target.id))
   return { ok: true, message: `Held for "${target.title}": typed in ${why}${caller.vendor === 'shell' ? '' : '; this session is told when it is'}` }
+}
+
+/**
+ * Whether what was just typed into a session has not started its turn yet, so the next waits for
+ * it (see deliver). One whose turn has begun since (and, at rest now, ended) does not hold the next.
+ */
+function waitsForTurn(sessionId: string): boolean {
+  const last = started.get(sessionId)
+  return !!last && !last.left
 }
 
 function waitingFor(status: SessionStatus | undefined, justTyped: boolean): string {
