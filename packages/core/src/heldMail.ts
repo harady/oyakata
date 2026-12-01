@@ -24,6 +24,11 @@ export interface KeptMail {
    * sessionMail.ts in the app) is taken once. Two sent alike at once stay two.
    */
   id?: string
+  /**
+   * Given into a turn under way, and not said to be taken yet (see sessionMail.ts in the app): it
+   * may have gone in. Never given again; read back, its sender is told it may not have.
+   */
+  unsure?: true
 }
 
 /**
@@ -80,13 +85,13 @@ export function readKeptMail(data: unknown, now: number): { kept: KeptMail[]; to
 
 function keptMailOf(m: unknown): KeptMail | null {
   if (!m || typeof m !== 'object') return null
-  const { to, from, text, at, id } = m as Record<string, unknown>
+  const { to, from, text, at, id, unsure } = m as Record<string, unknown>
   if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
   if (from !== undefined && (typeof sender?.id !== 'string' || typeof sender.title !== 'string')) return null
   const name = typeof id === 'string' && id && id.length <= 64 ? id : undefined
-  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}) }
+  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}) }
 }
 
 /** The most typed in at once (two messages at their longest): what waits beyond it goes next. */
@@ -128,6 +133,18 @@ export function sessionMailDeliveredText(to: Pick<Session, 'title'>, count: numb
   return count === 1
     ? `[Oyakata: your message to the session ${name} (sent at ${sentAt}, held while it was busy) has been typed in there now. No need to send it again.]`
     : `[Oyakata: your ${count} messages to the session ${name} (the first sent at ${sentAt}, held while it was busy) have been typed in there now, together. No need to send them again.]`
+}
+
+/**
+ * What is typed into a session whose message was given into a turn under way and never said to be
+ * taken: the session it went to stopped, or Oyakata restarted, first. It may or may not have gone in.
+ */
+export function sessionMailUnsureText(to: Pick<Session, 'title'>, sentAt: string, why: 'stopped' | 'restarted'): string {
+  const before = why === 'stopped' ? 'the session stopped' : 'Oyakata restarted'
+  return (
+    `[Oyakata: your message to the session ${JSON.stringify(to.title)} (sent at ${sentAt}) may not have gone in: ` +
+    `${before} before it said it took it. Check with oyakata session read, and send it again if it is not there.]`
+  )
 }
 
 /** What is typed into a session whose message, held across a restart, was dropped as too old. */
