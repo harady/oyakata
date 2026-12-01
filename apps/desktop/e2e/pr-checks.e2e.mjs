@@ -13,6 +13,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -171,7 +172,7 @@ try {
   // All passed since: the mark says so, read again with the pull requests.
   writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: job(2), workflow: 'CI' }], 8: [] }))
   // A pull request's checks are read again no sooner than 20 seconds after they were.
-  await page.waitForTimeout(21_000)
+  await advanceMainTime(app, 21_000)
   await page.reload()
   await page.waitForSelector('.sidebar')
   check('once they pass, the mark says so', await until(page, async () => (await page.locator('.sidebar .session', { hasText: 'Loader work' }).locator('.s-checks').innerText().catch(() => '')) === '✓', 20000))

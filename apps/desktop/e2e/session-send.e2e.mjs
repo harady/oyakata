@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -349,7 +350,7 @@ try {
   await until(async () => (await statusOf('Lead')) === 'Working')
   // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
   // answer to Lead, at work, is held.
-  await page.waitForTimeout(61_000)
+  await advanceMainTime(app, 61_000)
   const again = await send('--to', 'Codex lane', 'answer please')
   check('after a minute, messages go again', again.ok, JSON.stringify(again))
   check('the answer is held while Lead works', await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000), read('codex', 'sent'))
