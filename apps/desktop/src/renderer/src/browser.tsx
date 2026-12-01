@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { browserAddress, isPdfFile, type BrowserPage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
+import { BrowserDownloads } from './browserDownloads'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 
@@ -55,6 +56,7 @@ export function cancelPickOnPage(pageId: string): void {
 
 /** Where a page is and what it can do now, for its bar. */
 export interface PageNav {
+  guestId?: number
   url: string
   title: string
   loading: boolean
@@ -214,7 +216,7 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
     const id = page.id
     const update = () => {
       if (!ready.has(id)) return
-      navs.set(id, { url: view.getURL(), title: view.getTitle(), loading: view.isLoading(), canBack: view.canGoBack(), canForward: view.canGoForward() })
+      navs.set(id, { guestId: view.getWebContentsId(), url: view.getURL(), title: view.getTitle(), loading: view.isLoading(), canBack: view.canGoBack(), canForward: view.canGoForward() })
       changed()
     }
     const went = (e: Event) => {
@@ -541,6 +543,11 @@ export function BrowserBar(props: {
       </ChipMenu>
     </div>
   )
+}
+
+export function BrowserDownloadShelf(props: { pageId: string }) {
+  const { guestId } = useNav(props.pageId)
+  return guestId === undefined ? null : <BrowserDownloads key={guestId} guestId={guestId} />
 }
 
 /** A page's tab title: its title, else where it is, else a new tab. */

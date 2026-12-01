@@ -107,6 +107,7 @@ import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullReq
 import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
+import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
 import { copyFileToClipboard } from './fileClipboard'
@@ -1072,6 +1073,8 @@ function registerIpc(): void {
     const png = await picturePart(webContentsId, rect)
     return png ? saveAttachment(app.getPath('userData'), new Uint8Array(png), 'image/png') : null
   })
+  ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
+  ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {

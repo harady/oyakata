@@ -25,6 +25,8 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`
 let stylesheetColor = 'red'
 const stylesheetRequests = []
+const pendingDownloads = new Map()
+const downloadPayload = Buffer.alloc(32 * 1024, 97)
 const server = createServer((req, res) => {
   if (req.url === '/cache.css') {
     stylesheetRequests.push(req.headers['cache-control'])
@@ -32,8 +34,20 @@ const server = createServer((req, res) => {
     res.end(`h1 { color: ${stylesheetColor}; }`)
     return
   }
+  const name = req.url === '/save-report' ? 'report.txt' : req.url === '/cancel-report' ? 'cancel.txt' : null
+  if (name) {
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'content-disposition': `attachment; filename="${name}"`,
+      'content-length': downloadPayload.length,
+    })
+    res.write(downloadPayload.subarray(0, 4096))
+    pendingDownloads.set(name, () => res.end(downloadPayload.subarray(4096)))
+    res.once('close', () => pendingDownloads.delete(name))
+    return
+  }
   const pages = {
-    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a>'),
+    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
@@ -237,6 +251,48 @@ try {
   await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
+  // Keep native save and file handling inside the test process and its temporary folder.
+  const downloads = {
+    'report.txt': join(userData, 'downloads', 'report.txt'),
+    'cancel.txt': join(userData, 'downloads', 'cancel.txt'),
+  }
+  await app.evaluate(({ session, shell }, paths) => {
+    session.fromPartition('persist:oyakata-browser').prependListener('will-download', (event, item) => {
+      const path = paths[item.getFilename()]
+      if (path) item.setSavePath(path)
+      else event.preventDefault()
+    })
+    globalThis.fixtureShellCalls = []
+    shell.openPath = async (path) => { globalThis.fixtureShellCalls.push(['open', path]); return '' }
+    shell.showItemInFolder = (path) => { globalThis.fixtureShellCalls.push(['reveal', path]) }
+  }, downloads)
+  const homePane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) })
+  const shelf = homePane.getByRole('list', { name: 'Downloads' })
+  const report = shelf.getByRole('listitem').filter({ hasText: 'report.txt' })
+  await inPage(home, 'document.getElementById("save-report").click()')
+  const progress = report.getByRole('progressbar')
+  await progress.waitFor({ timeout: 10_000 })
+  check('a download shows partial progress and its save path under the initiating tab', await until(win, async () =>
+    Number(await progress.getAttribute('value')) > 0 && Number(await progress.getAttribute('value')) < downloadPayload.length &&
+    await report.getByText(downloads['report.txt'], { exact: true }).isVisible()))
+  check('the other tab has no download shelf', !(await cachedPane.getByRole('list', { name: 'Downloads' }).isVisible()))
+  await shot('browser-6-download.png')
+  pendingDownloads.get('report.txt')()
+  await report.getByText('Completed', { exact: true }).waitFor()
+  check('a completed download reaches the chosen file', readFileSync(downloads['report.txt']).equals(downloadPayload))
+  await report.getByRole('button', { name: 'Open', exact: true }).click()
+  await report.getByRole('button', { name: 'Show in folder' }).click()
+  check('Open and Show in folder act on the actual downloaded file', await until(win, async () => {
+    const calls = await app.evaluate(() => globalThis.fixtureShellCalls)
+    return JSON.stringify(calls) === JSON.stringify([['open', downloads['report.txt']], ['reveal', downloads['report.txt']]])
+  }))
+  await inPage(home, 'document.getElementById("cancel-report").click()')
+  const cancelled = shelf.getByRole('listitem').filter({ hasText: 'cancel.txt' })
+  await cancelled.getByRole('button', { name: 'Cancel', exact: true }).click()
+  check('Cancel stops the in-progress download', await until(win, async () => await cancelled.getByText('Cancelled', { exact: true }).isVisible() && !pendingDownloads.has('cancel.txt')))
+  await cancelled.getByRole('button', { name: 'Dismiss download' }).click()
+  check('Dismiss hides the download row', await until(win, async () => (await cancelled.count()) === 0))
+
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
   await fileMenu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
@@ -274,6 +330,7 @@ try {
   await app.close()
   app = await launch()
   const restored = await app.firstWindow()
+  check('download rows last for the running app', !(await restored.getByRole('list', { name: 'Downloads' }).isVisible()))
   const restoredAddress = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Recent page' }) }).getByRole('combobox', { name: 'Address' })
   await restoredAddress.fill('RECENT-TEST')
   const list = restored.getByRole('listbox', { name: 'Recent local pages' })
