@@ -27,6 +27,8 @@ const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
+const appTemp = join(userData, 'tmp')
+mkdirSync(appTemp, { recursive: true })
 
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
@@ -70,6 +72,10 @@ if (!args.includes('-p')) {
   let held = null
   let hookSaid = ''
   const asked = new Map()
+  const taskDir = join(${JSON.stringify(appTemp)}, 'claude', '0123456789abcdef', id, 'tasks')
+  const shellFile = join(taskDir, 'shell-proof.output')
+  const foreignFile = join(${JSON.stringify(appTemp)}, 'outside-proof.output')
+  let stops = 0
   const reply = async (text) => {
     const mid = 'msg_' + ++n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
@@ -94,6 +100,17 @@ if (!args.includes('-p')) {
       rest = rest.slice(i + 1)
       if (m.type === 'control_request' && (m.request.subtype === 'set_model' || m.request.subtype === 'set_permission_mode')) {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        if (++stops === 1) {
+          out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'Try again' } })
+          continue
+        }
+        out({ type: 'system', subtype: 'task_updated', task_id: m.request.task_id, patch: { status: 'killed' } })
+        out({ type: 'system', subtype: 'task_notification', task_id: m.request.task_id, status: 'stopped', output_file: shellFile, summary: 'Shell stopped' })
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
         continue
       }
@@ -123,6 +140,28 @@ if (!args.includes('-p')) {
       const images = m.message.content.filter((c) => c.type === 'image').length
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'background work') {
+        mkdirSync(taskDir, { recursive: true })
+        appendFileSync(shellFile, 'Shell output, still running')
+        appendFileSync(foreignFile, 'File outside the task directory')
+        out({ type: 'system', subtype: 'task_started', task_id: 'shell-proof', task_type: 'local_bash', description: 'Check build', is_backgrounded: true })
+        out({ type: 'user', tool_use_result: { backgroundTaskId: 'shell-proof' }, message: { content: [
+          { type: 'tool_result', content: 'Command running in background with ID: shell-proof. Output is being written to: ' + shellFile + '. You will be notified when it completes.' },
+        ] } })
+        out({ type: 'system', subtype: 'background_tasks_changed', tasks: [
+          { task_id: 'agent-proof', task_type: 'local_agent', description: 'Review notes' },
+        ] })
+        out({ type: 'system', subtype: 'task_started', task_id: 'outside-proof', task_type: 'local_bash', description: 'Other shell' })
+        out({ type: 'system', subtype: 'task_notification', task_id: 'outside-proof', status: 'failed', output_file: foreignFile })
+        out({ type: 'assistant', agent_id: 'agent-proof', parent_tool_use_id: 'tool_agent', message: { content: [{ type: 'text', text: 'Subagent found a result' }] } })
+        await reply('The parent is done.')
+        continue
+      }
+      if (text === 'finish review') {
+        out({ type: 'system', subtype: 'task_updated', task_id: 'agent-proof', patch: { status: 'completed' } })
+        await reply('The parent also received this message.')
+        continue
+      }
       if (text === 'long work') {
         // It compacts by itself in the middle of the turn, saying so with its hooks, and goes on.
         await hook('PreCompact', { trigger: 'auto', custom_instructions: null })
@@ -212,7 +251,7 @@ const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, TMP: appTemp, TEMP: appTemp, TMPDIR: appTemp },
 })
 try {
   const page = await app.firstWindow()
@@ -287,6 +326,42 @@ try {
   check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
   const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  await turnEnded()
+
+  await box.fill('background work')
+  await box.press('Enter')
+  const tasks = page.locator('.chat-tasks')
+  const taskToggle = tasks.getByRole('button', { name: 'Background tasks (2 running)', exact: true })
+  await taskToggle.click()
+  check('the parent can finish while two tasks remain active', await until(async () => (await page.locator('.chat-list').innerText()).includes('The parent is done.') && (await taskToggle.count()) === 1))
+  const shell = tasks.locator('.chat-task', { hasText: 'Check build' })
+  const child = tasks.locator('.chat-task', { hasText: 'Review notes' })
+  await shell.getByRole('button', { name: /Check build.*Shell command/ }).click()
+  check('the running shell output is displayed', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
+  const stopTask = shell.getByRole('button', { name: 'Stop task Check build' })
+  await stopTask.click()
+  check('a failed stop leaves the task running and allows retry', await until(async () => (await shell.getByRole('alert').count()) === 1 && await stopTask.isEnabled()))
+  await stopTask.click()
+  check('only the selected task stops, by its Claude task ID', await until(async () => {
+    const stoppedIds = controls().filter((c) => c.subtype === 'stop_task').map((c) => c.task_id)
+    return (await shell.innerText()).includes('Stopped') && (await child.innerText()).includes('Running') && stoppedIds.join(',') === 'shell-proof,shell-proof'
+  }))
+  check('stopping the task preserves its output', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
+  const outside = tasks.locator('.chat-task', { hasText: 'Other shell' })
+  await outside.getByRole('button', { name: /Other shell.*Shell command/ }).click()
+  check('a path outside the owning task directory is excluded', await until(async () => (await outside.innerText()).includes('No output available.')))
+  await child.getByRole('button', { name: /Review notes.*Subagent/ }).click()
+  check('the subagent output appears only in its task', await until(async () => (await child.locator('pre').innerText()).includes('Subagent found a result') && !(await page.locator('.chat-list').innerText()).includes('Subagent found a result')))
+  const taskShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-background-tasks.png'), Buffer.from(taskShot, 'base64'))
+  await box.fill('finish review')
+  await box.press('Enter')
+  check('the parent accepts another message and the other task completes via a status update', await until(async () => (await child.innerText()).includes('Completed') && (await page.locator('.chat-list').innerText()).includes('The parent also received this message.')))
+  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.

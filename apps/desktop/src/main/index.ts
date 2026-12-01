@@ -126,7 +126,7 @@ import {
 } from './sessionHost'
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
+import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted, streamStopTask, streamTaskOutput, streamTasks } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
@@ -1363,7 +1363,7 @@ function registerIpc(): void {
                 p.kill()
               },
             )
-          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId))
+          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
@@ -1372,10 +1372,16 @@ function registerIpc(): void {
       sessionFolders.set(req.sessionId, req.cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
+      let replayClaudeTasks = req.adopt && req.vendor === 'claude'
       p.onData((data, again) => {
-        // A stream-mode session's lines go to its reader (not what it printed lately, read already).
         if (streamed) {
           if (!again) streamed(data)
+          // When taking over a live Claude process, recover its task rows from the host's recent
+          // output without replaying approvals or old replies into the chat.
+          else if (replayClaudeTasks) {
+            replayClaudeTasks = false
+            streamed(data, true)
+          }
           return
         }
         // The agent's shell says it has ended: kept here until the agent is started again.
@@ -1453,6 +1459,11 @@ function registerIpc(): void {
     return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
+  ipcMain.handle('stream:tasks', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamTasks(sessionId) : [])
+  ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' ? streamTaskOutput(sessionId, taskId) : null)
+  ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' && streamStopTask(sessionId, taskId))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
     const c = change as { model?: unknown; permission?: unknown }

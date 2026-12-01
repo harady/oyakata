@@ -53,6 +53,7 @@ import {
   type ApprovalAnswer,
 } from '@oyakata/core'
 import { useStreamingReply } from './streamingReplies'
+import { ChatTasks } from './chatTasks'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -1697,6 +1698,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           {t('Drop to attach')}
         </div>
       )}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       <Composer
         session={session}
         status={status}
