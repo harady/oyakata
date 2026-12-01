@@ -226,6 +226,8 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean): stri
   if (status === 'working') return 'once its turn is over'
   if (status === 'needs-approval') return 'once its question is answered and its turn is over'
   if (justTyped) return 'once it has taken the message typed in before'
+  // At rest, and still not taken: say what may be holding it.
+  if (atRest(status)) return 'once its prompt is free (a draft in its input, an open menu or its screen still drawing holds it back)'
   return 'once it is ready'
 }
 

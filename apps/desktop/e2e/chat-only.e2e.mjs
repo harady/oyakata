@@ -13,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -41,8 +41,13 @@ if (args[0] === 'auth' && args[1] === 'login') {
   console.log('Login successful.')
   process.exit(0)
 }
+// Asked its version (to know which options it takes), as a current Claude Code answers.
+if (args.length === 1 && args[0] === '--version') {
+  console.log('2.1.333 (Claude Code)')
+  process.exit(0)
+}
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
-const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+const value =(flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 if (!args.includes('-p')) {
   // Started in a terminal (Continue in terminal): it only says how it was started.
   console.log('terminal claude ' + args.join(' '))
@@ -84,7 +89,9 @@ if (!args.includes('-p')) {
       out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: w } } })
       await new Promise((r) => setTimeout(r, 250))
     }
-    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    // What it thought, written out only when it was asked to (with no text otherwise, as Claude Code keeps it).
+    const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
+    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: 1796436000, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1796400000 }, seven_day: { utilization: 0.38, resetsAt: 1796436000 } } } })
@@ -228,7 +235,15 @@ if (!args.includes('-p')) {
 `,
 )
 
-const quote = (p) => `'${p}'`
+// The stand-in is `claude` on PATH, as Claude Code is installed (npm's .cmd file
+// on Windows): only Claude Code itself is asked its version, never a command of the user's own.
+const claudeProgram = join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+writeFileSync(
+  claudeProgram,
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${fake}' "$@"\n`,
+  { mode: 0o755 },
+)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -237,7 +252,7 @@ writeFileSync(
     sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node ${quote(fake)}` } },
+    settings: { commands: { claude: 'claude' } },
   }),
 )
 
@@ -263,7 +278,17 @@ const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, TMP: appTemp, TEMP: appTemp, TMPDIR: appTemp },
+  env: {
+    ...process.env,
+    [pathKey]: userData + delimiter + (process.env[pathKey] ?? ''),
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: claudeConfig,
+    TMP: appTemp,
+    TEMP: appTemp,
+    TMPDIR: appTemp,
+  },
 })
 try {
   const page = await app.firstWindow()
@@ -284,6 +309,15 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  // What it thought: asked for, as its version takes it, and shown as one folded row that opens to it.
+  check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
+  check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
+  const thoughtRow = page.locator('.chat-thinking').first()
+  check('what it thought shows as a folded row', (await thoughtRow.count()) === 1 && (await thoughtRow.locator('summary').innerText()).includes('Thought') && !(await thoughtRow.evaluate((d) => d.open)), await page.locator('.chat-list').innerText())
+  await thoughtRow.locator('summary').click()
+  check('which opens to what it thought', await until(async () => (await thoughtRow.innerText()).includes('Weighing how to answer this.')), await thoughtRow.innerText())
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-thought.png') })
+  await thoughtRow.locator('summary').click()
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
   check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))

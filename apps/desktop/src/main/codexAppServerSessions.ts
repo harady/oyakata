@@ -64,6 +64,11 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  model?: string
+  effort: string | null
+  /** Unset until the user chooses a collaboration mode. */
+  mode?: 'plan' | 'default'
+  report: (event: ClaudeStreamEvent) => void
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -111,6 +116,9 @@ export function codexServerStarted(
     showQueued,
     replyItem: null,
     nextTurn: {},
+    model: start?.options?.model,
+    effort: start?.options?.effort ?? null,
+    report,
   }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
@@ -119,7 +127,9 @@ export function codexServerStarted(
     s.answers.set(id, then)
     write(codexRequestLine(id, method, params))
   }
-  const report = (event: ClaudeStreamEvent) => page('stream:event', sessionId, event)
+  function report(event: ClaudeStreamEvent): void {
+    page('stream:event', sessionId, event)
+  }
   const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
   function compact(): void {
     if (s.compaction) return
@@ -148,12 +158,15 @@ export function codexServerStarted(
     drainChatQueue(s)
   }
   if (start) {
-    const [hello, ready] = codexInitializeLines(s.nextId++, start.version)
+    const [hello, ready] = codexInitializeLines(s.nextId++, start.version, true)
     write(hello!)
     write(ready!)
     const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
-      const id = (result as { thread?: { id?: unknown } } | undefined)?.thread?.id
+      const openedThread = result as { thread?: { id?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
+      const id = openedThread?.thread?.id
+      if (typeof openedThread?.model === 'string') s.model = openedThread.model
+      if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
       if (typeof id === 'string') opened(id)
       else onFailed(error ?? 'Codex did not open the conversation')
     }
@@ -241,6 +254,17 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   releaseSession(sessionId)
 }
 
+export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: boolean; error?: string } {
+  const s = sessions.get(sessionId)
+  const enabled = s?.mode === 'plan'
+  if (!toggle) return { enabled }
+  if (!s?.threadId || !s.model) return { enabled, error: 'Wait for Codex to open the conversation, then try again.' }
+  if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return { enabled, error: 'Wait for the current turn to finish, then try again.' }
+  s.mode = enabled ? 'default' : 'plan'
+  s.report({ kind: 'codex-plan-mode', enabled: !enabled })
+  return { enabled: !enabled }
+}
+
 /**
  * Sends a message from the chat: a new turn, or more for the turn under way. Images go by their
  * paths; other files are named at its top. False when the session does not run.
@@ -306,9 +330,20 @@ export function codexServerSteer(sessionId: string, text: string): Promise<boole
 }
 
 function startChatTurn(s: CodexSession, input: ReturnType<typeof codexUserInput>): void {
-  const params = { ...s.nextTurn, threadId: s.threadId, input }
+  const model = typeof s.nextTurn.model === 'string' ? s.nextTurn.model : s.model
+  const effort = typeof s.nextTurn.effort === 'string' ? s.nextTurn.effort : s.effort
+  // The mode's settings take precedence over separate model and effort fields.
+  const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
+  const params = { ...s.nextTurn, threadId: s.threadId, input, collaborationMode }
   s.nextTurn = {}
-  startTurn(s, 'turn/start', params)
+  startTurn(s, 'turn/start', params, (result, error) => {
+    if (result === 'started') {
+      s.model = model ?? s.model
+      s.effort = effort
+    } else if (collaborationMode && error) {
+      s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
+    }
+  })
 }
 
 function drainChatQueue(s: CodexSession): void {
@@ -324,12 +359,12 @@ function startTurn(
   s: CodexSession,
   method: 'turn/start' | 'review/start',
   params: Record<string, unknown>,
-  done?: (result: CodexReviewResult) => void,
+  done?: (result: CodexReviewResult, error?: string) => void,
 ): void {
   const id = s.nextId++
   const pending: StartingTurn = { id, review: method === 'review/start' }
   s.startingTurn = pending
-  const finish = (result: unknown) => {
+  const finish = (result: unknown, error?: string) => {
     s.answers.delete(id)
     s.startingTurn = undefined
     const turnId = (result as { turn?: { id?: unknown } } | undefined)?.turn?.id
@@ -340,7 +375,7 @@ function startTurn(
       }
       done?.('started')
     } else {
-      done?.('failed')
+      done?.('failed', error)
     }
     drainChatQueue(s)
   }

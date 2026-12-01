@@ -74,6 +74,13 @@ test('a finished turn folds to its answer; the turn still going stays open', () 
     kept.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.map((x) => x.id).join(',')})` : b.id)),
     ['u1', 'steps(note1,t1)', 'answer1', 'u2', 'just-an-answer', 'u3', 't3', 'answer3'],
   )
+  // What the agent thought on the way folds with the work; with no work, it stays as its own row.
+  const thought = (id: string): ChatItem => ({ kind: 'thinking', id, text: id })
+  const thinking = foldFinishedTurns(groupToolRuns([user('u'), thought('th1'), tool('t', 'Read'), thought('th2'), text('a'), user('v'), thought('th3'), text('b')]), false)
+  assert.deepEqual(
+    thinking.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.flatMap((x) => (x.kind === 'tool-run' ? x.tools.map((t) => t.id) : [x.id])).join(',')})` : b.id)),
+    ['u', 'steps(th1,t,th2)', 'a', 'v', 'th3', 'b'],
+  )
   // A turn that ends on a tool call (no answer yet) is not folded.
   assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
 })

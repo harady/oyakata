@@ -1,16 +1,15 @@
 // Slot-and-pool terminals.
 //
-// Every session gets exactly one xterm instance for its whole life. Panes do
-// not own terminals: when a pane shows a session, the session's terminal host
-// element is moved into the pane; when the pane goes away (for example on a
-// workbench switch), the host is parked in a hidden pool. The process and the
-// scrollback survive every re-arrangement.
+// Panes borrow a session's terminal view. Hidden views are parked briefly for
+// a quick switch back, then released. The process and its recent output stay
+// in the session host, so a later view can replay the output.
 
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
+import { muteReplayReplies } from './xtermReplayInput'
 import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { streamingReplyOf } from './streamingReplies'
 import {
@@ -60,8 +59,7 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles, openFile } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
-interface Entry {
-  vendor: VendorId
+interface Drawing {
   term: Terminal
   fit: FitAddon
   host: HTMLDivElement
@@ -69,11 +67,22 @@ interface Entry {
   screenTimer: ReturnType<typeof setTimeout> | null
   /** Finds text in the terminal; loaded the first time it is searched. */
   search: SearchAddon | null
+  opened: boolean
+  awaitingReplay: boolean
+  replaying: boolean
+  linesBack: number
+}
+
+interface Entry {
+  vendor: VendorId
+  drawing?: Drawing
+  /** The size at which the program printed the output we will replay. */
+  released?: { cols: number; rows: number; linesBack: number }
+  exit?: { code: number; tail: string }
   /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus
   /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */
   starting?: boolean
-  opened: boolean
   statusSource: StatusSource
   /** Counts every status change, so a sender can tell whether anything happened since. */
   changes: number
@@ -127,16 +136,18 @@ export function setAppearance(next: Appearance): void {
   const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight
   appearance = next
   for (const e of entries.values()) {
-    e.term.options.theme = TERMINAL_THEMES[next.theme]
-    e.term.options.fontSize = next.fontSize
-    e.term.options.fontFamily = next.fontFamily
-    e.term.options.lineHeight = next.lineHeight
-    e.term.options.cursorStyle = next.cursor
-    e.term.options.cursorBlink = next.cursorBlink
+    const d = e.drawing
+    if (!d) continue
+    d.term.options.theme = TERMINAL_THEMES[next.theme]
+    d.term.options.fontSize = next.fontSize
+    d.term.options.fontFamily = next.fontFamily
+    d.term.options.lineHeight = next.lineHeight
+    d.term.options.cursorStyle = next.cursor
+    d.term.options.cursorBlink = next.cursorBlink
     // Fewer lines drops the oldest beyond them; more keeps more from now on.
-    if (e.term.options.scrollback !== next.scrollback) e.term.options.scrollback = next.scrollback
+    if (d.term.options.scrollback !== next.scrollback) d.term.options.scrollback = next.scrollback
     // A parked terminal is fitted when it is shown again.
-    if (resized && e.opened && e.host.parentElement !== pool) safeFit(e)
+    if (resized) safeFit(d)
   }
 }
 
@@ -155,20 +166,11 @@ function poolElement(): HTMLDivElement {
 function wireIpc(): void {
   if (wired) return
   wired = true
-  window.oyakata.onData((id, data) => {
+  window.oyakata.onData((id, data, again) => {
     const e = entries.get(id)
-    if (!e) return
-    const first = firstMessages.get(id)
-    // Counted again once the terminal has read it: what the agent shows (a selector) is on its
-    // screen before the first message may go.
-    e.term.write(data, () => {
-      if (first) first.lastOutputAt = Date.now()
-      outputAt.set(id, Date.now())
-    })
-    if (e.vendor === 'claude') readScreenSoon(id, e)
-    if (first) first.lastOutputAt = Date.now()
+    if (e?.drawing) drawOutput(id, e, e.drawing, data, again)
   })
-  window.oyakata.onExit((id, code, error) => {
+  window.oyakata.onExit((id, code, error, tail) => {
     noteCompacting(id, false)
     setupEnded(id, code)
     const e = entries.get(id)
@@ -177,7 +179,9 @@ function wireIpc(): void {
       return
     }
     if (e.stream) e.exitError = error
-    e.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
+    if (tail !== undefined || e.released || e.drawing?.awaitingReplay) e.exit = { code, tail: tail ?? '' }
+    if (e.drawing?.awaitingReplay) drawOutput(id, e, e.drawing, tail ?? '', true)
+    if (e.drawing) drawExit(e.drawing, code)
     setChildren(id, NO_CHILDREN)
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
@@ -185,6 +189,7 @@ function wireIpc(): void {
   window.oyakata.onAgentStatus((id, status, source) => {
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
+    if (status !== 'exited') e.exit = undefined
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
   })
@@ -234,8 +239,42 @@ function wireIpc(): void {
   // Several windows may draw a terminal, each at its own size: the window coming to the front
   // sets the size of those it shows (one at its size already is left as it is).
   window.addEventListener('focus', () => {
-    for (const [id, e] of entries) if (e.opened && e.host.isConnected && e.host.offsetParent) window.oyakata.resize(id, e.term.cols, e.term.rows)
+    for (const [id, { drawing: d }] of entries) {
+      if (d?.opened && !replaying(d) && d.host.isConnected && d.host.offsetParent) window.oyakata.resize(id, d.term.cols, d.term.rows)
+    }
   })
+}
+
+function replaying(d: Drawing): boolean {
+  return d.awaitingReplay || d.replaying
+}
+
+function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean): void {
+  if (again) {
+    d.awaitingReplay = false
+    d.replaying = true
+  } else if (d.awaitingReplay) {
+    // Live data sent just before the page parked is also in the replay.
+    return
+  }
+  const first = firstMessages.get(id)
+  if (first) first.lastOutputAt = Date.now()
+  d.term.write(data, () => {
+    if (e.drawing !== d) return
+    if (again) {
+      d.replaying = false
+      safeFit(d)
+      if (d.linesBack) d.term.scrollLines(-d.linesBack)
+      d.linesBack = 0
+    }
+    if (first) first.lastOutputAt = Date.now()
+    outputAt.set(id, Date.now())
+    if (e.vendor === 'claude') readScreenSoon(id, d)
+  })
+}
+
+function drawExit(d: Drawing, code: number): void {
+  d.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
 }
 
 /** The sessions whose terminal this window looks after (see onOwnedTerminals). */
@@ -315,7 +354,7 @@ export function onInfo(listener: InfoListener): () => void {
 const SCREEN_SETTLE_MS = 300
 
 /** Claude Code names its permission mode under its input box; read it once the output settles. */
-function readScreenSoon(id: string, e: Entry): void {
+function readScreenSoon(id: string, e: Drawing): void {
   if (e.screenTimer) clearTimeout(e.screenTimer)
   e.screenTimer = setTimeout(() => {
     e.screenTimer = null
@@ -331,7 +370,7 @@ function readScreenSoon(id: string, e: Entry): void {
  * The last lines of a terminal's screen that hold text (it need not be shown). An agent that
  * draws inline leaves the rest of a new screen blank below its own last line.
  */
-function bottomLines(e: Entry, count: number): string[] {
+function bottomLines(e: Drawing, count: number): string[] {
   const buffer = e.term.buffer.active
   let end = buffer.baseY + e.term.rows
   while (end > 0 && !buffer.getLine(end - 1)?.translateToString(true).trim()) end--
@@ -370,8 +409,7 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
 }
 
 /**
- * The status of each session another window draws and this one does not, as the main process tells
- * it: the sidebar here shows it too.
+ * The status of a session we have never taken up in this window, as the main process tells it.
  */
 const drawnElsewhere = new Map<string, SessionStatus>()
 
@@ -393,13 +431,28 @@ function setStatus(id: string, status: SessionStatus): void {
 
 function ensure(session: Session): Entry {
   wireIpc()
-  let e = entries.get(session.id)
+  const e = entries.get(session.id)
   if (e) return e
+  const entry: Entry = {
+    vendor: session.vendor,
+    status: 'not-started',
+    statusSource: 'none',
+    changes: 0,
+    stream: runsChatOnly(session),
+  }
+  entries.set(session.id, entry)
+  drawnElsewhere.delete(session.id)
+  return entry
+}
+
+function makeDrawing(session: Session, e: Entry): Drawing {
+  if (e.drawing) return e.drawing
   const host = document.createElement('div')
   host.className = 'term-host'
   poolElement().appendChild(host)
   const url = (target: string): TerminalLink => ({ kind: 'url', target, sessionId: session.id })
   const term = new Terminal({
+    ...(e.released ? { cols: e.released.cols, rows: e.released.rows } : {}),
     fontFamily: appearance.fontFamily,
     fontSize: appearance.fontSize,
     lineHeight: appearance.lineHeight,
@@ -417,6 +470,17 @@ function ensure(session: Session): Entry {
     },
   })
   const fit = new FitAddon()
+  const d: Drawing = {
+    term,
+    fit,
+    host,
+    screenTimer: null,
+    search: null,
+    opened: false,
+    awaitingReplay: false,
+    replaying: false,
+    linesBack: e.released?.linesBack ?? 0,
+  }
   term.loadAddon(fit)
   // Web addresses and file paths in the output: Ctrl+click opens them, right-click offers a copy.
   term.loadAddon(
@@ -429,7 +493,7 @@ function ensure(session: Session): Entry {
   // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
   // 52, unless that is turned off in the settings. It is never let read the clipboard back.
   term.parser.registerOscHandler(52, (data) => {
-    if (!terminalClipboardWrites(settingsSource())) return true
+    if (replaying(d) || !terminalClipboardWrites(settingsSource())) return true
     const text = osc52Text(data)
     if (text !== null) window.oyakata.copyText(text)
     return true
@@ -442,7 +506,9 @@ function ensure(session: Session): Entry {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
+  const mutedReplies = muteReplayReplies(term, () => replaying(d))
   term.onData((data) => {
+    if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
     lastInputAt.set(session.id, Date.now())
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where
@@ -477,15 +543,16 @@ function ensure(session: Session): Entry {
     },
     true,
   )
-  e = { vendor: session.vendor, term, fit, host, screenTimer: null, search: null, status: 'not-started', opened: false, statusSource: 'none', changes: 0, stream: runsChatOnly(session) }
-  entries.set(session.id, e)
-  drawnElsewhere.delete(session.id)
-  return e
+  e.drawing = d
+  return d
 }
 
-async function start(session: Session, e: Entry): Promise<void> {
+async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
   e.stream = runsChatOnly(session)
+  e.released = undefined
+  e.exit = undefined
+  d.awaitingReplay = false
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
@@ -499,8 +566,8 @@ async function start(session: Session, e: Entry): Promise<void> {
       vendor: session.vendor,
       cwd: session.cwd,
       command: '',
-      cols: e.term.cols,
-      rows: e.term.rows,
+      cols: d.term.cols,
+      rows: d.term.rows,
       adopt: true,
       ...(session.vendor === 'grok' && session.vendorSessionId ? { conversationId: session.vendorSessionId } : {}),
       ...(e.stream ? { stream: {} } : {}),
@@ -524,7 +591,7 @@ async function start(session: Session, e: Entry): Promise<void> {
     platform: window.oyakata.platform,
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
-  if (plan.resumed) e.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
+  if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
   // Its turn was cut short when the app went away: ask it to go on once it is ready. Set up
   // before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
@@ -535,8 +602,8 @@ async function start(session: Session, e: Entry): Promise<void> {
     vendor: session.vendor,
     cwd: session.cwd,
     command: plan.command,
-    cols: e.term.cols,
-    rows: e.term.rows,
+    cols: d.term.cols,
+    rows: d.term.rows,
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
@@ -552,7 +619,7 @@ async function start(session: Session, e: Entry): Promise<void> {
     refusedForFolder.delete(session.id)
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
-    e.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
     notStarted(session.id)
     setupEnded(session.id, 1)
   }
@@ -620,7 +687,7 @@ export function refusedForMissingFolder(sessionId: string): boolean {
 }
 
 /** Opens a session's terminal in its element, once. */
-function openTerminal(e: Entry): void {
+function openTerminal(e: Drawing): void {
   if (e.opened) return
   e.term.open(e.host)
   e.opened = true
@@ -628,23 +695,46 @@ function openTerminal(e: Entry): void {
   e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
 }
 
+function restoreDrawing(id: string, e: Entry, d: Drawing): void {
+  if (!e.released) return
+  e.released = undefined
+  if (e.exit) {
+    drawOutput(id, e, d, e.exit.tail, true)
+    drawExit(d, e.exit.code)
+  } else {
+    d.awaitingReplay = true
+  }
+  window.oyakata.restoreTerminalView(id)
+}
+
 /** Shows a session's terminal inside a pane container, starting it on first show. */
 export function attach(session: Session, container: HTMLElement): void {
   const e = ensure(session)
-  container.appendChild(e.host)
-  openTerminal(e)
-  safeFit(e)
-  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
+  const d = makeDrawing(session, e)
+  container.appendChild(d.host)
+  openTerminal(d)
+  if (parked.delete(session.id)) scheduleRelease()
+  restoreDrawing(session.id, e, d)
+  safeFit(d)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e, d)
 }
 
 /**
  * Starts a session that is not shown (a tab behind another), in the hidden pool, so it runs
- * and takes its first message at once. Showing it later moves the same terminal into its pane.
+ * and takes its first message at once. Also prepares a released view for a background action.
  */
 export function startHidden(session: Session): void {
   const e = ensure(session)
-  openTerminal(e)
-  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e)
+  const d = openHiddenDrawing(session, e)
+  restoreDrawing(session.id, e, d)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e, d)
+}
+
+function openHiddenDrawing(session: Session, e: Entry): Drawing {
+  const d = makeDrawing(session, e)
+  openTerminal(d)
+  if (d.host.parentElement === pool && !parked.has(session.id)) parkDrawing(session.id, false)
+  return d
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */
@@ -670,8 +760,7 @@ export function startInTurn(sessions: readonly Session[]): void {
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
       if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
-      openTerminal(e)
-      await start(s, e)
+      await start(s, e, openHiddenDrawing(s, e))
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
     }
     inTurnRunning = false
@@ -741,27 +830,82 @@ export function startWithoutSetup(sessionId: string): void {
   release(sessionId)
 }
 
-/** Parks a session's terminal in the hidden pool. The process keeps running. */
-export function detach(sessionId: string): void {
-  const e = entries.get(sessionId)
-  if (e && e.host.parentElement !== poolElement()) poolElement().appendChild(e.host)
+const RELEASE_MS = 30_000
+const RECENT_RELEASE_MS = 5 * 60_000
+const RECENT_LIMIT = 6
+const parked = new Map<string, { since: number; shown: boolean; retryAt?: number }>()
+let releaseTimer: ReturnType<typeof setTimeout> | undefined
+
+function parkDrawing(id: string, shown: boolean): void {
+  const e = entries.get(id)
+  if (!e || e.stream) return
+  parked.delete(id)
+  parked.set(id, { since: Date.now(), shown })
+  scheduleRelease()
+}
+
+/** One timer for the next hidden view due to go. Only previously shown views count as recent. */
+function scheduleRelease(): void {
+  clearTimeout(releaseTimer)
+  releaseTimer = undefined
+  const now = Date.now()
+  let recent = 0
+  let next = Infinity
+  for (const [id, at] of [...parked].reverse()) {
+    const e = entries.get(id)
+    const d = e?.drawing
+    if (!e || !d || e.stream || d.host.parentElement !== pool) {
+      parked.delete(id)
+      continue
+    }
+    const delay = at.shown && recent++ < RECENT_LIMIT ? RECENT_RELEASE_MS : RELEASE_MS
+    let due = Math.max(at.since + delay, at.retryAt ?? 0)
+    if (due <= now) {
+      // A held start or a pending input still uses the view. A failed start's message may only
+      // exist in xterm, so keep that view until an explicit restart or close.
+      if (e.status === 'exited' && !e.exit) {
+        parked.delete(id)
+        continue
+      }
+      if (e.starting || held.has(id) || replaying(d) || firstMessages.has(id) || composing.has(id) ||
+          (inputFreeAt.get(id) ?? 0) + 2 * SUBMIT_CHECK_MS > now || signInStateOf(id) === 'signing-in') {
+        due = at.retryAt = now + RELEASE_MS
+      } else {
+        const { baseY, viewportY } = d.term.buffer.active
+        e.released = { cols: d.term.cols, rows: d.term.rows, linesBack: baseY - viewportY }
+        window.oyakata.releaseTerminalView(id)
+        disposeDrawing(id, e)
+        continue
+      }
+    }
+    next = Math.min(next, due)
+  }
+  if (Number.isFinite(next)) releaseTimer = setTimeout(scheduleRelease, Math.max(0, next - now))
+}
+
+/** Parks a session's view once its pane stops showing it. The process keeps running. */
+export function detach(sessionId: string, container: HTMLElement): void {
+  const d = entries.get(sessionId)?.drawing
+  if (!d || d.host.parentElement !== container) return
+  poolElement().appendChild(d.host)
+  parkDrawing(sessionId, true)
 }
 
 /** After the terminal was hidden (by the chat view): fit it to its pane and redraw every row. */
 export function showSession(sessionId: string): void {
-  const e = entries.get(sessionId)
+  const e = entries.get(sessionId)?.drawing
   if (!e || !e.opened) return
   safeFit(e)
   e.term.refresh(0, e.term.rows - 1)
 }
 
 export function fitSession(sessionId: string): void {
-  const e = entries.get(sessionId)
+  const e = entries.get(sessionId)?.drawing
   if (e) safeFit(e)
 }
 
 export function focusSession(sessionId: string): void {
-  entries.get(sessionId)?.term.focus()
+  entries.get(sessionId)?.drawing?.term.focus()
 }
 
 /** Delay between the pasted message and Enter, so the agent has taken in the paste first. */
@@ -781,9 +925,10 @@ const inputFreeAt = new Map<string, number>()
  */
 export function pasteWithoutSending(sessionId: string, text: string): boolean {
   const e = entries.get(sessionId)
-  if (!e || !e.opened || e.stream || e.status === 'not-started' || e.status === 'exited') return false
-  e.term.paste(text)
-  e.term.focus()
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || e.stream || e.status === 'not-started' || e.status === 'exited') return false
+  d.term.paste(text)
+  d.term.focus()
   return true
 }
 
@@ -803,14 +948,17 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     return true
   }
   const pastes = chatPastes(vendor, text, attachments)
-  if (!e || !e.opened || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
   // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
   // taken in as an image before the next paste begins. A message sent while the one before
   // still waits for its Enter starts after it, so the two do not run into one.
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   for (const paste of pastes) {
-    setTimeout(() => e.term.paste(paste), at)
+    setTimeout(() => {
+      if (e.drawing === d) d.term.paste(paste)
+    }, at)
     at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
   }
   const last = pastes[pastes.length - 1] ?? ''
@@ -820,7 +968,8 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const freeAt = now + wait + SUBMIT_AFTER_MS
   inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
-    e.term.input('\r', true)
+    if (e.drawing !== d) return
+    d.term.input('\r', true)
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
@@ -834,9 +983,14 @@ const IMAGE_PASTE_MS = 500
 /** Types files' paths into a terminal, a moment apart, so each image path is taken in on its own. */
 function pasteFiles(sessionId: string, vendor: string, files: readonly ChatAttachment[]): void {
   const e = entries.get(sessionId)
-  if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return
-  terminalDropPastes(vendor, files).forEach((paste, i) => setTimeout(() => e.term.paste(paste), i * IMAGE_PASTE_MS))
-  e.term.focus()
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || e.status === 'exited') return
+  const pastes = terminalDropPastes(vendor, files)
+  inputFreeAt.set(sessionId, Math.max(inputFreeAt.get(sessionId) ?? 0, Date.now() + pastes.length * IMAGE_PASTE_MS))
+  pastes.forEach((paste, i) => setTimeout(() => {
+    if (e.drawing === d) d.term.paste(paste)
+  }, i * IMAGE_PASTE_MS))
+  d.term.focus()
 }
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
@@ -880,11 +1034,11 @@ function confirmSubmitted(sessionId: string, tries: number, freeAt: number): voi
   const before = e.changes
   setTimeout(() => {
     const now = entries.get(sessionId)
-    if (!now || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    if (now !== e || !now.drawing || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
     if (inputFreeAt.get(sessionId) !== freeAt) return
     // A screen of the agent's own has opened since: Enter would answer it.
     if (selectorOpen(screenLines(sessionId))) return
-    now.term.input('\r', true)
+    now.drawing.term.input('\r', true)
     confirmSubmitted(sessionId, tries - 1, freeAt)
   }, SUBMIT_CHECK_MS)
 }
@@ -927,6 +1081,7 @@ export function sendWhenReady(
     since: Date.now(),
     timer: setInterval(() => {
       const e = entries.get(sessionId)
+      const d = e?.drawing
       const now = Date.now()
       const finish = (sent: boolean) => {
         clearInterval(m.timer)
@@ -938,7 +1093,7 @@ export function sendWhenReady(
       // Waiting for its worktree's setup: the time to get ready has not begun.
       if (held.has(sessionId)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
-        e?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
+        d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
         return
       }
@@ -948,7 +1103,7 @@ export function sendWhenReady(
         if (e.status !== 'not-started') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
         return
       }
-      if (!e || !e.opened || e.status === 'not-started' || !m.lastOutputAt) return
+      if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return
       // The terminal's own start-up output (before the shell has started the agent, which can
       // take seconds) leaves the screen blank: nothing is ready until something is drawn.
       if (!screenLines(sessionId).some((line) => line.trim())) return
@@ -967,7 +1122,7 @@ export function sendWhenReady(
           m.selectorClosedAt = undefined
           if (!m.toldWaiting) {
             m.toldWaiting = true
-            e.term.write(`\r\n\x1b[33m[${t('Oyakata sends the first message once this is answered')}]\x1b[0m\r\n`)
+            d.term.write(`\r\n\x1b[33m[${t('Oyakata sends the first message once this is answered')}]\x1b[0m\r\n`)
           }
           return
         }
@@ -976,7 +1131,7 @@ export function sendWhenReady(
       // Answered: it goes only once the agent waits at its prompt, and only if no one has typed
       // there since (then the person is using the session, and the message is dropped, said so).
       if (m.selectorClosedAt !== undefined && (lastInputAt.get(sessionId) ?? 0) > m.selectorClosedAt) {
-        e.term.write(`\r\n\x1b[33m[${t('Oyakata did not send the first message: the session was typed in after the question was answered')}]\x1b[0m\r\n`)
+        d.term.write(`\r\n\x1b[33m[${t('Oyakata did not send the first message: the session was typed in after the question was answered')}]\x1b[0m\r\n`)
         finish(false)
         return
       }
@@ -1006,7 +1161,7 @@ export function typeMail(sessionId: string, text: string, vendor: string): boole
   if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
   if (!e.stream) {
-    if (!e.opened) return false
+    if (!e.drawing?.opened || replaying(e.drawing)) return false
     const lines = screenLines(sessionId)
     if (!lines.some((line) => line.trim()) || selectorOpen(lines)) return false
     const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
@@ -1061,15 +1216,17 @@ export function continueAfterSignIn(session: Session): void {
  */
 export function sendCommand(sessionId: string, command: string, stillOk?: () => boolean): boolean {
   const e = entries.get(sessionId)
-  if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
-  e.term.paste(command)
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || e.status === 'exited') return false
+  d.term.paste(command)
   const pastedAt = Date.now()
   inputFreeAt.set(sessionId, pastedAt + 2 * SUBMIT_AFTER_MS)
   setTimeout(() => {
+    if (e.drawing !== d) return
     // Looked at again before Enter (when asked): someone may have started typing meanwhile,
     // and Enter would send their words with the command. The command is then left in the box.
     if (stillOk && ((lastInputAt.get(sessionId) ?? 0) > pastedAt || composing.has(sessionId) || !stillOk())) return
-    e.term.input('\r', true)
+    d.term.input('\r', true)
   }, SUBMIT_AFTER_MS)
   return true
 }
@@ -1078,7 +1235,7 @@ export function sendCommand(sessionId: string, command: string, stillOk?: () => 
 export function sendEscape(sessionId: string): void {
   const e = entries.get(sessionId)
   if (e?.stream) void window.oyakata.streamInterrupt(sessionId)
-  else e?.term.input('\x1b', true)
+  else if (e?.drawing && !replaying(e.drawing)) e.drawing.term.input('\x1b', true)
 }
 
 /** Time between the steps of an answer, so the agent's selector takes each before the next. */
@@ -1090,11 +1247,14 @@ const KEY_STEP_MS = 250
  */
 export function typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean {
   const e = entries.get(sessionId)
-  if (!e || !e.opened || e.status === 'not-started' || e.status === 'exited') return false
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || e.status === 'exited') return false
+  inputFreeAt.set(sessionId, Math.max(inputFreeAt.get(sessionId) ?? 0, Date.now() + steps.length * KEY_STEP_MS))
   steps.forEach((step, i) =>
     setTimeout(() => {
-      if ('raw' in step) e.term.input(step.raw, true)
-      else e.term.paste(step.text)
+      if (e.drawing !== d) return
+      if ('raw' in step) d.term.input(step.raw, true)
+      else d.term.paste(step.text)
     }, i * KEY_STEP_MS),
   )
   return true
@@ -1102,8 +1262,8 @@ export function typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean 
 
 /** The last lines shown in a session's terminal, as text, to read the choices of a selector. */
 export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean } = {}): string[] {
-  const e = entries.get(sessionId)
-  if (!e || !e.opened) return []
+  const e = entries.get(sessionId)?.drawing
+  if (!e?.opened || replaying(e)) return []
   const buffer = e.term.buffer.active
   const end = buffer.baseY + e.term.rows
   const lines: string[] = []
@@ -1140,10 +1300,11 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   // Started by hand: it waits for nothing.
   held.delete(session.id)
   const e = ensure(session)
+  const d = openHiddenDrawing(session, e)
   window.oyakata.kill(session.id)
-  e.term.reset()
+  d.term.reset()
   const { vendorSessionId: _forgotten, ...withoutId } = session
-  void start(options.fresh ? withoutId : session, e)
+  void start(options.fresh ? withoutId : session, e, d)
 }
 
 /**
@@ -1153,8 +1314,9 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
 export async function continueInChat(session: Session): Promise<void> {
   const e = ensure(session)
   await window.oyakata.stopProcess(session.id)
-  e.term.reset()
-  await start(session, e)
+  const d = openHiddenDrawing(session, e)
+  d.term.reset()
+  await start(session, e, d)
 }
 
 let settingsSource: () => AppSettings | undefined = () => undefined
@@ -1202,15 +1364,26 @@ export function dispose(sessionId: string): void {
   refusedForFolder.delete(sessionId)
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
+  inputFreeAt.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
-  if (e.screenTimer) clearTimeout(e.screenTimer)
   if (infos.has(sessionId)) setInfo(sessionId, undefined)
-  e.term.dispose()
-  e.host.remove()
+  disposeDrawing(sessionId, e)
+  scheduleRelease()
   entries.delete(sessionId)
   // It no longer runs: a session brought back (from the archive) starts from not started.
   for (const l of statusListeners) l(sessionId, 'not-started')
+}
+
+function disposeDrawing(id: string, e: Entry): void {
+  parked.delete(id)
+  const d = e.drawing
+  if (!d) return
+  e.drawing = undefined
+  if (d.screenTimer) clearTimeout(d.screenTimer)
+  d.term.dispose()
+  d.host.remove()
+  if (hovered?.sessionId === id) hovered = null
 }
 
 /**
@@ -1297,9 +1470,10 @@ export function messagePending(sessionId: string): boolean {
   return firstMessages.has(sessionId)
 }
 
-/** Whether this window draws the session's terminal (one started or taken up here, shown or not). */
+/** Whether this window has a view ready to use, shown or in the hidden pool. */
 export function drawsHere(sessionId: string): boolean {
-  return entries.get(sessionId)?.opened === true
+  const d = entries.get(sessionId)?.drawing
+  return !!d?.opened && !replaying(d)
 }
 
 export function statusOf(sessionId: string): SessionStatus {
@@ -1318,11 +1492,11 @@ export function onStatus(listener: StatusListener): () => void {
 let holdingSizes = false
 export function holdTerminalSizes(hold: boolean): void {
   holdingSizes = hold
-  if (!hold) for (const e of entries.values()) safeFit(e)
+  if (!hold) for (const { drawing } of entries.values()) if (drawing) safeFit(drawing)
 }
 
-function safeFit(e: Entry): void {
-  if (holdingSizes || !e.opened || e.host.parentElement === pool) return
+function safeFit(e: Drawing): void {
+  if (holdingSizes || !e.opened || replaying(e) || e.host.parentElement === pool) return
   // A terminal behind the chat view is hidden: it keeps its last size, rather than being
   // squeezed to a few columns, which would make the agent draw its screens that narrow.
   if (e.host.offsetParent === null) return
@@ -1348,7 +1522,7 @@ export interface FindOptions {
   incremental?: boolean
 }
 
-function searchOf(e: Entry): SearchAddon {
+function searchOf(e: Drawing): SearchAddon {
   if (!e.search) {
     e.search = new SearchAddon()
     e.term.loadAddon(e.search)
@@ -1358,7 +1532,7 @@ function searchOf(e: Entry): SearchAddon {
 
 /** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
 export function find(sessionId: string, query: string, options: FindOptions, direction: 1 | -1): boolean {
-  const e = entries.get(sessionId)
+  const e = entries.get(sessionId)?.drawing
   if (!e || !query) return false
   const search = searchOf(e)
   const opts: ISearchOptions = {
@@ -1377,14 +1551,14 @@ export function find(sessionId: string, query: string, options: FindOptions, dir
 
 /** Takes the marks of a search away. */
 export function clearSearch(sessionId: string): void {
-  const e = entries.get(sessionId)
+  const e = entries.get(sessionId)?.drawing
   e?.search?.clearDecorations()
   e?.term.clearSelection()
 }
 
 /** Called with the current match (from 0) and how many there are, each time a search changes them. */
 export function onSearchResults(sessionId: string, listener: (index: number, count: number) => void): () => void {
-  const e = entries.get(sessionId)
+  const e = entries.get(sessionId)?.drawing
   if (!e) return () => {}
   const sub = searchOf(e).onDidChangeResults(({ resultIndex, resultCount }) => listener(resultIndex, resultCount))
   return () => sub.dispose()

@@ -4,7 +4,7 @@
 // picker. The lists come from the main process and are kept while the box is shown.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, opensOwnScreen, pickerTrigger, groupCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger,groupCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 
 /** A folder's file list is read again when the picker opens after this long. */
@@ -24,7 +24,7 @@ export interface Picker {
   onCaret: () => void
   /** Tells the picker where the caret is about to be, for text put in the box from outside it. */
   caretAt: (at: number) => void
-  /** Whether a lone command in this text opens the agent's own screen. */
+  /** Whether the command this text sends opens the agent's own screen. */
   opensInTerminal: (text: string) => boolean
 }
 
@@ -143,9 +143,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       return false
     },
     opensInTerminal: (value) => {
-      if (runsChatOnly(session)) return false
-      const name = /^\/(\S+)$/.exec(value.trim())?.[1]
-      return Boolean(name && opensOwnScreen(session.vendor, name))
+      return !runsChatOnly(session) && messageOpensOwnScreen(session.vendor, value)
     },
   }
 }

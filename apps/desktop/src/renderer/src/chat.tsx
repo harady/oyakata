@@ -14,6 +14,8 @@ import {
   fileLinkTarget,
   isDrivePath,
   isCodexCompactCommand,
+  isCodexPlanCommand,
+  usesCodexAppServer,
   isNetworkPath,
   askAnswerKeys,
   shownConversation,
@@ -1167,6 +1169,24 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   )
 }
 
+/** What the agent thought on the way, as one faint row that opens to show it. */
+function ThinkingRow(props: { id: string; text: string }) {
+  const remembered = useRememberedOpen(`thinking:${props.id}`)
+  return (
+    <details className="chat-thinking" {...remembered}>
+      <summary>
+        <span className="chat-thinking-mark" aria-hidden="true">
+          ∴
+        </span>
+        {t('Thought')}
+      </summary>
+      <div className="chat-thinking-body">
+        <MessageText text={props.text} />
+      </div>
+    </details>
+  )
+}
+
 function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
   const { kinds, failed, running } = summarizeToolRun(tools)
@@ -1242,6 +1262,8 @@ function ChatMessage(props: { item: ChatItem }) {
       )
     case 'text':
       return <MessageText text={item.text} quotable />
+    case 'thinking':
+      return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':
@@ -1895,6 +1917,35 @@ function Composer(props: {
   const approval = approvals.useApproval(session.id)
   approvals.useChatShown(session.id)
   const picker = usePicker(session, text, setText, ref)
+  const codex = usesCodexAppServer(session) && !chatTerminal().remote
+  const [planMode, setPlanMode] = useState(false)
+  const [planError, setPlanError] = useState<string>()
+  const changingMode = useRef(false)
+  useEffect(() => {
+    if (!codex) return
+    let live = true
+    let changed = false
+    const off = window.oyakata.onStreamEvent((id, event) => {
+      if (id !== session.id || event.kind !== 'codex-plan-mode') return
+      changed = true
+      setPlanMode(event.enabled)
+      setPlanError(event.error)
+    })
+    const offExit = window.oyakata.onExit((id) => {
+      if (id !== session.id) return
+      changed = true
+      setPlanMode(false)
+      setPlanError(undefined)
+    })
+    void window.oyakata.codexPlanMode(session.id).then(({ enabled }) => {
+      if (live && !changed) setPlanMode(enabled)
+    }).catch(() => {})
+    return () => {
+      live = false
+      off()
+      offExit()
+    }
+  }, [codex, session.id])
   // A message put in the draft from elsewhere (asking the agent to fix failing checks): shown, not sent.
   useEffect(() => {
     const put = (e: Event) => {
@@ -1957,7 +2008,18 @@ function Composer(props: {
       setSendQueued(true)
       return false
     }
+    if (codex && isCodexPlanCommand(text, attachments.length)) {
+      if (changingMode.current) return false
+      changingMode.current = true
+      void window.oyakata.codexPlanMode(session.id, true).then(({ enabled, error }) => {
+        setPlanMode(enabled)
+        setPlanError(error)
+        if (!error && draftText(session.id) === text) setText('')
+      }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
+      return false
+    }
     if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
+      setPlanError(undefined)
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
@@ -2117,6 +2179,8 @@ function Composer(props: {
           ))}
         </ul>
       )}
+      {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
+      {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />

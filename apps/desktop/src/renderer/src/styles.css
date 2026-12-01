@@ -623,6 +623,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .section-current { margin-left: 4px; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head-action { border: 0; background: transparent; color: var(--muted); padding: 0 6px; border-radius: 6px; line-height: 20px; }
 .head-action:hover, .head-action[aria-expanded='true'] { background: var(--panel); color: var(--ink); }
+.list-view-tools { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 58%; }
+.session-filter { display: flex; align-items: center; gap: 4px; min-width: 0; border: 0; border-radius: 6px; padding: 2px 6px; background: var(--accent-soft); color: var(--ink); font-size: 11px; }
+.session-filter span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-filter:hover { background: var(--off-soft); }
+.list-view-menu { overflow-y: auto; }
 .workbench-list { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 1px; }
 .workbench-list li { display: flex; align-items: stretch; gap: 2px; border-radius: 8px; }
 .workbench-list li:hover { background: var(--panel); }
@@ -913,6 +918,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .turn-steps-count { flex-shrink: 0; }
 .turn-steps-sentence { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turn-steps-body { margin: 4px 0 4px 10px; padding-left: 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+/* What the agent thought on the way: one faint row, opened to show it. */
+.chat-thinking { font-size: var(--chat-text, 13px); }
+.chat-thinking > summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; list-style: none; width: fit-content; }
+.chat-thinking > summary::-webkit-details-marker { display: none; }
+.chat-thinking > summary::after { content: '›'; display: inline-block; transition: transform .12s; }
+.chat-thinking[open] > summary::after { transform: rotate(90deg); }
+.chat-thinking > summary:hover { background: var(--off-soft); }
+.chat-thinking-body { margin: 4px 0 4px 10px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
 
 /* Changed lines: in tool rows, and the files a finished turn changed. */
 .line-counts { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
@@ -1102,3 +1115,8 @@ button.check-name:hover { text-decoration: underline; }
 .page-note textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; padding: 4px 7px; font: inherit; font-size: 12px; resize: vertical; }
 .page-note textarea:focus { outline: none; border-color: var(--focus); }
 .page-notes .notes-bar { margin: 6px 8px; }
+
+.change-images { display: flex; gap: 8px; padding: 8px; }
+.change-images figure { flex: 1; min-width: 0; margin: 0; }
+.change-images figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.change-images img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
