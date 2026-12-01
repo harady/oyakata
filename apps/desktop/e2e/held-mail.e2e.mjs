@@ -211,7 +211,7 @@ try {
     cue('claude', 'work')
     check('Lead works', await until(async () => (await statusOf(run.page, 'Lead')) === 'Working'), String(await statusOf(run.page, 'Lead')))
     const held = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Kept across a restart')
-    check('a message to Lead at work is held, no longer saying it is lost if the app quits', held.ok && held.message === 'Held for "Lead": typed in once its turn is over', JSON.stringify(held))
+    check('a message to Lead at work is held, no longer saying it is lost if the app quits', held.ok && held.message === 'Held for "Lead": typed in once its turn is over; this session is told when it is', JSON.stringify(held))
     check(
       'it is kept in the data folder',
       await until(() => heldNow()?.length === 1 && heldNow()[0].to === 's_lead' && heldNow()[0].from?.id === 's_codex' && heldNow()[0].text.endsWith('Kept across a restart')),
@@ -274,11 +274,15 @@ try {
   }
 
   // 5. The file held open alone by another program as the app starts (a virus scanner, say): a
-  // message held then, the app going before the file can be read, is kept in a file beside it, and
-  // goes in after the one the file held once the app starts again. Windows: PowerShell holds it.
+  // message held then, the app going before the file can be read, is kept in a file of this run's
+  // own beside it, and goes in after the one the file held, and after one an earlier run kept
+  // beside it, once the app starts again. Windows: PowerShell holds it.
   if (process.platform === 'win32') {
     await until(() => !host || !alive(host), 15_000)
-    writeFileSync(heldFile, JSON.stringify({ messages: [{ to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: '[Oyakata: a test message.]\n\nKept while unreadable (old)', at: Date.now() - 60_000 }] }))
+    const kept = (text, ago, id) => ({ to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: `[Oyakata: a test message.]\n\n${text}`, at: Date.now() - ago, id })
+    writeFileSync(heldFile, JSON.stringify({ messages: [kept('Kept while unreadable (old)', 60_000, 'e2e-a')] }))
+    const earlier = 'held-messages.json.more-1000000000000.json'
+    writeFileSync(join(userData, earlier), JSON.stringify({ messages: [kept('Kept beside it by an earlier run', 30_000, 'e2e-b')] }))
     const locker = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [System.IO.File]::Open('${heldFile}', 'Open', 'ReadWrite', 'None'); Write-Output held; Start-Sleep -Seconds 600`], { stdio: ['ignore', 'pipe', 'ignore'] })
     const letGo = new Promise((r) => locker.once('exit', r))
     try {
@@ -299,13 +303,21 @@ try {
     }
     const beside = () => readdirSync(userData).filter((n) => n.startsWith('held-messages.json.more-'))
     check('gone before the file could be read: the file is left as it was', await until(() => heldNow()?.length === 1 && heldNow()[0].text.endsWith('(old)'), 5_000), JSON.stringify(heldNow()))
-    check('and the new one is kept in a file beside it', beside().length === 1 && readFileSync(join(userData, beside()[0]), 'utf8').includes('Sent while unreadable (new)'), JSON.stringify(beside()))
+    const own = () => beside().filter((n) => n !== earlier)
+    check(
+      'the earlier run’s file beside it is left too, and the new one is kept in a file of its own',
+      beside().includes(earlier) && own().length === 1 && readFileSync(join(userData, own()[0]), 'utf8').includes('Sent while unreadable (new)'),
+      JSON.stringify(beside()),
+    )
     const run = await launch(false)
     check('started again, the one the file held goes in', await until(() => typedInLead('Kept while unreadable \\(old\\)') === 1, 60_000), read('claude', 'paste').slice(-400))
+    const at = (text) => read('claude', 'paste').indexOf(text)
     check(
-      'and then the new one, after it',
-      await until(() => typedInLead('Sent while unreadable \\(new\\)') === 1, 60_000) && read('claude', 'paste').indexOf('Kept while unreadable (old)') < read('claude', 'paste').indexOf('Sent while unreadable (new)'),
-      read('claude', 'paste').slice(-400),
+      'then the earlier run’s, then the new one: each in the order it was held',
+      (await until(() => typedInLead('Kept beside it by an earlier run') === 1 && typedInLead('Sent while unreadable \\(new\\)') === 1, 60_000)) &&
+        at('Kept while unreadable (old)') < at('Kept beside it by an earlier run') &&
+        at('Kept beside it by an earlier run') < at('Sent while unreadable (new)'),
+      read('claude', 'paste').slice(-600),
     )
     check('nothing is held any more, and the file beside it is gone', await until(() => heldNow()?.length === 0 && beside().length === 0), `${JSON.stringify(heldNow())} ${JSON.stringify(beside())}`)
     host = hostOf()
