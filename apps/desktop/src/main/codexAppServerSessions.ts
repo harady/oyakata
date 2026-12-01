@@ -140,6 +140,7 @@ export function codexServerStarted(
       if (error && s.compaction === compaction) {
         s.compaction = null
         compactFailed(error)
+        drainChatQueue(s)
       }
     })
   }
@@ -254,13 +255,12 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
     s.compact()
     return true
   }
-  if (s.compaction) return false
   const images = attachments.filter((a) => a.image).map((a) => a.path)
   const named = attachments.filter((a) => !a.image).map((a) => a.path)
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
   if (!body && !images.length) return false
   const input = codexUserInput(body, images)
-  if (!s.threadId || s.startingTurn || s.reviewTurnId || s.queued.length) {
+  if (!s.threadId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) {
     s.queued.push(input)
     if (s.queued.length === 1) s.showQueued(true)
   } else if (s.turnId) {
