@@ -33,6 +33,7 @@ export interface BranchChanges {
 
 /** Which of the two groups a file's change is in. */
 export type ChangeGroup = 'uncommitted' | 'committed'
+export type UncommittedScope = 'all' | 'staged' | 'unstaged'
 
 /**
  * The files of `git diff --numstat -z` (with `-M`, so a renamed file is one entry, its two

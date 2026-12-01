@@ -236,7 +236,7 @@ try {
   await page.keyboard.press('Escape')
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
-  check('a Codex tab offers Chat, Terminal, Rename, its changes and Open in on right-click, and to continue in a chat', /^Chat,Terminal,Continue in chat,Rename…,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test((await tabMenuItems()).join(',')), (await tabMenuItems()).join(','))
+  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test((await tabMenuItems()).join(',')), (await tabMenuItems()).join(','))
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
