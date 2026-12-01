@@ -147,6 +147,7 @@ import {
   startDraft,
   updateDraft,
   STATUS_LABEL,
+  STATUS_GROUPS,
   STATUS_SHORT_LABEL,
   pullRequestAsked,
   vendorById,
@@ -1969,7 +1970,7 @@ function saveCollapsedProjects(keys: string[]): void {
   }
 }
 
-// How the sidebar groups and sorts sessions, also a view preference of this window.
+// How the sidebar groups, sorts and filters sessions, also a view preference of this window.
 const LIST_VIEW_KEY = 'oyakata.listView'
 
 function loadListView(): ListView {
@@ -2221,6 +2222,7 @@ function Sidebar(props: {
         {!isFolded('section:sessions') && (
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
+            {listed.length > 0 && groups.length === 0 && listView.statusFilter && <p className="hint">{t('No sessions match this status.')}</p>}
             {groups.map((g) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
@@ -2599,17 +2601,19 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 }
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
-/** The ⚙ on the sessions heading: how they are grouped and sorted. */
+/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
 function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void }) {
   const { view } = props
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!at) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.stopPropagation()
       setAt(null)
+      trigger.current?.focus()
     }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
     window.addEventListener('keydown', onKey, true)
@@ -2621,25 +2625,58 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
   }, [at])
   const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
   const byName = view.sortBy === 'name'
+  const filter = STATUS_GROUPS.find((g) => g.key === view.statusFilter)
   return (
-    <div className="chip-wrap" ref={ref}>
+    <div className="list-view-tools" ref={ref}>
+      {filter && (
+        <button
+          className="session-filter"
+          aria-label={t('Clear status filter ({status})', { status: t(filter.label) })}
+          title={t('Clear status filter ({status})', { status: t(filter.label) })}
+          onClick={() => {
+            set({ statusFilter: undefined })
+            trigger.current?.focus()
+          }}
+        >
+          <span>{t(filter.label)}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
       <button
+        ref={trigger}
         className="head-action"
-        title={t('Group and sort')}
-        aria-label={t('Group and sort')}
+        title={t('Group, sort and filter')}
+        aria-label={t('Group, sort and filter')}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
           if (at) return setAt(null)
           const r = e.currentTarget.getBoundingClientRect()
-          setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 248)), top: r.bottom + 4 })
+          const below = window.innerHeight - r.bottom
+          const above = below < 520 && r.top > below
+          setAt({
+            left: Math.max(8, Math.min(r.left, window.innerWidth - 268)),
+            offset: (above ? window.innerHeight - r.top : r.bottom) + 4,
+            above,
+          })
         }}
       >
         ⚙
       </button>
       {at && (
-        <div className="options-menu" role="menu" aria-label={t('Group and sort')} style={{ left: at.left, top: at.top }}>
+        <div
+          className="options-menu list-view-menu"
+          role="menu"
+          aria-label={t('Group, sort and filter')}
+          style={{ left: at.left, [at.above ? 'bottom' : 'top']: at.offset, maxHeight: `calc(100vh - ${at.offset + 8}px)` }}
+        >
           <MenuList>
+            <p className="menu-heading">{t('Filter by status')}</p>
+            <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
+            {STATUS_GROUPS.map((g) => (
+              <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
+            ))}
+            <hr />
             <p className="menu-heading">{t('Group by')}</p>
             {(Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((g) => (
               <MenuItem key={g} label={GROUP_BY_LABEL[g]()} checked={view.groupBy === g} onPick={() => set({ groupBy: g })} />
@@ -2660,6 +2697,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
               onClick={() => {
                 props.onChange(DEFAULT_LIST_VIEW)
                 setAt(null)
+                trigger.current?.focus()
               }}
             >
               <span className="mi-text">
