@@ -12,8 +12,13 @@ ignoredBuiltDependencies:
   - electron-winstaller
 
 patchedDependencies:
-  # node-pty, when it ends a terminal on Windows, starts a helper (conpty_console_list_agent)
-  # without windowsHide. Started from a process with no console of its own, the helper gets a new
-  # console, and with Windows Terminal as the default terminal that console opens as a window for
-  # a moment. The patch only adds windowsHide to that one call.
+  # node-pty on Windows, patched in two places:
+  # - When it ends a terminal, it starts a helper (conpty_console_list_agent) without
+  #   windowsHide. Started from a process with no console of its own, the helper gets a new
+  #   console, and with Windows Terminal as the default terminal that console opens as a window
+  #   for a moment. The patch adds windowsHide to that one call.
+  # - It drains each terminal's output on a worker thread of its own, and a worker thread holds an
+  #   engine of its own (well over 10 MB each, in the session host). The patch has one worker drain
+  #   every terminal's, started with the first terminal and ended with the last
+  #   (lib/windowsConoutConnection.js, lib/worker/conoutSocketWorker.js).
   node-pty@1.1.0: patches/node-pty@1.1.0.patch

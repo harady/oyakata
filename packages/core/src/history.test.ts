@@ -130,14 +130,20 @@ test('resuming: a new session on the conversation, or the one that holds it alre
   const c = { vendor: 'claude' as const, id: ID, cwd: '/work/app', title: 'Readme tidy' }
   const made = resumePastConversation(state, c, 's_new')!
   assert.equal(made.existing, false)
+  assert.equal(made.session.chatOnly, true)
+  assert.equal(made.session.view, 'chat')
   assert.deepEqual(
     (({ id, vendor, cwd, title, vendorSessionId }) => ({ id, vendor, cwd, title, vendorSessionId }))(made.session),
     { id: 's_new', vendor: 'claude', cwd: '/work/app', title: 'Readme tidy', vendorSessionId: ID },
   )
   assert.equal(sessionOfConversation(made.state, 'claude', ID)?.id, 's_new')
   // Held already: that one, never a second; brought back when archived.
-  const again = resumePastConversation(made.state, c, 's_other')!
+  const terminalSettings = { defaultSessionView: 'terminal' as const }
+  const terminal = resumePastConversation({ ...state, settings: terminalSettings }, c, 's_terminal')!
+  assert.equal(terminal.session.chatOnly, undefined)
+  const again = resumePastConversation({ ...made.state, settings: terminalSettings }, c, 's_other')!
   assert.deepEqual([again.existing, again.session.id, again.state.sessions.length], [true, 's_new', 1])
+  assert.equal(again.session.chatOnly, true)
   const archived: AppState = archiveSession(made.state, 's_new')
   const back = resumePastConversation(archived, c)!
   assert.deepEqual([back.existing, back.session.archived], [true, undefined])

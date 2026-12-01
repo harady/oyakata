@@ -10,6 +10,7 @@ import {
   isImageFile,
   createInitialState,
   parseClaudeTranscriptLine,
+  beginCompaction,
   isCompactCommand,
   parseState,
   reduceChat,
@@ -549,6 +550,32 @@ test('where Claude Code compacted the conversation, one notice says so, with the
   const sent = JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>' } })
   const shown = parseClaudeTranscriptLine(sent)[0]
   assert.ok(shown && shown.kind === 'user' && isCompactCommand(shown.text))
+})
+
+test('once a compaction asked for begins, its /compact is no longer waiting', () => {
+  const sent = [
+    { id: 1, text: 'one thing first', before: [], order: 10 },
+    { id: 2, text: '/compact keep the plan', before: [], order: 20 },
+    { id: 3, text: '/compact', before: [], order: 30 },
+  ]
+  const begun = beginCompaction(sent, 40)
+  assert.deepEqual(begun.map((m) => !!m.begun), [false, true, false])
+  // The same list when there is nothing more to mark.
+  assert.equal(beginCompaction(begun, 40), begun)
+  const plain = [sent[0]!]
+  assert.equal(beginCompaction(plain, 40), plain)
+  // One sent while a compaction begun some other way goes on did not ask for it: it waits, and
+  // is marked when the one it asked for begins.
+  const later = [{ id: 4, text: '/compact', before: [], order: 41 }]
+  assert.equal(beginCompaction(later, 40), later)
+  assert.equal(beginCompaction(later, 60)[0]!.begun, true)
+  // The very next place before it began, however close in time, counts as sent before.
+  assert.equal(beginCompaction([{ id: 7, text: '/compact', before: [], order: 39 }], 40)[0]!.begun, true)
+  // One whose place was not noted counts as sent before.
+  assert.equal(beginCompaction([{ id: 5, text: '/compact', before: [] }], 40)[0]!.begun, true)
+  // One that seems not to have arrived stays as it is.
+  const lost = [{ id: 6, text: '/compact', before: [], lost: true }]
+  assert.equal(beginCompaction(lost, 40), lost)
 })
 
 test('/compact is told from other messages, with or without words for the summary', () => {
