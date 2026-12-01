@@ -26,6 +26,8 @@ import {
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   claudeStreamArgs,
+  claudeShowsThinking,
+  isClaudeProgram,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
@@ -104,6 +106,7 @@ import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, reportTo, restoreHeldMail, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
+import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
@@ -1331,9 +1334,12 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
+      // Its thoughts written out where it can (an older Claude Code refuses the option). Only
+      // Claude Code itself is asked: a command of the user's own runs only as the session.
+      const showThinking = isClaudeProgram(base) && claudeShowsThinking(await claudeVersion(file, args, env, req.cwd))
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}) })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}), showThinking })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,

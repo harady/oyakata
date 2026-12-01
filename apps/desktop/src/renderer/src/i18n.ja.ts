@@ -523,6 +523,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sends the message although the terminal seems to be waiting': 'ターミナルが待っているように見えても、メッセージを送ります',
   'Show terminal': 'ターミナルを表示',
   Thinking: '考え中',
+  Thought: '考えたこと',
   'Waiting for your answer': '答えを待っています',
   'Add a message to the queue…': 'メッセージをキューに追加…',
   'Stops the current turn (Esc)': '今の作業を止めます（Esc）',

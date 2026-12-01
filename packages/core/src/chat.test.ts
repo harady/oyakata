@@ -38,8 +38,14 @@ test('a plain conversation becomes user and assistant messages', () => {
   )
   assert.deepEqual(items, [
     { kind: 'user', id: 'u1', text: 'Add a table of contents', images: [] },
+    { kind: 'thinking', id: 'a1:0', text: 'hm' },
     { kind: 'text', id: 'a1:1', text: 'Done. | a | b |' },
   ])
+})
+
+test('a thought kept with no text (the agent not started to show it) shows nothing', () => {
+  const items = read({ type: 'assistant', uuid: 'a1', message: { content: [{ type: 'thinking', thinking: '', signature: 'abc' }, { type: 'text', text: 'Done.' }] } })
+  assert.deepEqual(items, [{ kind: 'text', id: 'a1:1', text: 'Done.' }])
 })
 
 test("an image in a tool's result (a screenshot, an image file read) is kept with the call", () => {
