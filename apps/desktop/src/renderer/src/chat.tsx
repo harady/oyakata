@@ -61,6 +61,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
+import { useCompacting } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -506,7 +507,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -550,9 +551,14 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
     }
   }, [])
   const last = props.items[props.items.length - 1]
-  // Asked to compact (/compact), and not done yet: said as such, with how long it usually takes.
-  if (last?.kind === 'user' && isCompactCommand(last.text)) {
-    const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  // One that began by itself counts from when it did, not from the turn's start.
+  const compactSince = useRef<number | null>(null)
+  if (!props.compacting) compactSince.current = null
+  else compactSince.current ??= Date.now()
+  // Compacting, as the agent says, or asked to (/compact) and not done yet: said as such, with
+  // how long it usually takes.
+  if (props.compacting || (last?.kind === 'user' && isCompactCommand(last.text))) {
+    const seconds = Math.max(0, Math.floor((Date.now() - (last?.kind === 'user' && isCompactCommand(last.text) ? since : (compactSince.current ?? since))) / 1000))
     return (
       <p className="chat-working" role="status" ref={ref}>
         <span className="chat-working-mark" aria-hidden="true">
@@ -1537,6 +1543,7 @@ export function ChatView(props: {
         : null,
     [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, rewindBusy],
   )
+  const compacting = useCompacting(session.id)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
@@ -1792,7 +1799,7 @@ export function ChatView(props: {
             <MessageText text={text} />
           </div>
         ))}
-        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
+        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} compacting={compacting} />}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -2547,25 +2554,37 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
     void approvals.answer(request, a).finally(() => setBusy(false))
   }
   const oneLine = request.detail === request.summary
+  const permissions = request.turnPermissions
+  const permissionTitle = t('{agent} requests additional permissions', { agent: label })
+  const detail = permissions
+    ? [
+        [
+          ...(permissions.network ? [t('Network access')] : []),
+          ...permissions.read.map((path) => t('Read access to {path}', { path })),
+          ...permissions.write.map((path) => t('Write access to {path}', { path })),
+        ].join('\n'),
+        ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
+      ].join('\n\n')
+    : request.detail
   // The bold tool name sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
-    <div className="approval" role="alertdialog" aria-label={t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
+    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           !
         </span>
-        <span>
+        {permissions ? <b>{permissionTitle}</b> : <span>
           {wantsBefore}
           <b>{request.toolName}</b>
           {wantsAfter}
           {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
-        </span>
+        </span>}
       </div>
-      {request.detail && <pre className="approval-detail">{request.detail}</pre>}
+      {detail && <pre className="approval-detail">{detail}</pre>}
       <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
-          {t('Yes')}
+          {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
         {request.suggestions.map((s, i) => (
           <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>

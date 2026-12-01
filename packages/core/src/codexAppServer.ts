@@ -5,7 +5,7 @@
 // Codex writes (`~/.codex/sessions/…/rollout-…-<id>.jsonl`, codexChat.ts), which app-server writes
 // as the CLI does (checked with codex-cli 0.172.0). What the protocol adds is read here: the reply
 // as it is written, the start and end of a turn (the session's status), what Codex asks the user
-// (a command or a file change to allow, a question), the context used and the plan's limits.
+// (a command, a file change or additional access to allow, a question), the context used and the plan's limits.
 //
 // Messages are JSON-RPC, one per line, without the "jsonrpc" field: requests carry an `id` and a
 // `method`, their answers the same `id` and a `result` or an `error`; notifications only a
@@ -15,7 +15,7 @@
 // that cannot be understood is skipped, never fatal.
 
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
-import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion } from './approval.ts'
+import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
 import { codexToolSummary } from './codexChat.ts'
@@ -30,10 +30,13 @@ export type CodexServerEvent =
   | { kind: 'text-delta'; itemId: string; text: string }
   /** A command or a file change to allow. */
   | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string }
+  | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; itemId: string; questions: CodexQuestion[] }
   /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
+  /** It began or finished compacting the conversation. */
+  | { kind: 'compacting'; on: boolean }
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
@@ -55,6 +58,7 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
 
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
+const PERMISSIONS_APPROVAL = 'item/permissions/requestApproval'
 
 /** Reads one line from `codex app-server`. Lines the app has no use for give nothing. */
 export function parseCodexServerLine(line: string): CodexServerEvent[] {
@@ -77,6 +81,10 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
   // A request from the server: it waits for the app's answer.
   if (id !== undefined) {
     if (APPROVALS.has(method)) return approval(id, method, p)
+    if (method === PERMISSIONS_APPROVAL) {
+      const request = permissionsApproval(id, p)
+      if (request) return [request]
+    }
     if (method === 'item/tool/requestUserInput') {
       const questions = codexQuestions(p.questions)
       if (questions.length) return [{ kind: 'question', rpcId: id, itemId: str(p.itemId) ?? '', questions }]
@@ -98,6 +106,11 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
       const signInFailed = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'unauthorized'
       return [{ kind: 'turn-end', threadId, turnId, status, ...(error ? { error } : {}), ...(signInFailed ? { signInFailed: true as const } : {}) }]
+    }
+    case 'item/started':
+    case 'item/completed': {
+      const item = isRecord(p.item) ? str(p.item.type) : undefined
+      return item === 'contextCompaction' ? [{ kind: 'compacting', on: method === 'item/started' }] : []
     }
     case 'item/agentMessage/delta': {
       const itemId = str(p.itemId)
@@ -141,6 +154,62 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexS
 
 const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
 
+type PermissionPath = { access: 'read' | 'write'; path: { type: 'path'; path: string } }
+type CodexPermissionGrant = {
+  network?: { enabled: true }
+  fileSystem?: { read: string[] | null; write: string[] | null; entries?: PermissionPath[] }
+}
+
+/** Only concrete absolute paths can be approved. Keep their spelling as sent by the server. */
+function permissionPath(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(value) &&
+    !/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value)
+}
+
+function permissionPaths(value: unknown): string[] | undefined {
+  if (value == null) return []
+  return Array.isArray(value) && value.every(permissionPath) ? value : undefined
+}
+
+function permissionsApproval(rpcId: RpcId, p: Record<string, unknown>): Extract<CodexServerEvent, { kind: 'permissions' }> | null {
+  const { threadId, turnId } = p
+  const requested = p.permissions
+  if (typeof threadId !== 'string' || !threadId || typeof turnId !== 'string' || !turnId || !isRecord(requested)) return null
+  const preview: TurnPermissions = { network: false, read: [], write: [] }
+  const permissions: CodexPermissionGrant = {}
+  if (requested.network != null) {
+    const network = requested.network
+    if (!isRecord(network) || (network.enabled != null && typeof network.enabled !== 'boolean')) return null
+    if (network.enabled === true) {
+      permissions.network = { enabled: true }
+      preview.network = true
+    }
+  }
+  if (requested.fileSystem != null) {
+    const fs = requested.fileSystem
+    if (!isRecord(fs)) return null
+    const read = permissionPaths(fs.read)
+    const write = permissionPaths(fs.write)
+    if (!read || !write || (fs.entries != null && !Array.isArray(fs.entries))) return null
+    const entries: PermissionPath[] = []
+    for (const entry of fs.entries ?? []) {
+      if (!isRecord(entry) || (entry.access !== 'read' && entry.access !== 'write') ||
+        !isRecord(entry.path) || entry.path.type !== 'path' || !permissionPath(entry.path.path)) return null
+      entries.push({ access: entry.access, path: { type: 'path', path: entry.path.path } })
+    }
+    // The protocol can describe the same path in the old lists and in the new entries.
+    const seen = { read: new Set(read), write: new Set(write) }
+    for (const entry of entries) seen[entry.access].add(entry.path.path)
+    preview.read = [...seen.read]
+    preview.write = [...seen.write]
+    if (preview.read.length || preview.write.length) {
+      permissions.fileSystem = { read: read.length ? read : null, write: write.length ? write : null, ...(entries.length ? { entries } : {}) }
+    }
+  }
+  if (!permissions.network && !permissions.fileSystem) return null
+  return { kind: 'permissions', rpcId, threadId, turnId, reason: clip(str(p.reason)?.trim() ?? ''), permissions, preview }
+}
+
 function codexQuestions(raw: unknown): CodexQuestion[] {
   if (!Array.isArray(raw)) return []
   return raw.filter(isRecord).flatMap((q) => {
@@ -158,7 +227,7 @@ function codexQuestions(raw: unknown): CodexQuestion[] {
 export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent | null {
   if (event.kind === 'turn-start') return { name: 'UserPromptSubmit' }
   if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop' }
-  if (event.kind === 'approval') return { name: 'Notification', notificationType: 'permission_prompt' }
+  if (event.kind === 'approval' || event.kind === 'permissions') return { name: 'Notification', notificationType: 'permission_prompt' }
   if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
   return null
 }
@@ -167,10 +236,13 @@ export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent 
 
 const ALLOW_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask again this session", update: { codexDecision: 'acceptForSession' } }
 
-export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'question' }>
+export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'question' }>
 
 /** The chat's approval for what Codex asks (see claudeStreamApproval). */
 export function codexServerApproval(id: string, sessionId: string, ask: CodexServerAsk): ApprovalRequest {
+  if (ask.kind === 'permissions') {
+    return { id, sessionId, toolName: 'Additional permissions', summary: '', detail: ask.reason, suggestions: [], answerInTerminal: false, viaStream: true, turnPermissions: ask.preview }
+  }
   if (ask.kind === 'question') {
     const questions: AskQuestion[] = ask.questions.map((q) => ({
       question: q.question,
@@ -185,6 +257,10 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */
 export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswer | null): string {
+  if (ask.kind === 'permissions') {
+    const permissions = answer?.behavior === 'allow' && answer.suggestion === undefined ? ask.permissions : {}
+    return JSON.stringify({ id: ask.rpcId, result: { permissions, scope: 'turn' } })
+  }
   if (ask.kind === 'question') {
     const answers: Record<string, { answers: string[] }> = {}
     if (answer?.behavior === 'answer') {
@@ -207,6 +283,7 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
 
 /** Declines a request the app does not answer. */
 export function codexServerDeclineLine(id: RpcId, method: string): string {
+  if (method === PERMISSIONS_APPROVAL) return JSON.stringify({ id, result: { permissions: {}, scope: 'turn' } })
   return JSON.stringify({ id, error: { code: -32601, message: `Oyakata does not answer ${method}` } })
 }
 
