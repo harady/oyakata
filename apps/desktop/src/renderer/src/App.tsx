@@ -52,6 +52,9 @@ import {
   findPane,
   folderName,
   activateTab,
+  htmlPreviewPath,
+  htmlPreviewTabId,
+  isHtmlPreviewTab,
   fileTabId,
   fileTabPath,
   isFileTab,
@@ -183,6 +186,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { HtmlPreview } from './htmlPreview'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
@@ -927,7 +931,9 @@ export function App() {
   }
   // (A file shown: the session's folder it is in.)
   const sideFolder =
-    shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere)) : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
+    shownHere && isHtmlPreviewTab(shownHere) ? folderOfFile(htmlPreviewPath(shownHere))
+      : shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere))
+      : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
   /**
@@ -993,6 +999,18 @@ export function App() {
    * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
    * it is edited.
    */
+  const previewHtmlBeside = (path: string) => {
+    const tab = htmlPreviewTabId(path)
+    const holder = paneHolding(wb.layout, tab)
+    if (holder) {
+      changeLayout(layout => activateTab(layout, holder.id, tab))
+      setFocusedPaneId(holder.id)
+      return
+    }
+    const placed = splitPane(wb.layout, focusedId, 'right', tab)
+    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, focusedId, 'right', tab).layout)
+    setFocusedPaneId(placed.paneId)
+  }
   const openFileTab = (path: string, keep: boolean) => {
     const id = fileTabId(path)
     const holder = paneHolding(wb.layout, id)
@@ -1488,7 +1506,7 @@ export function App() {
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
-      {linkMenu && <TerminalLinkMenu {...linkMenu} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
+      {linkMenu && <TerminalLinkMenu {...linkMenu} onPreviewHtml={previewHtmlBeside} chatSession={linkMenu.link.sessionId || shownHere} onClose={closeLinkMenu} />}
       {overlay === 'jump' && (
         <JumpPalette
           state={state}
@@ -1585,14 +1603,14 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
   if (node.kind === 'pane') {
     const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
     // Tabs of sessions and pages no longer there are left out; files stay.
-    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
+    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isHtmlPreviewTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
     return (
       <Pane
         key={node.id}
         paneId={node.id}
         session={session}
         tabIds={tabIds}
-        shownFile={node.sessionId && isFileTab(node.sessionId) ? node.sessionId : null}
+        shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
         scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession }}
@@ -3081,8 +3099,10 @@ function Pane(props: {
 
   /** A file's tab: its name, slanted while it is only looked at (the next file opened takes its place). */
   const fileTab = (id: string, i: number) => {
-    const path = fileTabPath(id)
-    const name = path.split(/[\\/]/).pop() || path
+    const html = isHtmlPreviewTab(id)
+    const path = html ? htmlPreviewPath(id) : fileTabPath(id)
+    const filename = path.split(/[\\/]/).pop() || path
+    const name = html ? t('Preview of {name}', { name: filename }) : filename
     const on = id === shownTab
     const preview = props.previewFiles.has(id)
     return (
@@ -3174,7 +3194,7 @@ function Pane(props: {
 
   /** One tab of the row: a session, a file (see fileTab), a page (see webTab) or the scheduled tasks' page. */
   const renderTab = (id: string, i: number) => {
-    if (isFileTab(id)) return fileTab(id, i)
+    if (isFileTab(id) || isHtmlPreviewTab(id)) return fileTab(id, i)
     if (isScheduledTab(id)) return scheduledTab(id, i)
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
@@ -3297,7 +3317,9 @@ function Pane(props: {
             </div>
             {paneButtons}
           </header>
-          {shownFile ? (
+          {shownFile && isHtmlPreviewTab(shownFile) ? (
+            <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
+          ) : shownFile ? (
             <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
