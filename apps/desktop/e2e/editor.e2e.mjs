@@ -51,7 +51,7 @@ const until = async (page, fn, timeout = 10000) => {
 }
 const disk = (path) => readFileSync(path, 'utf8')
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '250' } })
 const page = await app.firstWindow()
 const consoleLines = []
 page.on('console', (m) => consoleLines.push(m.text()))
@@ -150,6 +150,49 @@ try {
   await bar.getByRole('button', { name: 'Take the file on disk' }).click()
   check('taking the file on disk shows it, and drops the edits', await until(page, async () => (await editorText()).includes('The agent once more.') && !(await editorText()).includes('Again.') && (await bar.count()) === 0))
   check('and leaves the file as the agent wrote it', disk(notes) === '# Notes\n\nThe agent once more.\n', JSON.stringify(disk(notes)))
+
+  // Manual save holds a draft through typing pauses, blur and switching tabs.
+  await page.getByRole('button', { name: 'File editor options' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Auto save' }).click()
+  const edit = async (text) => {
+    await page.locator('.pane .file-editor .view-lines').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(text)
+  }
+  const before = disk(notes)
+  await edit('Manual draft.')
+  await page.locator('.pane .tab.file-tab', { hasText: 'other.txt' }).click()
+  await page.waitForTimeout(1300)
+  check('manual edits are not saved by a pause, blur or tab switch', disk(notes) === before)
+  await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
+  check('the draft is still in the file tab', await until(page, async () => (await editorText()).includes('Manual draft.')))
+  await shot('editor-4-manual-save.png')
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await page.waitForTimeout(3000)
+    await app.evaluate(() => globalThis.oyakataTestTray.open())
+    check('a window hidden to its icon keeps its manual draft', (await editorText()).includes('Manual draft.') && disk(notes) === before)
+  }
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard unsaved changes' })
+  await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).locator('.tab-x').click({ force: true })
+  check('cancelling close keeps the tab and its draft', (await editorText()).includes('Manual draft.') && disk(notes) === before)
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await bar.getByRole('button', { name: 'Discard changes' }).click()
+  check('discard restores the disk contents without writing', await until(page, async () => !(await editorText()).includes('Manual draft.') && (await bar.count()) === 0) && disk(notes) === before)
+  await edit('Manual save.')
+  await bar.getByRole('button', { name: 'Save', exact: true }).click()
+  check('Save writes the manual edit and clears its indicator', await until(page, async () => disk(notes) === before + 'Manual save.' && (await bar.count()) === 0))
+  await edit(' Shortcut.')
+  await page.keyboard.press('Control+S')
+  check('Ctrl+S also writes in manual mode', await until(page, async () => disk(notes).endsWith(' Shortcut.')))
+  await edit('Unpublished.')
+  await page.locator('.pane .tab.file-tab', { hasText: 'other.txt' }).click()
+  writeFileSync(notes, 'Edited elsewhere.\n')
+  await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
+  await bar.getByRole('button', { name: 'Take the file on disk' }).waitFor()
+  check('a disk change while the manual draft was hidden keeps both versions', (await editorText()).includes('Unpublished.') && disk(notes) === 'Edited elsewhere.\n')
+  await bar.getByRole('button', { name: 'Take the file on disk' }).click()
+  await until(page, async () => (await bar.count()) === 0)
 
   // Ctrl+P finds a file by a few letters, from a terminal and from the editor alike.
   const palette = page.locator('.quick-open')

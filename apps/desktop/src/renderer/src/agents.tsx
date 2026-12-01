@@ -403,6 +403,7 @@ export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
 
 /** A chip that opens a menu above itself, aligned to its right edge. Escape or a click outside closes it. */
 export function ChipMenu(props: {
+  ariaLabel?: string
   className: string
   label: ReactNode
   title: string
@@ -473,6 +474,7 @@ export function ChipMenu(props: {
       <button
         ref={button}
         className={`options-chip ${props.className}`}
+        aria-label={props.ariaLabel}
         title={props.title}
         aria-haspopup="menu"
         aria-expanded={at !== null}

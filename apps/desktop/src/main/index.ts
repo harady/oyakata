@@ -1720,6 +1720,24 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
   page.on('will-navigate', (e) => e.preventDefault())
+  // The editor holds an unsaved draft. A native question also works during page unload.
+  page.on('will-prevent-unload', (event) => {
+    const ja = uiLanguage === 'ja'
+    const discard = hiddenWindow
+      ? !(globalThis as { oyakataTestMainSayNo?: boolean }).oyakataTestMainSayNo
+      : dialog.showMessageBoxSync(w, {
+          type: 'question',
+          message: ja ? '未保存のファイルの変更を破棄しますか？' : 'Discard unsaved file edits?',
+          buttons: ja ? ['キャンセル', '破棄'] : ['Cancel', 'Discard'],
+          defaultId: 0,
+          cancelId: 0,
+        }) === 1
+    if (discard) event.preventDefault()
+    else if (quitAgreed) {
+      quitAgreed = false
+      forgetQuitQuestion()
+    }
+  })
   // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
   // until it says so again.
   const pageGone = () => {
@@ -2135,6 +2153,11 @@ async function fold(): Promise<void> {
   })
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
+  // A manual file edit lives in this window until the user saves or discards it.
+  if (view && typeof view === 'object' && 'keepEditorOpen' in view && view.keepEditorOpen === true) {
+    foldLater()
+    return
+  }
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {
