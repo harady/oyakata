@@ -176,6 +176,14 @@ if (!args.includes('-p')) {
 )
 
 const quote = (p) => `'${p}'`
+// The stand-in started through a file named claude, as Claude Code is installed (npm's .cmd file
+// on Windows): only Claude Code itself is asked its version, never a command of the user's own.
+const claudeProgram = join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+writeFileSync(
+  claudeProgram,
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${fake}' "$@"\n`,
+  { mode: 0o755 },
+)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -184,7 +192,7 @@ writeFileSync(
     sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node ${quote(fake)}` } },
+    settings: { commands: { claude: quote(claudeProgram) } },
   }),
 )
 

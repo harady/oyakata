@@ -25,6 +25,7 @@ import type { ChatItem } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { commandWords } from './pipeCommand.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
@@ -299,6 +300,16 @@ export function claudeShowsThinking(versionOutput: string | null | undefined): b
   const have = [Number(m[1]), Number(m[2]), Number(m[3])]
   for (let i = 0; i < 3; i++) if (have[i] !== THINKING_DISPLAY_SINCE[i]) return have[i]! > THINKING_DISPLAY_SINCE[i]!
   return true
+}
+
+/**
+ * Whether the command set for Claude Code starts Claude Code itself (`claude`, or a path to it),
+ * which may be asked its version. A command of the user's own (a wrapper, a script) is started
+ * only to run a session, never once more on the side.
+ */
+export function isClaudeProgram(command: string): boolean {
+  const first = commandWords(command.trim() || 'claude')[0] ?? ''
+  return /^claude(\.exe|\.cmd)?$/i.test(first.split(/[\\/]/).pop() ?? '')
 }
 
 /**

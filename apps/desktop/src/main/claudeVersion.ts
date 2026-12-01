@@ -13,12 +13,13 @@ const asked = new Map<string, Promise<string | null>>()
  * What `<file> <args…> --version` prints, or null when it gave no answer in time or failed (it
  * is not asked again then, until the app starts again).
  */
-export function claudeVersion(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<string | null> {
+export function claudeVersion(file: string, args: readonly string[], env: NodeJS.ProcessEnv, cwd: string): Promise<string | null> {
   const key = JSON.stringify([file, ...args])
   let answer = asked.get(key)
   if (!answer) {
     answer = new Promise((resolve) => {
-      execFileHidden(file, [...args, '--version'], { env, timeout: VERSION_WAIT_MS, killSignal: 'SIGKILL' }, (error, stdout) => resolve(error ? null : stdout.trim() || null))
+      // In the session's folder, as the session itself runs.
+      execFileHidden(file, [...args, '--version'], { env, cwd, timeout: VERSION_WAIT_MS, killSignal: 'SIGKILL' }, (error, stdout) => resolve(error ? null : stdout.trim() || null))
     })
     asked.set(key, answer)
   }

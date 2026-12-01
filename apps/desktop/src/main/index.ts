@@ -25,6 +25,7 @@ import {
   cleanCodexTurnOverrides,
   claudeStreamArgs,
   claudeShowsThinking,
+  isClaudeProgram,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
@@ -1246,8 +1247,9 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
-      // Its thoughts written out where it can (an older Claude Code refuses the option).
-      const showThinking = claudeShowsThinking(await claudeVersion(file, args, env))
+      // Its thoughts written out where it can (an older Claude Code refuses the option). Only
+      // Claude Code itself is asked: a command of the user's own runs only as the session.
+      const showThinking = isClaudeProgram(base) && claudeShowsThinking(await claudeVersion(file, args, env, req.cwd))
       const p = await spawnPipe(req.sessionId, {
         file,
         args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), showThinking })],

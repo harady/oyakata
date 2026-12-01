@@ -26,6 +26,7 @@ import {
   claudeQuestionAnswerLine,
   claudeStreamArgs,
   claudeShowsThinking,
+  isClaudeProgram,
   claudeStreamStatusEvent,
   claudeUserMessageLine,
   NO_STREAMING_REPLY,
@@ -257,6 +258,18 @@ test('starts Claude Code in its stream mode, with the session’s options', () =
   assert.deepEqual(fresh.slice(-2), ['--session-id', 'new-id'])
   // Values are not quoted: there is no shell in between.
   assert.ok(claudeStreamArgs({ options: { model: 'claude-opus-5-5' } }).includes('claude-opus-5-5'))
+})
+
+test('only Claude Code itself is asked its version, never a command of the user’s own', () => {
+  assert.equal(isClaudeProgram(''), true)
+  assert.equal(isClaudeProgram('claude'), true)
+  assert.equal(isClaudeProgram('claude --model opus'), true)
+  assert.equal(isClaudeProgram('"C:\\Program Files\\Claude\\claude.exe"'), true)
+  assert.equal(isClaudeProgram('/home/me/.local/bin/claude'), true)
+  assert.equal(isClaudeProgram('C:\\npm\\claude.cmd'), true)
+  assert.equal(isClaudeProgram("node '/tmp/stand-in.mjs'"), false)
+  assert.equal(isClaudeProgram('my-claude-wrapper'), false)
+  assert.equal(isClaudeProgram('npx claude'), false)
 })
 
 test('asks a Claude Code that can to write what it thinks, and none that cannot or is not known', () => {
