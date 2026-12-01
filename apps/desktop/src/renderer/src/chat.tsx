@@ -854,12 +854,10 @@ function useRememberedOpen(key: string): { open: boolean; onToggle: (e: Syntheti
 /** Brings the conversation back to its latest and follows it again (answering the agent does). */
 const FollowLatest = createContext<() => void>(() => {})
 
-/**
- * Blocks of the conversation kept on the page while it follows its end. A long conversation
- * has thousands, and the browser lays out every one of them on each key typed in the box; the
- * older ones come in as the person scrolls up to them.
- */
+/** Keep the number of blocks the browser lays out bounded, even when reading far back. */
 const CHAT_WINDOW = 80
+const CHAT_OVERSCAN = 20
+const CHAT_ESTIMATED_ROW = 64
 
 /**
  * Where each session's chat was, for when it is shown again (another workbench, another tab,
@@ -1440,15 +1438,18 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
   const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
   const listRef = useRef<HTMLDivElement>(null)
+  const beforeRef = useRef<HTMLDivElement>(null)
+  const afterRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
   // it is (see `reading`), and a button brings it back.
   const remembered = chatViews.get(session.id)
   const stick = useRef(remembered?.atEnd ?? true)
   const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
-  // While reading above, the first block on the page: it stays put (blocks above only come in as
-  // the person scrolls up to them), so what was opened there stays as it was. Null at the end.
+  // While reading above, the first block on the page. Null follows the window at the end.
   const [from, setFrom] = useState<number | null>(remembered?.atEnd === false ? remembered.from : null)
+  const [estimatedRow, setEstimatedRow] = useState<number | null>(null)
+  const jump = useRef<{ index: number; inset: number | null } | null>(null)
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
   const reading = useRef<{ el: HTMLElement; top: number }[]>([])
@@ -1475,11 +1476,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const followLatest = () => {
     stick.current = true
     reading.current = []
+    jump.current = null
     chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
     setAtEnd(true)
     setFrom(null)
     const el = listRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el) {
+      el.scrollTop = el.scrollHeight
+      lastTop.current = el.scrollTop
+    }
   }
   const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
@@ -1549,9 +1554,25 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
   const todos = useMemo(() => latestTodos(items), [items])
-  const end = Math.max(0, blocks.length - CHAT_WINDOW)
-  const start = from === null ? end : Math.min(from, end)
-  const onPage = start ? blocks.slice(start) : blocks
+  const lastStart = Math.max(0, blocks.length - CHAT_WINDOW)
+  const start = from === null ? lastStart : Math.min(from, lastStart)
+  const end = Math.min(start + CHAT_WINDOW, blocks.length)
+  const onPage = lastStart ? blocks.slice(start, end) : blocks
+  const rowHeight = estimatedRow ?? CHAT_ESTIMATED_ROW
+  const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
+  const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
+  const spaceHeight = (count: number) => `calc(${count * rowHeight}px - var(--chat-row-gap))`
+
+  // Sample the first window once. Re-estimating the whole history as each page comes into view
+  // would move the scrollbar repeatedly, especially when a row is opened or an image loads.
+  useLayoutEffect(() => {
+    if (!loaded || !lastStart || estimatedRow !== null) return
+    const first = blockElement(0)
+    const last = blockElement(onPage.length - 1)
+    if (!first || !last || last.offsetTop <= first.offsetTop) return
+    const average = (last.offsetTop - first.offsetTop) / (onPage.length - 1)
+    setEstimatedRow(Math.round(Math.max(24, Math.min(average, 256))))
+  }, [loaded, lastStart, estimatedRow, start, onPage.length])
 
   // After each change: the newest in view while following the end; else the block being read
   // where it was.
@@ -1563,11 +1584,27 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       lastTop.current = el.scrollTop
       return
     }
+    // A scrollbar drag can land in empty space. Once that part is drawn, put its estimated
+    // first visible block in view using its actual position.
+    const target = jump.current
+    if (target && target.index >= start && target.index < end) {
+      const block = blockElement(target.index - start)
+      if (block) {
+        jump.current = null
+        el.scrollTop = target.inset === null ? 0 : block.offsetTop + Math.min(target.inset, Math.max(0, block.offsetHeight - 1))
+        lastTop.current = el.scrollTop
+        rememberView(noteReading(el))
+        return
+      }
+    }
     // The first block read that is still on the page: one folded away gives way to the next.
     const at = reading.current.find((r) => r.el.isConnected)
     if (at) {
       const want = at.el.offsetTop - at.top
-      if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want
+      if (Math.abs(el.scrollTop - want) > 1) {
+        el.scrollTop = want
+        lastTop.current = el.scrollTop
+      }
     }
   }
   useLayoutEffect(keepView)
@@ -1586,49 +1623,81 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     }
     // The block itself (the blocks before it may have changed: a page loaded anew shows the rows
     // of its turns as they were folded then); by its place only for a view kept without one.
-    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : -1
-    // Before the blocks on the page: they come in first, and it is looked for again.
-    if (at >= 0 && at < start) return setFrom(at)
-    const block = (at >= 0 ? el.children[at - start] : was.key ? undefined : el.children[was.index]) as HTMLElement | undefined
+    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : was.index >= 0 ? (was.from ?? start) + was.index : -1
+    if (at >= 0 && at < blocks.length && (at < start || at >= end)) {
+      setFrom(windowStart(at))
+      return
+    }
+    const block = at >= start && at < end ? blockElement(at - start) : undefined
     restoredFor.current = session.id
     // Gone (or never found): the latest, not some other place far back.
     if (!block) return followLatest()
     el.scrollTop = block.offsetTop - was.top
-    noteReading(el)
-  }, [session.id, loaded, blocks.length > 0, start])
+    lastTop.current = el.scrollTop
+    rememberView(noteReading(el))
+  }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
   // where it was: at the end, or on the block being read.
   useEffect(() => {
     const el = listRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const watch = new ResizeObserver(() => keepView())
-    for (const child of el.children) watch.observe(child, { box: 'border-box' })
+    for (const child of el.children) {
+      if (child !== beforeRef.current && child !== afterRef.current) watch.observe(child, { box: 'border-box' })
+    }
     return () => watch.disconnect()
   })
   // Where it was, for the next time it is shown.
-  const rememberView = (el: HTMLElement) => {
-    const top = reading.current[0]
-    const index = top ? Array.prototype.indexOf.call(el.children, top.el) : -1
+  const rememberView = (index: number) => {
     const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
-    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: top?.top ?? 0, ...(key ? { key } : {}) })
+    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: reading.current[0]?.top ?? 0, ...(key ? { key } : {}) })
   }
   const noteReading = (el: HTMLElement) => {
     const seen: { el: HTMLElement; top: number }[] = []
     const above: { el: HTMLElement; top: number }[] = []
-    for (const child of el.children) {
-      const c = child as HTMLElement
-      const at = { el: c, top: c.offsetTop - el.scrollTop }
-      if (c.offsetTop + c.offsetHeight <= el.scrollTop) {
+    const top = el.scrollTop
+    const height = el.clientHeight
+    const beforeCount = beforeRef.current ? 1 : 0
+    for (let index = beforeCount; index < beforeCount + onPage.length; index++) {
+      const c = el.children[index] as HTMLElement | undefined
+      if (!c) break
+      const at = { el: c, top: c.offsetTop - top }
+      if (at.top + c.offsetHeight <= 0) {
         above.push(at)
         continue
       }
       seen.push(at)
       // Those in view, and a few below them.
-      if (c.offsetTop > el.scrollTop + el.clientHeight && seen.length >= 10) break
+      if (at.top > height && seen.length >= 10) break
     }
     // Then those above, nearest first: when all in view fold up into one row (the turn's
     // steps), its question above keeps the view where it was.
     reading.current = [...seen, ...above.slice(-40).reverse()]
+    return seen.length ? above.length : above.length - 1
+  }
+
+  const readAtScroll = (el: HTMLElement) => {
+    const first = blockElement(0)
+    const last = blockElement(onPage.length - 1)
+    if (!first || !last) return
+    const top = el.scrollTop
+    const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
+    const inBefore = start > 0 && top < first.offsetTop
+    if (inBefore || (end < blocks.length && top >= bottom)) {
+      const relative = (top - (inBefore ? first.offsetTop : bottom)) / rowHeight
+      const shift = Math.floor(relative)
+      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, (inBefore ? start : end) + shift))
+      reading.current = []
+      jump.current = { index, inset: top === 0 ? null : (relative - shift) * rowHeight }
+      setFrom(windowStart(index))
+      return
+    }
+    const index = noteReading(el)
+    rememberView(index)
+    const nearStart = start > 0 && index < CHAT_OVERSCAN / 2
+    const nearEnd = end < blocks.length && index > CHAT_OVERSCAN && top + el.clientHeight * 2 > bottom
+    if (nearStart || nearEnd) setFrom(windowStart(start + index))
+    else if (from === null) setFrom(start)
   }
 
   return (
@@ -1650,6 +1719,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={(e) => {
           const el = e.currentTarget
+          if (!loaded || el.scrollTop === lastTop.current) return
           const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
           const movedUp = el.scrollTop < lastTop.current - 1
           lastTop.current = el.scrollTop
@@ -1669,11 +1739,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             if (from !== null) setFrom(null)
             return
           }
-          noteReading(el)
-          rememberView(el)
-          // Near the top of what is on the page: the blocks before come in. Else the first stays.
-          if (start > 0 && el.scrollTop < el.clientHeight) setFrom(Math.max(0, start - CHAT_WINDOW))
-          else if (from === null) setFrom(start)
+          readAtScroll(el)
         }}
       >
         {(items.length === 0 || !loaded) && !streamingText.length && !begun.length ? (
@@ -1682,7 +1748,11 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
           </p>
         ) : (
-          onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)
+          <>
+            {start > 0 && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start) }} />}
+            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)}
+            {end < blocks.length && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end) }} />}
+          </>
         )}
         {begun.map((m) => (
           <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
