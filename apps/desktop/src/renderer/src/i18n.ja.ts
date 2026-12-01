@@ -519,7 +519,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Restore code and conversation': '会話とコードを戻す',
   'Restore code': 'コードだけ戻す',
   'The files could not be put back.': 'ファイルを戻せませんでした。',
-  'The session did not stop in time, so its files were not put back.': 'セッションがすぐに止まらなかったので、ファイルは戻していません。',
+  'The session did not stop in time, so its files were not put back. Once it has, restart it from the pane header.': 'セッションがすぐに止まらなかったので、ファイルは戻していません。止まったら、パネルの上の「再起動」から起こし直してください。',
   'Go on from before this message. Its text is put back in the box, but not its pictures. The conversation as it is now stays in the history.': 'このメッセージの手前からやり直します。文は入力欄に戻りますが、画像は戻りません。いまの会話は履歴に残ります。',
   'Waiting for your answer': '答えを待っています',
   'Add a message to the queue…': 'メッセージをキューに追加…',

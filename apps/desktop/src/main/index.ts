@@ -137,6 +137,8 @@ import type { TrackedStatus } from '../shared/statusTracker'
 import { execFileHidden } from '../shared/hiddenChild'
 
 const ptys = new Map<string, Terminal>()
+/** Sessions' programs told to stop and not ended yet (see pty:stop), by session. */
+const ending = new Map<string, Promise<void>>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 const starting = new Map<string, Promise<SpawnReply>>()
 const stops = new Map<string, number>()
@@ -1486,17 +1488,24 @@ function registerIpc(): void {
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
     const p = ptys.get(sessionId)
-    // True once it has ended (or there was none); false if it had not after 5 s.
-    const ended = new Promise<boolean>((done) => {
-      if (!p) return done(true)
-      const timer = setTimeout(() => done(false), 5000)
-      p.onExit(() => {
-        clearTimeout(timer)
-        done(true)
-      })
-    })
+    // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
+    // still waited for, not taken as gone.
+    if (p && !ending.has(sessionId)) {
+      ending.set(
+        sessionId,
+        new Promise<void>((done) =>
+          p.onExit(() => {
+            ending.delete(sessionId)
+            done()
+          }),
+        ),
+      )
+    }
+    const exit = ending.get(sessionId)
     killSession(sessionId)
-    return ended
+    // True once it has ended (or there was none); false if it had not after 5 s.
+    if (!exit) return true
+    return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
   })
   // A chat's files put back as they were before one of its messages, by Claude Code itself (its
   // session stopped first: see the renderer's onRewind). What it said is returned.
