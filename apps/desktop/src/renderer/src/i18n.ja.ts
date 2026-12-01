@@ -4,6 +4,10 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Show uncommitted changes': '未コミットの変更の表示範囲',
+  'All uncommitted changes': '未コミットの変更すべて',
+  'Staged changes': 'ステージ済み',
+  'Unstaged changes': '未ステージ',
   // Agents, model and permission choices
   'Checking {agent}': '{agent} を確認しています',
   '{command} was not found. Install {agent}, or set its command in Settings.': '{command} が見つかりません。{agent} を入れるか、設定でコマンドを指定してください。',
@@ -656,6 +660,16 @@ export const ja: Readonly<Record<string, string>> = {
   'Summarize the conversation to free up context': '会話を要約してコンテキストを空ける',
   'Write an AGENTS.md for this folder': 'このフォルダの AGENTS.md を作る',
   'Review the current changes': 'いまの変更をレビュー',
+  'Review with Codex': 'Codex にレビューを頼む',
+  'Review scope': 'レビュー対象',
+  'Uncommitted changes': '未コミットの変更',
+  'Compare with a branch': '比較するブランチ',
+  'Start review': 'レビューを開始',
+  'No Git repository found.': 'Git リポジトリが見つかりません。',
+  'Wait for the current turn to finish.': '現在のターンが終わるまでお待ちください。',
+  'The Codex chat is not ready yet.': 'Codex チャットの準備ができていません。',
+  'Use the selected permissions in a chat turn before starting a review.': '選んだ権限を通常のチャットで適用してから、レビューを開始してください。',
+  'Codex could not start the review.': 'Codex のレビューを開始できませんでした。',
   'Show the changes': '変更を表示',
   'Choose the model and reasoning effort': 'モデルと推論の強さを選ぶ',
   'Show the session and usage': 'セッションと使用量を表示',
@@ -801,7 +815,8 @@ export const ja: Readonly<Record<string, string>> = {
     '「エージェント」は、エージェントが作業している間だけパソコンをスリープさせません。承認や質問への返事を待っている間は止めません。',
   'Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.':
     'オフにすると、更新は「再起動して更新」を押すまで待ちます。フォルダには自分で作ったインストーラーと latest.yml を置き、公開前の版を試せます。',
-  'What the New session page starts with. You can still change it there for each session.': '新しいセッションの画面で、最初に選ばれているもの。セッションごとに、その画面で変えられます。',
+  'Choose how new sessions start. Agents that only support a terminal always use it.': '新しいセッションの開始形式を選びます。チャットに対応していないエージェントはターミナルで始まります。',
+  'Start sessions in': 'セッションの開始形式',
   'The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.': '各エージェントを起動するコマンド（ターミナルで打つ形のまま）。空なら既定のコマンドです。',
   'In the new session list': '新しいセッションの一覧に出す',
   'Check again': 'もう一度確認',
@@ -862,6 +877,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Past conversations': '過去の会話',
   'Reading past conversations…': '過去の会話を読んでいます…',
   'No conversations found.': '見つかりませんでした。',
+  'No matching conversations in the history loaded so far.': '読み込み済みの履歴には一致する会話がありません。',
   'Open a session to see the conversations of its project.': 'セッションを開くと、そのプロジェクトの会話が出ます。',
   'No past conversations here.': '過去の会話はありません。',
   'In the app': '開いている',
