@@ -9,6 +9,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
+import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
 import type { ImageChange } from '../shared/api'
 
@@ -225,7 +226,8 @@ async function workingImage(repo: Repo, folder: string, path: string): Promise<s
     if (!info.isFile() || info.size > IMAGE_MAX) return 'unavailable'
     const real = await realpath(file)
     if (!insidePath(toSlash(relative(await realpath(folder), real)))) return 'unavailable'
-    return imageData((await readFile(real)).toString('base64'))
+    const data = await readBoundedFile(real, IMAGE_MAX)
+    return data === null ? 'unavailable' : imageData(data.toString('base64'))
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unavailable'
   }

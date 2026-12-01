@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -220,6 +220,11 @@ try {
   const pairFor = (group, name) => page.evaluate(([f, g, p]) => window.oyakata.changeImages(f, g, p), [tree, group, name])
   const addedImage = await pairFor('uncommitted', 'new.png')
   check('a new image has only an after side', addedImage?.before === null && addedImage.after.endsWith(afterImage))
+  const largeImage = join(tree, 'large.png')
+  writeFileSync(largeImage, Buffer.from(afterImage, 'base64'))
+  truncateSync(largeImage, 4 * 1024 * 1024 + 1)
+  check('a working image over the size limit is not returned', (await pairFor('uncommitted', 'large.png'))?.after === 'unavailable')
+  rmSync(largeImage)
   git(tree, 'rm', 'icon.png')
   git(tree, 'add', 'new.png')
   git(tree, 'commit', '-qm', 'change images')
