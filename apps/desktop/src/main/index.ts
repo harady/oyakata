@@ -97,6 +97,7 @@ import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention,
 import { cliAnswered, handleCli, installCli } from './cli'
 import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
+import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
@@ -758,6 +759,9 @@ function registerIpc(): void {
   ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
+  // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
+  ipcMain.handle('first-run:get', () => isFirstRun(app.getPath('userData'), statePath()))
+  ipcMain.handle('first-run:seen', () => firstRunSeen(app.getPath('userData')))
 
   // The app's state is the main process's: read from its file once, kept here, and given to each
   // page as it loads (a page loaded again, or after its window was folded, gets it as it is now,
@@ -1837,6 +1841,8 @@ let stateTimer: ReturnType<typeof setTimeout> | null = null
 /** The state, read from its file the first time. */
 function appState(): unknown {
   if (stateNow === undefined) {
+    // Before anything is written: whether this is the first run (see firstRun.ts).
+    noteFirstRun(app.getPath('userData'), statePath())
     let read: unknown = null
     try {
       // New session pages written before are not opened again: nothing was started on them.
