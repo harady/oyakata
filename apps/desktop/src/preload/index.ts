@@ -157,6 +157,8 @@ const api: OyakataApi = {
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
+  closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
@@ -183,7 +185,7 @@ const api: OyakataApi = {
   readConversation: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:read', vendor, vendorSessionId),
   readToolDetail: (vendor, vendorSessionId, toolIds) => ipcRenderer.invoke('chat:toolDetail', vendor, vendorSessionId, toolIds),
   onChatEntries: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean, at: number) => listener(id, entries, reset, at)
+    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp?: boolean) => listener(id, entries, reset, at, caughtUp !== false)
     ipcRenderer.on('chat:entries', handler)
     return () => ipcRenderer.removeListener('chat:entries', handler)
   },

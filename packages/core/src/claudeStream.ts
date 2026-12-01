@@ -36,6 +36,8 @@ export type ClaudeStreamEvent =
       /** Commands the session takes, without the slash. */
       slashCommands: string[]
     }
+  /** The agent began or finished compacting its conversation (Codex's app-server says so). */
+  | { kind: 'compacting'; on: boolean }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
   /** A new reply message started: drop the text shown while the previous one was written. */
@@ -276,6 +278,8 @@ export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEven
 export interface ClaudeStreamStart {
   /** The settings file with the app's hooks (`claudeHookSettings`). */
   settingsFile?: string
+  /** The app's plugin with its guide to the `oyakata` command (see agentGuide.ts), for this session only. */
+  pluginDir?: string
   /** Continues this conversation. */
   resume?: string
   /** Starts a new conversation with this ID. Ignored with `resume`. */
@@ -301,6 +305,7 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     'stdio',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
+  if (start.pluginDir) args.push('--plugin-dir', start.pluginDir)
   if (start.resume) args.push('--resume', start.resume)
   else if (start.sessionId) args.push('--session-id', start.sessionId)
   args.push(...launchOptionArgv('claude', start.options))

@@ -24,8 +24,11 @@ export default defineConfig({
     },
     build: {
       rollupOptions: {
-        // The app, and the session host it starts (src/host/index.ts) as a process of its own.
-        input: { index: resolve(__dirname, 'src/main/index.ts'), host: resolve(__dirname, 'src/host/index.ts') },
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          host: resolve(__dirname, 'src/host/index.ts'),
+          'history-worker': resolve(__dirname, 'src/main/historyWorker.ts'),
+        },
         // Native module: loaded from node_modules at runtime, never bundled.
         external: ['node-pty'],
       },
