@@ -133,6 +133,7 @@ import {
   wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
+  rewindConversation,
   splitPane,
   updateLayout,
   openDraft,
@@ -1175,6 +1176,15 @@ export function App() {
       update((s) => shellBeside(s, session.id, title, id)?.state ?? s)
       terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
     },
+    // Back to before one of its messages: it goes on in a copy of its conversation up to there,
+    // stopped and started again, with that message back in its box to send again or change.
+    onRewind: (session: Session, after: string | null, text: string) => {
+      const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, after).sessions[0]
+      if (!moved || moved === session) return
+      update((s) => rewindConversation(s, session.id, after))
+      if (text.trim()) addToChatDraft(session.id, text)
+      void terminals.continueInChat(moved)
+    },
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
@@ -1534,6 +1544,8 @@ type PaneProps = {
   onClose: (paneId: string) => void
   onResize: (splitId: string, index: number, delta: number) => void
   onStartFresh: (session: Session) => void
+  /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
+  onRewind: (session: Session, after: string | null, text: string) => void
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -1618,6 +1630,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         draft={props}
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
+        onRewind={props.onRewind}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
         onContinueIn={props.onContinueIn}
@@ -2916,6 +2929,8 @@ function Pane(props: {
   onNewHere: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
+  /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
+  onRewind: (session: Session, after: string | null, text: string) => void
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -3411,7 +3426,7 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div className="pane-main">
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} />}            </div>
+              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} onRewind={(after, text) => props.onRewind(session, after, text)} />}            </div>
           )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">

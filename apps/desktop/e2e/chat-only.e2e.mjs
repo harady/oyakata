@@ -31,7 +31,8 @@ const argsLog = join(userData, 'args.log')
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 // Its own sign-in, as run in a shell.
@@ -50,7 +51,39 @@ if (!args.includes('-p')) {
   const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
   mkdirSync(dir, { recursive: true })
   const file = join(dir, id + '.jsonl')
-  const record = (o) => appendFileSync(file, JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), ...o }) + '\\n')
+  // Records named as Claude Code names them (UUIDs), each saying the one it follows.
+  const uuidOf = (name) => {
+    const h = createHash('md5').update(String(name)).digest('hex')
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32)
+  }
+  // Going on in a conversation: after its last record.
+  let last = null
+  if (!args.includes('--fork-session') && existsSync(file)) {
+    const lines = readFileSync(file, 'utf8').trim().split('\\n').filter(Boolean)
+    for (const l of lines) last = JSON.parse(l).uuid ?? last
+  }
+  // Taken back (--resume … --resume-session-at … --fork-session): a copy of the conversation up to there.
+  if (args.includes('--fork-session') && value('--resume')) {
+    const from = readFileSync(join(dir, value('--resume') + '.jsonl'), 'utf8').trim().split('\\n')
+    const at = value('--resume-session-at')
+    const kept = []
+    for (const l of from) {
+      kept.push(l)
+      if (at && JSON.parse(l).uuid === at) break
+    }
+    for (const l of kept) appendFileSync(file, JSON.stringify({ ...JSON.parse(l), sessionId: id }) + '\\n')
+    last = at ?? null
+  }
+  const record = (o) => {
+    const line = { sessionId: id, timestamp: new Date().toISOString(), ...o }
+    if (o.uuid) {
+      // Each run of the stand-in names its own, as a resumed or copied conversation goes on.
+      line.uuid = uuidOf(process.pid.toString(36) + o.uuid)
+      line.parentUuid = last
+      last = line.uuid
+    }
+    appendFileSync(file, JSON.stringify(line) + '\\n')
+  }
   // The hooks the app passed, as Claude Code calls them.
   const hooks = (() => {
     try {
@@ -372,6 +405,32 @@ try {
   check('in a new tab beside the chat', await until(async () => (await page.locator('.pane .tab').count()) === 2))
   const saved = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
   check('the chat stays chat-only', saved.sessions.find((s) => s.id === 's_chat')?.chatOnly === true)
+
+  // Rewind to here: the chat goes on from before its last message, in a copy of its conversation
+  // up to there, and the message goes back in the box. The conversation as it was stays.
+  await page.locator('.pane .tab').first().click()
+  const last = page.locator('.chat-user', { hasText: 'Please continue from where you left off.' })
+  await last.hover()
+  const rewindButton = last.getByRole('button', { name: 'Rewind to here' })
+  check('a message typed in the chat offers Rewind to here', (await rewindButton.count()) === 1 && (await rewindButton.isEnabled()))
+  await rewindButton.click()
+  const rewindMenu = page.locator('.chat-rewind-menu')
+  check('which says what it does and offers to restore the conversation', (await rewindMenu.innerText()).includes('stays in the history') && (await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).count()) === 1)
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind.png') })
+  const conversationFile = join(claudeConfig, 'projects', 'e2e-project', conv + '.jsonl')
+  const recordsBefore = readFileSync(conversationFile, 'utf8')
+  const typed = recordsBefore.trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes('Please continue from where you left off.'))
+  const before = typed[typed.length - 1]?.parentUuid
+  await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).click()
+  const forked = () => launches().find((a) => a.includes('-p') && a.includes('--fork-session'))
+  check('it goes on in a copy of the conversation, up to before that message', await until(() => !!forked()), JSON.stringify(launches().slice(-2)))
+  const f = forked() ?? []
+  const copyId = f[f.indexOf('--session-id') + 1]
+  check('copied from this conversation, at the record before the message, with an ID of its own', f[f.indexOf('--resume') + 1] === conv && !!before && f[f.indexOf('--resume-session-at') + 1] === before && !!copyId && copyId !== conv, JSON.stringify(f))
+  check('the message is back in the box', await until(async () => (await box.inputValue()).includes('Please continue from where you left off.')), await box.inputValue())
+  check('the chat shows the conversation up to before it', await until(async () => (await page.locator('.chat-user', { hasText: 'Please continue from where you left off.' }).count()) === 0 && (await page.locator('.chat-user', { hasText: 'old sign-in' }).count()) === 1), await page.locator('.chat-list').innerText())
+  check('the session now holds the copy', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId === copyId))
+  check('and the conversation as it was is left as it was', readFileSync(conversationFile, 'utf8') === recordsBefore)
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

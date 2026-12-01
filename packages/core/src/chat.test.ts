@@ -41,6 +41,22 @@ test('a plain conversation becomes user and assistant messages', () => {
   ])
 })
 
+test('a typed message says where the conversation stood before it, to be taken back there', () => {
+  const items = read(
+    { type: 'user', uuid: 'u1', parentUuid: null, message: { role: 'user', content: 'First' } },
+    { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { content: [{ type: 'text', text: 'One' }] } },
+    { type: 'user', uuid: 'u2', parentUuid: 'a1', message: { role: 'user', content: 'Second' } },
+  )
+  const users = items.filter((i) => i.kind === 'user')
+  assert.deepEqual(
+    users.map((u) => (u.kind === 'user' ? u.after : 'x')),
+    [null, 'a1'],
+  )
+  // A file that does not say leaves it unset.
+  const [plain] = read({ type: 'user', uuid: 'u9', message: { role: 'user', content: 'Hi' } })
+  assert.ok(plain?.kind === 'user' && !('after' in plain))
+})
+
 test("an image in a tool's result (a screenshot, an image file read) is kept with the call", () => {
   const image = (media_type: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type, data } })
   const [tool] = read(

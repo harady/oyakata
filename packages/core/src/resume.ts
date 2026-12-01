@@ -128,6 +128,23 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
   return changed ? { ...state, sessions } : state
 }
 
+/**
+ * Takes a chat-only Claude Code session back to before one of its messages, `after` being where
+ * the conversation stood then (ChatUser's `after`; null: before the first). It goes on in a copy of
+ * its conversation up to there, started next (see claudeStreamPlan); the conversation as it was is
+ * left as it is, to be found in the history. Files are not changed.
+ */
+export function rewindConversation(state: AppState, sessionId: string, after: string | null): AppState {
+  const sessions = state.sessions.map((s) => {
+    if (s.id !== sessionId || s.vendor !== 'claude' || !s.chatOnly || !isValidVendorSessionId(s.vendorSessionId)) return s
+    if (after !== null && !isValidVendorSessionId(after)) return s
+    const { vendorSessionId: from, forkOf: _forkOf, forkAt: _forkAt, ...rest } = s
+    // Before the first message there is nothing to copy: a new conversation.
+    return after === null ? rest : { ...rest, forkOf: from, forkAt: after }
+  })
+  return sessions.some((s, i) => s !== state.sessions[i]) ? { ...state, sessions } : state
+}
+
 /** Compares folders the way the OS does: slashes and, on Windows, case do not matter. */
 export function sameFolder(a: string, b: string, platform: string): boolean {
   const norm = (p: string) => {

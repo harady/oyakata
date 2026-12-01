@@ -431,6 +431,16 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* A message Send now brought into the agent's turn. */
 .chat-sent-now-label { font-size: 11px; color: var(--muted); }
 .chat-user-text { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
+/* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */
+.chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
+.chat-rewind-button { border: none; background: none; color: var(--muted); font-size: 13px; padding: 0 6px; border-radius: 5px; cursor: pointer; opacity: 0; }
+.chat-user:hover .chat-rewind-button, .chat-rewind.open .chat-rewind-button, .chat-rewind-button:focus-visible { opacity: 1; }
+.chat-rewind-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
+.chat-rewind-button:disabled { cursor: default; }
+.chat-rewind-menu { position: absolute; top: 20px; right: 0; z-index: 5; width: 280px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.12); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.chat-rewind-note { margin: 2px 6px 6px; font-size: 12px; color: var(--muted); }
+.chat-rewind-menu button { text-align: left; border: none; background: none; padding: 5px 8px; border-radius: 5px; cursor: pointer; color: var(--ink); font-size: 13px; }
+.chat-rewind-menu button:hover, .chat-rewind-menu button:focus-visible { background: var(--off-soft); }
 /* Text pasted beside typed words: a card with its first lines, opened in full on a click. */
 .chat-pasted { display: flex; flex-direction: column; gap: 4px; width: min(85%, 420px); padding: 7px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; }
 .chat-pasted.open { width: 85%; }

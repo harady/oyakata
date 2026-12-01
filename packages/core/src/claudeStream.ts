@@ -278,8 +278,13 @@ export interface ClaudeStreamStart {
   settingsFile?: string
   /** Continues this conversation. */
   resume?: string
-  /** Starts a new conversation with this ID. Ignored with `resume`. */
+  /** Starts a new conversation with this ID. With `resume`, only for a copy (`fork`). */
   sessionId?: string
+  /**
+   * Goes on in a copy of `resume`'s conversation (with `sessionId` as its ID), up to the record
+   * `forkAt` when it is given, rather than in that conversation itself.
+   */
+  fork?: { at?: string }
   options?: LaunchOptions
 }
 
@@ -301,8 +306,14 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     'stdio',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
-  if (start.resume) args.push('--resume', start.resume)
-  else if (start.sessionId) args.push('--session-id', start.sessionId)
+  if (start.resume) {
+    args.push('--resume', start.resume)
+    if (start.fork) {
+      if (start.fork.at) args.push('--resume-session-at', start.fork.at)
+      args.push('--fork-session')
+      if (start.sessionId) args.push('--session-id', start.sessionId)
+    }
+  } else if (start.sessionId) args.push('--session-id', start.sessionId)
   args.push(...launchOptionArgv('claude', start.options))
   return args
 }
@@ -449,6 +460,11 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
   if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
+  // Taken back to before one of its messages (see rewindConversation): a copy, given its ID now.
+  if (session.vendor === 'claude' && isValidVendorSessionId(session.forkOf)) {
+    const fork = isValidVendorSessionId(session.forkAt) ? { at: session.forkAt } : {}
+    return { start: { resume: session.forkOf, fork, sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
+  }
   return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
 }
 

@@ -18,6 +18,8 @@ import {
   claudeStreamLiveChange,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
+  createInitialState,
+  rewindConversation,
   claudeStreamStatusLine,
   parseClaudeStatusLineInfo,
   parseClaudeStatusLineUsage,
@@ -420,4 +422,33 @@ test('a Claude session started as a chat with no terminal runs in the stream mod
   assert.deepEqual(claudeStreamPlan({ ...base, view: 'chat', vendorSessionId: id }, 'x'), { start: { resume: id }, resumed: true })
   const fresh = claudeStreamPlan({ ...base, view: 'chat', launch: { model: 'opus' } }, id)
   assert.deepEqual(fresh, { start: { sessionId: id, options: { model: 'opus' } }, resumed: false, assignedId: id })
+})
+
+test('a chat taken back to before one of its messages goes on in a copy of its conversation up to there', () => {
+  const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 1, chatOnly: true as const }
+  const old = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const at = 'd0185785-b3a2-4046-89b3-fb6c38a5ea14'
+  const next = '378d9e98-d164-4442-a2e9-34325f2d0676'
+  const state = { ...createInitialState(), sessions: [{ ...base, vendorSessionId: old }] }
+  const back = rewindConversation(state, 's', at).sessions[0]!
+  assert.equal(back.vendorSessionId, undefined)
+  assert.equal(back.forkOf, old)
+  assert.equal(back.forkAt, at)
+  const plan = claudeStreamPlan(back, next)
+  assert.deepEqual(plan, { start: { resume: old, fork: { at }, sessionId: next }, resumed: false, assignedId: next })
+  const args = claudeStreamArgs(plan.start)
+  assert.deepEqual(args.slice(args.indexOf('--resume'), args.indexOf('--resume') + 7), ['--resume', old, '--resume-session-at', at, '--fork-session', '--session-id', next])
+  // Kept through a save and load until it has started.
+  const saved = parseState(JSON.parse(JSON.stringify({ ...state, sessions: [back] })))!.sessions[0]!
+  assert.equal(saved.forkAt, at)
+  // Before its first message: a new conversation.
+  const first = rewindConversation(state, 's', null).sessions[0]!
+  assert.equal(first.vendorSessionId, undefined)
+  assert.equal(first.forkOf, undefined)
+  assert.deepEqual(claudeStreamPlan(first, next), { start: { sessionId: next }, resumed: false, assignedId: next })
+  // Only a chat-only Claude Code session with a conversation, and a record that can be one.
+  assert.equal(rewindConversation({ ...state, sessions: [{ ...base, vendorSessionId: old, chatOnly: undefined }] }, 's', at).sessions[0]!.vendorSessionId, old)
+  const noConversation = { ...state, sessions: [{ ...base }] }
+  assert.equal(rewindConversation(noConversation, 's', at), noConversation)
+  assert.equal(rewindConversation(state, 's', 'not an id'), state)
 })

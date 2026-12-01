@@ -26,6 +26,12 @@ export interface ChatUser {
   parts?: ChatUserPart[]
   /** When it was recorded (ms since 1970), when the conversation file says. */
   at?: number
+  /**
+   * The record it follows in Claude Code's conversation file: where the conversation is taken back
+   * to, to go on from before this message (see rewindConversation). Null for the first message;
+   * unset when the file does not say (another agent's, a message queued during a turn).
+   */
+  after?: string | null
 }
 /** Typed or pasted text in a user's message. */
 export interface ChatUserPart {
@@ -409,8 +415,12 @@ function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
  */
 function stamped(entries: ChatEntry[], line: Record<string, unknown>): ChatEntry[] {
   const at = Date.parse(str(line.timestamp))
-  if (Number.isNaN(at)) return entries
-  return entries.map((e) => (e.kind === 'user' || (e.kind === 'notice' && e.text === 'Interrupted') ? { ...e, at } : e))
+  // Where the conversation stood before a message the user typed (see ChatUser's `after`).
+  const after = line.type === 'user' ? (typeof line.parentUuid === 'string' && line.parentUuid ? line.parentUuid : line.parentUuid === null ? null : undefined) : undefined
+  return entries.map((e) => {
+    if (e.kind === 'user') return { ...e, ...(Number.isNaN(at) ? {} : { at }), ...(after !== undefined ? { after } : {}) }
+    return e.kind === 'notice' && e.text === 'Interrupted' && !Number.isNaN(at) ? { ...e, at } : e
+  })
 }
 
 /**

@@ -1216,6 +1216,56 @@ function PastedText(props: { text: string }) {
   )
 }
 
+/**
+ * Taking the chat back to before one of its messages, where it can be (a chat-only Claude Code
+ * session): `busy` while a turn goes on, when it waits.
+ */
+const Rewind = createContext<{ busy: boolean; go: (after: string | null, text: string) => void } | null>(null)
+
+/** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */
+function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
+  const rewind = useContext(Rewind)
+  const [open, setOpen] = useState(false)
+  const { item } = props
+  if (!rewind || item.after === undefined) return null
+  const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
+  const close = () => setOpen(false)
+  return (
+    <div className={`chat-rewind${open ? ' open' : ''}`}>
+      <button
+        type="button"
+        className="chat-rewind-button"
+        disabled={rewind.busy}
+        title={rewind.busy ? t('Available when the chat is idle') : t('Rewind to here')}
+        aria-label={t('Rewind to here')}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        ↶
+      </button>
+      {open && (
+        <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
+          <p className="chat-rewind-note">{t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}</p>
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus
+            onClick={() => {
+              close()
+              rewind.go(item.after ?? null, text)
+            }}
+          >
+            {t('Restore conversation')}
+          </button>
+          <button type="button" role="menuitem" onClick={close}>
+            {t('Never mind')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   const sentNow = useContext(SentNow)
@@ -1234,6 +1284,7 @@ function ChatMessage(props: { item: ChatItem }) {
           {item.parts
             ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text">{part.text}</div>))
             : item.text && <div className="chat-user-text">{item.text}</div>}
+          <RewindOffer item={item} />
         </div>
       )
     case 'text':
@@ -1417,8 +1468,20 @@ const sentCards = new Map<string, SentMessage[]>()
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
-export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
-  const { session, status } = props
+export function ChatView(props: {
+  session: Session
+  status: SessionStatus
+  onShowTerminal: () => void
+  /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
+  onRewind?: (after: string | null, text: string) => void
+}) {
+  const { session, status, onRewind } = props
+  // Offered for a chat-only Claude Code session with a conversation, at rest between turns.
+  const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background'
+  const rewind = useMemo(
+    () => (onRewind && session.vendor === 'claude' && session.chatOnly && session.vendorSessionId ? { busy: rewindBusy, go: onRewind } : null),
+    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, rewindBusy],
+  )
   const { items, loaded } = useConversation(session)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
@@ -1620,6 +1683,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     <ChatFolder.Provider value={session.cwd}>
     <ReadWhole.Provider value={readWholeHere}>
     <SentNow.Provider value={steered.messages}>
+    <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
     <div
       ref={chatRef}
@@ -1708,6 +1772,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       />
     </div>
     </FollowLatest.Provider>
+    </Rewind.Provider>
     </SentNow.Provider>
     </ReadWhole.Provider>
     </ChatFolder.Provider>
