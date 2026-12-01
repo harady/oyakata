@@ -117,7 +117,16 @@ export interface ChatCommandOutput {
   /** Written in Markdown (a report with tables), shown as such rather than as printed. */
   markdown?: true
 }
-export type ChatItem = ChatUser | ChatText | ChatTool | ChatNotice | ChatCommandOutput
+/**
+ * What the agent thought before it went on, as its conversation file keeps it (Claude Code's
+ * `thinking` blocks, with their text when it is started to show it: see claudeStream.ts).
+ */
+export interface ChatThinking {
+  kind: 'thinking'
+  id: string
+  text: string
+}
+export type ChatItem = ChatUser | ChatText | ChatThinking | ChatTool | ChatNotice | ChatCommandOutput
 
 /** A tool result, which updates the tool call it belongs to. */
 export interface ChatToolResult {
@@ -148,6 +157,8 @@ export type ChatEntry = ChatItem | ChatToolResult | ChatRevision
 
 /** Longest tool result kept, in characters. The full output stays in the terminal. */
 export const TOOL_RESULT_LIMIT = 4000
+/** Longest thought kept, in characters (a summary is a few paragraphs). */
+const THINKING_LIMIT = 8000
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
@@ -473,6 +484,9 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     const output = commandOutput(uuid, content)
     if (output !== undefined) {
       const command = str((entry.commandRun as { command?: unknown } | undefined)?.command)
+      // With no terminal (the stream mode), what /context prints is its report in Markdown itself.
+      const report = command === 'context' ? contextReport(uuid, COMMAND_OUTPUT.exec(content)?.[2]) : null
+      if (report) return [report]
       return output && REPORTING_COMMANDS.has(command) ? [{ ...output, command }] : []
     }
     const e = userText(uuid, content)
@@ -513,6 +527,10 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     if (block?.type === 'text') {
       const text = str(block.text)
       if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text, ...(messageId ? { messageId } : {}) })
+    } else if (block?.type === 'thinking') {
+      // Kept with no text unless the agent was started to show it: then there is nothing to show.
+      const text = str((block as { thinking?: unknown }).thinking)
+      if (text.trim()) out.push({ kind: 'thinking', id: `${uuid}:${index}`, text: truncate(text.trim(), THINKING_LIMIT) })
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
       const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined

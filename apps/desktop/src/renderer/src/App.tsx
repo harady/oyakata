@@ -60,6 +60,7 @@ import {
   fileTabId,
   fileTabPath,
   isFileTab,
+  isPdfFile,
   replaceTab,
   closeOtherTabs,
   closeTab,
@@ -116,6 +117,8 @@ import {
   savedState,
   StateFollower,
   worktreeToDelete,
+  conversationOf,
+  isHistoryVendor,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -146,6 +149,7 @@ import {
   startDraft,
   updateDraft,
   STATUS_LABEL,
+  STATUS_GROUPS,
   STATUS_SHORT_LABEL,
   pullRequestAsked,
   vendorById,
@@ -176,7 +180,7 @@ import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
-import { fileManagerName, openFileWith, useEditors } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, ChatView, keptChatViews, restoreChatViews } from './chat'
@@ -188,6 +192,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
@@ -265,9 +270,35 @@ function countBadge(count: number): string | null {
   return canvas.toDataURL('image/png')
 }
 
-/** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
+/**
+ * What removing a session asks: saying so when its worktree and branch go with it, or why they
+ * stay, and that its conversation is not removed with it.
+ */
 function removeQuestion(state: AppState, session: Session): string {
   const tree = worktreeToDelete(state.sessions, session)
+  const question = removeWorktreeQuestion(session, tree)
+  const note = conversationNote(session, tree !== null)
+  return note ? `${question}\n\n${note}` : question
+}
+
+/** What is left of a session's conversation once it is removed; null when it has none. */
+function conversationNote(session: Session, folderGoes: boolean): string | null {
+  const has = conversationOf(session)
+  if (!has) return null
+  // The History tab resumes one it lists while its folder is there.
+  const resumable = !folderGoes && isHistoryVendor(session.vendor)
+  if (has === 'maybe') return resumable ? t('Any conversation record is kept: you can resume it from the History tab.') : t('Any conversation record is kept.')
+  return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
+}
+
+/** What the session menu says removing does. */
+function removeDetail(session: Session): string {
+  const has = conversationOf(session)
+  if (has === 'one') return t('Stops it; its conversation is kept')
+  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
+}
+
+function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>): string {
   if (tree?.keepsBranch) return t('Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.', { title: session.title, branch: tree.branch })
   if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
   // One there already is left as it is.
@@ -305,6 +336,34 @@ function openPullRequests(sessions: readonly Session[], pulls: Record<string, Re
 const SWEEP_FIRST_MS = 15_000
 const SWEEP_EVERY_MS = 6 * 60 * 60_000
 
+/** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
+function closeFileTabs(
+  currentState: () => AppState | null,
+  workbenchId: string,
+  close: () => void,
+  remainingLayout?: (layout: LayoutNode) => LayoutNode,
+): void {
+  const state = currentState()
+  const wb = state?.workbenches.find((w) => w.id === workbenchId)
+  if (!state || !wb) return
+  if (hasFileEdits()) {
+    const remaining = remainingLayout?.(wb.layout)
+    const tabs = new Set(panesOf(wb.layout).flatMap(tabsOf).filter(isFileTab))
+    const closing = [...tabs]
+      .filter((id) => !(remaining && paneHolding(remaining, id)) && !state.workbenches.some((w) => w !== wb && paneHolding(w.layout, id)))
+      .map(fileTabPath)
+    const saving = pendingFileSaves(closing)
+    if (saving) {
+      void saving.then(() => closeFileTabs(currentState, workbenchId, close, remainingLayout))
+      return
+    }
+    const drafts = closing.filter(needsFileChoice)
+    if (drafts.length && !confirm(t('Discard unsaved changes to {files}?', { files: drafts.join(', ') }))) return
+    for (const path of drafts) forgetFileEdits(path)
+  }
+  close()
+}
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
@@ -326,6 +385,13 @@ export function App() {
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  useEffect(() => {
+    const leaving = (event: BeforeUnloadEvent) => {
+      if (hasFileEdits()) event.returnValue = false
+    }
+    window.addEventListener('beforeunload', leaving)
+    return () => window.removeEventListener('beforeunload', leaving)
+  }, [])
   // The app is about to quit, which stops every agent: asked once when some are working.
   useEffect(
     () =>
@@ -704,13 +770,16 @@ export function App() {
     return { ok: true, sessionId: session.id }
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
-  const openPageRef = useRef<(url: string) => void>(() => {})
+  const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
+    const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
+    window.addEventListener(OPEN_PDF_EVENT, pdf)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
+      window.removeEventListener(OPEN_PDF_EVENT, pdf)
       off()
     }
   }, [])
@@ -741,7 +810,8 @@ export function App() {
     if (!session) return false
     // Drawn here or not, it may only now be taking the terminal up (a window just made again).
     if (!terminals.drawsHere(sessionId)) terminals.startHidden(session)
-    for (let i = 0; i < 100 && terminals.statusOf(sessionId) === 'not-started'; i++) await wait(100)
+    for (let i = 0; i < 100 && (!terminals.drawsHere(sessionId) || terminals.statusOf(sessionId) === 'not-started'); i++) await wait(100)
+    if (!terminals.drawsHere(sessionId)) return false
     if (act.kind === 'escape') {
       terminals.sendEscape(sessionId)
       return true
@@ -906,6 +976,9 @@ export function App() {
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
+    closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
+  }
   /**
    * Gives the keyboard to a session a key just showed: its chat's message box when it shows
    * as a chat (its terminal is hidden then), else its terminal.
@@ -1004,11 +1077,6 @@ export function App() {
         },
       }
     : undefined
-  /**
-   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
-   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
-   * it is edited.
-   */
   const previewHtmlBeside = (path: string) => {
     const tab = htmlPreviewTabId(path)
     const holder = paneHolding(wb.layout, tab)
@@ -1021,7 +1089,12 @@ export function App() {
     changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, focusedId, 'right', tab).layout)
     setFocusedPaneId(placed.paneId)
   }
-  const openFileTab = (path: string, keep: boolean) => {
+  /**
+   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
+   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
+   * it is edited.
+   */
+  const openEditorTab = (path: string, keep: boolean) => {
     const id = fileTabId(path)
     const holder = paneHolding(wb.layout, id)
     const target = holder ?? findPane(wb.layout, focusedId)
@@ -1038,6 +1111,11 @@ export function App() {
       else if (!holder) next.add(id)
       return next
     })
+  }
+  const openFileTab = (path: string, keep: boolean) => {
+    if (isPdfFile(path)) {
+      void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
+    } else openEditorTab(path, keep)
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
@@ -1169,13 +1247,13 @@ export function App() {
       changeLayout((l) => (l === wb.layout ? r.layout : splitPane(l, paneId, side).layout))
       setFocusedPaneId(r.paneId)
     },
-    onClose: (paneId: string) => changeLayout((l) => closePane(l, paneId)),
+    onClose: (paneId: string) => closeFromLayout((l) => closePane(l, paneId)),
     onActivate: (paneId: string, sessionId: string) => {
       changeLayout((l) => activateTab(l, paneId, sessionId))
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => update((s) => forgetClosedPages(updateLayout(s, wb.id, (l) => closeTab(l, paneId, sessionId)))),
+    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1252,8 +1330,8 @@ export function App() {
     },
     search,
     onCloseSearch: () => setSearch(null),
-    onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
-    onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
+    onCloseOtherTabs: (paneId: string, sessionId: string) => closeFromLayout((l) => closeOtherTabs(l, paneId, sessionId)),
+    onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => closeFromLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
     previewFiles,
     onKeepFile: keepFile,
@@ -1377,13 +1455,28 @@ export function App() {
     onResume: (c: PastConversation) => void resumeConversation(c),
   }
   /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
-  const openPage = (url: string) => {
+  const openPage = (url: string, reuse = false) => {
     const id = newId('w')
+    // A PDF opened again from the chat or files keeps the viewer and its place in the document.
+    const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
+      for (const page of pages) {
+        if (page.url.split('#', 1)[0] !== url) continue
+        const tab = webTabId(page.id)
+        const holder = paneHolding(layout, tab)
+        if (holder) return { pane: holder.id, tab }
+      }
+      return null
+    }
     update((s) => {
+      if (reuse) {
+        const layout = s.workbenches.find((w) => w.id === wb.id)?.layout
+        const found = layout && findPage(layout, s.browserPages ?? [])
+        if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
+      }
       const opened = openBrowserPage(s, url, id)
       return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, focusedId, webTabId(opened.page.id)))
     })
-    setFocusedPaneId(focusedId)
+    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? focusedId)
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
@@ -1418,12 +1511,13 @@ export function App() {
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     closeTab: () => {
+      if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
       if (!shownSession) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
     },
     closePane: () => {
-      if (paneProps.canClosePane) changeLayout((l) => closePane(l, focusedId))
+      if (paneProps.canClosePane) paneProps.onClose(focusedId)
     },
     splitRight: () => paneProps.onSplit(focusedId, 'right'),
     splitDown: () => paneProps.onSplit(focusedId, 'bottom'),
@@ -1491,6 +1585,7 @@ export function App() {
             }
           }}
           onRemove={(id) => void removeWithWorktree(id)}
+          onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
             const title = state.sessions.find((s) => s.id === id)?.title ?? ''
@@ -1945,7 +2040,7 @@ function saveCollapsedProjects(keys: string[]): void {
   }
 }
 
-// How the sidebar groups and sorts sessions, also a view preference of this window.
+// How the sidebar groups, sorts and filters sessions, also a view preference of this window.
 const LIST_VIEW_KEY = 'oyakata.listView'
 
 function loadListView(): ListView {
@@ -1990,6 +2085,7 @@ function Sidebar(props: {
   onScheduled: () => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
+  onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (id: string) => void
   onUnarchive: (id: string) => void
@@ -2022,7 +2118,7 @@ function Sidebar(props: {
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const removeWb = (w: Workbench) => {
-    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.update((s) => removeWorkbench(s, w.id))
+    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
   }
   const [listView, setListView] = useState<ListView>(loadListView)
   const changeListView = (view: ListView) => {
@@ -2197,6 +2293,7 @@ function Sidebar(props: {
         {!isFolded('section:sessions') && (
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
+            {listed.length > 0 && groups.length === 0 && listView.statusFilter && <p className="hint">{t('No sessions match this status.')}</p>}
             {groups.map((g) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
@@ -2533,14 +2630,16 @@ function SessionRowMenu(props: {
     onClose()
     fn()
   }
-  const { session } = props
+  const { session, pullRequest } = props
+  const { worktree } = session
+  const top = Math.max(8, Math.min(props.at.y, window.innerHeight - 320))
   return (
     <div
       ref={ref}
       className="options-menu tab-menu session-menu"
       role="menu"
       aria-label={t('Session')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 240) }}
+      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top, maxHeight: `calc(100vh - ${top + 8}px)`, overflowY: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -2548,12 +2647,15 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
-        {props.pullRequest && session.worktree && (
-          <MenuItem
-            label={t('Open pull request #{number}', { number: String(props.pullRequest.number) })}
-            detail={t(PULL_REQUEST_STATE_LABEL[props.pullRequest.state])}
-            onPick={pick(() => void window.oyakata.openPullRequest(session.worktree!.root, session.worktree!.branch))}
-          />
+        {pullRequest && worktree && (
+          <>
+            <MenuItem
+              label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
+              detail={t(PULL_REQUEST_STATE_LABEL[pullRequest.state])}
+              onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
+            />
+            <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
+          </>
         )}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
@@ -2561,7 +2663,7 @@ function SessionRowMenu(props: {
           onPick={pick(props.onArchive)}
         />
         <hr />
-        <MenuItem label={t('Remove…')} detail={t('Stops it and forgets it')} onPick={pick(props.onRemove)} />
+        <MenuItem label={t('Remove…')} detail={removeDetail(session)} onPick={pick(props.onRemove)} />
       </MenuList>
     </div>
   )
@@ -2575,17 +2677,19 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 }
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
-/** The ⚙ on the sessions heading: how they are grouped and sorted. */
+/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
 function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void }) {
   const { view } = props
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!at) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.stopPropagation()
       setAt(null)
+      trigger.current?.focus()
     }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
     window.addEventListener('keydown', onKey, true)
@@ -2597,25 +2701,58 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
   }, [at])
   const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
   const byName = view.sortBy === 'name'
+  const filter = STATUS_GROUPS.find((g) => g.key === view.statusFilter)
   return (
-    <div className="chip-wrap" ref={ref}>
+    <div className="list-view-tools" ref={ref}>
+      {filter && (
+        <button
+          className="session-filter"
+          aria-label={t('Clear status filter ({status})', { status: t(filter.label) })}
+          title={t('Clear status filter ({status})', { status: t(filter.label) })}
+          onClick={() => {
+            set({ statusFilter: undefined })
+            trigger.current?.focus()
+          }}
+        >
+          <span>{t(filter.label)}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
       <button
+        ref={trigger}
         className="head-action"
-        title={t('Group and sort')}
-        aria-label={t('Group and sort')}
+        title={t('Group, sort and filter')}
+        aria-label={t('Group, sort and filter')}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
           if (at) return setAt(null)
           const r = e.currentTarget.getBoundingClientRect()
-          setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 248)), top: r.bottom + 4 })
+          const below = window.innerHeight - r.bottom
+          const above = below < 520 && r.top > below
+          setAt({
+            left: Math.max(8, Math.min(r.left, window.innerWidth - 268)),
+            offset: (above ? window.innerHeight - r.top : r.bottom) + 4,
+            above,
+          })
         }}
       >
         ⚙
       </button>
       {at && (
-        <div className="options-menu" role="menu" aria-label={t('Group and sort')} style={{ left: at.left, top: at.top }}>
+        <div
+          className="options-menu list-view-menu"
+          role="menu"
+          aria-label={t('Group, sort and filter')}
+          style={{ left: at.left, [at.above ? 'bottom' : 'top']: at.offset, maxHeight: `calc(100vh - ${at.offset + 8}px)` }}
+        >
           <MenuList>
+            <p className="menu-heading">{t('Filter by status')}</p>
+            <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
+            {STATUS_GROUPS.map((g) => (
+              <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
+            ))}
+            <hr />
             <p className="menu-heading">{t('Group by')}</p>
             {(Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((g) => (
               <MenuItem key={g} label={GROUP_BY_LABEL[g]()} checked={view.groupBy === g} onPick={() => set({ groupBy: g })} />
@@ -2636,6 +2773,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
               onClick={() => {
                 props.onChange(DEFAULT_LIST_VIEW)
                 setAt(null)
+                trigger.current?.focus()
               }}
             >
               <span className="mi-text">
@@ -3007,6 +3145,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
@@ -3046,7 +3185,7 @@ function Pane(props: {
     ro.observe(el)
     return () => {
       ro.disconnect()
-      terminals.detach(shownId)
+      terminals.detach(shownId, el)
     }
   }, [shownId])
 
@@ -3334,12 +3473,13 @@ function Pane(props: {
               {props.tabIds.map(renderTab)}
               <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>
             </div>
+            {shownFile && !isHtmlPreviewTab(shownFile) && <div ref={setFileTools} />}
             {paneButtons}
           </header>
           {shownFile && isHtmlPreviewTab(shownFile) ? (
             <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
           ) : shownFile ? (
-            <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+            <FileEditor key={shownFile} tools={fileTools} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
               <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />

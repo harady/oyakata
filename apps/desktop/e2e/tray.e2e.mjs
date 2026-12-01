@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
-import { tempFolder } from './testData.mjs'
+import { tempFolder, rootArgs } from './testData.mjs'
 
 if (process.platform === 'linux') {
   // Linux quits on closing, as before (the icon often has no place to show there).
@@ -104,7 +104,7 @@ try {
   check('a second close says nothing more', (await tray()).told.length === 1, JSON.stringify((await tray()).told))
 
   // Started again while closed (from its shortcut, say): the window comes back.
-  const second = spawn(electronPath, [appDir], { env: appEnv('en'), stdio: 'ignore' })
+  const second = spawn(electronPath, [appDir, ...rootArgs], { env: appEnv('en'), stdio: 'ignore' })
   const secondEnded = await until(() => second.exitCode !== null, 20_000)
   check('starting the app again while it is closed shows its window', secondEnded && (await until(async () => JSON.stringify(await visible()) === '[true]')), `${second.exitCode} ${JSON.stringify(await visible())}`)
 

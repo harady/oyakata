@@ -17,7 +17,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { tempFolder, rootArgs } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -234,7 +234,7 @@ const readNumber = (file, key) => {
   rmSync(agentPid, { force: true })
 }
 
-const launched = spawn(electronPath, [appDir], {
+const launched = spawn(electronPath, [appDir, ...rootArgs], {
   env: { ...env, OYAKATA_USER_DATA: crashData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_STATUS_SOURCE: 'activity' },
   stdio: 'ignore',
 })
@@ -249,12 +249,15 @@ try {
     process.platform === 'win32'
       ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${crashHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
       : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(crashHost)], { encoding: 'utf8' }).stdout.trim())
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(crashMain), '/F'], { stdio: 'ignore' })
-  else process.kill(crashMain, 'SIGKILL')
+  // Not found, it is not killed: elsewhere than Windows, 0 would kill this check's own group.
+  if (crashMain > 1) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(crashMain), '/F'], { stdio: 'ignore' })
+    else process.kill(crashMain, 'SIGKILL')
+  }
   check(
     'when the app’s main process is killed outright, its host and the agent in it go too, with what it started',
     // Ending a whole tree of processes takes a while on a busy computer.
-    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
+    crashMain > 1 && crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
     `main ${crashMain} host ${crashHost} (${alive(crashHost)}) agent and its child ${crashAgent} (${crashAgent?.map(alive)})`,
   )
 } finally {
@@ -312,7 +315,7 @@ const selfLine = process.platform === 'win32' ? (tag) => `Write-Output ("${tag}=
 let nextPort = 9400 + Math.floor(Math.random() * 400)
 const launchKeeping = async (data = keptData, extra = {}) => {
   const port = nextPort++
-  const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+  const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
     env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1', ...extra },
     stdio: 'ignore',
   })

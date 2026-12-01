@@ -229,7 +229,7 @@ try {
   check('this session is marked, a shell says it cannot be sent to, one never started says so', /\* "Console"\s+Shell/.test(listed) && /this session; a shell: cannot be sent to/.test(listed) && /"Not started"\s+Codex\s+Not started/.test(listed), listed.slice(-600))
 
   // The rest asks the console's own address directly, as the command does.
-  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await run(process.platform === 'win32' ? 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")' : 'echo "URL=$OYAKATA_CLI_URL=END"')
   await waitForConsole(/URL=http\S+=END/)
   const cliUrl = /URL=(http\S+?)=END/.exec(await consoleText())?.[1] ?? ''
   const command = (...args) =>

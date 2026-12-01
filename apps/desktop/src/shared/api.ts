@@ -124,6 +124,18 @@ export interface SpawnRequest {
   stream?: Omit<ClaudeStreamStart, 'settingsFile'>
 }
 
+export interface CodexFollowUp {
+  id: number
+  text: string
+  attachments: readonly ChatAttachment[]
+}
+
+export type CodexFollowUpEdit =
+  | { kind: 'add'; text: string; attachments: readonly ChatAttachment[] }
+  | { kind: 'edit'; id: number; text: string }
+  | { kind: 'move'; id: number; by: -1 | 1 }
+  | { kind: 'delete' | 'send'; id: number }
+
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from
  * terminal activity, or nothing (plain shells).
@@ -161,6 +173,12 @@ export type UpdateStatus =
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
   | { kind: 'failed'; message: string }
+
+export interface ImageChange {
+  /** null for an absent side; 'unavailable' for a side too large or unreadable. */
+  before: string | null
+  after: string | null
+}
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
@@ -262,6 +280,7 @@ export interface OyakataApi {
    * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
    */
   openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
   /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
@@ -296,6 +315,8 @@ export interface OyakataApi {
   readTextFile(path: string): Promise<TextFile>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
+  /** The two image versions for one file in this changes view. */
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
@@ -369,6 +390,8 @@ export interface OyakataApi {
   workingAtStart(): Promise<string[]>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
+  /** Unsaved file edits and writes still in progress in this window. */
+  setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
   setUnread(sessionId: string, on: boolean): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
@@ -413,14 +436,22 @@ export interface OyakataApi {
   keepOnlySessions(sessionIds: string[]): void
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
+  /** Suspend this page's terminal output while keeping its session running. */
+  releaseTerminalView(sessionId: string): void
+  /** Replay the output kept by the session host, then resume live output on this page. */
+  restoreTerminalView(sessionId: string): void
   kill(sessionId: string): void
   /** Stops a session's process, resolving once it has ended (or after a few seconds). */
   stopProcess(sessionId: string): Promise<void>
-  onData(listener: (sessionId: string, data: string) => void): () => void
+  onData(listener: (sessionId: string, data: string, again: boolean) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
-  onExit(listener: (sessionId: string, exitCode: number, error?: string) => void): () => void
+  onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
+  codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
+  editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
+  onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
