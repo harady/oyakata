@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +22,28 @@ mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 const printArgs = join(userData, 'print-args.mjs')
-writeFileSync(printArgs, "process.stdout.write('args: ' + process.argv.slice(2).join(' ') + '\\r\\n')\nprocess.stdin.resume()\n")
+const starts = join(userData, 'starts.jsonl')
+writeFileSync(printArgs, `import { appendFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+const args = process.argv.slice(2)
+const record = (value) => appendFileSync(${JSON.stringify(starts)}, JSON.stringify(value) + '\\n')
+record(args)
+if (args.includes('stdio') || args.includes('acp')) {
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const request = JSON.parse(line)
+    if (request.method === 'session/load') record(request.params.sessionId)
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: request.method === 'initialize' ? { protocolVersion: 1, agentCapabilities: { loadSession: true } } : {} }) + '\\n')
+  })
+} else {
+  if (args.includes('-p')) {
+    const session_id = args[args.indexOf('--resume') + 1]
+    console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id }))
+  }
+  process.stdin.resume()
+}
+`)
 const echo = `node '${printArgs}'`
+const launches = () => existsSync(starts) ? readFileSync(starts, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
 
 // Two project folders, and one gone.
 const app = join(userData, 'app')
@@ -220,7 +240,9 @@ try {
   const resumed = () => saved().sessions.find((s) => s.vendorSessionId === ids.readme)
   check('Resume starts a session on that conversation, in its folder', await until(page, async () => resumed()?.cwd === app && resumed()?.vendor === 'claude'), JSON.stringify(saved().sessions.map((s) => [s.title, s.vendorSessionId])))
   check('titled as the conversation is', resumed()?.title === 'Readme tidy', resumed()?.title)
-  check('the agent is started resuming it', await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: --resume ${ids.readme}`), 20000), (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
+  check('the agent resumes as a chat', await until(page, async () => resumed()?.chatOnly === true &&
+    launches().some((args) => Array.isArray(args) && args.includes('-p') && args[args.indexOf('--resume') + 1] === ids.readme), 20000) &&
+    (await page.locator('.pane .chat').count()) === 1)
   check('and the row now says it is in the app', await until(page, async () => (await readmeRow.locator('.history-in-app').count()) === 1))
 
   appendFileSync(readmeFile, JSON.stringify({ type: 'custom-title', customTitle: 'Readme refreshed', sessionId: ids.readme }) + '\n')
@@ -231,16 +253,17 @@ try {
   }))
 
   // Grok Build's and Antigravity's resume by their conversations' IDs.
-  for (const [title, id, args] of [
-    ['Cache the avatars', ids.grok, `--resume ${ids.grok}`],
-    ['Translate the help page', ids.agy, `--conversation ${ids.agy}`],
+  for (const [title, id] of [
+    ['Cache the avatars', ids.grok],
+    ['Translate the help page', ids.agy],
   ]) {
     const row = rows.filter({ hasText: title })
     await row.locator('.history-head').click()
     const opened = row.locator('.history-details')
     check(`${title}: opens to what was said`, await until(page, async () => (await opened.innerText()).includes(title === 'Cache the avatars' ? 'they load once now' : 'Translated it.')), await opened.innerText())
     await opened.getByRole('button', { name: 'Resume' }).click()
-    check(`${title}: resumes it by its ID (${args.split(' ')[0]})`, await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: ${args}`), 20000) && saved().sessions.some((s) => s.vendorSessionId === id), (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
+    check(`${title}: resumes as a chat using its ID`, await until(page, async () => launches().includes(id) &&
+      saved().sessions.some((s) => s.vendorSessionId === id && s.chatOnly === true), 20000))
   }
 
   // One held already is shown, not started twice.

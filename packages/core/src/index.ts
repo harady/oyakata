@@ -221,7 +221,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { parseSettings, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -339,7 +339,7 @@ export function wakeWorkbench(state: AppState, id: string): AppState {
 
 export function addSession(
   state: AppState,
-  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions },
+  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; view?: SessionView },
 ): { state: AppState; session: Session } {
   const session: Session = {
     id: newId('s'),
@@ -347,6 +347,7 @@ export function addSession(
     cwd: input.cwd,
     title: input.title?.trim() || defaultTitle(input.vendor, input.cwd),
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, input.vendor, input.view),
   }
   const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
   if (launch) session.launch = launch
@@ -378,6 +379,7 @@ export function handOffSession(
     cwd: from.cwd,
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
@@ -559,19 +561,19 @@ export function startDraft(
     ...state,
     sessions: state.sessions.map((s): Session => {
       if (s.id !== id || !s.draft || !s.cwd) return s
-      const { draft: _draft, view: _view, useWorktree: _useWorktree, ...rest } = s
-      const next: Session = { ...rest, title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd), createdAt: Date.now() }
+      const { draft: _draft, view: _view, chatOnly: _chatOnly, useWorktree: _useWorktree, ...rest } = s
+      const next: Session = {
+        ...rest,
+        title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd),
+        createdAt: Date.now(),
+        ...newSessionViewFields(state.settings, s.vendor, input.view),
+      }
       // Started in a worktree made for it: it runs there, and keeps which repository and branch it is.
       if (input.worktree) {
         const { cwd, ...worktree } = input.worktree
         next.cwd = cwd
         next.worktree = worktree
       }
-      if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code, Codex and the agents run over ACP, started as a chat, run as one with no
-      // terminal (Claude Code's stream mode, Codex's app-server, ACP: see claudeStream.ts,
-      // codexAppServer.ts, acp.ts).
-      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex' || acpAgentArgs(s.vendor))) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next

@@ -99,7 +99,7 @@ process.stdin.on('data', (d) => {
     if (last.includes('answer please')) commands.push('oyakata session send --to "Lead" --message "codex says hi"')
     if (commands.length) exec(commands.join(' && '), (err, stdout, stderr) => appendFileSync(out('sent'), (stdout || '') + (stderr || '') + '\\n'))
     if (last.includes('start please')) {
-      exec('oyakata session new --agent claude --name Worker --report --message "report test"', (err, stdout, stderr) => appendFileSync(out('started'), (stdout || '') + (stderr || '') + '\\n'))
+      exec('oyakata session new --agent claude --view terminal --name Worker --report --message "report test"', (err, stdout, stderr) => appendFileSync(out('started'), (stdout || '') + (stderr || '') + '\\n'))
     }
     process.stdout.write('> ')
   }
