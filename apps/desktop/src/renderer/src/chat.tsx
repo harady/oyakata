@@ -8,6 +8,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
+  beginCompaction,
   isCompactCommand,
   pathPieces,
   fileLinkTarget,
@@ -60,7 +61,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
-import { useCompacting } from './compacting'
+import { isCompacting, useCompacting, useCompactionAsked } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -1490,6 +1491,13 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   useEffect(() => {
     if (waiting.length !== sent.length) setSent(waiting)
   }, [waiting, sent])
+  // A /compact that has begun shows as a message of the person's, not as one waiting to be
+  // taken: the conversation gets it only once the compaction is done.
+  const compactionAsked = useCompactionAsked(session.id)
+  useEffect(() => {
+    if (compactionAsked) setSent(beginCompaction)
+  }, [compactionAsked, sent])
+  const begun = waiting.filter((m) => m.begun)
   // The first message of a session just started waits for its agent to be ready (see
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
@@ -1668,7 +1676,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           else if (from === null) setFrom(start)
         }}
       >
-        {(items.length === 0 || !loaded) && !streamingText.length ? (
+        {(items.length === 0 || !loaded) && !streamingText.length && !begun.length ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className="chat-empty">
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
@@ -1676,6 +1684,9 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         ) : (
           onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)
         )}
+        {begun.map((m) => (
+          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
+        ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
             <MessageText text={text} />
@@ -1700,7 +1711,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       <Composer
         session={session}
         status={status}
-        sent={waiting}
+        sent={waiting.filter((m) => !m.begun)}
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         attachments={attachments}
@@ -1885,6 +1896,8 @@ function Composer(props: {
   // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
   // messages at once instead of after the step.
   const working = status === 'working'
+  // Not while the conversation is compacted: Esc would stop the compaction.
+  const compacting = useCompacting(session.id)
   // A message sent a moment ago may not be in the agent's queue yet: Esc then would stop the
   // step with nothing to take in, and the message would wait for the turn after all. Steering
   // waits until a fresh message has had time to arrive.
@@ -1895,7 +1908,7 @@ function Composer(props: {
     const press = () => {
       // Pressed late (the message had to arrive first): only while the agent still works. If the
       // turn ended meanwhile, the agent takes the message in its next turn, and an Esc would stop that.
-      if (chatTerminal().statusOf(session.id) !== 'working') return
+      if (chatTerminal().statusOf(session.id) !== 'working' || isCompacting(session.id)) return
       // The time is noted, so the interruption this causes shows as the message sent now.
       recordSteer(session.id)
       chatTerminal().sendEscape(session.id)
@@ -2005,7 +2018,7 @@ function Composer(props: {
                   </button>
                 </>
               )}
-              {m === firstQueued && working && (
+              {m === firstQueued && working && !compacting && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
