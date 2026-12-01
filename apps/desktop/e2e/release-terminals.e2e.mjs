@@ -132,7 +132,7 @@ try {
   await page.keyboard.type('b')
   await page.keyboard.press('Enter')
   await textHas('received input')
-  assert.deepEqual(await app.evaluate(() => globalThis.oyakataReplayInput), ['a', 'b', '\\r'], 'keep real input in order without sending the answer to replayed output')
+  assert.deepEqual(await app.evaluate(() => globalThis.oyakataReplayInput), ['a', 'b', '\r'], 'keep real input in order without sending the answer to replayed output')
   assert.equal(readFileSync(pidFile(sessions[0]), 'utf8'), pids[0], 'the process did not restart')
 
   await select(1)
