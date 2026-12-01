@@ -2140,21 +2140,22 @@ function WindowButtons() {
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
+const PROJECT_ORDER_KEY = 'oyakata.projectOrder'
 
-function loadCollapsedProjects(): string[] {
+function loadSidebarKeys(key: string): string[] {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
   } catch {
     return []
   }
 }
 
-function saveCollapsedProjects(keys: string[]): void {
+function saveSidebarKeys(key: string, keys: string[]): void {
   try {
-    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(keys))
+    localStorage.setItem(key, JSON.stringify(keys))
   } catch {
-    // Folding is a convenience; it is fine to forget it.
+    // View preferences are conveniences; it is fine to forget them.
   }
 }
 
@@ -2223,12 +2224,12 @@ function Sidebar(props: {
   /** The ＋ on a project: the New session page, with that folder chosen. */
   const openIn = (folder: string) => props.onNew(folder)
   // Folded sections and groups, by key ('section:…', a folder key, 'status:…', 'date:…').
-  const [folded, setFolded] = useState<string[]>(loadCollapsedProjects)
+  const [folded, setFolded] = useState(() => loadSidebarKeys(COLLAPSED_KEY))
   const isFolded = (key: string) => folded.includes(key)
   const toggleFolded = (key: string) =>
     setFolded((prev) => {
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
-      saveCollapsedProjects(next)
+      saveSidebarKeys(COLLAPSED_KEY, next)
       return next
     })
   const [editingWb, setEditingWb] = useState<string | null>(null)
@@ -2239,6 +2240,9 @@ function Sidebar(props: {
     if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
   }
   const [listView, setListView] = useState<ListView>(loadListView)
+  const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
+  const draggedProject = useRef<string | null>(null)
+  const [projectDrop, setProjectDrop] = useState<string | null>(null)
   const changeListView = (view: ListView) => {
     setListView(view)
     saveListView(view)
@@ -2255,6 +2259,28 @@ function Sidebar(props: {
     statusOf,
     startOfToday: new Date().setHours(0, 0, 0, 0),
   })
+  if (listView.groupBy === 'folder' && projectOrder.length) {
+    const ranks = new Map(projectOrder.map((key, i) => [key, i]))
+    const rank = (key: string) => ranks.get(key) ?? ranks.size
+    groups.sort((a, b) => rank(a.key) - rank(b.key))
+  }
+  const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
+  const saveProjectOrder = (keys: string[]) => {
+    setProjectOrder(keys)
+    saveSidebarKeys(PROJECT_ORDER_KEY, keys)
+  }
+  const moveProject = (source: string, target: string, after: boolean) => {
+    if (source === target) return
+    const keys = [...new Set([...projectOrder, ...groups.map((group) => group.key)])].filter((key) => key !== source)
+    const at = keys.indexOf(target)
+    if (at < 0) return
+    keys.splice(at + Number(after), 0, source)
+    saveProjectOrder(keys)
+  }
+  const afterMiddle = (event: ReactDragEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    return event.clientY >= box.top + box.height / 2
+  }
 
   return (
     <aside className="sidebar">
@@ -2403,7 +2429,7 @@ function Sidebar(props: {
             </span>
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
-          <ListViewMenu view={listView} onChange={changeListView} />
+          <ListViewMenu view={listView} onChange={changeListView} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             ＋
           </button>
@@ -2412,15 +2438,57 @@ function Sidebar(props: {
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
             {listed.length > 0 && groups.length === 0 && listView.statusFilter && <p className="hint">{t('No sessions match this status.')}</p>}
-            {groups.map((g) => {
+            {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
               const heading = listView.groupBy === 'folder' ? g.label : t(g.label)
               return (
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
-                    <div className="project-head">
-                      <button className="project-toggle" aria-expanded={!folded} title={g.detail ?? heading} onClick={() => toggleFolded(g.key)}>
+                    <div
+                      className={`project-head${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
+                      draggable={canReorderProjects}
+                      onDragStart={(event) => {
+                        if (!canReorderProjects) return
+                        draggedProject.current = g.key
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('application/x-oyakata-project', g.key)
+                      }}
+                      onDragOver={(event) => {
+                        if (!canReorderProjects || !draggedProject.current || g.key === draggedProject.current) return
+                        event.preventDefault()
+                        event.dataTransfer.dropEffect = 'move'
+                        setProjectDrop((afterMiddle(event) ? 'after:' : 'before:') + g.key)
+                      }}
+                      onDragLeave={(event) => {
+                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setProjectDrop(null)
+                      }}
+                      onDrop={(event) => {
+                        if (!canReorderProjects || !draggedProject.current) return
+                        event.preventDefault()
+                        moveProject(draggedProject.current, g.key, afterMiddle(event))
+                        draggedProject.current = null
+                        setProjectDrop(null)
+                      }}
+                      onDragEnd={() => { draggedProject.current = null; setProjectDrop(null) }}
+                    >
+                      <button
+                        className="project-toggle"
+                        aria-expanded={!folded}
+                        aria-keyshortcuts={canReorderProjects ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+                        title={g.detail ?? heading}
+                        onClick={() => toggleFolded(g.key)}
+                        onKeyDown={(event) => {
+                          if (!canReorderProjects || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                            event.nativeEvent.isComposing || event.keyCode === 229 ||
+                            (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+                          const down = event.key === 'ArrowDown'
+                          const target = groups[index + (down ? 1 : -1)]
+                          if (!target) return
+                          event.preventDefault()
+                          moveProject(g.key, target.key, down)
+                        }}
+                      >
                         <span className="project-name">{heading}</span>
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
@@ -2796,7 +2864,7 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
 /** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
-function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void }) {
+function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; resetProjectOrder?: () => void }) {
   const { view } = props
   const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -2887,9 +2955,10 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
             <button
               className="menu-item"
               role="menuitem"
-              disabled={isDefaultListView(view)}
+              disabled={isDefaultListView(view) && !props.resetProjectOrder}
               onClick={() => {
                 props.onChange(DEFAULT_LIST_VIEW)
+                props.resetProjectOrder?.()
                 setAt(null)
                 trigger.current?.focus()
               }}
