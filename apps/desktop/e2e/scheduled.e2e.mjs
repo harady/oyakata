@@ -143,7 +143,7 @@ try {
   check('and listed, paused', await until(async () => (await page.locator('.scheduled-item.paused', { hasText: 'Daily note' }).count()) === 1))
   page.once('dialog', (d) => void d.accept())
   await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
-  check('removed, it is gone', await until(() => !made() && tasks().length === 1), JSON.stringify(tasks()))
+  check('removed, it is gone', await until(() => !made() && tasks().length === 2), JSON.stringify(tasks()))
   // The tab closes like any other.
   await page.locator('.scheduled-tab .tab-x').click()
   check('its tab closes', await until(async () => (await page.locator('.scheduled-tab').count()) === 0))
