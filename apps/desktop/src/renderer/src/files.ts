@@ -2,7 +2,7 @@
 // an agent can be given its path. A pasted image with no file (a screenshot
 // on the clipboard, an image dragged out of a web page) is saved first.
 
-import { isImageFile, type ChatAttachment } from '@oyakata/core'
+import { isImageFile, isPdfFile, type ChatAttachment } from '@oyakata/core'
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
 
@@ -35,6 +35,7 @@ export interface ShownImage {
   inChat?: true
 }
 export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
+export const OPEN_PDF_EVENT = 'oyakata:open-pdf'
 
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
@@ -44,13 +45,22 @@ export function showChatImage(url: string, name: string): void {
   window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path: name, url, inChat: true } }))
 }
 
+/** Opens a PDF from a session's folder in the app's browser. */
+export async function openPdf(path: string, cwd?: string): Promise<boolean> {
+  const url = await window.oyakata.sessionPdfUrl(path, cwd).catch(() => null)
+  if (!url) return false
+  window.dispatchEvent(new CustomEvent(OPEN_PDF_EVENT, { detail: url }))
+  return true
+}
+
 /**
  * Opens a file the chat names: an edited file, or a path in a message. This is the one
- * way the app opens a file. An image is shown in the app; anything else, or an image it cannot
- * show (too large), opens in the program the system picks. A relative path is taken from the
+ * way the app opens a file. An image or local PDF can be shown in the app. Other files open in
+ * the program the system picks. A relative path is taken from the
  * session's folder. Resolves to why it could not, or '' when it did.
  */
 export async function openFile(path: string, cwd?: string): Promise<string> {
+  if (isPdfFile(path) && await openPdf(path, cwd)) return ''
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
     if (url) {

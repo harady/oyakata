@@ -60,6 +60,7 @@ import {
   fileTabId,
   fileTabPath,
   isFileTab,
+  isPdfFile,
   replaceTab,
   closeOtherTabs,
   closeTab,
@@ -176,7 +177,7 @@ import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
-import { fileManagerName, openFileWith, useEditors } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, ChatView, keptChatViews, restoreChatViews } from './chat'
@@ -704,13 +705,16 @@ export function App() {
     return { ok: true, sessionId: session.id }
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
-  const openPageRef = useRef<(url: string) => void>(() => {})
+  const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
+    const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
+    window.addEventListener(OPEN_PDF_EVENT, pdf)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
+      window.removeEventListener(OPEN_PDF_EVENT, pdf)
       off()
     }
   }, [])
@@ -1004,11 +1008,6 @@ export function App() {
         },
       }
     : undefined
-  /**
-   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
-   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
-   * it is edited.
-   */
   const previewHtmlBeside = (path: string) => {
     const tab = htmlPreviewTabId(path)
     const holder = paneHolding(wb.layout, tab)
@@ -1021,7 +1020,12 @@ export function App() {
     changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, focusedId, 'right', tab).layout)
     setFocusedPaneId(placed.paneId)
   }
-  const openFileTab = (path: string, keep: boolean) => {
+  /**
+   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
+   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
+   * it is edited.
+   */
+  const openEditorTab = (path: string, keep: boolean) => {
     const id = fileTabId(path)
     const holder = paneHolding(wb.layout, id)
     const target = holder ?? findPane(wb.layout, focusedId)
@@ -1038,6 +1042,11 @@ export function App() {
       else if (!holder) next.add(id)
       return next
     })
+  }
+  const openFileTab = (path: string, keep: boolean) => {
+    if (isPdfFile(path)) {
+      void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
+    } else openEditorTab(path, keep)
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
@@ -1377,13 +1386,28 @@ export function App() {
     onResume: (c: PastConversation) => void resumeConversation(c),
   }
   /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
-  const openPage = (url: string) => {
+  const openPage = (url: string, reuse = false) => {
     const id = newId('w')
+    // A PDF opened again from the chat or files keeps the viewer and its place in the document.
+    const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
+      for (const page of pages) {
+        if (page.url.split('#', 1)[0] !== url) continue
+        const tab = webTabId(page.id)
+        const holder = paneHolding(layout, tab)
+        if (holder) return { pane: holder.id, tab }
+      }
+      return null
+    }
     update((s) => {
+      if (reuse) {
+        const layout = s.workbenches.find((w) => w.id === wb.id)?.layout
+        const found = layout && findPage(layout, s.browserPages ?? [])
+        if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
+      }
       const opened = openBrowserPage(s, url, id)
       return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, focusedId, webTabId(opened.page.id)))
     })
-    setFocusedPaneId(focusedId)
+    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? focusedId)
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
