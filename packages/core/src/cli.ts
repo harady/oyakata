@@ -16,6 +16,7 @@ import { canStartAsChat, newSessionViewFields } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
+import { parseSessionCompact, type SessionCompactRequest } from './sessionCompact.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -77,9 +78,10 @@ export type CliRequest =
   | SessionSendRequest
   | SessionReadRequest
   | SessionWatchRequest
+  | SessionCompactRequest
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest
+export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -140,6 +142,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'session' && action === 'send') return parseSessionSend(rest)
   if (target === 'session' && action === 'read') return parseSessionRead(rest)
   if (target === 'session' && action === 'watch') return parseSessionWatch(rest)
+  if (target === 'session' && action === 'compact') return parseSessionCompact(rest)
   if (target === 'session' && action === 'note') return parseSessionNote(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
