@@ -143,6 +143,18 @@ try {
   check('the person’s message joins the turn', await until(() => sent().includes('turn/steer') && sent().includes('and this from me')))
   await show('Away')
   check('its end then notifies', await until(async () => (await notes()) === 1), `${await notes()} ${await chatStatus()}`)
+
+  // A picture with no words, added by the person, makes the turn theirs too. A session notifies at
+  // most once in a few seconds, so those pass first.
+  await page.waitForTimeout(6000)
+  const again = await send('please hold again')
+  check('a third turn starts for the agent', again.ok && (await until(async () => sent().includes('please hold again') && (await chatStatus()) === 'Working')), JSON.stringify(again))
+  const picture = join(userData, 'picture.png')
+  writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64'))
+  // As the message box sends it.
+  const added = await page.evaluate((path) => window.oyakata.streamSend('s_chat', '', [{ path, image: true }]), picture)
+  check('the person’s picture joins the turn', added === true && (await until(() => sent().includes('localImage'))), String(added))
+  check('its end then notifies too', await until(async () => (await notes()) === 2), `${await notes()} ${await chatStatus()}`)
 } finally {
   await app.close().catch(() => {})
   try {

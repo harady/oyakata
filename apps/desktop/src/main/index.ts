@@ -1495,10 +1495,11 @@ function registerIpc(): void {
       : []
     const clean = files.map((a) => ({ path: a.path, image: a.image === true }))
     const acp = isAcpSession(sessionId)
-    if (!acp && !isCodexServerSession(sessionId)) return streamSend(sessionId, text, clean)
-    const sent = acp ? acpSend(sessionId, text, clean) : codexServerSend(sessionId, text, clean)
-    // These have no hook that says whose a prompt is (Claude Code's does): what is sent says it.
-    if (sent && isPersonsPrompt(text)) delegated.personPrompted(sessionId)
+    const codex = !acp && isCodexServerSession(sessionId)
+    const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    // Files with no words are the person's (another agent sends words). Words say whose they are
+    // where no hook does (Claude Code's does).
+    if (sent && (text.trim() ? (acp || codex) && isPersonsPrompt(text) : clean.length > 0)) delegated.personPrompted(sessionId)
     return sent
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
