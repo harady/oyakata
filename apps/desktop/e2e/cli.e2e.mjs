@@ -175,8 +175,9 @@ try {
 
   // What a command is given reaches the app as written: no shell on the way reads it again, so
   // "&" runs nothing, "%OS%" stays, and a second line is kept.
-  await run('oyakata session note "A&ver`nsecond %OS% a>b | c"')
-  await waitForText(/Noted on "From cmd"/)
+  // The second line typed as each shell writes one (PowerShell's `n, bash's $'…\n…').
+  await run(process.platform === 'win32' ? 'oyakata session note "A&ver`nsecond %OS% a>b | c"' : "oyakata session note $'A&ver\\nsecond %OS% a>b | c'")
+  await waitForText(/Noted on "/)
   await page.waitForTimeout(800)
   check('a note reaches the app as typed, line breaks and the marks of cmd included', saved().sessions[0].note === 'A&ver\nsecond %OS% a>b | c', JSON.stringify(saved().sessions[0].note))
   await run('oyakata session note --clear')
