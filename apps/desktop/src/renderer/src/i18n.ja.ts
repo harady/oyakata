@@ -5,6 +5,7 @@
 
 export const ja: Readonly<Record<string, string>> = {
   'Quick commands': '定型コマンド',
+  'Copy recent output': '最近の出力をコピー',
   'Quick commands…': '定型コマンド…',
   'Add command…': 'コマンドを追加…',
   Delete: '削除',

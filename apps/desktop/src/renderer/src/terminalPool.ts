@@ -924,6 +924,12 @@ export function focusSession(sessionId: string): void {
   entries.get(sessionId)?.drawing?.term.focus()
 }
 
+/** Copies only a bounded amount of plain text from the terminal the user clicked. */
+export function copyRecentOutput(sessionId: string): void {
+  const text = screenLines(sessionId, 200).join('\n').slice(-16_000).replace(/^[\uDC00-\uDFFF]/u, '')
+  if (text) window.oyakata.copyText(text)
+}
+
 /** Delay between the pasted message and Enter, so the agent has taken in the paste first. */
 const SUBMIT_AFTER_MS = 120
 /** More time before Enter after a paste of several lines. */
