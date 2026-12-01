@@ -196,6 +196,12 @@ export function closeTab(node: LayoutNode, paneId: string, sessionId: string): L
   return mapPanes(node, (q) => (q.id === paneId ? withoutTab(q, sessionId) : q))
 }
 
+/** Closes file editors in every pane, leaving the panes and their other tabs in place. */
+export function closeEditorTabs(node: LayoutNode): LayoutNode {
+  if (!panesOf(node).some((p) => tabsOf(p).some(isFileTab))) return node
+  return mapPanes(node, (p) => tabsOf(p).filter(isFileTab).reduce(withoutTab, p))
+}
+
 /**
  * Moves a tab to a place in a pane's tab row (or within its own row). A pane
  * left with no tabs by the move is closed.

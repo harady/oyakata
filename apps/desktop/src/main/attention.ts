@@ -2,14 +2,15 @@
 // where the session runs, see statusTracker.ts), so it goes on with no window open:
 //   - a session that finished its turn or needs the person, while they looked elsewhere, is
 //     unread, and the computer says so (as the settings say, each session at most once in a few
-//     seconds);
+//     seconds). The end of a turn done for another agent is only unread (see core's
+//     DelegatedTurns): its news is for the agents;
 //   - a session the person can see (shown in the window, with the window in front) is read;
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, notifies, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, DelegatedTurns, notifies, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 
 /** What is known of a session, from the app's state. */
@@ -37,6 +38,8 @@ let settings: AppSettings | undefined
 const unread = new Set<string>()
 const lastActive = new Map<string, number>()
 const lastNotified = new Map<string, number>()
+/** Sessions at work for another agent (see sessionMail.ts, which says so). */
+export const delegated = new DelegatedTurns()
 /** Whether the state has been read once: until then, the marks it holds are taken as they are. */
 let known = false
 
@@ -87,6 +90,7 @@ export function noteState(state: unknown): void {
     sessions.delete(id)
     lastNotified.delete(id)
     lastActive.delete(id)
+    delegated.forget(id)
     if (unread.delete(id)) changed = true
   }
   known = true
@@ -113,13 +117,14 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     changed = true
   }
   const reason = attentionFrom(before, after)
+  const forAgent = delegated.statusChanged(sessionId, before, after)
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
     if (!unread.has(sessionId)) {
       unread.add(sessionId)
       changed = true
     }
-    notifyOf(sessionId, session, reason)
+    if (!(forAgent && reason === 'finished')) notifyOf(sessionId, session, reason)
   }
   if (changed) hooks.changed()
 }

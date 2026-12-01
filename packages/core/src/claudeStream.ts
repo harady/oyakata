@@ -25,10 +25,12 @@ import type { ChatItem } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
 import { commandWords } from './pipeCommand.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
+  | ClaudeTaskEvent
   | {
       kind: 'init'
       sessionId: string
@@ -108,9 +110,11 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   if (!isRecord(o)) return []
   switch (o.type) {
     case 'system':
-      return o.subtype === 'init' ? initEvent(o) : []
+      return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
-      return streamEvent(o.event)
+      return o.parent_tool_use_id ? [] : streamEvent(o.event)
+    case 'user':
+      return claudeTaskShellFile(o)
     case 'control_request':
       return controlRequest(o)
     case 'control_response':
@@ -122,7 +126,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'assistant':
       // Claude Code's own message saying a request failed names why.
       if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
-      return contextEvent(o)
+      return o.parent_tool_use_id ? claudeTaskAgentText(o) : contextEvent(o)
     default:
       return []
   }
@@ -289,8 +293,13 @@ export interface ClaudeStreamStart {
   pluginDir?: string
   /** Continues this conversation. */
   resume?: string
-  /** Starts a new conversation with this ID. Ignored with `resume`. */
+  /** Starts a new conversation with this ID. With `resume`, only for a copy (`forkSession`). */
   sessionId?: string
+  /**
+   * Goes on in a copy of `resume`'s conversation (with `sessionId` as its ID), up to the record
+   * `forkAt` when it is given, rather than in that conversation itself.
+   */
+  forkSession?: { at?: string }
   options?: LaunchOptions
   /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
   showThinking?: boolean
@@ -342,8 +351,14 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
   if (start.settingsFile) args.push('--settings', start.settingsFile)
   if (start.showThinking) args.push('--thinking-display', 'summarized')
   if (start.pluginDir) args.push('--plugin-dir', start.pluginDir)
-  if (start.resume) args.push('--resume', start.resume)
-  else if (start.sessionId) args.push('--session-id', start.sessionId)
+  if (start.resume) {
+    args.push('--resume', start.resume)
+    if (start.forkSession) {
+      if (start.forkSession.at) args.push('--resume-session-at', start.forkSession.at)
+      args.push('--fork-session')
+      if (start.sessionId) args.push('--session-id', start.sessionId)
+    }
+  } else if (start.sessionId) args.push('--session-id', start.sessionId)
   args.push(...launchOptionArgv('claude', start.options))
   return args
 }
@@ -496,6 +511,11 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
   if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
+  // Taken back to before one of its messages (see rewindConversation): a copy, given its ID now.
+  if (session.vendor === 'claude' && isValidVendorSessionId(session.forkOf)) {
+    const forkSession = isValidVendorSessionId(session.forkAt) ? { at: session.forkAt } : {}
+    return { start: { resume: session.forkOf, forkSession, sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
+  }
   return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
 }
 

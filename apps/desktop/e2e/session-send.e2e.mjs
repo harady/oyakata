@@ -43,9 +43,9 @@ appendFileSync(out('argv'), JSON.stringify({ cwd: process.cwd(), args }) + '\\n'
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
 let conversation = 'stand-in-' + who
-const hook = (name) => {
+const hook = (name, more = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
-  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation }) }).catch(() => {}) : Promise.resolve()
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
 const box = () => {
   const width = process.stdout.columns || 80
@@ -93,7 +93,7 @@ process.stdin.on('data', (d) => {
       ends = 2000
     }
     // A turn: it starts, and ends at once unless it was told to work on.
-    void hook('UserPromptSubmit').then(() => {
+    void hook('UserPromptSubmit', { prompt: last }).then(() => {
       if (!working) setTimeout(() => void hook('Stop').then(box), ends)
     })
   } else {
@@ -184,6 +184,8 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
+/** The computer's notifications of a session finishing, kept by the app instead of shown (it is hidden). */
+const finishedNotes = (title) => app.evaluate((_, t) => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.title === t + ' - Claude finished').length, title)
 const until = async (fn, timeout = 15_000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
   return false
@@ -227,7 +229,7 @@ try {
   check('this session is marked, a shell says it cannot be sent to, one never started says so', /\* "Console"\s+Shell/.test(listed) && /this session; a shell: cannot be sent to/.test(listed) && /"Not started"\s+Codex\s+Not started/.test(listed), listed.slice(-600))
 
   // The rest asks the console's own address directly, as the command does.
-  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await run(process.platform === 'win32' ? 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")' : 'echo "URL=$OYAKATA_CLI_URL=END"')
   await waitForConsole(/URL=http\S+=END/)
   const cliUrl = /URL=(http\S+?)=END/.exec(await consoleText())?.[1] ?? ''
   const command = (...args) =>
@@ -373,6 +375,13 @@ try {
     await until(() => read('codex', 'paste').includes('[Oyakata: the session "Worker" (Claude) you started finished its turn. Its answer:]\n\nWorker answer: all done.'), 60_000),
     read('codex', 'paste').slice(-400),
   )
+  check('nor does the first turn of a session an agent started with a message', (await finishedNotes('Worker')) === 0, String(await finishedNotes('Worker')))
+  // From the shell, a person's own: the same session's turn notifies (after the few seconds
+  // between two notifications of one session, had there been one).
+  await page.waitForTimeout(6000)
+  const mine = await send('--to', 'Worker', 'my own question')
+  check('a shell sends to the started session', mine.ok, JSON.stringify(mine))
+  check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
 
