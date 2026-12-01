@@ -345,6 +345,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sessions and tabs': 'セッションとタブ',
   Panes: 'パネル',
   'Close tab (the session keeps running)': 'タブを閉じる（セッションは動いたまま）',
+  'Close all editor tabs': 'エディターのタブをすべて閉じる',
   'Next tab': '次のタブ',
   'Previous tab': '前のタブ',
   'Back to the tab shown before': '直前に見ていたタブへ',
