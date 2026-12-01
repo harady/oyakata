@@ -6,10 +6,10 @@
   "packageManager": "pnpm@10.30.3",
   "scripts": {
     "dev": "pnpm --filter @oyakata/desktop dev",
-    "build": "pnpm --filter @oyakata/desktop build",
+    "build": "node scripts/in-turn.mjs build pnpm --filter @oyakata/desktop build",
     "start": "pnpm --filter @oyakata/desktop start",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
+    "typecheck": "node scripts/in-turn.mjs typecheck pnpm -r typecheck",
+    "test": "node scripts/in-turn.mjs test pnpm -r test",
     "dist": "pnpm --filter @oyakata/desktop dist",
     "dist:mac": "pnpm --filter @oyakata/desktop dist:mac",
     "dist:linux": "pnpm --filter @oyakata/desktop dist:linux",

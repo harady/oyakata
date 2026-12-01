@@ -124,11 +124,11 @@ export function HistoryView(props: {
       ) : (
         shown.length === 0 && (
           <p className="changes-none">
-            {query.trim()
-              ? t('No conversations found.')
-              : scope === 'project' && !props.projectFolder
-                ? t('Open a session to see the conversations of its project.')
-                : t('No past conversations here.')}
+            {scope === 'project' && !props.projectFolder && !query.trim()
+              ? t('Open a session to see the conversations of its project.')
+              : list.more
+                ? t('No matching conversations in the history loaded so far.')
+                : query.trim() ? t('No conversations found.') : t('No past conversations here.')}
           </p>
         )
       )}
