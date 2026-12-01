@@ -389,6 +389,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Open a file…': 'ファイルを開く…',
   'Search files in {folder} by name': '{folder} のファイルを名前で探す',
   'No files found': 'ファイルが見つかりません',
+  'Search settings': '設定を検索',
+  'No settings found': '該当する設定が見つかりません',
   'Find a file of the session and open it': 'セッションのファイルを探して開く',
   'This file was changed on disk. Your edits are kept here until you choose.': 'このファイルはディスク上で書き換えられました。選ぶまで、ここでの変更はそのまま残します。',
   'File editor options': 'ファイルエディターのオプション',

@@ -74,7 +74,7 @@ export function KeepAwakeChip(props: { state: AppState; update: Update }) {
 export function KeepAwakeSetting(props: { settings: AppState['settings']; update: Update }) {
   const mode = keepAwakeMode(props.settings)
   return (
-    <div className="setting">
+    <div className="setting" data-setting="keep-awake" tabIndex={-1}>
       <span className="setting-name" id="keep-awake-label">
         {t('Keep computer awake')}
       </span>
