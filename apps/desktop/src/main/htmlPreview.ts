@@ -1,0 +1,88 @@
+import { randomUUID } from 'node:crypto'
+import { open, realpath } from 'node:fs/promises'
+import { extname, relative, resolve, sep } from 'node:path'
+import { session, type IpcMain, type WebContents } from 'electron'
+import { insidePath } from '@oyakata/core'
+import { folderOk, sessionFolderHolding } from './changes'
+
+export const HTML_SCHEME = 'oyakata-preview'
+export const HTML_PARTITION = 'oyakata-html-preview'
+const assets: Record<string, string> = {
+  '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif',
+}
+interface Grant { folder: string; document: string; url: string; owner: WebContents }
+const grants = new Map<string, Grant>()
+const watched = new WeakSet<WebContents>()
+const resourcePath = (root: string, file: string) => relative(root, file).split(sep).join('/')
+
+export function isPreviewAddress(url: string): boolean {
+  try { return grants.get(new URL(url).hostname)?.url === url.split('#')[0] } catch { return false }
+}
+
+async function grantPreview(owner: WebContents, path: unknown) {
+  if (typeof path !== 'string' || !/\.html?$/i.test(path)) return null
+  const folder = sessionFolderHolding(path)
+  if (!folder) return null
+  const [root, document] = await Promise.all([realpath(folder), realpath(path)])
+  if (!insidePath(resourcePath(root, document)) || !/\.html?$/i.test(document) || owner.isDestroyed()) return null
+  const token = randomUUID()
+  const url = HTML_SCHEME + '://' + token + '/' + resourcePath(root, document).split('/').map(encodeURIComponent).join('/')
+  grants.set(token, { folder, document, owner, url })
+  if (!watched.has(owner)) {
+    watched.add(owner)
+    const clear = () => {
+      for (const [key, grant] of grants) if (grant.owner === owner) grants.delete(key)
+    }
+    owner.once('destroyed', clear)
+    owner.on('did-start-navigation', (event) => {
+      if (event.isMainFrame && !event.isSameDocument) clear()
+    })
+  }
+  return { token, url }
+}
+
+async function serve(request: Request): Promise<Response> {
+  const url = new URL(request.url)
+  const grant = grants.get(url.hostname)
+  if (request.method !== 'GET' || !grant || !folderOk(grant.folder)) return new Response(null, { status: 403 })
+  const path = decodeURIComponent(url.pathname.slice(1))
+  if (!insidePath(path) || /[:\\]/.test(path)) return new Response(null, { status: 403 })
+  const root = await realpath(grant.folder)
+  const real = await realpath(resolve(root, path))
+  if (!insidePath(resourcePath(root, real))) return new Response(null, { status: 403 })
+  const type = real === grant.document ? 'text/html' : assets[extname(real).toLowerCase()]
+  if (!type) return new Response(null, { status: 403 })
+  const file = await open(real, 'r')
+  try {
+    const stat = await file.stat()
+    if (!stat.isFile() || stat.size > 8 * 1024 * 1024) return new Response(null, { status: 413 })
+    const data = new Uint8Array(stat.size)
+    let offset = 0
+    while (offset < data.length) {
+      const { bytesRead } = await file.read(data, offset, data.length - offset, offset)
+      if (!bytesRead) break
+      offset += bytesRead
+    }
+    return new Response(data.subarray(0, offset), { headers: {
+      'Content-Type': type,
+      'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'X-Content-Type-Options': 'nosniff',
+    } })
+  } finally { await file.close() }
+}
+
+export function registerHtmlPreview(ipc: IpcMain): void {
+  ipc.handle('html-preview:open', (event, path: unknown) => grantPreview(event.sender, path).catch(() => null))
+  ipc.on('html-preview:close', (event, token: unknown) => {
+    if (typeof token === 'string' && grants.get(token)?.owner === event.sender) grants.delete(token)
+  })
+  const viewer = session.fromPartition(HTML_PARTITION)
+  viewer.setPermissionCheckHandler(() => false)
+  viewer.setPermissionRequestHandler((_wc, _permission, answer) => answer(false))
+  viewer.on('will-download', (event) => event.preventDefault())
+  viewer.webRequest.onBeforeRequest((details, answer) => {
+    answer({ cancel: !details.url.startsWith(HTML_SCHEME + '://') && !details.url.startsWith('data:image/') })
+  })
+  viewer.protocol.handle(HTML_SCHEME, request => serve(request).catch(() => new Response(null, { status: 404 })))
+}

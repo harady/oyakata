@@ -86,6 +86,7 @@ import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwat
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
@@ -733,6 +734,7 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
 
 function registerIpc(): void {
   registerFileIpc(ipcMain)
+  registerHtmlPreview(ipcMain)
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('update:status', () => updateStatus())
   // The page asked first whether to stop working agents (see askToQuit).
@@ -1816,7 +1818,7 @@ function ptyFolder(): string {
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
-protocol.registerSchemesAsPrivileged([{ scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: HTML_SCHEME, privileges: { standard: true, secure: true } }, { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
 
 /** The sessions' folders, the only ones whose changes are read (see changes.ts). */

@@ -170,6 +170,38 @@ try {
   check('writing on and on is told at most once every 2 seconds', told.length >= 2 && gaps.every((g) => g >= 1950), `${told.length} times, gaps ${gaps.join(',')}ms`)
   check('and the last writing is told too', await until(page, async () => (await row('src/busy.log').count()) === 1))
 
+  writeFileSync(join(repo, 'src', 'report.html'), '<title>Field report</title><link rel="stylesheet" href="report.css"><h1>Results</h1><img src="report.svg">')
+  writeFileSync(join(repo, 'src', 'report.css'), 'h1 { color: rgb(12, 34, 56) }')
+  writeFileSync(join(repo, 'src', 'report.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="9"></svg>')
+  await row('src/report.html').click({ button: 'right' })
+  await menu.getByText('Open preview to the side', { exact: true }).click()
+  const report = page.getByRole('tab', { name: /Preview of report.html/ })
+  check('a local report opens in a new pane next to the session', await until(page, async () => await report.count() === 1 && await page.locator('.pane').count() === 3 && await page.locator('.pane').first().locator('.xterm').isVisible()))
+  const reportStyle = () => app.evaluate(async ({ webContents }) => {
+    const guest = webContents.getAllWebContents().find(w => w.getType() === 'webview' && w.getTitle() === 'Field report')
+    if (!guest) return null
+    const debug = guest.debugger
+    if (!debug.isAttached()) debug.attach()
+    const snapshot = await debug.sendCommand('DOMSnapshot.captureSnapshot', { computedStyles: ['color'] })
+    const { layout, nodes } = snapshot.documents[0]
+    const heading = layout.nodeIndex.findIndex(index => snapshot.strings[nodes.nodeName[index]] === 'H1')
+    const image = layout.nodeIndex.findIndex(index => snapshot.strings[nodes.nodeName[index]] === 'IMG')
+    return { color: snapshot.strings[layout.styles[heading]?.[0]], width: layout.bounds[image]?.[2] }
+  })
+  check('relative CSS and images are rendered from the report folder', await until(page, async () => {
+    const style = await reportStyle().catch(() => null)
+    return style?.color === 'rgb(12, 34, 56)' && style.width === 13
+  }))
+  await shot('files-html-preview.png')
+  await row('src/report.html').click({ button: 'right' })
+  await menu.getByText('Open preview to the side', { exact: true }).click()
+  check('opening the same preview again reuses its pane', await page.locator('.pane').count() === 3 && await report.count() === 1)
+  const outside = join(userData, 'outside.html')
+  writeFileSync(outside, '<title>Outside</title>')
+  check('a document outside all session folders is refused', await page.evaluate(p => window.oyakata.openHtmlPreview(p), outside) === null)
+  await report.locator('.tab-x').click()
+  await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
+
   // Only a session's own folders, and nothing out of them.
   const listed = (folder, sub) => page.evaluate(([f, s]) => window.oyakata.folderEntries(f, s), [folder, sub])
   check('a path out of the folder is refused', (await listed(repo, '../plain')) === null)
