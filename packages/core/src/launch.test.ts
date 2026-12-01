@@ -13,6 +13,8 @@ import {
   parseCodexModelsCache,
   parseGrokModelsCache,
   parseSignIn,
+  agentReadiness,
+  readinessRank,
   parseState,
   permissionChoices,
   planLaunch,
@@ -290,4 +292,15 @@ test('effort choices follow the model when the vendor lists them', () => {
   assert.deepEqual(effortChoices('claude'), ['low', 'medium', 'high', 'xhigh', 'max'])
   assert.deepEqual(effortChoices('codex', { id: 'm', label: 'm', efforts: ['low', 'ultra'] }), ['low', 'ultra'])
   assert.deepEqual(effortChoices('shell'), [])
+})
+
+test('an agent is ready, needs signing in, is not here, or cannot be told; a check that timed out is never taken as not here', () => {
+  assert.equal(agentReadiness(undefined), 'checking')
+  assert.equal(agentReadiness({ installed: true, signIn: 'signed-in' }), 'ready')
+  assert.equal(agentReadiness({ installed: true, signIn: 'unknown' }), 'ready')
+  assert.equal(agentReadiness({ installed: true, signIn: 'signed-out' }), 'needs-sign-in')
+  assert.equal(agentReadiness({ installed: false, signIn: 'unknown' }), 'not-installed')
+  assert.equal(agentReadiness({ installed: null, signIn: 'unknown' }), 'unknown')
+  const order = (['not-installed', 'unknown', 'needs-sign-in', 'ready', 'checking'] as const).slice().sort((a, b) => readinessRank(a) - readinessRank(b))
+  assert.deepEqual(order, ['ready', 'needs-sign-in', 'unknown', 'checking', 'not-installed'])
 })

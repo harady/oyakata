@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -45,6 +45,8 @@ export interface AgentCheck {
   /** null when it could not be told (no command, or the check timed out). */
   installed: boolean | null
   signIn: SignInState
+  /** What these come to: whether it can be started now (see agentReadiness). */
+  readiness: AgentReadiness
   models: ModelChoice[]
   /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
   defaults: AgentDefaults
@@ -195,6 +197,10 @@ export interface OyakataApi {
   keepAwakeStatus(): Promise<KeepAwakeStatus>
   onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
+  /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */
+  firstRun(): Promise<boolean>
+  /** The guide seen or put off: not shown again. */
+  firstRunSeen(): Promise<void>
   /**
    * A change this window made to the state, as a patch (see core's statePatch.ts), numbered: the
    * main process keeps the state, and says when it has applied it (onStateApplied).

@@ -324,6 +324,30 @@ export function setLaunchOptions(state: AppState, sessionId: string, options: La
 export type SignInState = 'signed-in' | 'signed-out' | 'unknown'
 
 /**
+ * Whether an agent can be started now, as its check tells (for a person starting their first
+ * session, and for the lists of agents):
+ * - `ready`: its CLI is here, and signed in as far as its own check tells (an agent whose check
+ *   cannot tell its sign-in counts as ready: starting it shows);
+ * - `needs-sign-in`: its CLI is here, and its own check says it is signed out;
+ * - `not-installed`: its CLI is not here;
+ * - `unknown`: not told yet (`checking`), or the check could not tell (it timed out, or the
+ *   command could not be read). Never taken as not installed.
+ */
+export type AgentReadiness = 'ready' | 'needs-sign-in' | 'not-installed' | 'unknown' | 'checking'
+
+export function agentReadiness(check: { installed: boolean | null; signIn: SignInState } | null | undefined): AgentReadiness {
+  if (!check) return 'checking'
+  if (check.installed === false) return 'not-installed'
+  if (check.installed === null) return 'unknown'
+  return check.signIn === 'signed-out' ? 'needs-sign-in' : 'ready'
+}
+
+/** The order agents are listed in by readiness: those ready first, those not here last. */
+export function readinessRank(readiness: AgentReadiness): number {
+  return { ready: 0, 'needs-sign-in': 1, checking: 2, unknown: 2, 'not-installed': 3 }[readiness]
+}
+
+/**
  * The read-only subcommand that tells whether the vendor CLI is signed in, or
  * null when the vendor has none (Antigravity signs in inside its TUI).
  */
