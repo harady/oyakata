@@ -60,6 +60,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
+import { useCompacting } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -505,7 +506,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -549,9 +550,14 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
     }
   }, [])
   const last = props.items[props.items.length - 1]
-  // Asked to compact (/compact), and not done yet: said as such, with how long it usually takes.
-  if (last?.kind === 'user' && isCompactCommand(last.text)) {
-    const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  // One that began by itself counts from when it did, not from the turn's start.
+  const compactSince = useRef<number | null>(null)
+  if (!props.compacting) compactSince.current = null
+  else compactSince.current ??= Date.now()
+  // Compacting, as the agent says, or asked to (/compact) and not done yet: said as such, with
+  // how long it usually takes.
+  if (props.compacting || (last?.kind === 'user' && isCompactCommand(last.text))) {
+    const seconds = Math.max(0, Math.floor((Date.now() - (last?.kind === 'user' && isCompactCommand(last.text) ? since : (compactSince.current ?? since))) / 1000))
     return (
       <p className="chat-working" role="status" ref={ref}>
         <span className="chat-working-mark" aria-hidden="true">
@@ -1418,6 +1424,7 @@ const STEER_AFTER_MS = 1500
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
   const { items, loaded } = useConversation(session)
+  const compacting = useCompacting(session.id)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
@@ -1744,7 +1751,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             <MessageText text={text} />
           </div>
         ))}
-        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
+        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} compacting={compacting} />}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">

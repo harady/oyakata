@@ -131,6 +131,9 @@ export function codexServerStarted(
             releaseSession(sessionId)
             break
           }
+          case 'compacting':
+            page('stream:event', sessionId, { kind: 'compacting', on: event.on } satisfies ClaudeStreamEvent)
+            break
           case 'text-delta':
             if (s.replyItem !== event.itemId) {
               s.replyItem = event.itemId
