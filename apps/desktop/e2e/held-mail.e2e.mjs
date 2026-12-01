@@ -211,7 +211,7 @@ try {
     cue('claude', 'work')
     check('Lead works', await until(async () => (await statusOf(run.page, 'Lead')) === 'Working'), String(await statusOf(run.page, 'Lead')))
     const held = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Kept across a restart')
-    check('a message to Lead at work is held, no longer saying it is lost if the app quits', held.ok && held.message === 'Held for "Lead": typed in once its turn is over', JSON.stringify(held))
+    check('a message to Lead at work is held, no longer saying it is lost if the app quits', held.ok && held.message === 'Held for "Lead": typed in once its turn is over; this session is told when it is', JSON.stringify(held))
     check(
       'it is kept in the data folder',
       await until(() => heldNow()?.length === 1 && heldNow()[0].to === 's_lead' && heldNow()[0].from?.id === 's_codex' && heldNow()[0].text.endsWith('Kept across a restart')),
