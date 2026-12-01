@@ -7,16 +7,16 @@ import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
 
 export function useGitHead(folder: string | undefined, busy: boolean): GitHead | null {
-  const [head, setHead] = useState<GitHead | null>(null)
-  // A new folder starts over.
-  useEffect(() => setHead(null), [folder])
+  const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()
   useEffect(() => {
     if (!folder) return
     let gone = false
     const read = () => {
       void window.oyakata.gitHead(folder).then(
         (next) => {
-          if (!gone) setHead((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
+          if (!gone) setCurrent((was) => (
+            was?.folder === folder && JSON.stringify(was.head) === JSON.stringify(next) ? was : { folder, head: next }
+          ))
         },
         () => {},
       )
@@ -41,7 +41,7 @@ export function useGitHead(folder: string | undefined, busy: boolean): GitHead |
       document.removeEventListener('visibilitychange', back)
     }
   }, [folder, busy])
-  return head
+  return current?.folder === folder ? current?.head ?? null : null
 }
 
 /** The words for a checkout: the branch, or where it is left without one. */

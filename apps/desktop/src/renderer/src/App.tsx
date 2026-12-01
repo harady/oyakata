@@ -3534,8 +3534,18 @@ function Pane(props: {
                         .join('\n')}
                     >
                       {folderName(session.worktree ? session.worktree.root : session.cwd)}
-                      {head ? (
-                        <span className={`p-branch${'detached' in head ? ' detached' : ''}`}>
+                      {head && 'branch' in head ? (
+                        <button
+                          type="button"
+                          className="p-branch"
+                          title={t('Copy branch name')}
+                          aria-label={`${t('Copy branch name')}: ${head.branch}`}
+                          onClick={() => void window.oyakata.copyText(head.branch)}
+                        >
+                          <BranchIcon /> {head.branch}
+                        </button>
+                      ) : head ? (
+                        <span className="p-branch detached">
                           <BranchIcon /> {headLabel(head)}
                         </span>
                       ) : (
