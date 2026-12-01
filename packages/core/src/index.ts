@@ -175,6 +175,7 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
 export * from './composerPicker.ts'
+export * from './compaction.ts'
 export * from './signIn.ts'
 export * from './worktreeSetup.ts'
 export * from './toolRuns.ts'
@@ -208,9 +209,11 @@ export * from './devData.ts'
 export * from './cli.ts'
 export * from './ask.ts'
 export * from './sessionSend.ts'
+export * from './agentGuide.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './scheduled.ts'
+export * from './heldMail.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
@@ -220,7 +223,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { parseSettings, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -338,7 +341,7 @@ export function wakeWorkbench(state: AppState, id: string): AppState {
 
 export function addSession(
   state: AppState,
-  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions },
+  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; view?: SessionView },
 ): { state: AppState; session: Session } {
   const session: Session = {
     id: newId('s'),
@@ -346,6 +349,7 @@ export function addSession(
     cwd: input.cwd,
     title: input.title?.trim() || defaultTitle(input.vendor, input.cwd),
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, input.vendor, input.view),
   }
   const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
   if (launch) session.launch = launch
@@ -377,6 +381,7 @@ export function handOffSession(
     cwd: from.cwd,
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
@@ -385,16 +390,27 @@ export function handOffSession(
 }
 
 /**
- * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
- * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
- * session.
+ * A shell in a session's folder. A tab goes just after that session's tab, even when it is
+ * inactive. A shell for sign-in or worktree setup goes in its own pane, if the session is shown.
  */
-export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function shellBeside(
+  state: AppState,
+  fromSessionId: string,
+  options: { title?: string; id?: string; asTab?: boolean } = {},
+): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
+  const pane = paneHolding(activeWorkbench(state).layout, from.id)
+  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab } = options
+  if (asTab && (!pane || from.draft || !from.cwd)) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+  const place = (layout: LayoutNode) => {
+    if (!pane) return layout
+    if (asTab) return setPaneSession(layout, pane.id, id, tabsOf(pane).indexOf(from.id) + 1)
+    return placeBeside(layout, from.id, id)
+  }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, place), session }
 }
 
 /**
@@ -558,19 +574,19 @@ export function startDraft(
     ...state,
     sessions: state.sessions.map((s): Session => {
       if (s.id !== id || !s.draft || !s.cwd) return s
-      const { draft: _draft, view: _view, useWorktree: _useWorktree, ...rest } = s
-      const next: Session = { ...rest, title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd), createdAt: Date.now() }
+      const { draft: _draft, view: _view, chatOnly: _chatOnly, useWorktree: _useWorktree, ...rest } = s
+      const next: Session = {
+        ...rest,
+        title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd),
+        createdAt: Date.now(),
+        ...newSessionViewFields(state.settings, s.vendor, input.view),
+      }
       // Started in a worktree made for it: it runs there, and keeps which repository and branch it is.
       if (input.worktree) {
         const { cwd, ...worktree } = input.worktree
         next.cwd = cwd
         next.worktree = worktree
       }
-      if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code, Codex and the agents run over ACP, started as a chat, run as one with no
-      // terminal (Claude Code's stream mode, Codex's app-server, ACP: see claudeStream.ts,
-      // codexAppServer.ts, acp.ts).
-      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex' || acpAgentArgs(s.vendor))) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next

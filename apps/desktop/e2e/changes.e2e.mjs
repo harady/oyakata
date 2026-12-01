@@ -156,13 +156,18 @@ try {
     (await committed.locator('.changes-name').allTextContents()).join(',') + ' / ' + (await uncommitted.locator('.changes-name').allTextContents()).join(','),
   )
 
-  // Ctrl+Shift+D hides and shows them; so does the tab's menu.
+  // Ctrl+Shift+D hides and shows them. The tab menu does not repeat the command.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('Control+Shift+D')
   check('Ctrl+Shift+D hides the changes', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click({ button: 'right' })
-  await page.locator('.tab-menu .menu-item', { hasText: 'Show changes' }).click()
-  check('the tab’s menu shows them again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  const tabMenu = page.getByRole('menu', { name: 'Tab', exact: true })
+  await tabMenu.waitFor()
+  check('the tab menu does not offer Show changes', (await tabMenu.getByText('Show changes', { exact: true }).count()) === 0)
+  await page.keyboard.press('Escape')
+  await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+Shift+D')
+  check('Ctrl+Shift+D shows the changes again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
 
   // A repository's own commands never run, though its files were counted and diffed.
   check('no command the repository names is run (a file system monitor, a diff converter)', readdirSync(marks).length === 0, readdirSync(marks).join(','))
@@ -179,6 +184,27 @@ try {
   check('a folder on the network is refused', (await asked('\\\\server\\share\\app', 'README.md')) === null)
   const elsewhere = await page.evaluate((f) => window.oyakata.branchChanges(f), join(userData, 'other'))
   check('a folder that is no session’s is not looked at', elsewhere.uncommitted.length === 0 && elsewhere.committed.length === 0)
+
+  writeFileSync(join(tree, 'README.md'), '# app\n\nStaged line.\n')
+  git(tree, 'add', 'README.md')
+  writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
+  writeFileSync(join(tree, 'untracked-after-stage.txt'), 'A new file.\n')
+  const scope = frame.getByRole('combobox', { name: 'Show uncommitted changes' })
+  await scope.selectOption('staged')
+  const staged = group('Staged changes')
+  await staged.getByRole('button', { name: /README\.md/ }).click()
+  check('the staged view reads what is in the index and leaves out untracked files', await until(page, async () => {
+    const text = await staged.innerText()
+    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage.txt')
+  }))
+  await scope.selectOption('unstaged')
+  const unstaged = group('Unstaged changes')
+  await unstaged.getByRole('button', { name: /README\.md/ }).click()
+  check('the unstaged view compares the same file with the index and includes untracked files', await until(page, async () => {
+    const text = await unstaged.innerText()
+    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage.txt')
+  }))
+  await scope.selectOption('all')
 
   // A repository with no remote counts what its branch committed from its own main.
   // The sidebar, open, follows the tab shown.

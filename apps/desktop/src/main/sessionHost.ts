@@ -763,6 +763,16 @@ export function hostHookKeys(): HostHooks | null {
   return connection && !connection.closed ? connection.hooks : null
 }
 
+/**
+ * The terminal a host left running runs for this session, not taken up yet (a tab behind another,
+ * a workbench not shown): whether its agent had ended when the app found it. Undefined when there
+ * is none (not found yet, too).
+ */
+export function foundTerminal(id: string): { agentEnded: boolean } | undefined {
+  const t = connection && !connection.closed ? connection.found.get(id) : undefined
+  return t && { agentEnded: t.agentEnded === true }
+}
+
 /** Whether a host left running runs this session's terminal still, to be taken up. */
 export async function adoptable(id: string): Promise<boolean> {
   const c = await host()
