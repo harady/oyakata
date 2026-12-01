@@ -733,6 +733,19 @@ export interface SentMessage {
   before: readonly string[]
   /** The agent stopped working and it never showed: it seems not to have arrived. */
   lost?: boolean
+  /** The agent has begun on it (a compaction asked for): no longer waiting to be taken. */
+  begun?: boolean
+}
+
+/**
+ * The sent messages once a compaction asked for has begun: the /compact that asked is no longer
+ * waiting. Claude Code records it only when the compaction is done. The same list when there is
+ * none to mark.
+ */
+export function beginCompaction(sent: readonly SentMessage[]): SentMessage[] {
+  const asked = sent.find((m) => !m.lost && isCompactCommand(m.text))
+  if (!asked || asked.begun) return sent as SentMessage[]
+  return sent.map((m) => (m === asked ? { ...m, begun: true } : m))
 }
 
 const oneSpaced = (text: string): string => text.replace(/\s+/g, ' ').trim()
