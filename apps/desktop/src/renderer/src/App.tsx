@@ -190,6 +190,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
@@ -307,6 +308,34 @@ function openPullRequests(sessions: readonly Session[], pulls: Record<string, Re
 const SWEEP_FIRST_MS = 15_000
 const SWEEP_EVERY_MS = 6 * 60 * 60_000
 
+/** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
+function closeFileTabs(
+  currentState: () => AppState | null,
+  workbenchId: string,
+  close: () => void,
+  remainingLayout?: (layout: LayoutNode) => LayoutNode,
+): void {
+  const state = currentState()
+  const wb = state?.workbenches.find((w) => w.id === workbenchId)
+  if (!state || !wb) return
+  if (hasFileEdits()) {
+    const remaining = remainingLayout?.(wb.layout)
+    const tabs = new Set(panesOf(wb.layout).flatMap(tabsOf).filter(isFileTab))
+    const closing = [...tabs]
+      .filter((id) => !(remaining && paneHolding(remaining, id)) && !state.workbenches.some((w) => w !== wb && paneHolding(w.layout, id)))
+      .map(fileTabPath)
+    const saving = pendingFileSaves(closing)
+    if (saving) {
+      void saving.then(() => closeFileTabs(currentState, workbenchId, close, remainingLayout))
+      return
+    }
+    const drafts = closing.filter(needsFileChoice)
+    if (drafts.length && !confirm(t('Discard unsaved changes to {files}?', { files: drafts.join(', ') }))) return
+    for (const path of drafts) forgetFileEdits(path)
+  }
+  close()
+}
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
@@ -328,6 +357,13 @@ export function App() {
   // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number } | null>(null)
+  useEffect(() => {
+    const leaving = (event: BeforeUnloadEvent) => {
+      if (hasFileEdits()) event.returnValue = false
+    }
+    window.addEventListener('beforeunload', leaving)
+    return () => window.removeEventListener('beforeunload', leaving)
+  }, [])
   // The app is about to quit, which stops every agent: asked once when some are working.
   useEffect(
     () =>
@@ -912,6 +948,9 @@ export function App() {
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
+    closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
+  }
   /**
    * Gives the keyboard to a session a key just showed: its chat's message box when it shows
    * as a chat (its terminal is hidden then), else its terminal.
@@ -1180,13 +1219,13 @@ export function App() {
       changeLayout((l) => (l === wb.layout ? r.layout : splitPane(l, paneId, side).layout))
       setFocusedPaneId(r.paneId)
     },
-    onClose: (paneId: string) => changeLayout((l) => closePane(l, paneId)),
+    onClose: (paneId: string) => closeFromLayout((l) => closePane(l, paneId)),
     onActivate: (paneId: string, sessionId: string) => {
       changeLayout((l) => activateTab(l, paneId, sessionId))
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => update((s) => forgetClosedPages(updateLayout(s, wb.id, (l) => closeTab(l, paneId, sessionId)))),
+    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1263,8 +1302,8 @@ export function App() {
     },
     search,
     onCloseSearch: () => setSearch(null),
-    onCloseOtherTabs: (paneId: string, sessionId: string) => changeLayout((l) => closeOtherTabs(l, paneId, sessionId)),
-    onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => changeLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
+    onCloseOtherTabs: (paneId: string, sessionId: string) => closeFromLayout((l) => closeOtherTabs(l, paneId, sessionId)),
+    onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => closeFromLayout((l) => closeTabsBeside(l, paneId, sessionId, side)),
     canClosePane: panesOf(wb.layout).length > 1,
     previewFiles,
     onKeepFile: keepFile,
@@ -1444,12 +1483,13 @@ export function App() {
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     closeTab: () => {
+      if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
       if (!shownSession) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
     },
     closePane: () => {
-      if (paneProps.canClosePane) changeLayout((l) => closePane(l, focusedId))
+      if (paneProps.canClosePane) paneProps.onClose(focusedId)
     },
     splitRight: () => paneProps.onSplit(focusedId, 'right'),
     splitDown: () => paneProps.onSplit(focusedId, 'bottom'),
@@ -1517,6 +1557,7 @@ export function App() {
             }
           }}
           onRemove={(id) => void removeWithWorktree(id)}
+          onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
             const title = state.sessions.find((s) => s.id === id)?.title ?? ''
@@ -2016,6 +2057,7 @@ function Sidebar(props: {
   onScheduled: () => void
   onShow: (id: string) => void
   onRemove: (id: string) => void
+  onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (id: string) => void
   onUnarchive: (id: string) => void
@@ -2048,7 +2090,7 @@ function Sidebar(props: {
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const removeWb = (w: Workbench) => {
-    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.update((s) => removeWorkbench(s, w.id))
+    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
   }
   const [listView, setListView] = useState<ListView>(loadListView)
   const changeListView = (view: ListView) => {
@@ -3075,6 +3117,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
@@ -3402,12 +3445,13 @@ function Pane(props: {
               {props.tabIds.map(renderTab)}
               <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>
             </div>
+            {shownFile && !isHtmlPreviewTab(shownFile) && <div ref={setFileTools} />}
             {paneButtons}
           </header>
           {shownFile && isHtmlPreviewTab(shownFile) ? (
             <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
           ) : shownFile ? (
-            <FileEditor key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+            <FileEditor key={shownFile} tools={fileTools} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
               <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />

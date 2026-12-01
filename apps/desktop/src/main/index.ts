@@ -185,6 +185,9 @@ interface AppWindow {
   /** The sessions in its panes (see attention:shown), and those shown as chats (approval:chats). */
   shown: Set<string>
   chats: string[]
+  hasFileEdits?: boolean
+  fileSaves?: { done: Promise<void>; finish: () => void }
+  closeAfterFileSaves?: boolean
   /** Its page's state patches applied here, up to this one (see state:patch). */
   applied: number
   /** The sessions whose terminal its page looks after (see owners). */
@@ -822,20 +825,36 @@ function registerIpc(): void {
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
-  ipcMain.on('update:restart', () => {
-    if (!updateReady()) return
-    quitAgreed = true
-    // Before the sessions are let go: what is held for them waits for the new version.
-    keepMailForNextStart()
-    // The session host runs apart from the app's files: it stays, with its sessions, and the
-    // new version takes them up. Otherwise it runs from the app's files, and ends before the
-    // installer starts.
-    if (sessionHostOutlivesUpdate()) {
-      hostLeft = true
-      void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
+    const entry = appWindows.get(e.sender.id)
+    if (!entry) return
+    entry.hasFileEdits = dirty === true
+    if (saving === true) {
+      if (!entry.fileSaves) {
+        let finish!: () => void
+        const done = new Promise<void>((resolve) => { finish = resolve })
+        entry.fileSaves = { done, finish }
+      }
       return
     }
-    void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+    finishFileSaves(entry)
+    if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
+  })
+  ipcMain.on('update:restart', () => {
+    if (!updateReady()) return
+    quitAfterFileSaves(() => {
+      // Before the sessions are let go: what is held for them waits for the new version.
+      keepMailForNextStart()
+      // The session host runs apart from the app's files: it stays, with its sessions, and the
+      // new version takes them up. Otherwise it runs from the app's files, and ends before the
+      // installer starts.
+      if (sessionHostOutlivesUpdate()) {
+        hostLeft = true
+        void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+        return
+      }
+      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+    })
   })
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
@@ -1875,6 +1894,10 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
   page.on('will-navigate', (e) => e.preventDefault())
+  // The editor holds an unsaved draft. A native question also works during page unload.
+  page.on('will-prevent-unload', (event) => {
+    if (quitAgreed || (!me.fileSaves && confirmDiscardFileEdits(w))) event.preventDefault()
+  })
   // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
   // until it says so again.
   const pageGone = () => {
@@ -1885,6 +1908,12 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
   }
+  const clearFileEdits = () => {
+    me.hasFileEdits = false
+    finishFileSaves(me)
+  }
+  page.on('did-finish-load', clearFileEdits)
+  page.on('render-process-gone', clearFileEdits)
   page.on('render-process-gone', pageGone)
   page.on('did-start-loading', pageGone)
 
@@ -1920,7 +1949,20 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // one leaves the app running by its icon (see closesToTray); where it has none, closing quits,
   // and the page is asked first whether agents are working.
   w.on('close', (e) => {
-    if (quitAgreed || openWindows().some((o) => o !== me)) return
+    if (quitAgreed) return
+    if (openWindows().some((o) => o !== me)) {
+      if (me.fileSaves) {
+        e.preventDefault()
+        if (!me.closeAfterFileSaves) {
+          me.closeAfterFileSaves = true
+          void me.fileSaves.done.then(() => {
+            me.closeAfterFileSaves = false
+            if (!w.isDestroyed() && !quitAgreed) w.close()
+          })
+        }
+      }
+      return
+    }
     e.preventDefault()
     if (closesToTray) closeToTray(w)
     else askToQuit()
@@ -1938,6 +1980,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
+    finishFileSaves(me)
     // Opened again next time: the last one (folded, or closed where the app has no icon), and
     // every one when the app quits. One closed while others stay is not.
     windowGone(w, quitAgreed || !openWindows().length)
@@ -2297,6 +2340,7 @@ async function fold(): Promise<void> {
   })
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
+  if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {
@@ -2563,9 +2607,60 @@ let quitAsked = false
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
-function quitNow(): void {
+function confirmDiscardFileEdits(w: BrowserWindow): boolean {
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), 'Discard unsaved file edits?']
+    return !test.oyakataTestMainSayNo
+  }
+  const ja = uiLanguage === 'ja'
+  return dialog.showMessageBoxSync(w, {
+    type: 'question',
+    message: ja ? '未保存のファイルの変更を破棄しますか？' : 'Discard unsaved file edits?',
+    buttons: ja ? ['キャンセル', '破棄'] : ['Cancel', 'Discard'],
+    defaultId: 0,
+    cancelId: 0,
+  }) === 1
+}
+
+/** Ask before stopping the host or starting an update, while cancelling still keeps everything running. */
+function allowDiscardOnQuit(): boolean {
+  const draft = openWindows().find((entry) => entry.hasFileEdits)
+  if (!draft) return true
+  showWindow(draft.win)
+  return confirmDiscardFileEdits(draft.win)
+}
+
+function finishFileSaves(entry: AppWindow): void {
+  const saves = entry.fileSaves
+  entry.fileSaves = undefined
+  saves?.finish()
+}
+
+let quitWaitingForFileSaves = false
+
+/** Wait for the renderer to report the final draft state before offering to discard it. */
+function quitAfterFileSaves(quit: () => void): void {
+  if (quitAgreed || quitWaitingForFileSaves) return
+  const saves = openWindows().flatMap((entry) => entry.fileSaves ? [entry.fileSaves.done] : [])
+  if (saves.length) {
+    quitWaitingForFileSaves = true
+    void Promise.all(saves).then(() => {
+      quitWaitingForFileSaves = false
+      quitAfterFileSaves(quit)
+    })
+    return
+  }
+  if (!allowDiscardOnQuit()) {
+    forgetQuitQuestion()
+    return
+  }
   quitAgreed = true
-  app.quit()
+  quit()
+}
+
+function quitNow(): void {
+  quitAfterFileSaves(() => app.quit())
 }
 
 function askToQuit(): void {
