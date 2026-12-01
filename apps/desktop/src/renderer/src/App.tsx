@@ -3247,7 +3247,7 @@ function Pane(props: {
   // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
   const branchBusy = props.status === 'working' || props.status === 'needs-approval' || props.status === 'background'
   // The branch its folder is on now (an agent may switch it), for the header.
-  const head = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
+  const { head, readHead } = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -3595,7 +3595,10 @@ function Pane(props: {
                           className="p-branch"
                           title={t('Copy branch name')}
                           aria-label={`${t('Copy branch name')}: ${head.branch}`}
-                          onClick={() => void window.oyakata.copyText(head.branch)}
+                          onClick={async () => {
+                            const checkedOut = await readHead()
+                            if (checkedOut && 'branch' in checkedOut) window.oyakata.copyText(checkedOut.branch)
+                          }}
                         >
                           <BranchIcon /> {head.branch}
                         </button>
