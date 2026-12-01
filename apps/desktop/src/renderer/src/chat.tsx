@@ -61,7 +61,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
-import { isCompacting, useCompacting, useCompactionAsked } from './compacting'
+import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -1490,7 +1490,9 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
-    setSent((list) => [...list, { id: nextSent.current++, text, files, before }])
+    // Its place taken now, before any key goes to the agent: before what the agent then says of it.
+    const order = nextNoted()
+    setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
   const waiting = unshownMessages(sent, items)
   useEffect(() => {
@@ -1498,10 +1500,10 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   }, [waiting, sent])
   // A /compact that has begun shows as a message of the person's, not as one waiting to be
   // taken: the conversation gets it only once the compaction is done.
-  const compactionAsked = useCompactionAsked(session.id)
+  const compactionSince = useCompactionAskedSince(session.id)
   useEffect(() => {
-    if (compactionAsked) setSent(beginCompaction)
-  }, [compactionAsked, sent])
+    if (compactionSince !== null) setSent((list) => beginCompaction(list, compactionSince))
+  }, [compactionSince, sent])
   const begun = waiting.filter((m) => m.begun)
   // The first message of a session just started waits for its agent to be ready (see
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation

@@ -292,7 +292,9 @@ process.stdin.on('data', (d) => {
     }
     // '/compact' compacts until the check says it is done (a compact-done file), saying so with
     // its hooks, and records the command only then, as Claude Code does. What is sent meanwhile waits.
-    if (text === '/compact') {
+    // 'compact elsewhere' compacts the same way, as when asked some other way than from the chat.
+    if ((text === '/compact' || text === 'compact elsewhere') && !compacting) {
+      if (text !== '/compact') appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
       busy = compacting = true
       void post('PreCompact', { trigger: 'manual', custom_instructions: '' })
       const done = join(process.env.CLAUDE_CONFIG_DIR, 'compact-done')
@@ -606,6 +608,22 @@ try {
   writeFileSync(join(claudeConfig, 'compact-done'), '')
   await chat.getByText('Took in: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
   check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
+  // While one begun some other way goes on, a /compact sent here has not begun: it waits.
+  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await box.fill('compact elsewhere')
+  await box.press('Enter')
+  const compactingRow = chat.locator('.chat-working', { hasText: 'Compacting the session' })
+  await compactingRow.waitFor({ timeout: 10_000 }).catch(() => {})
+  await box.fill('/compact ')
+  await box.press('Enter')
+  const compactWaiting = chat.locator('.chat-sent-card', { hasText: '/compact' })
+  await soon(async () => (await compactWaiting.count()) === 1)
+  // Longer than the chat takes to move one that has begun.
+  await page.waitForTimeout(1_000)
+  check('a /compact sent while one goes on waits for its turn', (await compactingRow.count()) === 1 && (await compactWaiting.count()) === 1 && (await compactAsked.count()) === 1, await compactShown())
+  writeFileSync(join(claudeConfig, 'compact-done'), '')
+  await chat.getByText('Took in: /compact').waitFor({ timeout: 15_000 }).catch(() => {})
+  check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
