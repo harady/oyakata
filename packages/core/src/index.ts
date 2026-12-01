@@ -174,6 +174,7 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
 export * from './composerPicker.ts'
+export * from './compaction.ts'
 export * from './signIn.ts'
 export * from './worktreeSetup.ts'
 export * from './toolRuns.ts'
@@ -726,23 +727,42 @@ export function savedState(state: AppState): unknown {
 }
 
 /**
+ * The state as read from disk, with no drafts (New session pages): nothing was started on them,
+ * and the app opens without them. Only the app's state while it runs has them, which every window
+ * shares (see parseState's `drafts`).
+ */
+export function withoutDrafts(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const s = raw as { sessions?: unknown }
+  if (!Array.isArray(s.sessions) || !s.sessions.some((x) => x && typeof x === 'object' && (x as { draft?: unknown }).draft)) return raw
+  return { ...s, sessions: s.sessions.filter((x) => !(x && typeof x === 'object' && (x as { draft?: unknown }).draft)) }
+}
+
+/**
  * Validates state loaded from disk. Returns null if it is unusable. State
  * saved before free layout (version 1, fixed grids) is converted.
+ *
+ * `drafts`: drafts (New session pages) are kept, as they are in the state of the app running, which
+ * the windows share: a window that dropped another's would send the state back without them, and
+ * close their tabs there. Otherwise they are left out.
  */
-export function parseState(raw: unknown): AppState | null {
+export function parseState(raw: unknown, options: { drafts?: boolean } = {}): AppState | null {
   if (!raw || typeof raw !== 'object') return null
   const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown }
   if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
-  // A draft (the New session page) is not kept: nothing was started yet.
-  const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+  const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
+    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
     const out: Session = rest
+    if (options.drafts && draft === true) {
+      out.draft = true
+      if (useWorktree === true) out.useWorktree = true
+    }
     // A worktree there already is saved under a key of its own (see savedState).
     const cleanTree =
       cleanWorktree(worktree) ??
