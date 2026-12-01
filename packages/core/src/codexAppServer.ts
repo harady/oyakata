@@ -91,6 +91,13 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     return [{ kind: 'unsupported-request', rpcId: id, method }]
   }
+  // An inline review can start with its own marker. Other item notifications
+  // continue through the regular handlers.
+  if (method === 'item/started' && isRecord(p.item) && p.item.type === 'enteredReviewMode') {
+    const threadId = str(p.threadId)
+    const turnId = str(p.turnId)
+    return threadId && turnId ? [{ kind: 'turn-start', threadId, turnId }] : []
+  }
   switch (method) {
     case 'turn/started': {
       const turnId = isRecord(p.turn) ? str(p.turn.id) : undefined

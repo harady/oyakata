@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,8 +22,28 @@ mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 const printArgs = join(userData, 'print-args.mjs')
-writeFileSync(printArgs, "process.stdout.write('args: ' + process.argv.slice(2).join(' ') + '\\r\\n')\nprocess.stdin.resume()\n")
+const starts = join(userData, 'starts.jsonl')
+writeFileSync(printArgs, `import { appendFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+const args = process.argv.slice(2)
+const record = (value) => appendFileSync(${JSON.stringify(starts)}, JSON.stringify(value) + '\\n')
+record(args)
+if (args.includes('stdio') || args.includes('acp')) {
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const request = JSON.parse(line)
+    if (request.method === 'session/load') record(request.params.sessionId)
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: request.method === 'initialize' ? { protocolVersion: 1, agentCapabilities: { loadSession: true } } : {} }) + '\\n')
+  })
+} else {
+  if (args.includes('-p')) {
+    const session_id = args[args.indexOf('--resume') + 1]
+    console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id }))
+  }
+  process.stdin.resume()
+}
+`)
 const echo = `node '${printArgs}'`
+const launches = () => existsSync(starts) ? readFileSync(starts, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
 
 // Two project folders, and one gone.
 const app = join(userData, 'app')
@@ -64,11 +84,13 @@ const readmeFile = claudeFile(ids.readme, app, [
   // Renamed later: the latest title is the one shown.
   { type: 'custom-title', customTitle: 'Readme tidy', sessionId: ids.readme },
 ])
+const archivedFiles = []
 for (let i = 1; i <= 35; i++) {
   const id = `eeeeeeee-eeee-4eee-8eee-${String(i).padStart(12, '0')}`
   const file = claudeFile(id, other, [user(id, other, `Archived example ${i}`, 'example')])
   const older = new Date(at(24 * 60 + i))
   utimesSync(file, older, older)
+  archivedFiles.push(file)
 }
 claudeFile(ids.slow, other, [user(ids.slow, other, 'Find the slow query in the report', 's1', 'perf'), agent(ids.slow, other, 'It is the join on orders.', 's2')])
 claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'), agent(ids.held, app, 'Yes.', 'h2')])
@@ -220,32 +242,30 @@ try {
   const resumed = () => saved().sessions.find((s) => s.vendorSessionId === ids.readme)
   check('Resume starts a session on that conversation, in its folder', await until(page, async () => resumed()?.cwd === app && resumed()?.vendor === 'claude'), JSON.stringify(saved().sessions.map((s) => [s.title, s.vendorSessionId])))
   check('titled as the conversation is', resumed()?.title === 'Readme tidy', resumed()?.title)
-  check('the agent is started resuming it', await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: --resume ${ids.readme}`), 20000), (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200))
+  check('the agent resumes as a chat', await until(page, async () => resumed()?.chatOnly === true &&
+    launches().some((args) => Array.isArray(args) && args.includes('-p') && args[args.indexOf('--resume') + 1] === ids.readme), 20000) &&
+    (await page.locator('.pane .chat').count()) === 1)
   check('and the row now says it is in the app', await until(page, async () => (await readmeRow.locator('.history-in-app').count()) === 1))
 
   appendFileSync(readmeFile, JSON.stringify({ type: 'custom-title', customTitle: 'Readme refreshed', sessionId: ids.readme }) + '\n')
-  await side.getByRole('button', { name: 'Refresh' }).click()
+  await side.getByRole('button', { name: 'Refresh', exact: true }).click()
   check('refresh picks up a changed file and retains unchanged conversations', await until(page, async () => {
     const refreshed = await titles()
     return refreshed.includes('Readme refreshed') && refreshed.includes('Dark mode') && !refreshed.includes('Readme tidy')
   }))
 
   // Grok Build's and Antigravity's resume by their conversations' IDs.
-  for (const [title, id, args] of [
-    ['Cache the avatars', ids.grok, `--resume ${ids.grok}`],
-    ['Translate the help page', ids.agy, `--conversation ${ids.agy}`],
+  for (const [title, id] of [
+    ['Cache the avatars', ids.grok],
+    ['Translate the help page', ids.agy],
   ]) {
     const row = rows.filter({ hasText: title })
     await row.locator('.history-head').click()
     const opened = row.locator('.history-details')
     check(`${title}: opens to what was said`, await until(page, async () => (await opened.innerText()).includes(title === 'Cache the avatars' ? 'they load once now' : 'Translated it.')), await opened.innerText())
     await opened.getByRole('button', { name: 'Resume' }).click()
-    // Both waited for: the agent can start (and print) before the state is written (it is written a moment after a change).
-    check(
-      `${title}: resumes it by its ID (${args.split(' ')[0]})`,
-      await until(page, async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes(`args: ${args}`) && saved().sessions.some((s) => s.vendorSessionId === id), 20000),
-      (await page.locator('.pane .xterm-rows').first().innerText()).slice(-200),
-    )
+    check(`${title}: resumes as a chat using its ID`, await until(page, async () => launches().includes(id) &&
+      saved().sessions.some((s) => s.vendorSessionId === id && s.chatOnly === true), 20000))
   }
 
   // One held already is shown, not started twice.
@@ -272,6 +292,20 @@ try {
   await palette.locator('input').fill('Readme')
   check('one resumed is found as a session then, not twice', await until(page, async () => (await palette.locator('li[role="option"]').allInnerTexts()).filter((t) => t.includes('Readme tidy')).length === 1))
   await page.keyboard.press('Escape')
+
+  // An unrelated project can fill the first page. The scoped empty state must leave room for
+  // older conversations from the active project.
+  await page.locator('.pane .tab').filter({ hasText: 'Held already' }).click()
+  const newer = new Date(Date.now() + 60_000)
+  for (const file of archivedFiles) utimesSync(file, newer, newer)
+  await side.getByRole('tab', { name: 'Files' }).click()
+  await side.getByRole('tab', { name: 'History' }).click()
+  await side.getByRole('radio', { name: 'Project' }).click()
+  await side.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const partial = side.getByText('No matching conversations in the history loaded so far.')
+  check('a project outside the latest 32 shows that the loaded history is partial', await until(page, () => partial.isVisible()) && (await rows.count()) === 0)
+  await side.getByRole('button', { name: 'Show more' }).click()
+  check('showing more finds the older conversations in that project', await until(page, async () => (await titles()).includes('Readme refreshed')) && !(await partial.isVisible()))
 } finally {
   await electronApp.close()
   try {

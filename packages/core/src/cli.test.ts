@@ -114,6 +114,8 @@ test('parseCliArgs reads session new, with each option once', () => {
     worktree: 'new',
   })
   assert.deepEqual(parseCliArgs(['session', 'new', '--agent=shell']), { kind: 'session-new', agent: 'shell' })
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'grok', '--view=chat']), { kind: 'session-new', agent: 'grok', view: 'chat' })
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'codex', '--view', 'terminal']), { kind: 'session-new', agent: 'codex', view: 'terminal' })
   const fails = (args: string[], words: string) => {
     const r = parseCliArgs(args)
     assert.ok('ok' in r && !r.ok && r.message.includes(words), `${args.join(' ')} → ${JSON.stringify(r)}`)
@@ -126,6 +128,8 @@ test('parseCliArgs reads session new, with each option once', () => {
   fails(['session', 'new', '--agent', 'claude', '--name', 'a', '--name', 'b'], 'once')
   fails(['session', 'new', '--agent', 'claude', '--message', 'x'.repeat(20001)], 'longer')
   fails(['session', 'new', '--agent', 'claude', '--permission', 'a b'], 'permission')
+  fails(['session', 'new', '--agent', 'claude', '--view', 'other'], 'needs "chat" or "terminal"')
+  fails(['session', 'new', '--agent', 'shell', '--view', 'chat'], 'only start in a terminal')
   assert.ok(CLI_HELP.includes('session new --agent'))
 })
 
