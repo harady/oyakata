@@ -364,6 +364,8 @@ try {
   // going meanwhile, its sender is told at the next start that it may not have gone in. Its session
   // stopping, likewise; and one given just before, unanswered when it stops, was not delivered.
   const toldIn = () => (read('s_helper', 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
+  // The limit on messages a minute (5 among all): once a minute has passed, they go again.
+  await sleep(61_000)
   await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
   await send('s_lead', 'Codex chat', 'please work long, before going')
   check('a long turn before the app goes', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
@@ -373,26 +375,45 @@ try {
   await until(() => count('turn/steer', 'no answer at quit') === 1)
   await sleep(11_000)
   check('not said to have gone in, though not refused either', toldIn() === toldInBeforeQuit, `${toldIn()} ${toldInBeforeQuit}`)
+  // Another, its answer not come yet (a moment after it was given, well within the while), as the app goes.
+  const goingSoon = send('s_other', 'Codex chat', 'no answer, the app going soon')
+  await until(() => count('turn/steer', 'no answer, the app going soon') === 1)
+  await sleep(2000)
   const startedBefore = read('s_helper', 'url')
   await app.close()
-  check('kept, marked not known, as the app goes', (() => {
+  await goingSoon
+  const heldFile = join(userData, 'held-messages.json')
+  const keptAsGone = () => {
     try {
-      return JSON.parse(readFileSync(join(userData, 'held-messages.json'), 'utf8')).messages.some((m) => m.unsure === true && m.text.includes('no answer at quit'))
+      return JSON.parse(readFileSync(heldFile, 'utf8')).messages
     } catch {
-      return false
+      return []
     }
-  })())
+  }
+  check(
+    'both kept, marked not known, as the app goes: the one past the while, and the one its answer not come yet',
+    ['no answer at quit', 'no answer, the app going soon'].every((words) => keptAsGone().some((m) => m.unsure === true && m.text.includes(words))),
+    JSON.stringify(keptAsGone().map((m) => [m.unsure, m.text.slice(-30)])),
+  )
+  // The first sent long ago (the app closed for over an hour, say): it may have gone in all the same.
+  writeFileSync(heldFile, JSON.stringify({ messages: keptAsGone().map((m) => (m.text.includes('no answer at quit') ? { ...m, at: Date.now() - 65 * 60_000 } : m)) }))
   app = await launch()
   page = await app.firstWindow()
   page.on('dialog', (d) => void d.accept().catch(() => {}))
   check('the app starts again, and the sessions with it', await until(() => read('s_helper', 'url') && read('s_helper', 'url') !== startedBefore, 40_000) || (await until(() => !!read('s_helper', 'url'), 5_000)))
+  const restartedNotice = /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d\) may not have gone in: Oyakata restarted before it said it took it\./
   check(
-    'its sender is told it may not have gone in, as Oyakata restarted',
-    await until(() => read('s_helper', 'paste').includes('[Oyakata: your message to the session "Codex chat" (sent at') && /may not have gone in: Oyakata restarted before it said it took it/.test(read('s_helper', 'paste')), 60_000),
+    'its sender is told it may not have gone in, as Oyakata restarted, though it was sent over an hour before',
+    await until(() => restartedNotice.test(read('s_helper', 'paste')), 60_000) && !read('s_helper', 'paste').includes('an hour passed before the session could take it'),
     read('s_helper', 'paste').slice(-400),
   )
+  check('so is the sender of the one its answer had not come for', await until(() => restartedNotice.test(read('s_other', 'paste')), 30_000), read('s_other', 'paste').slice(-400))
   await sleep(3000)
-  check('and it is not given again', count('turn/start', 'no answer at quit') === 0 && count('turn/steer', 'no answer at quit') === 1, `${count('turn/start', 'no answer at quit')} ${count('turn/steer', 'no answer at quit')}`)
+  check(
+    'and neither is given again',
+    ['no answer at quit', 'no answer, the app going soon'].every((words) => count('turn/start', words) === 0 && count('turn/steer', words) === 1),
+    ['no answer at quit', 'no answer, the app going soon'].map((words) => `${count('turn/start', words)}/${count('turn/steer', words)}`).join(' '),
+  )
   check('nor said to have gone in', toldIn() === toldInBeforeQuit)
 
   // Started anew: its session stops with one unanswered past the while, and one given just before.

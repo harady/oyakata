@@ -149,6 +149,8 @@ const noSteer = new Set<string>()
  * session they went to: never given again, as they may have gone in; kept in the file marked so.
  */
 const unanswered = new Map<string, Held[]>()
+/** Messages given into a turn under way now, their answer not come yet: kept in the file as not known meanwhile. */
+const steering = new Set<Held>()
 
 /** A session started with `oyakata session new --report`: it reports to the one that started it. */
 export function reportTo(startedId: string, callerId: string): void {
@@ -281,12 +283,23 @@ async function deliver(sessionId: string): Promise<boolean> {
   typing.add(sessionId)
   const batch = queue.slice(0, sessionMailBatch(queue.map((m) => m.text)))
   const text = sessionMailBundleText(batch.map((m) => m.text))
+  // Given mid-turn, it may go in before its answer comes: kept in the file as not known meanwhile,
+  // so the app going before the answer never gives it again.
+  if (midTurn) {
+    for (const m of batch) steering.add(m)
+    keep()
+  }
   const result = midTurn
     ? await p.steer!(sessionId, text, (what) => answeredLater(sessionId, batch, what)).catch(() => 'refused' as const)
     : (await p.type(sessionId, text).catch(() => false))
       ? 'taken'
       : 'refused'
   typing.delete(sessionId)
+  if (midTurn) {
+    for (const m of batch) steering.delete(m)
+    // Refused, it is held as before; otherwise it is taken out of what is held below.
+    if (result === 'refused') keep()
+  }
   if (result === 'taken') {
     if (!midTurn) started.set(sessionId, { at: Date.now(), left: false })
     settle(sessionId, batch, midTurn)
@@ -471,8 +484,11 @@ function lost(sessionId: string): void {
 
 /** What is held, as kept in its file. */
 function keptNow(): KeptMail[] {
+  // Given mid-turn and not answered for yet, or not said to be taken in time: marked not known.
   const kept = (of: Map<string, Held[]>, unsure: boolean): KeptMail[] =>
-    [...of].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id, ...(unsure ? { unsure: true as const } : {}) })))
+    [...of].flatMap(([to, queue]) =>
+      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}) })),
+    )
   return [...kept(held, false), ...kept(unanswered, true)]
 }
 
@@ -733,8 +749,8 @@ function takeBack(messages: unknown[], sides: string[]): void {
   const restoredFor = new Map<string, Held[]>()
   // Its sender was told it is held (or the app quit before it could answer): told once it goes in.
   // One given mid-turn and never said to be taken before the app went is never given again: its
-  // sender is told it may not have gone in.
-  for (const m of kept.filter((k) => k.unsure)) tellUnsure(m.to, [m], 'restarted')
+  // sender is told it may not have gone in, however long ago (it may have, all the same).
+  for (const m of [...kept, ...tooOld].filter((k) => k.unsure)) tellUnsure(m.to, [m], 'restarted')
   for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at, order: readBackOrder++ }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
@@ -743,7 +759,7 @@ function takeBack(messages: unknown[], sides: string[]): void {
   }
   const told = new Set<string>()
   for (const m of tooOld) {
-    if (!m.from || m.from.id === m.to || told.has(`${m.from.id}\n${m.to}`)) continue
+    if (m.unsure || !m.from || m.from.id === m.to || told.has(`${m.from.id}\n${m.to}`)) continue
     told.add(`${m.from.id}\n${m.to}`)
     awaitStart(m.from.id)
     tell(m.from.id, sessionMailTooOldText(sessions.find((s) => s.id === m.to) ?? { title: m.to }))
