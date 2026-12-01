@@ -200,6 +200,39 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   return true
 }
 
+/** Whether the session has a turn under way that a message can join (see codexServerSteer). */
+export function codexServerTurnUnderWay(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s?.threadId && !!s.turnId
+}
+
+/** How long Codex has to say it took a message into the turn under way. */
+const STEER_ANSWER_MS = 10_000
+
+/**
+ * A message from another session (see sessionMail.ts) joins the turn under way (`turn/steer`):
+ * Codex reads it as it works, not once the turn is over. Resolves whether Codex took it; not when
+ * no turn is under way, Codex refuses it (the turn ended meanwhile, say), or does not answer.
+ */
+export function codexServerSteer(sessionId: string, text: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  const body = chatInput(text) ?? ''
+  if (!s?.threadId || !s.turnId || !body) return Promise.resolve(false)
+  const { threadId, turnId } = s
+  return new Promise((resolve) => {
+    const id = s.nextId++
+    const timer = setTimeout(() => {
+      s.answers.delete(id)
+      resolve(false)
+    }, STEER_ANSWER_MS)
+    s.answers.set(id, (_result, error) => {
+      clearTimeout(timer)
+      resolve(!error)
+    })
+    s.p.write(codexRequestLine(id, 'turn/steer', { threadId, input: codexUserInput(body, []), expectedTurnId: turnId }) + '\n')
+  })
+}
+
 /**
  * A model, effort or permission chosen while the session runs: it goes with the next turn, and
  * the turn under way goes on as it was (starting the session again would end it with nothing to

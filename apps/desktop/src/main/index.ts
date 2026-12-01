@@ -134,7 +134,17 @@ import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
-import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import {
+  codexServerEnded,
+  codexServerInterrupt,
+  codexServerSend,
+  codexServerSetTurnOptions,
+  codexServerStarted,
+  codexServerSteer,
+  codexServerTurnUnderWay,
+  isCodexServerSession,
+  type CodexServerStart,
+} from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 
@@ -2336,6 +2346,9 @@ app.whenReady().then(async () => {
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+      // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
+      midTurn: codexServerTurnUnderWay,
+      steer: codexServerSteer,
     },
     join(app.getPath('userData'), 'held-messages.json'),
   )

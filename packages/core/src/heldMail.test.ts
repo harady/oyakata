@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { KEPT_MAIL_MAX, KEPT_MAIL_MAX_AGE_MS, keptMailFile, readKeptMail, sessionMailTooOldText, type KeptMail } from './index.ts'
+import {
+  KEPT_MAIL_MAX,
+  KEPT_MAIL_MAX_AGE_MS,
+  MAIL_BUNDLE_MAX,
+  keptMailFile,
+  readKeptMail,
+  sessionMailBatch,
+  sessionMailBundleText,
+  sessionMailDeliveredText,
+  sessionMailTooOldText,
+  type KeptMail,
+} from './index.ts'
 
 const NOW = 1_800_000_000_000
 const mail = (to: string, text: string, ago: number, from?: KeptMail['from']): KeptMail => ({ to, ...(from ? { from } : {}), text, at: NOW - ago })
@@ -49,6 +60,34 @@ test('no more than KEPT_MAIL_MAX are kept, the oldest dropped', () => {
   const read = readKeptMail(JSON.parse(keptMailFile(many)), NOW)
   assert.equal(read.kept.length, KEPT_MAIL_MAX)
   assert.equal(read.kept[0]!.text, 'm5')
+})
+
+test('messages waiting for one session go in together, as many as fit, always the first', () => {
+  assert.equal(sessionMailBatch(['a', 'b', 'c']), 3)
+  assert.equal(sessionMailBatch(['x'.repeat(MAIL_BUNDLE_MAX - 10), 'y'.repeat(5), 'z'.repeat(10)]), 2)
+  assert.equal(sessionMailBatch(['x'.repeat(MAIL_BUNDLE_MAX + 5), 'y']), 1)
+  assert.equal(sessionMailBatch([]), 0)
+})
+
+test('together, they are typed in after a line saying so, in order; one goes as it is', () => {
+  const one = '[Oyakata: a message from the session "A" (Claude), another agent.]\n\nFirst'
+  const two = '[Oyakata: a message from the session "B" (Codex), another agent.]\n\nSecond'
+  assert.equal(sessionMailBundleText([one]), one)
+  assert.equal(
+    sessionMailBundleText([one, two]),
+    `[Oyakata: 2 messages for you, typed in together, in the order they were sent. Each starts with a line saying where it came from.]\n\n${one}\n\n---\n\n${two}`,
+  )
+})
+
+test('a sender told its message was held is told when it goes in', () => {
+  assert.equal(
+    sessionMailDeliveredText({ title: 'Lead' }, 1, '16:13'),
+    '[Oyakata: your message to the session "Lead" (sent at 16:13, held while it was busy) has been typed in there now. No need to send it again.]',
+  )
+  assert.equal(
+    sessionMailDeliveredText({ title: 'Lead' }, 3, '16:13'),
+    '[Oyakata: your 3 messages to the session "Lead" (the first sent at 16:13, held while it was busy) have been typed in there now, together. No need to send them again.]',
+  )
 })
 
 test('a sender of one too old is told why, and to send it again', () => {

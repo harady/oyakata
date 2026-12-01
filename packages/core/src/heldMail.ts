@@ -1,8 +1,10 @@
 // The messages `oyakata session send` holds for a session at work, kept in a file in the app's data
 // folder as they change, so that a restart (an update, say) does not lose them: read back when the
 // app starts again, and typed in, in order, once their sessions are at rest. One held so long it
-// may no longer be wanted is dropped instead, and its sender told. This file decides what the file
-// holds and what is read back from it; the app does the rest (see sessionMail.ts in the app).
+// may no longer be wanted is dropped instead, and its sender told. Several waiting for one session
+// go in together, as one message; a sender told its message was held is told once it goes in.
+// This file decides what the file holds, what is read back from it and what is typed in; the app
+// does the rest (see sessionMail.ts in the app).
 
 import type { Session } from './index.ts'
 import { SESSION_SEND_MESSAGE_MAX } from './sessionSend.ts'
@@ -61,6 +63,47 @@ function keptMailOf(m: unknown): KeptMail | null {
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
   if (from !== undefined && (typeof sender?.id !== 'string' || typeof sender.title !== 'string')) return null
   return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at }
+}
+
+/** The most typed in at once (two messages at their longest): what waits beyond it goes next. */
+export const MAIL_BUNDLE_MAX = SESSION_SEND_MESSAGE_MAX * 2
+
+/**
+ * How many of the messages waiting for a session, the first first, go in together as one: all
+ * that fit in MAIL_BUNDLE_MAX, and always the first.
+ */
+export function sessionMailBatch(texts: readonly string[]): number {
+  let size = 0
+  let n = 0
+  for (const text of texts) {
+    if (n && size + text.length > MAIL_BUNDLE_MAX) break
+    size += text.length
+    n++
+  }
+  return n
+}
+
+/**
+ * Messages that waited for a session, typed in together as one, in the order they were sent: a
+ * line saying so, then each as it is (with the line saying where it came from). One is as it is.
+ */
+export function sessionMailBundleText(texts: readonly string[]): string {
+  if (texts.length === 1) return texts[0]!
+  return (
+    `[Oyakata: ${texts.length} messages for you, typed in together, in the order they were sent. Each starts with a line saying where it came from.]\n\n` +
+    texts.join('\n\n---\n\n')
+  )
+}
+
+/**
+ * What is typed into a session whose message (or messages), held while the session it went to
+ * was busy, has been typed in there now. `sentAt`: when the first was sent, as the clock says it.
+ */
+export function sessionMailDeliveredText(to: Pick<Session, 'title'>, count: number, sentAt: string): string {
+  const name = JSON.stringify(to.title)
+  return count === 1
+    ? `[Oyakata: your message to the session ${name} (sent at ${sentAt}, held while it was busy) has been typed in there now. No need to send it again.]`
+    : `[Oyakata: your ${count} messages to the session ${name} (the first sent at ${sentAt}, held while it was busy) have been typed in there now, together. No need to send them again.]`
 }
 
 /** What is typed into a session whose message, held across a restart, was dropped as too old. */
