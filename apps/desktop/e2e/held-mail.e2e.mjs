@@ -193,6 +193,12 @@ const asCodex = (...args) =>
     (r) => r.json(),
     (e) => ({ ok: false, message: String(e) }),
   )
+/** The same, run in Lead's session. */
+const asLead = (...args) =>
+  fetch(read('claude', 'url').trim(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_lead', cwd: work, args }) }).then(
+    (r) => r.json(),
+    (e) => ({ ok: false, message: String(e) }),
+  )
 const typedInLead = (text) => (read('claude', 'paste').match(new RegExp(text, 'g')) ?? []).length
 
 let host = 0
@@ -233,6 +239,8 @@ try {
     )
     const list = await asCodex('session', 'list')
     check('session list counts Lead, run on by the host, as working (not as not running)', list.ok && /"Lead"\s+Claude\s+Working/.test(list.message), JSON.stringify(list))
+    const fromLead = await asLead('session', 'list')
+    check('Lead, which no window has taken up, can use the command too', fromLead.ok && /\* "Lead"\s+Claude\s+Working/.test(fromLead.message), JSON.stringify(fromLead))
     await sleep(2500)
     check('nothing is typed into Lead while it works', typedInLead('Kept across a restart') === 0, read('claude', 'paste').slice(-300))
     cue('claude', 'stop')

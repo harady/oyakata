@@ -1549,6 +1549,20 @@ function registerIpc(): void {
 const endedAgents = new Set<string>()
 const markTails = new Map<string, string>()
 
+/**
+ * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
+ * here, or one the session host left running that no window has taken up yet (a tab behind
+ * another, a workbench not shown, after the app started again).
+ */
+function runsHere(sessionId: string): boolean {
+  return ptys.has(sessionId) || !!foundTerminal(sessionId)
+}
+
+/** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
+function agentEndedHere(sessionId: string): boolean {
+  return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
+}
+
 /** Stops a session's process and forgets what was kept for it. */
 function killSession(sessionId: string): void {
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
@@ -2300,15 +2314,15 @@ app.whenReady().then(async () => {
       handleCli(
         payload,
         caller,
-        (id) => ptys.has(id),
+        runsHere,
         (id, sessionId, request) => {
           const lead = leadWindow()
           if (!lead) return false
           lead.webContents.send('cli:request', id, sessionId, request)
           return true
         },
-        (id) => endedAgents.has(id),
-        (id) => sessionFolders.get(id),
+        agentEndedHere,
+        (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
         reportTo,
       ),
@@ -2319,8 +2333,8 @@ app.whenReady().then(async () => {
       // A terminal whose status is not told yet counts as idle: the window looks at its screen before
       // typing. One the session host left running, not taken up yet, runs as well: the window takes
       // it up to type in it.
-      status: (id) => (ptys.has(id) || foundTerminal(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
-      agentEnded: (id) => endedAgents.has(id) || foundTerminal(id)?.agentEnded === true,
+      status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      agentEnded: agentEndedHere,
       type: (id, text) => phoneAct(id, { kind: 'mail', text }),
     },
     join(app.getPath('userData'), 'held-messages.json'),
