@@ -27,10 +27,19 @@ const UNOWNED_AGE_S = 20 * 60
 const alive = (pid) => {
   try {
     process.kill(pid, 0)
-    return true
   } catch (err) {
     return err.code === 'EPERM'
   }
+  // On Linux a process that has ended stays listed (a zombie) until its parent takes it up, and its
+  // parent may be this very check, waiting here as it exits: one that has ended is not running.
+  if (process.platform === 'linux') {
+    try {
+      return !/^\d+ \(.*\) [ZX] /s.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
+    } catch {
+      return false
+    }
+  }
+  return true
 }
 
 /** Every process with its parent and command line (those it may not read, without one). */
@@ -47,12 +56,13 @@ function processes() {
       return []
     }
   }
-  const out = spawnSync('ps', ['-eo', 'pid=,ppid=,etimes=,args='], { encoding: 'utf8', timeout: 30_000 })
+  // Those that have ended (zombies, Z) are left out: they run nothing (see alive).
+  const out = spawnSync('ps', ['-eo', 'pid=,ppid=,etimes=,stat=,args='], { encoding: 'utf8', timeout: 30_000 })
   return (out.stdout ?? '')
     .split('\n')
-    .map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l))
-    .filter(Boolean)
-    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), age: Number(m[3]), cmd: m[4] }))
+    .map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l))
+    .filter((m) => m && !m[4].startsWith('Z'))
+    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), age: Number(m[3]), cmd: m[5] }))
 }
 
 const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
@@ -69,7 +79,20 @@ function endTrees(pids) {
     spawnSync('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', windowsHide: true, timeout: 60_000 })
     return
   }
-  for (const pid of pids) {
+  // Every process under them too (as taskkill /T does): the session host is started in a group of
+  // its own, and the app's helpers do not always end with it.
+  const all = processes()
+  const under = new Set(pids)
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const p of all) {
+      if (!under.has(p.pid) && under.has(p.ppid)) {
+        under.add(p.pid)
+        grew = true
+      }
+    }
+  }
+  for (const pid of under) {
     for (const target of [-pid, pid]) {
       try {
         process.kill(target, 'SIGKILL')
@@ -179,6 +202,13 @@ function watch() {
   }
   endLeftovers()
 }
+
+/**
+ * What a check that starts the app itself (not through Playwright) passes it first: run as root on
+ * Linux (a container, a WSL distro), Electron starts only without its sandbox. Playwright passes
+ * this flag by itself.
+ */
+export const rootArgs = process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []
 
 /**
  * A new temporary folder for a check (`oyakata-e2e-<label><random>`), whose leftover processes are

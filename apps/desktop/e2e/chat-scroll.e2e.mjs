@@ -37,6 +37,8 @@ const hooks = at >= 0 ? JSON.parse(readFileSync(args[at + 1], 'utf8')).hooks : {
 const url = hooks.PermissionRequest?.[0]?.hooks?.[0]?.url
 process.stdout.write('stand-in agent ready\\r\\n> ')
 let typed = ''
+// In raw mode, as agents read: Enter comes as a carriage return everywhere.
+process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
   typed += d
@@ -376,31 +378,33 @@ With a second paragraph about it.` }] } })
   check('growth arriving with the scroll to the end does not leave the view behind', (await atEnd()) && !(await button.isVisible()), String(await fromEnd()))
 
   // Folded (the window closed a while, its page let go) and opened again: the chat is read where
-  // it was, and the message box holds what was typed.
-  await page.evaluate(() => {
-    document.querySelector('.chat-list').children[document.querySelector('.chat-list').children.length - 1].style.paddingBottom = ''
-  })
-  await scroll({ fraction: 0.31 })
-  await page.waitForTimeout(400)
-  const beforeFold = await topBlock()
-  await box.fill('kept while folded')
-  await page.waitForTimeout(600)
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-  const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
-  let gone = false
-  for (let i = 0; i < 50 && !gone; i++) {
-    gone = (await windows()) === 0
-    if (!gone) await new Promise((r) => setTimeout(r, 200))
+  // it was, and the message box holds what was typed. (On Linux closing the window quits the app.)
+  if (process.platform !== 'linux') {
+    await page.evaluate(() => {
+      document.querySelector('.chat-list').children[document.querySelector('.chat-list').children.length - 1].style.paddingBottom = ''
+    })
+    await scroll({ fraction: 0.31 })
+    await page.waitForTimeout(400)
+    const beforeFold = await topBlock()
+    await box.fill('kept while folded')
+    await page.waitForTimeout(600)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+    let gone = false
+    for (let i = 0; i < 50 && !gone; i++) {
+      gone = (await windows()) === 0
+      if (!gone) await new Promise((r) => setTimeout(r, 200))
+    }
+    check('closed a while, the window is folded', gone)
+    const reopened = app.waitForEvent('window')
+    await app.evaluate(() => globalThis.oyakataTestTray.open())
+    const again = await reopened
+    await again.locator('.chat-list').getByText(beforeFold?.text ?? '').first().waitFor({ timeout: 30000 }).catch(() => {})
+    await again.waitForTimeout(800)
+    const afterFold = await topBlock(again.locator('.chat-list'))
+    check('opened again, the chat is read where it was', afterFold?.text === beforeFold?.text && Math.abs(afterFold.top - beforeFold.top) <= 2, `${JSON.stringify(beforeFold)} → ${JSON.stringify(afterFold)}`)
+    check('and the message box holds what was typed', (await again.locator('.chat').getByRole('textbox').inputValue()) === 'kept while folded')
   }
-  check('closed a while, the window is folded', gone)
-  const reopened = app.waitForEvent('window')
-  await app.evaluate(() => globalThis.oyakataTestTray.open())
-  const again = await reopened
-  await again.locator('.chat-list').getByText(beforeFold?.text ?? '').first().waitFor({ timeout: 30000 }).catch(() => {})
-  await again.waitForTimeout(800)
-  const afterFold = await topBlock(again.locator('.chat-list'))
-  check('opened again, the chat is read where it was', afterFold?.text === beforeFold?.text && Math.abs(afterFold.top - beforeFold.top) <= 2, `${JSON.stringify(beforeFold)} → ${JSON.stringify(afterFold)}`)
-  check('and the message box holds what was typed', (await again.locator('.chat').getByRole('textbox').inputValue()) === 'kept while folded')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

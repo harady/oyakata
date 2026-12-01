@@ -88,6 +88,7 @@ type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error:
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
+import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
@@ -2684,6 +2685,7 @@ app.on('before-quit', (e) => {
     stopUpdater()
     stopKeepAwake()
     stopAsks()
+    stopHiddenRuns()
     return
   }
   // The session host ends first: an update installed on quitting must not find the app's
@@ -2705,6 +2707,7 @@ app.on('before-quit', (e) => {
   stopUpdater()
   stopKeepAwake()
   stopAsks()
+  stopHiddenRuns()
   stopMobile()
   stopScheduledTasks()
   removeQuietly(hooksDir())

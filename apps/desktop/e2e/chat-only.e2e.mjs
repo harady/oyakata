@@ -234,7 +234,8 @@ try {
   await page.waitForSelector('.chat', { timeout: 40000 })
 
   check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
-  const first = launches()[0] ?? []
+  // The session's first start (a sign-in check may run before it, as the system times it).
+  const first = launches().find((a) => a.includes('stream-json')) ?? []
   check('a new conversation gets its ID at the start', first.includes('--session-id'), JSON.stringify(first))
   check('with the app’s hooks', first.includes('--settings'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
