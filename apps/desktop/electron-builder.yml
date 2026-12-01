@@ -35,9 +35,14 @@ mac:
       arch: [arm64, x64]
   category: public.app-category.developer-tools
   artifactName: Oyakata-${version}-${arch}.${ext}
-  # Without a Developer ID the app is left unsigned (and macOS asks before opening it, and
-  # updates do not install). Signing and notarizing come with the developer account.
-  identity: null
+  # Signed with the "Developer ID Application" certificate found in the keychain of the Mac that
+  # builds it; on a Mac without one (and on other systems) the app is left unsigned, and macOS
+  # asks before opening it and updates do not install. `pnpm dist:mac:signed` refuses to build
+  # unsigned. Notarized when the build is given its credentials (APPLE_KEYCHAIN_PROFILE, a
+  # profile saved with `xcrun notarytool store-credentials`): never written in the repository.
+  hardenedRuntime: true
+  entitlements: signing/entitlements.mac.plist
+  entitlementsInherit: signing/entitlements.mac.plist
 linux:
   target:
     - target: AppImage
