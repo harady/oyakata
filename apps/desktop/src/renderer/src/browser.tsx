@@ -7,7 +7,7 @@
 // page not shown is hidden, kept as it was. A page is let go when its tab is closed. What a page
 // may do is kept apart from the app by the main process (main/browser.ts).
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { browserAddress, isPdfFile, type BrowserPage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -357,35 +357,66 @@ function ReloadButton(props: { disabled: boolean; onReload: (ignoreCache: boolea
   )
 }
 
-export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: ReactNode }) {
+export function BrowserBar(props: {
+  pageId: string
+  initialUrl: string
+  recentLocalPages?: readonly string[]
+  onVisitAddress: (address: string) => void
+  tools?: ReactNode
+}) {
   const nav = useNav(props.pageId)
   const viewportWidth = useViewportWidth(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const addressField = useRef<HTMLDivElement>(null)
+  const results = useRef<HTMLDivElement>(null)
+  const historyId = useId()
+  const [historyAnchor, setHistoryAnchor] = useState<DOMRect | null>(null)
+  const [selected, setSelected] = useState(-1)
+  const query = (typed ?? '').trim().toLowerCase()
+  const matches = props.recentLocalPages?.filter((address) => address.toLowerCase().includes(query)) ?? []
+  const expanded = !!historyAnchor && matches.length > 0
   const setWidth = (width: number | undefined) => setViewportWidth(props.pageId, width)
   // A new page with nothing loaded: its address is to be typed.
   useEffect(() => {
     if (!props.initialUrl) input.current?.focus()
   }, [props.initialUrl])
+  useEffect(() => {
+    if (expanded && selected >= 0) results.current?.children[selected]?.scrollIntoView({ block: 'nearest' })
+  }, [expanded, selected])
+
+  const showHistory = () => setHistoryAnchor(addressField.current?.getBoundingClientRect() ?? null)
+  const hideHistory = () => {
+    setHistoryAnchor(null)
+    setSelected(-1)
+  }
   const view = () => views.get(props.pageId)
-  const go = () => {
-    const address = browserAddress(typed ?? url)
+  const go = (address: string | null) => {
     if (!address) return setRefused(true)
+    const target = view()
+    if (!target || !ready.has(props.pageId)) return
     setRefused(false)
     setTyped(null)
-    void view()?.loadURL(address).catch(() => {})
-    view()?.focus()
+    hideHistory()
+    void target.loadURL(address).then(() => props.onVisitAddress(address)).catch(() => {})
+    target.focus()
   }
   const keys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
-    if (e.key === 'Enter') {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && matches.length) {
       e.preventDefault()
-      go()
+      if (!expanded) showHistory()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      setSelected((index) => index < 0 ? (step > 0 ? 0 : matches.length - 1) : (index + step + matches.length) % matches.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      go((expanded && matches[selected]) || browserAddress(typed ?? url))
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
+      if (expanded) return hideHistory()
       setTyped(null)
       setRefused(false)
       input.current?.blur()
@@ -412,20 +443,32 @@ export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: 
           }}
         />
       )}
-      <div className={`web-address${refused ? ' refused' : ''}`}>
+      <div ref={addressField} className={`web-address${refused ? ' refused' : ''}`}>
         <input
           ref={input}
           value={typed ?? url}
           placeholder={t('Type an address (localhost:3000, example.com)')}
           aria-label={t('Address')}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={expanded}
+          aria-controls={expanded ? historyId : undefined}
+          aria-activedescendant={expanded && matches[selected] ? `${historyId}-${selected}` : undefined}
           aria-invalid={refused || undefined}
           title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
           spellCheck={false}
           onChange={(e) => {
             setTyped(e.target.value)
             setRefused(false)
+            setSelected(-1)
+            if (!historyAnchor) showHistory()
           }}
-          onFocus={(e) => e.target.select()}
+          onFocus={(e) => {
+            e.target.select()
+            showHistory()
+          }}
+          onClick={() => { if (!historyAnchor) showHistory() }}
+          onBlur={hideHistory}
           onKeyDown={keys}
         />
         {viewportWidth && (
@@ -438,6 +481,39 @@ export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: 
           >
             {t('{width} px', { width: viewportWidth })}
           </button>
+        )}
+        {expanded && (
+          <div
+            ref={results}
+            id={historyId}
+            className="options-menu web-history"
+            role="listbox"
+            aria-label={t('Recent local pages')}
+            style={{
+              left: historyAnchor.left,
+              width: historyAnchor.width,
+              ...(window.innerHeight - historyAnchor.bottom < 160 && historyAnchor.top > window.innerHeight - historyAnchor.bottom
+                ? { bottom: window.innerHeight - historyAnchor.top + 4, maxHeight: Math.min(240, historyAnchor.top - 8) }
+                : { top: historyAnchor.bottom + 4, maxHeight: Math.min(240, window.innerHeight - historyAnchor.bottom - 8) }),
+            }}
+          >
+            {matches.map((address, i) => (
+              <button
+                type="button"
+                key={address}
+                id={`${historyId}-${i}`}
+                className="menu-item web-history-option"
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === selected}
+                title={address}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => go(address)}
+              >
+                {address}
+              </button>
+            ))}
+          </div>
         )}
       </div>
       {props.tools}

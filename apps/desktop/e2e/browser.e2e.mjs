@@ -37,8 +37,9 @@ const server = createServer((req, res) => {
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
+    '/recent-test': page('Recent page', ''),
   }
-  const html = pages[req.url ?? '/']
+  const html = pages[(req.url ?? '/').split('?', 1)[0]]
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' })
   res.end(html ?? 'not found')
 })
@@ -57,7 +58,11 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [{ id: 's_1', vendor: 'claude', cwd: folder, title: 'Site work', createdAt: 1 }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_1' } }],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_1' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: 'web:other_page' } },
+    ],
+    browserPages: [{ id: 'other_page', url: '' }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${stand}'` } },
   }),
@@ -74,11 +79,12 @@ const until = async (page, fn, timeout = 15000) => {
   return false
 }
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
+let app = await launch()
 const win = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -141,7 +147,7 @@ try {
   await menu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
   const webTab = win.locator('.pane .tab.web-tab')
   check('it opens as a tab of the pane in use, named by the page', await until(win, async () => (await webTab.count()) === 1 && (await webTab.innerText()).includes('Home page')), await webTab.allInnerTexts().then((t) => t.join('|')))
-  const address = win.getByRole('textbox', { name: 'Address' })
+  const address = win.getByRole('combobox', { name: 'Address' })
   check('its bar shows where it is', (await address.inputValue()) === home, await address.inputValue())
   check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
   await shot('browser-1-page.png')
@@ -167,7 +173,7 @@ try {
   // An address typed: a host and port on http; something else is refused.
   await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).first().click()
   // The pane split above shows a page too: the bar of the pane showing this one.
-  const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('textbox', { name: 'Address' })
+  const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('combobox', { name: 'Address' })
   await bar.fill('javascript:alert(1)')
   await bar.press('Enter')
   check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
@@ -177,7 +183,7 @@ try {
 
   // Reload only the current tab. A hard reload must request its long-lived asset again.
   const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
-  const secondAddress = secondPane.getByRole('textbox', { name: 'Address' })
+  const secondAddress = secondPane.getByRole('combobox', { name: 'Address' })
   await secondAddress.fill(`${home}cached`)
   await secondAddress.press('Enter')
   const cached = `${home}cached`
@@ -256,6 +262,32 @@ try {
   await win.reload()
   await win.waitForSelector('.pane')
   check('after the page is loaded again, the pages are there again, where they were', await until(win, async () => (await guests()).some((g) => g.url === home) && (await win.locator('.pane .tab.web-tab', { hasText: 'Home page' }).count()) === 1, 20000))
+
+  const localPage = `${home}recent-test`
+  const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
+  await newAddress.fill(`${localPage}?key=sample#section`)
+  await newAddress.press('Enter')
+  check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
+    const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
+    return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
+  }))
+  await app.close()
+  app = await launch()
+  const restored = await app.firstWindow()
+  const restoredAddress = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Recent page' }) }).getByRole('combobox', { name: 'Address' })
+  await restoredAddress.fill('RECENT-TEST')
+  const list = restored.getByRole('listbox', { name: 'Recent local pages' })
+  const option = list.getByRole('option', { name: localPage, exact: true })
+  await option.waitFor()
+  check('a restart restores a clean, case-insensitive partial match', (await list.getByRole('option').count()) === 1)
+  await shot('browser-5-history.png')
+  await restoredAddress.press('ArrowDown')
+  check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
+  await restoredAddress.press('Enter')
+  check('Enter opens the chosen address without its former query or fragment', await until(restored, async () => (await restoredAddress.inputValue()) === localPage))
+  await restored.getByRole('button', { name: 'Other', exact: true }).click()
+  await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')
+  check('another workbench sees no history from the first', !(await list.isVisible()))
 } finally {
   await app.close()
   server.close()

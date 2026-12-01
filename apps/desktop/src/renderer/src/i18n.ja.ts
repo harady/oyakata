@@ -561,6 +561,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Reload ignoring cache': 'キャッシュを無視して再読み込み',
   'Page width': 'ページの表示幅',
   'Fit to pane': 'ペインに合わせる',
+  'Recent local pages': '最近開いたローカルページ',
   'Reset page width': 'ページの表示幅を戻す',
   'Reset page width ({width} px)': 'ページの表示幅 {width} px を戻す',
   'Mobile S': 'スマートフォン S',
