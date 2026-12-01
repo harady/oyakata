@@ -2627,7 +2627,6 @@ function TabMenu(props: {
   /** Shown with more than one pane. */
   onEvenPanes?: () => void
   /** Shows the session's changes in the right sidebar. */
-  onShowChanges: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -2714,7 +2713,6 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(props.onShowChanges)} />}
         {props.session.worktree?.branch && (
           <>
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
@@ -3329,10 +3327,6 @@ function Pane(props: {
                   props.onSetView(menuSession, view)
                 }}
                 onContinueIn={(form) => props.onContinueIn(menuSession, form)}
-                onShowChanges={() => {
-                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
-                  showSideTab('changes')
-                }}
                 onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
                 onCloseTab={() => props.onCloseTab(menuSession.id)}
                 onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
