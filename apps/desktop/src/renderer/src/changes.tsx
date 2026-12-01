@@ -134,7 +134,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; title: str
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={`${f.oldPath ?? ''}>${f.path}`} folder={props.folder} group={props.group} file={f} notes={props.notes} />
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} file={f} notes={props.notes} />
         ))}
       </ul>
     </section>
