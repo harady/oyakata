@@ -8,10 +8,12 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
+  beginCompaction,
   isCompactCommand,
   pathPieces,
   fileLinkTarget,
   isDrivePath,
+  isCodexCompactCommand,
   isNetworkPath,
   askAnswerKeys,
   shownConversation,
@@ -52,7 +54,7 @@ import {
   runsChatOnly,
   type ApprovalAnswer,
 } from '@oyakata/core'
-import { useStreamingReply } from './streamingReplies'
+import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -60,6 +62,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
+import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -505,7 +508,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean; compactingSince?: number; compactFromHistory: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -516,7 +519,6 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
     }
     return undefined
   }, [props.items])
-  const since = startedAt && startedAt <= shownAt ? startedAt : shownAt
   // The count moves only while the row can be seen: not in a pane in the back (another tab or
   // workbench) or with the window hidden. Seen again, it shows the time from the start.
   const ref = useRef<HTMLParagraphElement>(null)
@@ -549,18 +551,15 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
     }
   }, [])
   const last = props.items[props.items.length - 1]
-  // Asked to compact (/compact), and not done yet: said as such, with how long it usually takes.
-  if (last?.kind === 'user' && isCompactCommand(last.text)) {
-    const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
-    return (
-      <p className="chat-working" role="status" ref={ref}>
-        <span className="chat-working-mark" aria-hidden="true">
-          {STILL}
-        </span>
-        <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
-      </p>
-    )
-  }
+  // Codex chat-only compaction is an operation. A prompt can start with the same words.
+  const requested = props.compactFromHistory && last?.kind === 'user' && isCompactCommand(last.text)
+  // One that began by itself counts from when it did, not from the turn's start.
+  const compactSince = useRef<number | null>(null)
+  if (!props.compacting) compactSince.current = null
+  else compactSince.current ??= Date.now()
+  const compacting = props.compactingSince !== undefined || props.compacting || requested
+  const turnStart = startedAt && startedAt <= shownAt ? startedAt : shownAt
+  const since = props.compactingSince ?? (requested ? turnStart : compactSince.current ?? turnStart)
   const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
   return (
@@ -569,7 +568,13 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
       <span className="chat-working-mark" aria-hidden="true">
         {STILL}
       </span>
-      <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span>
+      {compacting ? (
+        <>
+          <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
+        </>
+      ) : (
+        <><span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span></>
+      )}
     </p>
   )
 }
@@ -847,12 +852,10 @@ function useRememberedOpen(key: string): { open: boolean; onToggle: (e: Syntheti
 /** Brings the conversation back to its latest and follows it again (answering the agent does). */
 const FollowLatest = createContext<() => void>(() => {})
 
-/**
- * Blocks of the conversation kept on the page while it follows its end. A long conversation
- * has thousands, and the browser lays out every one of them on each key typed in the box; the
- * older ones come in as the person scrolls up to them.
- */
+/** Keep the number of blocks the browser lays out bounded, even when reading far back. */
 const CHAT_WINDOW = 80
+const CHAT_OVERSCAN = 20
+const CHAT_ESTIMATED_ROW = 64
 
 /**
  * Where each session's chat was, for when it is shown again (another workbench, another tab,
@@ -1420,6 +1423,7 @@ const STEER_AFTER_MS = 1500
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
   const { items, loaded } = useConversation(session)
+  const compacting = useCompacting(session.id)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
@@ -1432,15 +1436,18 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
   const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
   const listRef = useRef<HTMLDivElement>(null)
+  const beforeRef = useRef<HTMLDivElement>(null)
+  const afterRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
   // it is (see `reading`), and a button brings it back.
   const remembered = chatViews.get(session.id)
   const stick = useRef(remembered?.atEnd ?? true)
   const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
-  // While reading above, the first block on the page: it stays put (blocks above only come in as
-  // the person scrolls up to them), so what was opened there stays as it was. Null at the end.
+  // While reading above, the first block on the page. Null follows the window at the end.
   const [from, setFrom] = useState<number | null>(remembered?.atEnd === false ? remembered.from : null)
+  const [estimatedRow, setEstimatedRow] = useState<number | null>(null)
+  const jump = useRef<{ index: number; inset: number | null } | null>(null)
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
   const reading = useRef<{ el: HTMLElement; top: number }[]>([])
@@ -1467,22 +1474,35 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const followLatest = () => {
     stick.current = true
     reading.current = []
+    jump.current = null
     chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
     setAtEnd(true)
     setFrom(null)
     const el = listRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el) {
+      el.scrollTop = el.scrollHeight
+      lastTop.current = el.scrollTop
+    }
   }
   const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
-    setSent((list) => [...list, { id: nextSent.current++, text, files, before }])
+    // Its place taken now, before any key goes to the agent: before what the agent then says of it.
+    const order = nextNoted()
+    setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
   const waiting = unshownMessages(sent, items)
   useEffect(() => {
     if (waiting.length !== sent.length) setSent(waiting)
   }, [waiting, sent])
+  // A /compact that has begun shows as a message of the person's, not as one waiting to be
+  // taken: the conversation gets it only once the compaction is done.
+  const compactionSince = useCompactionAskedSince(session.id)
+  useEffect(() => {
+    if (compactionSince !== null) setSent((list) => beginCompaction(list, compactionSince))
+  }, [compactionSince, sent])
+  const begun = waiting.filter((m) => m.begun)
   // The first message of a session just started waits for its agent to be ready (see
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
@@ -1497,11 +1517,12 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const latestItems = useRef(items)
   latestItems.current = items
   const waitingCount = sent.filter((m) => !m.lost).length
+  const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
-    if (busy || firstWaiting || !loaded || !waitingCount) return
+    if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
     const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, waitingCount])
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -1534,9 +1555,25 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
   const todos = useMemo(() => latestTodos(items), [items])
-  const end = Math.max(0, blocks.length - CHAT_WINDOW)
-  const start = from === null ? end : Math.min(from, end)
-  const onPage = start ? blocks.slice(start) : blocks
+  const lastStart = Math.max(0, blocks.length - CHAT_WINDOW)
+  const start = from === null ? lastStart : Math.min(from, lastStart)
+  const end = Math.min(start + CHAT_WINDOW, blocks.length)
+  const onPage = lastStart ? blocks.slice(start, end) : blocks
+  const rowHeight = estimatedRow ?? CHAT_ESTIMATED_ROW
+  const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
+  const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
+  const spaceHeight = (count: number) => `calc(${count * rowHeight}px - var(--chat-row-gap))`
+
+  // Sample the first window once. Re-estimating the whole history as each page comes into view
+  // would move the scrollbar repeatedly, especially when a row is opened or an image loads.
+  useLayoutEffect(() => {
+    if (!loaded || !lastStart || estimatedRow !== null) return
+    const first = blockElement(0)
+    const last = blockElement(onPage.length - 1)
+    if (!first || !last || last.offsetTop <= first.offsetTop) return
+    const average = (last.offsetTop - first.offsetTop) / (onPage.length - 1)
+    setEstimatedRow(Math.round(Math.max(24, Math.min(average, 256))))
+  }, [loaded, lastStart, estimatedRow, start, onPage.length])
 
   // After each change: the newest in view while following the end; else the block being read
   // where it was.
@@ -1548,11 +1585,27 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       lastTop.current = el.scrollTop
       return
     }
+    // A scrollbar drag can land in empty space. Once that part is drawn, put its estimated
+    // first visible block in view using its actual position.
+    const target = jump.current
+    if (target && target.index >= start && target.index < end) {
+      const block = blockElement(target.index - start)
+      if (block) {
+        jump.current = null
+        el.scrollTop = target.inset === null ? 0 : block.offsetTop + Math.min(target.inset, Math.max(0, block.offsetHeight - 1))
+        lastTop.current = el.scrollTop
+        rememberView(noteReading(el))
+        return
+      }
+    }
     // The first block read that is still on the page: one folded away gives way to the next.
     const at = reading.current.find((r) => r.el.isConnected)
     if (at) {
       const want = at.el.offsetTop - at.top
-      if (Math.abs(el.scrollTop - want) > 1) el.scrollTop = want
+      if (Math.abs(el.scrollTop - want) > 1) {
+        el.scrollTop = want
+        lastTop.current = el.scrollTop
+      }
     }
   }
   useLayoutEffect(keepView)
@@ -1571,49 +1624,81 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     }
     // The block itself (the blocks before it may have changed: a page loaded anew shows the rows
     // of its turns as they were folded then); by its place only for a view kept without one.
-    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : -1
-    // Before the blocks on the page: they come in first, and it is looked for again.
-    if (at >= 0 && at < start) return setFrom(at)
-    const block = (at >= 0 ? el.children[at - start] : was.key ? undefined : el.children[was.index]) as HTMLElement | undefined
+    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : was.index >= 0 ? (was.from ?? start) + was.index : -1
+    if (at >= 0 && at < blocks.length && (at < start || at >= end)) {
+      setFrom(windowStart(at))
+      return
+    }
+    const block = at >= start && at < end ? blockElement(at - start) : undefined
     restoredFor.current = session.id
     // Gone (or never found): the latest, not some other place far back.
     if (!block) return followLatest()
     el.scrollTop = block.offsetTop - was.top
-    noteReading(el)
-  }, [session.id, loaded, blocks.length > 0, start])
+    lastTop.current = el.scrollTop
+    rememberView(noteReading(el))
+  }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
   // where it was: at the end, or on the block being read.
   useEffect(() => {
     const el = listRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const watch = new ResizeObserver(() => keepView())
-    for (const child of el.children) watch.observe(child, { box: 'border-box' })
+    for (const child of el.children) {
+      if (child !== beforeRef.current && child !== afterRef.current) watch.observe(child, { box: 'border-box' })
+    }
     return () => watch.disconnect()
   })
   // Where it was, for the next time it is shown.
-  const rememberView = (el: HTMLElement) => {
-    const top = reading.current[0]
-    const index = top ? Array.prototype.indexOf.call(el.children, top.el) : -1
+  const rememberView = (index: number) => {
     const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
-    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: top?.top ?? 0, ...(key ? { key } : {}) })
+    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: reading.current[0]?.top ?? 0, ...(key ? { key } : {}) })
   }
   const noteReading = (el: HTMLElement) => {
     const seen: { el: HTMLElement; top: number }[] = []
     const above: { el: HTMLElement; top: number }[] = []
-    for (const child of el.children) {
-      const c = child as HTMLElement
-      const at = { el: c, top: c.offsetTop - el.scrollTop }
-      if (c.offsetTop + c.offsetHeight <= el.scrollTop) {
+    const top = el.scrollTop
+    const height = el.clientHeight
+    const beforeCount = beforeRef.current ? 1 : 0
+    for (let index = beforeCount; index < beforeCount + onPage.length; index++) {
+      const c = el.children[index] as HTMLElement | undefined
+      if (!c) break
+      const at = { el: c, top: c.offsetTop - top }
+      if (at.top + c.offsetHeight <= 0) {
         above.push(at)
         continue
       }
       seen.push(at)
       // Those in view, and a few below them.
-      if (c.offsetTop > el.scrollTop + el.clientHeight && seen.length >= 10) break
+      if (at.top > height && seen.length >= 10) break
     }
     // Then those above, nearest first: when all in view fold up into one row (the turn's
     // steps), its question above keeps the view where it was.
     reading.current = [...seen, ...above.slice(-40).reverse()]
+    return seen.length ? above.length : above.length - 1
+  }
+
+  const readAtScroll = (el: HTMLElement) => {
+    const first = blockElement(0)
+    const last = blockElement(onPage.length - 1)
+    if (!first || !last) return
+    const top = el.scrollTop
+    const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
+    const inBefore = start > 0 && top < first.offsetTop
+    if (inBefore || (end < blocks.length && top >= bottom)) {
+      const relative = (top - (inBefore ? first.offsetTop : bottom)) / rowHeight
+      const shift = Math.floor(relative)
+      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, (inBefore ? start : end) + shift))
+      reading.current = []
+      jump.current = { index, inset: top === 0 ? null : (relative - shift) * rowHeight }
+      setFrom(windowStart(index))
+      return
+    }
+    const index = noteReading(el)
+    rememberView(index)
+    const nearStart = start > 0 && index < CHAT_OVERSCAN / 2
+    const nearEnd = end < blocks.length && index > CHAT_OVERSCAN && top + el.clientHeight * 2 > bottom
+    if (nearStart || nearEnd) setFrom(windowStart(start + index))
+    else if (from === null) setFrom(start)
   }
 
   return (
@@ -1635,6 +1720,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={(e) => {
           const el = e.currentTarget
+          if (!loaded || el.scrollTop === lastTop.current) return
           const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
           const movedUp = el.scrollTop < lastTop.current - 1
           lastTop.current = el.scrollTop
@@ -1654,27 +1740,41 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
             if (from !== null) setFrom(null)
             return
           }
-          noteReading(el)
-          rememberView(el)
-          // Near the top of what is on the page: the blocks before come in. Else the first stays.
-          if (start > 0 && el.scrollTop < el.clientHeight) setFrom(Math.max(0, start - CHAT_WINDOW))
-          else if (from === null) setFrom(start)
+          readAtScroll(el)
         }}
       >
-        {(items.length === 0 || !loaded) && !streamingText.length ? (
+        {(items.length === 0 || !loaded) && !streamingText.length && !begun.length ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className="chat-empty">
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
           </p>
         ) : (
-          onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)
+          <>
+            {start > 0 && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start) }} />}
+            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)}
+            {end < blocks.length && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end) }} />}
+          </>
         )}
+        {begun.map((m) => (
+          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
+        ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
             <MessageText text={text} />
           </div>
         ))}
-        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
+        {streaming.compactionError && (
+          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(streaming.compactionError) })}</p>
+        )}
+        {(busy || compacting || streaming.compactingSince !== undefined) && (
+          <WorkingRow
+            items={items}
+            asking={status === 'needs-approval'}
+            compacting={compacting}
+            compactingSince={streaming.compactingSince}
+            compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+          />
+        )}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -1693,7 +1793,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       <Composer
         session={session}
         status={status}
-        sent={waiting}
+        sent={waiting.filter((m) => !m.begun)}
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         attachments={attachments}
@@ -1857,7 +1957,8 @@ function Composer(props: {
     }
     if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
       lastSentAt.current = Date.now()
-      props.onSent(text.trim(), attachments.length)
+      // Codex's compaction is an operation on the conversation, not a message it will record.
+      if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       setText('')
@@ -1878,6 +1979,8 @@ function Composer(props: {
   // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
   // messages at once instead of after the step.
   const working = status === 'working'
+  // Not while the conversation is compacted: Esc would stop the compaction.
+  const compacting = useCompacting(session.id)
   // A message sent a moment ago may not be in the agent's queue yet: Esc then would stop the
   // step with nothing to take in, and the message would wait for the turn after all. Steering
   // waits until a fresh message has had time to arrive.
@@ -1888,7 +1991,7 @@ function Composer(props: {
     const press = () => {
       // Pressed late (the message had to arrive first): only while the agent still works. If the
       // turn ended meanwhile, the agent takes the message in its next turn, and an Esc would stop that.
-      if (chatTerminal().statusOf(session.id) !== 'working') return
+      if (chatTerminal().statusOf(session.id) !== 'working' || isCompacting(session.id)) return
       // The time is noted, so the interruption this causes shows as the message sent now.
       recordSteer(session.id)
       chatTerminal().sendEscape(session.id)
@@ -1998,7 +2101,7 @@ function Composer(props: {
                   </button>
                 </>
               )}
-              {m === firstQueued && working && (
+              {m === firstQueued && working && !compacting && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
@@ -2428,25 +2531,37 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
     void approvals.answer(request, a).finally(() => setBusy(false))
   }
   const oneLine = request.detail === request.summary
+  const permissions = request.turnPermissions
+  const permissionTitle = t('{agent} requests additional permissions', { agent: label })
+  const detail = permissions
+    ? [
+        [
+          ...(permissions.network ? [t('Network access')] : []),
+          ...permissions.read.map((path) => t('Read access to {path}', { path })),
+          ...permissions.write.map((path) => t('Write access to {path}', { path })),
+        ].join('\n'),
+        ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
+      ].join('\n\n')
+    : request.detail
   // The bold tool name sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
-    <div className="approval" role="alertdialog" aria-label={t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
+    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           !
         </span>
-        <span>
+        {permissions ? <b>{permissionTitle}</b> : <span>
           {wantsBefore}
           <b>{request.toolName}</b>
           {wantsAfter}
           {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
-        </span>
+        </span>}
       </div>
-      {request.detail && <pre className="approval-detail">{request.detail}</pre>}
+      {detail && <pre className="approval-detail">{detail}</pre>}
       <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
-          {t('Yes')}
+          {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
         {request.suggestions.map((s, i) => (
           <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>

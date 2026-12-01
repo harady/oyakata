@@ -175,6 +175,7 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
 export * from './composerPicker.ts'
+export * from './compaction.ts'
 export * from './signIn.ts'
 export * from './worktreeSetup.ts'
 export * from './toolRuns.ts'
@@ -208,9 +209,11 @@ export * from './devData.ts'
 export * from './cli.ts'
 export * from './ask.ts'
 export * from './sessionSend.ts'
+export * from './agentGuide.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './scheduled.ts'
+export * from './heldMail.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
@@ -220,7 +223,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { parseSettings, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -338,7 +341,7 @@ export function wakeWorkbench(state: AppState, id: string): AppState {
 
 export function addSession(
   state: AppState,
-  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions },
+  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; view?: SessionView },
 ): { state: AppState; session: Session } {
   const session: Session = {
     id: newId('s'),
@@ -346,6 +349,7 @@ export function addSession(
     cwd: input.cwd,
     title: input.title?.trim() || defaultTitle(input.vendor, input.cwd),
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, input.vendor, input.view),
   }
   const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
   if (launch) session.launch = launch
@@ -377,6 +381,7 @@ export function handOffSession(
     cwd: from.cwd,
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
@@ -385,16 +390,27 @@ export function handOffSession(
 }
 
 /**
- * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
- * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
- * session.
+ * A shell in a session's folder. A tab goes just after that session's tab, even when it is
+ * inactive. A shell for sign-in or worktree setup goes in its own pane, if the session is shown.
  */
-export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function shellBeside(
+  state: AppState,
+  fromSessionId: string,
+  options: { title?: string; id?: string; asTab?: boolean } = {},
+): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
+  const pane = paneHolding(activeWorkbench(state).layout, from.id)
+  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab } = options
+  if (asTab && (!pane || from.draft || !from.cwd)) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+  const place = (layout: LayoutNode) => {
+    if (!pane) return layout
+    if (asTab) return setPaneSession(layout, pane.id, id, tabsOf(pane).indexOf(from.id) + 1)
+    return placeBeside(layout, from.id, id)
+  }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, place), session }
 }
 
 /**
@@ -558,19 +574,19 @@ export function startDraft(
     ...state,
     sessions: state.sessions.map((s): Session => {
       if (s.id !== id || !s.draft || !s.cwd) return s
-      const { draft: _draft, view: _view, useWorktree: _useWorktree, ...rest } = s
-      const next: Session = { ...rest, title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd), createdAt: Date.now() }
+      const { draft: _draft, view: _view, chatOnly: _chatOnly, useWorktree: _useWorktree, ...rest } = s
+      const next: Session = {
+        ...rest,
+        title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd),
+        createdAt: Date.now(),
+        ...newSessionViewFields(state.settings, s.vendor, input.view),
+      }
       // Started in a worktree made for it: it runs there, and keeps which repository and branch it is.
       if (input.worktree) {
         const { cwd, ...worktree } = input.worktree
         next.cwd = cwd
         next.worktree = worktree
       }
-      if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code, Codex and the agents run over ACP, started as a chat, run as one with no
-      // terminal (Claude Code's stream mode, Codex's app-server, ACP: see claudeStream.ts,
-      // codexAppServer.ts, acp.ts).
-      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex' || acpAgentArgs(s.vendor))) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
@@ -713,23 +729,42 @@ export function savedState(state: AppState): unknown {
 }
 
 /**
+ * The state as read from disk, with no drafts (New session pages): nothing was started on them,
+ * and the app opens without them. Only the app's state while it runs has them, which every window
+ * shares (see parseState's `drafts`).
+ */
+export function withoutDrafts(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const s = raw as { sessions?: unknown }
+  if (!Array.isArray(s.sessions) || !s.sessions.some((x) => x && typeof x === 'object' && (x as { draft?: unknown }).draft)) return raw
+  return { ...s, sessions: s.sessions.filter((x) => !(x && typeof x === 'object' && (x as { draft?: unknown }).draft)) }
+}
+
+/**
  * Validates state loaded from disk. Returns null if it is unusable. State
  * saved before free layout (version 1, fixed grids) is converted.
+ *
+ * `drafts`: drafts (New session pages) are kept, as they are in the state of the app running, which
+ * the windows share: a window that dropped another's would send the state back without them, and
+ * close their tabs there. Otherwise they are left out.
  */
-export function parseState(raw: unknown): AppState | null {
+export function parseState(raw: unknown, options: { drafts?: boolean } = {}): AppState | null {
   if (!raw || typeof raw !== 'object') return null
   const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown }
   if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
-  // A draft (the New session page) is not kept: nothing was started yet.
-  const sessions = (s.sessions as Session[]).filter((x) => !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft: _draft, useWorktree: _useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+  const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
+    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
     const out: Session = rest
+    if (options.drafts && draft === true) {
+      out.draft = true
+      if (useWorktree === true) out.useWorktree = true
+    }
     // A worktree there already is saved under a key of its own (see savedState).
     const cleanTree =
       cleanWorktree(worktree) ??

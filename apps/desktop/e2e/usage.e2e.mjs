@@ -44,6 +44,8 @@ writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
 writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true }) + '\\n')\n`)
+const fakeCodex = join(userData, 'fake-codex.mjs')
+writeFileSync(fakeCodex, `process.stdout.write('Logged in using ChatGPT\\n')\n`)
 // Grok Build and Antigravity are here and signed in. Grok's check runs \`grok models\`; Antigravity's
 // stand-in says so if it is ever run, and it must not be: the bar does not ask Antigravity.
 const fakeGrok = join(userData, 'fake-grok.mjs')
@@ -58,7 +60,7 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: repo, title: 'One', createdAt: Date.now() }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node "${fakeClaude}"`, grok: `node "${fakeGrok}"`, antigravity: `node "${fakeAgy}"` } },
+    settings: { commands: { claude: `node "${fakeClaude}"`, codex: `node "${fakeCodex}"`, grok: `node "${fakeGrok}"`, antigravity: `node "${fakeAgy}"` } },
   }),
 )
 
@@ -71,7 +73,7 @@ const check = (name, ok, detail = '') => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -192,6 +194,26 @@ try {
   check('Antigravity is not on the bar, even with a reading', (await bar.locator('.usage-vendor[data-vendor="antigravity"]').count()) === 0 && (await panel.locator('.usage-card[data-vendor="antigravity"]').count()) === 0)
   check('Antigravity’s CLI was never run', !existsSync(agyRan))
   await shot('usage-4-more.png')
+
+  const menu = page.getByRole('menu', { name: 'Subscription usage' })
+  const vendorChoice = (name) => menu.getByRole('menuitemcheckbox', { name, exact: true })
+  await bar.click({ button: 'right' })
+  await menu.waitFor()
+  const choices = (await menu.locator('.mi-label').allTextContents()).join(',')
+  check('right-click lists the installed agents with usage controls', choices === 'Claude,Codex,Grok Build', choices)
+  await vendorChoice('Claude').click()
+  check('unchecking Claude hides its usage', (await claudePart.count()) === 0 && (await vendorChoice('Claude').getAttribute('aria-checked')) === 'false')
+  await shot('usage-5-visibility.png')
+  await vendorChoice('Codex').click()
+  await vendorChoice('Grok Build').click()
+  check('all vendor summaries can be hidden', (await bar.locator('.usage-summary').count()) === 0)
+  await page.reload()
+  await page.waitForSelector('.pane .xterm-rows')
+  check('hidden vendors stay hidden after reload', (await bar.locator('.usage-summary').count()) === 0)
+  await bar.click({ button: 'right' })
+  await vendorChoice('Claude').click()
+  await page.keyboard.press('Escape')
+  check('the empty bar can restore a hidden vendor', (await claudePart.count()) === 1 && (await codexPart.count()) === 0 && (await menu.count()) === 0)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
