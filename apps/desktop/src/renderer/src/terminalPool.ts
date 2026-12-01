@@ -910,7 +910,7 @@ export function sendWhenReady(
       if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
       clearInterval(timer)
       firstMessageDone(sessionId)
-      onDone?.(running && sendMessage(sessionId, text, files.vendor, files.attachments))
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
     }, 100)
     return
   }
