@@ -78,6 +78,8 @@ export interface CodexServerStart {
   fork?: string
   /** The app's version, which it gives Codex when it says who it is. */
   version: string
+  /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
+  developerInstructions?: string
 }
 
 /**
@@ -133,7 +135,7 @@ export function codexServerStarted(
     const [hello, ready] = codexInitializeLines(s.nextId++, start.version)
     write(hello!)
     write(ready!)
-    const thread = codexThreadOptions(start.cwd, start.options)
+    const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
       const thread = (result as { thread?: { id?: unknown; cwd?: unknown } } | undefined)?.thread
       const id = thread?.id
