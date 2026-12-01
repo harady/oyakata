@@ -576,6 +576,10 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 .composer-box .send.stop { font-size: 11px; }
+.codex-follow-ups { list-style: none; padding: 0; margin: 0 0 4px; }
+.codex-follow-ups li { display: flex; gap: 4px; align-items: center; padding: 3px 0; }
+.codex-follow-up-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.codex-follow-ups textarea { flex: 1; min-width: 0; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
 /* Of a set height: the mark's shapes come from whichever font has each, of different heights, and
    a row that grew and shrank with them moved the whole conversation by a pixel back and forth. */

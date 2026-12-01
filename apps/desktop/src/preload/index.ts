@@ -230,6 +230,13 @@ const api: OyakataApi = {
   },
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
+  codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  editCodexFollowUp: (sessionId, edit) => ipcRenderer.invoke('codex:follow-up-edit', sessionId, edit),
+  onCodexFollowUps: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)
+    ipcRenderer.on('codex:follow-ups-changed', receive)
+    return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
+  },
   codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
