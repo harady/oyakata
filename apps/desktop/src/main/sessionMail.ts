@@ -25,6 +25,7 @@ import {
   isPersonsPrompt,
   KEPT_MAIL_MAX_AGE_MS,
   keptMailFile,
+  MAIL_NOT_NOW,
   promptsAreTold,
   readKeptMail,
   sessionListText,
@@ -32,6 +33,7 @@ import {
   sessionMailBundleText,
   sessionMailDeliveredText,
   sessionMailLostText,
+  sessionMailStillHeldText,
   sessionMailText,
   sessionMailTooOldText,
   sessionMailUnsureText,
@@ -46,6 +48,7 @@ import {
   type AppState,
   type CliReply,
   type KeptMail,
+  type MailNotNow,
   type Session,
   type SessionListRequest,
   type SessionReadRequest,
@@ -92,6 +95,8 @@ interface Held {
   toldHeld?: boolean
   /** Called once it is typed in; `steered`: into the turn under way. */
   typed?: (steered: boolean) => void
+  /** Its sender was told it is still held, its session at rest and not taking it (see stillHeld). */
+  toldStill?: boolean
 }
 
 /** The order of the messages held since the app started; those read back come before them all. */
@@ -104,6 +109,18 @@ const AGAIN_MS = 2000
 const ANSWER_WITHIN_MS = 7000
 /** How long after a message is typed the agent has to start on it (its status leaves rest) before the next may follow. */
 const TURN_START_MS = 20_000
+/**
+ * How long one at rest may go on not taking what is held for it, for the same reason, before its
+ * senders are told why (once) and the log says so: a question of the agent's own that nobody sees
+ * (its terminal hidden behind the chat), say, does not pass by itself.
+ */
+const STILL_HELD_MS = 5 * 60_000
+/**
+ * While one is not at rest, what is held for it is looked at again this often, as well as when its
+ * status changes; and once it has waited this long, the log says so (once).
+ */
+const LOOK_AGAIN_MS = 60_000
+const LONG_HELD_MS = 30 * 60_000
 
 let parts: MailParts | null = null
 const held = new Map<string, Held[]>()
@@ -156,6 +173,16 @@ const noSteer = new Set<string>()
 const unanswered = new Map<string, Held[]>()
 /** Messages given into a turn under way now, their answer not come yet: kept in the file as not known meanwhile. */
 const steering = new Set<Held>()
+/** Sessions at rest whose window could not type what is held for them: why, as it said, and since when it says so. */
+const notNow = new Map<string, { why: MailNotNow; since: number }>()
+/** Sessions whose held messages the log has said have waited long while they work (see LONG_HELD_MS). */
+const loggedLong = new Set<string>()
+
+/** The window could not type what is held for a session at rest, and says why (see typeMail in the window). */
+export function mailNotTaken(sessionId: string, why: MailNotNow): void {
+  const before = notNow.get(sessionId)
+  notNow.set(sessionId, { why, since: before?.why === why ? before.since : Date.now() })
+}
 
 /**
  * A session `oyakata session new` started: one started with --report reports to the one that started
@@ -247,16 +274,17 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   if (typed) return { ok: true, message: `Sent to "${target.title}"` }
   // Told it is held: an agent is told again once it goes in (a shell is not: it would run as a command).
   mail.toldHeld = true
-  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), started.has(target.id))
+  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), started.has(target.id), notNow.get(target.id)?.why)
   return { ok: true, message: `Held for "${target.title}": typed in ${why}${caller.vendor === 'shell' ? '' : '; this session is told when it is'}` }
 }
 
-function waitingFor(status: SessionStatus | undefined, justTyped: boolean): string {
+/** `notNow`: why the window could not type it just now, as it said. */
+function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNow?: MailNotNow): string {
   if (status === 'working') return 'once its turn is over'
   if (status === 'needs-approval') return 'once its question is answered and its turn is over'
   if (justTyped) return 'once it has taken the message typed in before'
-  // At rest, and still not taken: say what may be holding it.
-  if (atRest(status)) return 'once its prompt is free (a draft in its input, an open menu or its screen still drawing holds it back)'
+  // At rest, and still not taken: say what holds it.
+  if (atRest(status)) return `once its prompt is free (${notNow ? MAIL_NOT_NOW[notNow] : 'a draft in its input, an open menu or its screen still drawing holds it back'})`
   return 'once it is ready'
 }
 
@@ -280,7 +308,12 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
   const midTurn = status === 'working' && !noSteer.has(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
-  if (!atRest(status) && !midTurn) return false
+  if (!atRest(status) && !midTurn) {
+    // Its status changing brings it here again; and in a while, should a change be missed.
+    heldLong(sessionId, queue, status)
+    later(sessionId, LOOK_AGAIN_MS)
+    return false
+  }
   if (!midTurn) {
     const last = started.get(sessionId)
     if (last && !last.left) {
@@ -301,9 +334,14 @@ async function deliver(sessionId: string): Promise<boolean> {
     for (const m of batch) steering.add(m)
     keep()
   }
+  // One that throws counts as refused, as one that fails: the session is never left marked as being typed into.
   const result = midTurn
-    ? await p.steer!(sessionId, text, (what) => answeredLater(sessionId, batch, what)).catch(() => 'refused' as const)
-    : (await p.type(sessionId, text).catch(() => false))
+    ? await Promise.resolve()
+        .then(() => p.steer!(sessionId, text, (what) => answeredLater(sessionId, batch, what)))
+        .catch(() => 'refused' as const)
+    : (await Promise.resolve()
+          .then(() => p.type(sessionId, text))
+          .catch(() => false))
       ? 'taken'
       : 'refused'
   typing.delete(sessionId)
@@ -332,8 +370,44 @@ async function deliver(sessionId: string): Promise<boolean> {
     noSteer.add(sessionId)
   }
   const typed = result !== 'refused'
+  if (typed) letGo(sessionId)
+  else if (!midTurn) stillHeld(sessionId)
   if (held.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : AGAIN_MS)
   return typed
+}
+
+/**
+ * One at rest has not taken what is held for it for a while, for the same reason (see
+ * STILL_HELD_MS): its senders are told why, once for each message, and the log says so.
+ */
+function stillHeld(sessionId: string): void {
+  const kept = notNow.get(sessionId)
+  if (!kept || Date.now() - kept.since < STILL_HELD_MS) return
+  const untold = (held.get(sessionId) ?? []).filter((m) => m.from && m.toldHeld && !m.toldStill && m.from.id !== sessionId)
+  if (!untold.length) return
+  const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
+  console.warn(`Messages held for "${target.title}" ${Math.round((Date.now() - kept.since) / 60_000)} minutes, though it is at rest: ${MAIL_NOT_NOW[kept.why]}`)
+  const bySender = new Map<string, Held[]>()
+  for (const m of untold) {
+    m.toldStill = true
+    bySender.set(m.from!.id, [...(bySender.get(m.from!.id) ?? []), m])
+  }
+  for (const [from, mails] of bySender) tell(from, sessionMailStillHeldText(target, mails.length, clockTime(mails[0]!.at), kept.why))
+}
+
+/** What is held for one not at rest has waited long: the log says so, once (a turn may be long; it may also not be ending). */
+function heldLong(sessionId: string, queue: readonly Held[], status: SessionStatus | undefined): void {
+  const first = queue[0]
+  if (!first || loggedLong.has(sessionId) || Date.now() - first.at < LONG_HELD_MS) return
+  loggedLong.add(sessionId)
+  const title = parts?.state()?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId
+  console.warn(`Messages held for "${title}" ${Math.round((Date.now() - first.at) / 60_000)} minutes, while its status is ${status}`)
+}
+
+/** What was held for a session went in (or it stopped): what was said of its waiting starts again. */
+function letGo(sessionId: string): void {
+  notNow.delete(sessionId)
+  loggedLong.delete(sessionId)
 }
 
 /** What was given goes from what is held as it is now (a word told meanwhile may have joined). */
@@ -433,6 +507,8 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   if (status !== 'working') noSteer.delete(sessionId)
   const last = started.get(sessionId)
   if (last && !atRest(status)) last.left = true
+  // What kept a message back while it was at rest is looked at afresh once it rests again.
+  if (!atRest(status)) notNow.delete(sessionId)
   if (status === 'exited') started.delete(sessionId)
   if (held.has(sessionId)) void deliver(sessionId)
   const to = reports.get(sessionId)
@@ -473,6 +549,7 @@ export function mailSessionStopped(sessionId: string): void {
   lastStatus.delete(sessionId)
   waitsForStart.delete(sessionId)
   noSteer.delete(sessionId)
+  letGo(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
   const watchers = watches.get(sessionId)
   watches.delete(sessionId)

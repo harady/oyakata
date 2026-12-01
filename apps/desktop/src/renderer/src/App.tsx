@@ -802,7 +802,13 @@ export function App() {
         for (;;) {
           const acts = await window.oyakata.phoneActs()
           if (!acts.length) break
-          for (const a of acts) window.oyakata.phoneActDone(a.n, await doPhoneAct(a.sessionId, a.act).catch(() => false))
+          for (const a of acts) {
+            const since = Date.now()
+            const done = await doPhoneAct(a.sessionId, a.act).catch(() => false)
+            // A message from another session not typed in: the main process is told why (see typeMail).
+            const why = !done && a.act.kind === 'mail' ? (terminals.mailNotTypedWhy(a.sessionId, since) ?? 'drawing') : undefined
+            window.oyakata.phoneActDone(a.n, done, why)
+          }
         }
       } finally {
         taking = false

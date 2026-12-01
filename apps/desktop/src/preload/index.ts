@@ -56,7 +56,7 @@ const api: OyakataApi = {
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
   phoneActs: () => ipcRenderer.invoke('phone:acts'),
-  phoneActDone: (n, ok) => ipcRenderer.send('phone:act-done', n, ok),
+  phoneActDone: (n, ok, why) => ipcRenderer.send('phone:act-done', n, ok, why),
   onPhoneActsWaiting: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('phone:acts-waiting', handler)
