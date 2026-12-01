@@ -30,6 +30,12 @@ writeFileSync(notes, '# Notes\n\nFirst line.\n')
 writeFileSync(other, 'other\n')
 writeFileSync(join(work, 'table.csv'), 'Name,Value\r\n"two, parts","one\nline"\r\n' + Array.from({ length: 100 }, (_, i) => 'row,' + i).join('\r\n'))
 writeFileSync(join(work, 'table.tsv'), 'Name\tValue\nexample\t"say ""yes"""\n')
+writeFileSync(join(work, 'report.ipynb'), JSON.stringify({ nbformat: 4, cells: [
+  { cell_type: 'markdown', source: ['# Results'] },
+  { cell_type: 'code', source: 'print(42)', outputs: [{ output_type: 'stream', text: ['42', '\n'] }] },
+  ...Array.from({ length: 19 }, () => ({ cell_type: 'raw', source: 'Saved note' })),
+] }))
+writeFileSync(join(work, 'broken.ipynb'), '{')
 writeFileSync(join(work, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0, 5]))
 
 writeFileSync(
@@ -241,12 +247,24 @@ try {
   await table.waitFor()
   const fields = await table.locator('tbody tr').first().locator('td').allTextContents()
   check('quoted commas and newlines stay in their cells', fields[0] === 'two, parts' && /^one\r?\nline$/.test(fields[1]), JSON.stringify(fields))
+  await shot('editor-table-preview.png')
   await page.getByRole('button', { name: 'Next page', exact: true }).click()
   check('the next page retains the headings and shows the remaining record', await table.locator('th').last().textContent() === 'Value' && await table.locator('td').last().textContent() === '99')
   await row('table.tsv').click()
   check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
   await page.getByRole('button', { name: 'Show source', exact: true }).click()
   check('table source is still editable', await until(page, async () => (await editorText()).includes('example')))
+  await row('report.ipynb').click()
+  const cells = page.locator('.notebook-cell')
+  check('notebook markdown and saved outputs appear in cell order', await until(page, async () => await cells.count() === 20 && await cells.first().locator('h1').textContent() === 'Results' && (await cells.nth(1).innerText()).includes('42')))
+  check('the saved stream is shown separately from the code', (await cells.nth(1).locator('.notebook-output').innerText()).trim() === '42')
+  await shot('editor-notebook-preview.png')
+  await page.getByRole('button', { name: 'Show more cells' }).click()
+  check('additional cells can be read', await cells.count() === 21)
+  await row('broken.ipynb').click()
+  check('invalid notebooks keep a path to their source', await until(page, async () => (await page.locator('.file-preview').innerText()).includes('could not be read')))
+  await page.getByRole('button', { name: 'Show source', exact: true }).click()
+  check('the invalid notebook source can be fixed', await until(page, async () => (await editorText()).includes('{')))
   // Not text: said so, not shown.
   await row('blob.bin').click()
   check('a file that is not text says so', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not text.')))
