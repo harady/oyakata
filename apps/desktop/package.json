@@ -23,11 +23,13 @@
     "e2e": "node e2e/run-all.mjs"
   },
   "dependencies": {
+    "d3-dsv": "3.0.2",
     "electron-updater": "6.8.12",
     "node-pty": "1.1.0"
   },
   "devDependencies": {
     "@oyakata/core": "workspace:*",
+    "@types/d3-dsv": "3.0.7",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

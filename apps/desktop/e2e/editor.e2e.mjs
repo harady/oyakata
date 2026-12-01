@@ -28,6 +28,8 @@ const other = join(work, 'other.txt')
 writeFileSync(main, 'export const a = 1\n')
 writeFileSync(notes, '# Notes\n\nFirst line.\n')
 writeFileSync(other, 'other\n')
+writeFileSync(join(work, 'table.csv'), 'Name,Value\r\n"two, parts","one\nline"\r\n' + Array.from({ length: 100 }, (_, i) => 'row,' + i).join('\r\n'))
+writeFileSync(join(work, 'table.tsv'), 'Name\tValue\nexample\t"say ""yes"""\n')
 writeFileSync(join(work, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0, 5]))
 
 writeFileSync(
@@ -234,6 +236,17 @@ try {
   await page.keyboard.press('Escape')
   check('Esc closes it', await palette.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 
+  await row('table.csv').click()
+  const table = page.locator('.document-table')
+  await table.waitFor()
+  const fields = await table.locator('tbody tr').first().locator('td').allTextContents()
+  check('quoted commas and newlines stay in their cells', fields[0] === 'two, parts' && /^one\r?\nline$/.test(fields[1]), JSON.stringify(fields))
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  check('the next page retains the headings and shows the remaining record', await table.locator('th').last().textContent() === 'Value' && await table.locator('td').last().textContent() === '99')
+  await row('table.tsv').click()
+  check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
+  await page.getByRole('button', { name: 'Show source', exact: true }).click()
+  check('table source is still editable', await until(page, async () => (await editorText()).includes('example')))
   // Not text: said so, not shown.
   await row('blob.bin').click()
   check('a file that is not text says so', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not text.')))
