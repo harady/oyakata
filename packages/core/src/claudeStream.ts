@@ -293,13 +293,13 @@ export interface ClaudeStreamStart {
   pluginDir?: string
   /** Continues this conversation. */
   resume?: string
-  /** Starts a new conversation with this ID. With `resume`, only for a copy (`fork`). */
+  /** Starts a new conversation with this ID. With `resume`, only for a copy (`forkSession`). */
   sessionId?: string
   /**
    * Goes on in a copy of `resume`'s conversation (with `sessionId` as its ID), up to the record
    * `forkAt` when it is given, rather than in that conversation itself.
    */
-  fork?: { at?: string }
+  forkSession?: { at?: string }
   options?: LaunchOptions
   /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
   showThinking?: boolean
@@ -353,8 +353,8 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
   if (start.pluginDir) args.push('--plugin-dir', start.pluginDir)
   if (start.resume) {
     args.push('--resume', start.resume)
-    if (start.fork) {
-      if (start.fork.at) args.push('--resume-session-at', start.fork.at)
+    if (start.forkSession) {
+      if (start.forkSession.at) args.push('--resume-session-at', start.forkSession.at)
       args.push('--fork-session')
       if (start.sessionId) args.push('--session-id', start.sessionId)
     }
@@ -513,8 +513,8 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
   if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
   // Taken back to before one of its messages (see rewindConversation): a copy, given its ID now.
   if (session.vendor === 'claude' && isValidVendorSessionId(session.forkOf)) {
-    const fork = isValidVendorSessionId(session.forkAt) ? { at: session.forkAt } : {}
-    return { start: { resume: session.forkOf, fork, sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
+    const forkSession = isValidVendorSessionId(session.forkAt) ? { at: session.forkAt } : {}
+    return { start: { resume: session.forkOf, forkSession, sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
   }
   return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
 }

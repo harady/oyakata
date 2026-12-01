@@ -492,7 +492,7 @@ test('a chat taken back to before one of its messages goes on in a copy of its c
   assert.equal(back.forkOf, old)
   assert.equal(back.forkAt, at)
   const plan = claudeStreamPlan(back, next)
-  assert.deepEqual(plan, { start: { resume: old, fork: { at }, sessionId: next }, resumed: false, assignedId: next })
+  assert.deepEqual(plan, { start: { resume: old, forkSession: { at }, sessionId: next }, resumed: false, assignedId: next })
   const args = claudeStreamArgs(plan.start)
   assert.deepEqual(args.slice(args.indexOf('--resume'), args.indexOf('--resume') + 7), ['--resume', old, '--resume-session-at', at, '--fork-session', '--session-id', next])
   // Kept through a save and load until it has started.
