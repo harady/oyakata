@@ -40,9 +40,14 @@ export type ClaudeStreamEvent =
   | { kind: 'compacting'; on: boolean }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
+  /** An explicit Codex compaction requested by the user. */
+  | { kind: 'compaction'; startedAt: number }
+  | { kind: 'compaction-failed'; message: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }
+  /** Chat input held at the transport until a regular Codex turn can start. */
+  | { kind: 'send-queued'; pending: boolean }
   | { kind: 'thinking-delta'; index: number; text: string }
   /** A question the user has to answer, asked through `can_use_tool`. */
   | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
@@ -380,6 +385,8 @@ export interface StreamingReply {
   messageId?: string
   /** Its text blocks by their index in the reply, in order. */
   blocks: { index: number; text: string }[]
+  compactingSince?: number
+  compactionError?: string
 }
 
 export const NO_STREAMING_REPLY: StreamingReply = { blocks: [] }
@@ -390,6 +397,10 @@ export const STREAMING_REPLY_LIMIT = 200_000
 /** Follows the stream: a new reply starts afresh, and the end of the turn clears it. */
 export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEvent): StreamingReply {
   switch (event.kind) {
+    case 'compaction':
+      return { blocks: [], compactingSince: event.startedAt }
+    case 'compaction-failed':
+      return { blocks: prev.blocks, messageId: prev.messageId, compactionError: event.message }
     case 'message-start':
       return event.messageId ? { messageId: event.messageId, blocks: [] } : { blocks: [] }
     case 'turn-end':

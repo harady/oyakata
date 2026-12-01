@@ -28,15 +28,27 @@ export function needsFileChoice(path: string): boolean {
 }
 
 export function hasFileEdits(): boolean {
-  return [...documents.values()].some((doc) => doc.dirty)
+  return [...documents.values()].some((doc) => doc.dirty || doc.saving)
+}
+
+export function pendingFileSaves(paths: readonly string[]): Promise<void[]> | undefined {
+  const saves = paths.flatMap((path) => {
+    const save = documents.get(path)?.saving
+    return save ? [save] : []
+  })
+  return saves.length ? Promise.all(saves) : undefined
 }
 
 let reportedDirty = false
+let reportedSaving = false
 function reportFileEdits() {
-  const dirty = hasFileEdits()
-  if (dirty === reportedDirty) return
+  const open = [...documents.values()]
+  const dirty = open.some((doc) => doc.dirty)
+  const saving = open.some((doc) => !!doc.saving)
+  if (dirty === reportedDirty && saving === reportedSaving) return
   reportedDirty = dirty
-  window.oyakata.setFileEdits(dirty)
+  reportedSaving = saving
+  window.oyakata.setFileEdits(dirty, saving)
 }
 
 export function forgetFileEdits(path: string) {
@@ -46,6 +58,7 @@ export function forgetFileEdits(path: string) {
 export class EditorDocument {
   readonly model: Monaco.editor.ITextModel
   dirty = false
+  saving?: Promise<void>
   problem: Problem = null
   private known: string
   private bom: boolean
@@ -120,7 +133,7 @@ export class EditorDocument {
     if (!this.dirty || (this.problem === 'changed' && !overwrite)) return
     const text = this.model.getValue()
     const savedVersion = this.model.getAlternativeVersionId()
-    this.queue = this.queue.then(async () => {
+    const save = this.queue.then(async () => {
       if (!this.dirty || (this.problem === 'changed' && !overwrite)) return
       const result = await window.oyakata.writeTextFile(this.path, text, overwrite ? null : this.known, this.bom)
       if ('error' in result) this.problem = result.error
@@ -131,10 +144,14 @@ export class EditorDocument {
         this.dirty = this.model.getAlternativeVersionId() !== savedVersion
         if (this.dirty) this.schedule()
       }
-    }).catch(() => { this.problem = 'failed' }).then(() => {
+    }).catch(() => { this.problem = 'failed' })
+    this.saving = save
+    this.queue = save.then(() => {
+      if (this.saving === save) this.saving = undefined
       this.notify()
       this.releaseWhenIdle()
     })
+    reportFileEdits()
   }
 
   /** Taking the disk is explicit. Typing again while the read is pending keeps those edits. */

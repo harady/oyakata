@@ -6,10 +6,12 @@
 
 import { spawnHidden } from '../shared/hiddenChild'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   builtInModels,
+  claudeDefaultPermission,
   claudeDefaults,
   codexDefaults,
   grokDefaults,
@@ -22,6 +24,7 @@ import {
   sessionEnv,
   signInCheckArgs,
   type AgentDefaults,
+  type DefaultPermission,
   type ModelChoice,
   type SignInState,
   type VendorId,
@@ -262,6 +265,37 @@ function claudeCatalogFile(dir: string, orgId: string | undefined): string | nul
 }
 
 /** Claude Code's settings files, from the one that wins to the one that loses: managed, local, project, user. */
+/**
+ * The permission mode the agent starts in when none is passed to it, in a folder, as its settings
+ * set it (see DefaultPermission). Read when asked, without waiting on the disk: the settings may
+ * have changed since the agent was last checked.
+ */
+export async function defaultPermission(vendor: VendorId, cwd: string): Promise<DefaultPermission> {
+  const readJsonLater = async (file: string): Promise<unknown> => {
+    try {
+      return JSON.parse(await readFile(file, 'utf8'))
+    } catch {
+      return undefined
+    }
+  }
+  if (vendor === 'claude') {
+    const files = claudeSettingsFiles(cwd)
+    const settings = await Promise.all(files.map(readJsonLater))
+    const outside = new Set(claudeSettingsFiles(undefined))
+    return {
+      runs: claudeDefaultPermission(settings),
+      own: claudeDefaultPermission(settings.filter((_, i) => outside.has(files[i]!))),
+    }
+  }
+  if (vendor === 'codex') {
+    // Only its own config.toml is read, not a folder's: the same for both.
+    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+    const permission = codexDefaults(await readFile(join(home, 'config.toml'), 'utf8').catch(() => '')).permission
+    return { runs: permission, own: permission }
+  }
+  return {}
+}
+
 function claudeSettingsFiles(cwd: string | undefined): string[] {
   const managed =
     process.platform === 'win32'
