@@ -22,6 +22,7 @@ import {
   claudeHookSettings,
   acpAgentArgs,
   vendorById,
+  isPersonsPrompt,
   isValidOptionValue,
   cleanCodexTurnOverrides,
   claudeStreamArgs,
@@ -1449,8 +1450,12 @@ function registerIpc(): void {
       ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
       : []
     const clean = files.map((a) => ({ path: a.path, image: a.image === true }))
-    if (isAcpSession(sessionId)) return acpSend(sessionId, text, clean)
-    return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    const acp = isAcpSession(sessionId)
+    if (!acp && !isCodexServerSession(sessionId)) return streamSend(sessionId, text, clean)
+    const sent = acp ? acpSend(sessionId, text, clean) : codexServerSend(sessionId, text, clean)
+    // These have no hook that says whose a prompt is (Claude Code's does): what is sent says it.
+    if (sent && isPersonsPrompt(text)) delegated.personPrompted(sessionId)
+    return sent
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {

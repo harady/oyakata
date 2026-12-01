@@ -4,8 +4,19 @@
 // session is unread like any other that finished. What needs the person (a permission prompt, a
 // question) still notifies, as does a turn a person's own prompt joins.
 
+import { runsChatOnly } from './claudeStream.ts'
+import type { Session } from './index.ts'
 import { sessionReportOf } from './sessionSend.ts'
 import type { SessionStatus } from './status.ts'
+
+/**
+ * Whether a person's own prompt to this session can be told from the app's: from its prompt hook
+ * (Claude Code, Codex), or from what is sent to a chat with no terminal. Only such a session's turns
+ * are ever taken as another agent's: kept quiet wrongly, a person's own turn would go unheard.
+ */
+export function promptsAreTold(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
+  return session.vendor === 'claude' || session.vendor === 'codex' || runsChatOnly(session)
+}
 
 export class DelegatedTurns {
   /** The sessions, each with how many prompts that read as a person's are still the other agent's. */

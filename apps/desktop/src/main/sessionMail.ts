@@ -9,6 +9,7 @@
 import {
   atRest,
   findSession,
+  promptsAreTold,
   sessionListText,
   sessionMailLostText,
   sessionMailText,
@@ -28,6 +29,7 @@ import {
   type SessionWatchRequest,
   type SessionSendRequest,
   type SessionStatus,
+  type VendorId,
 } from '@oyakata/core'
 import { lastAnswer, readSession } from './sessionRead'
 
@@ -82,11 +84,12 @@ const watches = new Map<string, Set<string>>()
  * A session `oyakata session new` started: one started with --report reports to the one that started
  * it, and one an agent gave a first message is at work for it.
  */
-export function sessionStarted(startedId: string, callerId: string, request: { report?: true; message?: string; callerEnded?: true }): void {
+export function sessionStarted(startedId: string, callerId: string, request: { agent: VendorId; report?: true; message?: string; callerEnded?: true }): void {
   if (request.report) reports.set(startedId, callerId)
   const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
+  if (!request.message || request.callerEnded || !caller || caller.vendor === 'shell') return
   // Its first message is typed as it is given, so it reads as a person's: one prompt of the agent's.
-  if (request.message && !request.callerEnded && caller && caller.vendor !== 'shell') parts?.delegated(startedId, 1)
+  if (promptsAreTold({ vendor: request.agent })) parts?.delegated(startedId, 1)
 }
 
 /** How many sessions each session watches now. */
@@ -199,7 +202,8 @@ async function deliver(sessionId: string): Promise<boolean> {
     queue.shift()
     if (!queue.length) held.delete(sessionId)
     started.set(sessionId, { at: Date.now(), left: false })
-    if (next.forAgent) p.delegated(sessionId)
+    const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
+    if (next.forAgent && receiver && promptsAreTold(receiver)) p.delegated(sessionId)
     next.typed?.()
   }
   if (held.has(sessionId)) later(sessionId, typed ? TURN_START_MS : AGAIN_MS)

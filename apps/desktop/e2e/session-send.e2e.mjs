@@ -278,8 +278,6 @@ try {
 
   // An agent answers with the command: Codex to the Claude stand-in, as from the Codex session,
   // watching it first (a session it did not start), to be told when the turn it starts is over.
-  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
-  const notedBefore = await finishedNotes('Lead')
   const asks = await send('--to', 'Codex lane', 'watch please, then answer please')
   check('a third message goes', asks.ok, JSON.stringify(asks))
   check('Codex watches Lead with the command', await until(() => /Watching "Lead": this session is told the next time it finishes its turn or waits for a person/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
@@ -293,9 +291,6 @@ try {
       read('claude', 'paste').includes('If it asks for an answer, send one with: oyakata session send --to "Codex lane" --message "..."]'),
     read('claude', 'paste').slice(-400),
   )
-  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
-  await page.waitForTimeout(1000)
-  check('the end of a turn another agent asked for does not notify the person', (await finishedNotes('Lead')) === notedBefore, `${notedBefore} → ${await finishedNotes('Lead')}`)
   const fourth = await send('--to', 'Codex lane', 'one too many')
   check('a session sends at most 3 messages a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
   check(

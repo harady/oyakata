@@ -1,0 +1,155 @@
+// End-to-end check of notifications for a chat-only Codex session that works for another agent: a
+// turn another session's message started ends quietly; once a person's own message joins such a
+// turn, its end notifies. Drives a build of the app with Playwright.
+//
+//   pnpm build && pnpm e2e delegated-chat
+//
+// Runs hidden like layout.e2e.mjs. No real agent is started: a stand-in for `codex app-server`
+// holds a turn asked to "hold" until a message joins it, and a stand-in for Claude Code writes down
+// the address its `oyakata` command uses, so the check sends as that session. The chat is out of
+// view when its turns end (another workbench is shown): a session in view is never notified.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder('delegated-')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const urlFile = join(userData, 'sender-url.txt')
+const sentLog = join(userData, 'sent.log')
+const THREAD = '0a0b0c0d-1111-7222-8333-944455566678'
+
+const sender = join(userData, 'sender.mjs')
+writeFileSync(
+  sender,
+  `import { writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(urlFile)}, process.env.OYAKATA_CLI_URL)
+process.stdout.write('sender ready\\r\\n')
+setInterval(() => {}, 1000)
+`,
+)
+const codex = join(userData, 'fake-codex.mjs')
+writeFileSync(
+  codex,
+  `import { appendFileSync } from 'node:fs'
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+let n = 0
+let turn = null
+const done = () => {
+  const id = turn
+  turn = null
+  out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id, status: 'completed', error: null } } })
+}
+let rest = ''
+if (process.argv.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
+    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
+    else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
+    else if (m.method === 'turn/start') {
+      turn = 'turn-' + ++n
+      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
+      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+      if (!JSON.stringify(m.params.input).includes('hold')) setTimeout(done, 800)
+    } else if (m.method === 'turn/steer') {
+      out({ id: m.id, result: {} })
+      // Long enough for the check to look away before the turn ends.
+      setTimeout(done, 3000)
+    }
+  }
+})
+`,
+)
+
+const pane = (id, sessionId) => ({ kind: 'pane', id, sessionId })
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [
+      { id: 's_lead', vendor: 'claude', cwd: userData, title: 'Lead', createdAt: 2 },
+      { id: 's_chat', vendor: 'codex', cwd: userData, title: 'Chat', createdAt: 1, view: 'chat', chatOnly: true },
+    ],
+    workbenches: [
+      { id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [pane('p_1', 's_lead'), pane('p_2', 's_chat')] } },
+      { id: 'wb_away', name: 'Away', layout: pane('p_3', null) },
+    ],
+    activeWorkbenchId: 'wb',
+    settings: { commands: { claude: `node '${sender}'`, codex: `node '${codex}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8') : '')
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: join(userData, 'codex-home'), CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
+})
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.chat', { timeout: 40_000 })
+  check('both sessions run', await until(() => existsSync(urlFile) && sent().includes('thread/start'), 40_000))
+  const url = readFileSync(urlFile, 'utf8')
+  const send = (text) =>
+    fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_lead', cwd: userData, args: ['session', 'send', '--to', 'Chat', text] }) }).then((r) => r.json())
+  /** The computer's notifications of the chat finishing, kept by the app instead of shown (it is hidden). */
+  const notes = () => app.evaluate(() => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.title === 'Chat - Codex finished').length)
+  const stop = page.locator('.composer .stop:visible')
+  const show = async (name) => {
+    await page.locator('.workbench', { hasText: name }).first().click()
+    await page.waitForTimeout(500)
+  }
+  const chatStatus = () => page.locator('.sidebar .session', { hasText: 'Chat' }).first().locator('.status').getAttribute('title')
+  await show('Away')
+
+  const quick = await send('a quick one')
+  check('the message reaches the chat', quick.ok && (await until(() => sent().includes('a quick one'))), JSON.stringify(quick))
+  await until(async () => (await chatStatus()) === 'Done')
+  await page.waitForTimeout(1500)
+  check('the end of a turn another agent asked for does not notify', (await notes()) === 0, String(await notes()))
+
+  const held = await send('please hold')
+  check('another turn starts for the agent, and goes on', held.ok && (await until(async () => sent().includes('please hold') && (await chatStatus()) === 'Working')), JSON.stringify(held))
+  await show('Main')
+  await until(async () => (await stop.count()) === 1)
+  const box = page.locator('.composer textarea')
+  await box.fill('and this from me')
+  await box.press('Enter')
+  check('the person’s message joins the turn', await until(() => sent().includes('turn/steer') && sent().includes('and this from me')))
+  await show('Away')
+  check('its end then notifies', await until(async () => (await notes()) === 1), `${await notes()} ${await chatStatus()}`)
+} finally {
+  await app.close().catch(() => {})
+  try {
+    rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  } catch {
+    // Windows may still hold a file a moment.
+  }
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

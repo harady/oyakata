@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DelegatedTurns, isPersonsPrompt, parseClaudeHookPayload, sessionMailText, sessionReportText, sessionWatchStoppedText } from './index.ts'
+import { DelegatedTurns, isPersonsPrompt, parseClaudeHookPayload, promptsAreTold, sessionMailText, sessionReportText, sessionWatchStoppedText } from './index.ts'
 
 test('a prompt is a person’s unless the app typed it for an agent, or the agent put it in itself', () => {
   assert.equal(isPersonsPrompt('Fix the loader'), true)
@@ -21,6 +21,16 @@ test('a prompt is a person’s unless the app typed it for an agent, or the agen
   assert.deepEqual(parseClaudeHookPayload(null, { hook_event_name: 'UserPromptSubmit', prompt: 'Fix it' }), { name: 'UserPromptSubmit', byPerson: true })
   assert.deepEqual(parseClaudeHookPayload(null, { hook_event_name: 'UserPromptSubmit', prompt: '[Oyakata: …]' }), { name: 'UserPromptSubmit' })
   assert.deepEqual(parseClaudeHookPayload(null, { hook_event_name: 'Stop', prompt: 'Fix it' }), { name: 'Stop' })
+})
+
+test('only a session whose prompts can be told apart has turns taken as another agent’s', () => {
+  assert.equal(promptsAreTold({ vendor: 'claude' }), true)
+  assert.equal(promptsAreTold({ vendor: 'codex' }), true)
+  assert.equal(promptsAreTold({ vendor: 'grok' }), false)
+  assert.equal(promptsAreTold({ vendor: 'antigravity' }), false)
+  // A chat with no terminal: what is sent to it says whose it is.
+  assert.equal(promptsAreTold({ vendor: 'codex', chatOnly: true }), true)
+  assert.equal(promptsAreTold({ vendor: 'grok', chatOnly: true }), true)
 })
 
 test('a turn done for another agent is that agent’s until it ends, or a person’s prompt joins it', () => {
