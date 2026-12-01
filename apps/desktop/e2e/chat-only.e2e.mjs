@@ -162,6 +162,18 @@ if (!args.includes('-p')) {
         await reply('The parent also received this message.')
         continue
       }
+      if (text === 'fill finished tasks') {
+        out({ type: 'system', subtype: 'task_started', task_id: 'long-completed', task_type: 'local_agent', description: 'Long review' })
+        out({ type: 'system', subtype: 'task_started', task_id: 'long-stopped', task_type: 'local_agent', description: 'Long check' })
+        for (let i = 0; i < 30; i++) {
+          const task_id = 'short-' + i
+          out({ type: 'system', subtype: 'task_started', task_id, task_type: 'local_agent', description: 'Short task ' + i })
+          out({ type: 'system', subtype: 'task_updated', task_id, patch: { status: 'completed' } })
+        }
+        out({ type: 'system', subtype: 'task_notification', task_id: 'long-completed', status: 'completed', summary: 'The long review is done' })
+        await reply('The work history now contains completed tasks.')
+        continue
+      }
       if (text === 'long work') {
         // It compacts by itself in the middle of the turn, saying so with its hooks, and goes on.
         await hook('PreCompact', { trigger: 'auto', custom_instructions: null })
@@ -361,6 +373,24 @@ try {
   await box.fill('finish review')
   await box.press('Enter')
   check('the parent accepts another message and the other task completes via a status update', await until(async () => (await child.innerText()).includes('Completed') && (await page.locator('.chat-list').innerText()).includes('The parent also received this message.')))
+  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
+  await turnEnded()
+
+  await box.fill('fill finished tasks')
+  await box.press('Enter')
+  const listedTasks = () => page.evaluate(() => window.oyakata.streamTasks('s_chat'))
+  check('a task started first and completed last retains its result at the limit', await until(async () => {
+    const list = await listedTasks()
+    return list.find((task) => task.id === 'long-completed')?.output === 'The long review is done' &&
+      list.filter((task) => task.status !== 'running').length === 30 && !list.some((task) => task.id === 'short-0')
+  }))
+  await tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true }).click()
+  await tasks.getByRole('button', { name: 'Stop task Long check', exact: true }).click()
+  check('a newly stopped task is retained and evicts the earliest completed row', await until(async () => {
+    const list = await listedTasks()
+    return list.find((task) => task.id === 'long-stopped')?.status === 'stopped' &&
+      list.length === 30 && !list.some((task) => task.id === 'short-1')
+  }))
   await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
   await turnEnded()
 

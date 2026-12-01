@@ -61,20 +61,25 @@ export class ClaudeTasks {
           break
         case 'task-ended':
           if (row.view.kind === 'shell' && event.outputFile) row.outputFile = event.outputFile
-          row.view = {
+          this.finishTask(row, {
             ...row.view,
             status: event.status,
             output: row.view.output || (row.view.kind === 'agent' ? event.summary ?? '' : ''),
             ...(row.outputFile ? { hasShellOutput: true } : {}),
-          }
-          this.trimFinished()
+          })
           break
       }
     }
     return true
   }
 
-  private trimFinished(): void {
+  private finishTask(row: TaskRow, view: ClaudeTask): void {
+    const newlyFinished = row.view.status === 'running'
+    row.view = view
+    if (!newlyFinished) return
+    // Keep terminal rows in completion order. A later notification can fill in the output.
+    this.tasks.delete(view.id)
+    this.tasks.set(view.id, row)
     const finished = [...this.tasks].filter(([, row]) => row.view.status !== 'running')
     for (const [id] of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED))) this.tasks.delete(id)
   }
@@ -105,8 +110,7 @@ export class ClaudeTasks {
     if (!stop) return
     const { row } = stop
     if (ok && this.tasks.get(row.view.id) === row && row.view.status === 'running') {
-      row.view = { ...row.view, status: 'stopped' }
-      this.trimFinished()
+      this.finishTask(row, { ...row.view, status: 'stopped' })
       this.publish(this.list())
     }
     stop.finish(ok)
