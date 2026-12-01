@@ -271,35 +271,41 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
 
 /**
  * Whether the session has a turn under way that a message can join (see codexServerSteer): as the
- * chat's send steers, a turn of its own (not a review), with none starting or waiting before it.
+ * chat's send steers, a turn of its own (not a review, nor the conversation being compacted), with
+ * none starting or waiting before it.
  */
 export function codexServerTurnUnderWay(sessionId: string): boolean {
   const s = sessions.get(sessionId)
-  return !!s?.threadId && !!s.turnId && !s.reviewTurnId && !s.startingTurn && !s.queued.length
+  return !!s?.threadId && !!s.turnId && !s.reviewTurnId && !s.compaction && !s.startingTurn && !s.queued.length
 }
 
-/** How long Codex has to say it took a message into the turn under way. */
+/** How long Codex has to say it took a message into the turn under way, before it counts as taken. */
 const STEER_ANSWER_MS = 10_000
 
 /**
  * A message from another session (see sessionMail.ts) joins the turn under way (`turn/steer`):
- * Codex reads it as it works, not once the turn is over. Resolves whether Codex took it; not when
- * no turn is under way, Codex refuses it (the turn ended meanwhile, say), or does not answer.
+ * Codex reads it as it works, not once the turn is over. Resolves whether Codex took it: not when no
+ * turn is under way, or Codex refuses it (the turn ended meanwhile, say). One Codex is slow to answer
+ * for counts as taken (most likely its answer is only late: given again, Codex would read it twice);
+ * if a refusal comes after all, `refusedLater` is called, for it to go once the turn is over.
  */
-export function codexServerSteer(sessionId: string, text: string): Promise<boolean> {
+export function codexServerSteer(sessionId: string, text: string, refusedLater: () => void = () => {}): Promise<boolean> {
   const s = sessions.get(sessionId)
   const body = chatInput(text) ?? ''
   if (!s?.threadId || !s.turnId || !body || !codexServerTurnUnderWay(sessionId)) return Promise.resolve(false)
   const { threadId, turnId } = s
   return new Promise((resolve) => {
     const id = s.nextId++
+    let late = false
     const timer = setTimeout(() => {
-      s.answers.delete(id)
-      resolve(false)
+      late = true
+      resolve(true)
     }, STEER_ANSWER_MS)
     s.answers.set(id, (_result, error) => {
-      clearTimeout(timer)
-      resolve(!error)
+      if (!late) {
+        clearTimeout(timer)
+        resolve(!error)
+      } else if (error) refusedLater()
     })
     s.p.write(codexRequestLine(id, 'turn/steer', { threadId, input: codexUserInput(body, []), expectedTurnId: turnId }) + '\n')
   })

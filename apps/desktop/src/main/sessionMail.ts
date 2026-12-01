@@ -65,8 +65,11 @@ export interface MailParts {
   type(sessionId: string, text: string): Promise<boolean>
   /** Whether the session's agent takes a message in the middle of its turn now (a Codex chat, through its app-server, with a turn under way). */
   midTurn?(sessionId: string): boolean
-  /** Gives the agent a message in the middle of its turn; whether it took it. */
-  steer?(sessionId: string, text: string): Promise<boolean>
+  /**
+   * Gives the agent a message in the middle of its turn; whether it took it. One it was slow to say
+   * it took counts as taken; if it turns out refused, `refusedLater` is called.
+   */
+  steer?(sessionId: string, text: string, refusedLater: () => void): Promise<boolean>
 }
 
 interface Held {
@@ -266,7 +269,7 @@ async function deliver(sessionId: string): Promise<boolean> {
   typing.add(sessionId)
   const batch = queue.slice(0, sessionMailBatch(queue.map((m) => m.text)))
   const text = sessionMailBundleText(batch.map((m) => m.text))
-  const typed = await (midTurn ? p.steer!(sessionId, text) : p.type(sessionId, text)).catch(() => false)
+  const typed = await (midTurn ? p.steer!(sessionId, text, () => goAgain(sessionId, batch)) : p.type(sessionId, text)).catch(() => false)
   typing.delete(sessionId)
   if (typed) {
     if (!midTurn) started.set(sessionId, { at: Date.now(), left: false })
@@ -295,6 +298,21 @@ function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): vo
   if (!bySender.size) return
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   for (const [from, mails] of bySender) tell(from, sessionMailDeliveredText(target, mails.length, clockTime(mails[0]!.at)))
+}
+
+/**
+ * What was given mid-turn and counted as taken (the agent was slow to say so) turned out refused:
+ * held again, ahead of the rest, to go as usual (once the turn is over). Its command was answered
+ * already, and its sender told, so neither is again.
+ */
+function goAgain(sessionId: string, batch: readonly Held[]): void {
+  if (going) return
+  // Refused while it works: not offered mid-turn again till this turn is over (as one refused at once).
+  if (parts?.status(sessionId) === 'working') noSteer.add(sessionId)
+  const again = batch.map((m) => ({ id: m.id, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at }))
+  held.set(sessionId, [...again, ...(held.get(sessionId) ?? [])])
+  keep()
+  void deliver(sessionId)
 }
 
 /** A time as the computer's clock shows it, hours and minutes (13:05). */

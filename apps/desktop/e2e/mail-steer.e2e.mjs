@@ -69,8 +69,16 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
       if (!text.includes('work long')) setTimeout(complete, 300)
+    } else if (m.method === 'thread/compact/start') {
+      // The conversation compacted as a turn of its own, lasting until the test says 'finish'.
+      out({ id: m.id, result: {} })
+      turn = 'compact-' + ++n
+      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
     } else if (m.method === 'turn/steer') {
-      if (text.includes('refuse') || m.params.expectedTurnId !== turn) out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } })
+      // Taken, or refused, but said only after 12 seconds.
+      if (text.includes('slow answer')) setTimeout(() => out({ id: m.id, result: { turnId: m.params.expectedTurnId } }), 12_000)
+      else if (text.includes('slow refusal')) setTimeout(() => out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } }), 12_000)
+      else if (text.includes('refuse') || m.params.expectedTurnId !== turn) out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } })
       else out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
@@ -271,6 +279,52 @@ try {
     read('s_other', 'paste').slice(-300),
   )
   check('the one that went in mid-turn tells its sender nothing more', !read('s_helper', 'paste').includes('"Codex chat"'), read('s_helper', 'paste').slice(-300))
+
+  // The limit on messages a minute: once a minute has passed, they go again.
+  await sleep(61_000)
+
+  // C. Codex slow to say it took one mid-turn: counted as taken, not given again once the turn is
+  // over; slow to refuse one: given once more, as the next turn. While it compacts the conversation,
+  // none goes in mid-turn: it goes once, after.
+  const count = (method, words) => sent().filter((m) => m.method === method && textOf(m).includes(words)).length
+  const again = await send('s_lead', 'Codex chat', 'please work long again')
+  check('another turn starts', again.ok && again.message === 'Sent to "Codex chat"', JSON.stringify(again))
+  check('the Codex chat works again', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
+  const slow = await send('s_helper', 'Codex chat', 'slow answer please')
+  check('slow to say it took one: the command answers that it is held, for now', slow.ok && slow.message.startsWith('Held for "Codex chat"'), JSON.stringify(slow))
+  check(
+    'it is counted as taken a moment later, and its sender told it went in',
+    await until(() => /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d, held while it was busy\) has been typed in there now\./.test(read('s_helper', 'paste')), 30_000),
+    read('s_helper', 'paste').slice(-300),
+  )
+  const refusedLate = await send('s_other', 'Codex chat', 'slow refusal please')
+  check('another, refused only after a while, is offered mid-turn', refusedLate.ok && (await until(() => count('turn/steer', 'slow refusal') === 1, 30_000)), JSON.stringify(refusedLate))
+  // Its refusal comes 12 seconds after it was offered; then the turn ends.
+  await sleep(14_000)
+  cue('codex', 'finish')
+  check('the one refused late goes once more, as the next turn', await until(() => count('turn/start', 'slow refusal') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
+  await sleep(4000)
+  check('the one taken late is never given again', count('turn/steer', 'slow answer') === 1 && count('turn/start', 'slow answer') === 0, `${count('turn/steer', 'slow answer')} ${count('turn/start', 'slow answer')}`)
+  check(
+    'nor offered mid-turn again once refused, nor given a third time',
+    count('turn/start', 'slow refusal') === 1 && count('turn/steer', 'slow refusal') === 1,
+    `turn/start ${count('turn/start', 'slow refusal')}, turn/steer ${count('turn/steer', 'slow refusal')}`,
+  )
+
+  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
+  await sleep(1000)
+  const box = page.locator('.composer textarea')
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('the conversation is compacted, as a turn of its own', await until(() => sent().some((m) => m.method === 'thread/compact/start')) && (await until(async () => (await statusOf('Codex chat')) === 'Working')), String(await statusOf('Codex chat')))
+  const whileCompacting = await send('s_lead', 'Codex chat', 'sent while compacting')
+  check('a message while it compacts is held, not given mid-turn', whileCompacting.ok && whileCompacting.message.startsWith('Held for "Codex chat"'), JSON.stringify(whileCompacting))
+  await sleep(2500)
+  check('nothing goes into the compacting turn', count('turn/steer', 'sent while compacting') === 0)
+  cue('codex', 'finish')
+  check('once compacting is over, it goes as the next turn, once', await until(() => count('turn/start', 'sent while compacting') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
+  await sleep(3000)
+  check('and only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
 } finally {
   await app.close()
   try {
