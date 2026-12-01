@@ -6,12 +6,13 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type VendorId, type Workbench } from './index.ts'
+import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
 import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
+import { canStartAsChat, newSessionViewFields } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
@@ -48,6 +49,8 @@ export interface SessionNewRequest {
   /** Its folder (made absolute, and found to be there, before it reaches the window); unset is the caller's. */
   cwd?: string
   name?: string
+  /** By default the app's new-session setting is used. */
+  view?: SessionView
   /** Its first message; a shell's is a command it runs. */
   message?: string
   /** `new`, or a worktree of the repository there already, by its folder's name or path. */
@@ -106,6 +109,7 @@ export const CLI_HELP = [
   '      --cwd <folder>        Its folder (default: this session\'s); it must be there',
   '      --name <name>         Its name',
   '      --message <text>      Its first message (for a shell, a command it runs)',
+  '      --view <chat|terminal> How to start it (default: the app setting; shell is terminal only)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
   '      --report              Tell this session each time it finishes a turn (with its',
@@ -125,6 +129,11 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (words.length !== args.length) return { ok: false, message: 'oyakata: arguments must be text' }
   const [target, action, ...rest] = words
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
+  // Asked about a command: the help, and nothing done (a session is never renamed "--help").
+  const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
+  if (asksHelp(action) || (rest.length === 1 && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench') && action === 'help' && !rest.length)) {
+    return { ok: true, message: CLI_HELP }
+  }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
@@ -158,9 +167,9 @@ function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   return { kind: 'session-note', note }
 }
 
-const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'worktree', 'permission'] as const
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'permission'] as const
 
-/** `oyakata session new --agent … [--cwd …] [--name …] [--message …] [--worktree …] [--permission …] [--report]`. */
+/** Reads the options for starting a session from the command line. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
   const usage = 'as in: oyakata session new --agent claude --cwd ../docs --name "Docs"'
   const given: Partial<Record<(typeof SESSION_NEW_FLAGS)[number], string>> = {}
@@ -202,6 +211,11 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
     if (given.message.length > SESSION_NEW_MESSAGE_MAX) return { ok: false, message: `oyakata: --message is longer than ${SESSION_NEW_MESSAGE_MAX} characters` }
     if (given.message.trim()) request.message = given.message
   }
+  if (given.view !== undefined) {
+    if (given.view !== 'chat' && given.view !== 'terminal') return { ok: false, message: 'oyakata: --view needs "chat" or "terminal"' }
+    if (given.view === 'chat' && !canStartAsChat(agent)) return { ok: false, message: 'oyakata: this agent can only start in a terminal' }
+    request.view = given.view
+  }
   if (given.worktree !== undefined) {
     if (!given.worktree.trim() || /[\0\r\n]/.test(given.worktree)) return { ok: false, message: 'oyakata: --worktree needs "new" or the name of a worktree' }
     request.worktree = given.worktree.trim()
@@ -214,17 +228,36 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
 }
 
 /**
+ * The permission mode an agent starts in when none is passed to it, as its own settings set it
+ * (read by the app; see agentDefaults.ts). `runs`: as every settings file it reads in the
+ * session's folder sets it, so the mode it runs in. `own`: as the settings kept outside the
+ * folder set it (the user's own, an administrator's). A folder's settings come with the folder,
+ * not from the person: they may lower what a session may do, never raise it.
+ */
+export interface DefaultPermission {
+  runs?: string
+  own?: string
+}
+
+/** The permission mode a session runs in now: as passed to it, else its agent's default. */
+function runningMode(session: Pick<Session, 'vendor' | 'launch'>, defaults: DefaultPermission | undefined): string | undefined {
+  return session.launch?.permission ?? defaults?.runs ?? VENDOR_DEFAULT_PERMISSION[session.vendor]
+}
+
+/**
  * How much the session running a command may do. An agent: what its permission mode lets it,
  * at most as a person chose it (`chosenPermission`; what the agent reports of itself only
- * lowers it, as anything can report to it), and at most as it runs now. A mode not known
- * counts as asking first. A shell counts as asking too: anything running in it could run the
- * command, an agent started by hand there among them.
+ * lowers it, as anything can report to it), and at most as it runs now. None chosen is the
+ * default the person set in the agent's own settings (`defaults.own`, no more than the folder's
+ * let it); none set there, asking first. A mode not known counts as asking first. A shell counts
+ * as asking too: anything running in it could run the command, an agent started by hand there
+ * among them.
  */
-export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>): number {
+export function sessionPermissionLevel(session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>, defaults?: DefaultPermission): number {
   if (session.vendor === 'shell') return 1
   const level = (id: string | undefined) => (id !== undefined ? PERMISSION_LEVELS[id] : undefined) ?? 1
-  // None chosen (the agent's own default): asking first, whatever that default lets it do.
-  return Math.min(level(session.chosenPermission), level(session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]))
+  const chosen = session.chosenPermission !== undefined ? level(session.chosenPermission) : Math.min(level(defaults?.runs), level(defaults?.own))
+  return Math.min(chosen, level(runningMode(session, defaults)))
 }
 
 function choiceLevel(id: string): number {
@@ -235,16 +268,20 @@ function choiceLevel(id: string): number {
  * The permission mode a session started by `oyakata session new` runs in: never looser than
  * the caller's. One asked for that is looser is refused; the default, when looser, is brought
  * down to the loosest choice the caller's allows, and said so. A shell given a command runs it
- * unasked, so only a caller that may do anything starts one.
+ * unasked, so only a caller that may do anything starts one. `defaults`: the options the app
+ * starts the agent with; `agentDefaults`: the permission defaults of the caller's agent and of the
+ * one to start, in their folders (see DefaultPermission).
  */
 export function sessionNewPermission(
   caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
   request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
   defaults: LaunchOptions,
+  agentDefaults: { caller?: DefaultPermission; started?: DefaultPermission } = {},
 ): { permission?: string; note?: string } | { error: string } {
   // Where the agent has ended, its shell runs the command: no more than asking first, and no
   // more than the agent might (a plan mode's stays changing nothing).
-  const limit = request.callerEnded ? Math.min(sessionPermissionLevel(caller), 1) : sessionPermissionLevel(caller)
+  const level = sessionPermissionLevel(caller, agentDefaults.caller)
+  const limit = request.callerEnded ? Math.min(level, 1) : level
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
@@ -264,7 +301,8 @@ export function sessionNewPermission(
     if (choiceLevel(request.permission) > limit) return { error: `oyakata: "${request.permission}" would let the new session do more than this one may; it cannot start a looser session` }
     return { permission: request.permission }
   }
-  const wanted = defaults.permission ?? VENDOR_DEFAULT_PERMISSION[request.agent]
+  // What it would start in, as it is started by hand: the app's option, else its own default.
+  const wanted = defaults.permission ?? agentDefaults.started?.runs ?? VENDOR_DEFAULT_PERMISSION[request.agent]
   if (wanted !== undefined && choiceLevel(wanted) <= limit) return { permission: wanted }
   // Brought down: the loosest choice allowed, short of changing nothing unless that is all there is.
   const allowed = choices.filter((c) => choiceLevel(c.id) <= limit).sort((a, b) => choiceLevel(b.id) - choiceLevel(a.id))
@@ -274,8 +312,8 @@ export function sessionNewPermission(
 }
 
 /** The permission level of the mode a session runs in now; a mode not known counts as doing anything. */
-function runningLevel(session: Pick<Session, 'vendor' | 'launch'>): number {
-  const mode = session.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[session.vendor]
+function runningLevel(session: Pick<Session, 'vendor' | 'launch'>, defaults: DefaultPermission | undefined): number {
+  const mode = runningMode(session, defaults)
   return (mode !== undefined ? PERMISSION_LEVELS[mode] : undefined) ?? 4
 }
 
@@ -287,15 +325,17 @@ function runningLevel(session: Pick<Session, 'vendor' | 'launch'>): number {
  * it may not do itself: such a session sends only to one that may do no more than it may. One
  * that asks first sends to any, as a person sees each command, and the message in it, before it
  * runs; so does a shell (and a shell an agent left, where the command is not the agent's).
+ * `agentDefaults`: the permission defaults of each one's agent, in its folder (see DefaultPermission).
  */
 export function sessionSendPermission(
   caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
   target: Pick<Session, 'vendor' | 'launch' | 'title'>,
   callerEnded = false,
+  agentDefaults: { caller?: DefaultPermission; target?: DefaultPermission } = {},
 ): string | null {
-  if (caller.vendor === 'shell' || callerEnded || runningLevel(caller) < 3) return null
-  if (runningLevel(target) <= sessionPermissionLevel(caller)) return null
-  const mode = target.launch?.permission ?? VENDOR_DEFAULT_PERMISSION[target.vendor]
+  if (caller.vendor === 'shell' || callerEnded || runningLevel(caller, agentDefaults.caller) < 3) return null
+  if (runningLevel(target, agentDefaults.target) <= sessionPermissionLevel(caller, agentDefaults.caller)) return null
+  const mode = runningMode(target, agentDefaults.target)
   const label = mode ? (permissionChoices(target.vendor).find((c) => c.id === mode)?.label ?? mode) : 'a mode not known'
   return `oyakata: "${target.title}" may do more than this session (it runs in ${label}), and this session runs commands without asking, so it cannot send to it`
 }
@@ -321,7 +361,7 @@ export function sessionNewRefusal(recent: readonly { at: number; by: string }[],
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? input.launch : undefined
@@ -332,6 +372,7 @@ export function addStartedSession(
     title: input.title || defaultTitle(input.vendor, input.cwd),
     createdAt: input.now,
     unread: true,
+    ...newSessionViewFields(state.settings, input.vendor, input.view),
     ...(caller ? { startedBy: caller.title } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(launch ? { launch } : {}),
@@ -426,17 +467,16 @@ req.end(body)
 export const CLI_SCRIPT_NAME = 'oyakata-cli.js'
 
 /**
- * The launcher files for the folder put on each session's PATH: `oyakata`
- * for POSIX shells (also Git Bash on Windows) and `oyakata.cmd` for Windows
- * shells. They run `CLI_SCRIPT_NAME` from their own folder with the app's
- * executable (`OYAKATA_CLI_RUNTIME`) as Node, through ELECTRON_RUN_AS_NODE.
- *
- * No path is written into them: cmd reads a .cmd file in the console's code
- * page, so a path with, say, Japanese characters written as UTF-8 would not be found.
+ * The launcher files for the folder put on each session's PATH: `oyakata` for
+ * POSIX shells (also Git Bash on Windows). It runs `CLI_SCRIPT_NAME` from its
+ * own folder with the app's executable (`OYAKATA_CLI_RUNTIME`) as Node, through
+ * ELECTRON_RUN_AS_NODE. Windows shells run the app's own `oyakata.exe` (see the
+ * desktop app's launcher/oyakata.cs); never a batch file, as cmd reads what one
+ * is given as its own commands. No path is written into the script.
  */
-export function cliLauncherFiles(platform: string): { name: string; content: string }[] {
+export function cliLauncherFiles(): { name: string; content: string }[] {
   const outside = 'oyakata: run this inside a session started by Oyakata'
-  const files = [
+  return [
     {
       name: 'oyakata',
       content: [
@@ -451,20 +491,6 @@ export function cliLauncherFiles(platform: string): { name: string; content: str
       ].join('\n'),
     },
   ]
-  if (platform === 'win32') {
-    files.push({
-      name: 'oyakata.cmd',
-      content: [
-        '@echo off',
-        'setlocal',
-        `if not defined ${CLI_RUNTIME_VAR} (echo ${outside} 1>&2& exit /b 1)`,
-        'set ELECTRON_RUN_AS_NODE=1',
-        `"%${CLI_RUNTIME_VAR}%" "%~dp0${CLI_SCRIPT_NAME}" %*`,
-        '',
-      ].join('\r\n'),
-    })
-  }
-  return files
 }
 
 /**

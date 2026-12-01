@@ -172,6 +172,9 @@ try {
 
   // New sessions: the agent the New session page starts with, and that agent's defaults.
   await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
+  const startIn = modal.getByLabel('Start sessions in')
+  check('new sessions start in chat by default', (await startIn.inputValue()) === 'chat')
+  await startIn.selectOption('terminal')
   await modal.getByLabel('Agent', { exact: true }).selectOption('codex')
   const codexBox = modal.locator('.defaults-row', { hasText: 'Codex' })
   await codexBox.getByLabel('Model').fill('gpt-test-model')
@@ -179,6 +182,7 @@ try {
   await shot('settings-3-new-sessions.png')
   await page.waitForTimeout(500)
   const s = saved().settings
+  check('choosing terminal is saved', s.defaultSessionView === 'terminal')
   check('everything is saved at once', s.theme === 'dark' && s.terminalFontSize === 15 && s.terminalScrollback === 10000 && s.defaultVendor === 'codex', JSON.stringify(s))
   check(
     'the agent’s defaults are saved',
@@ -192,6 +196,8 @@ try {
   check('the page starts with the chosen agent', (await form.locator('[aria-label="Agent"] [aria-checked="true"] .pi-label').innerText()) === 'Codex')
   check('and with its default model', (await form.locator('.model-chip').innerText()) === 'gpt-test-model')
   check('and its default permissions', (await form.locator('.permission-chip').innerText()) === 'Read only')
+  check('terminal becomes the primary start action', (await form.locator('button.start').innerText()).includes('Start in the terminal'))
+  check('chat is still available for this session', (await form.locator('.new-foot .link-button').innerText()).includes('Start chat'))
   await shot('settings-4-form-defaults.png')
   await form.getByRole('radio', { name: /^Claude/ }).click()
   check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')

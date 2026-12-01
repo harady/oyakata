@@ -45,6 +45,8 @@ export function fileAddress(path: string): string {
   return `file://${rooted.split('/').map((part, i) => (i === 1 && /^[a-z]:$/i.test(part) ? part : encodeURIComponent(part))).join('/')}`
 }
 
+export const isPdfFile = (path: string): boolean => /\.pdf$/i.test(path)
+
 /** Opens a page (`url` may be empty: a new page to type an address in). Its tab is the caller's to place. */
 export function openBrowserPage(state: AppState, url: string, id: string = newId('w')): { state: AppState; page: BrowserPage } {
   const page: BrowserPage = { id, url: browserAddress(url) ?? '' }

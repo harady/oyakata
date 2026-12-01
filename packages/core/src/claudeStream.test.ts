@@ -27,6 +27,8 @@ import {
   usesClaudeStream,
   claudeQuestionAnswerLine,
   claudeStreamArgs,
+  claudeShowsThinking,
+  isClaudeProgram,
   claudeStreamStatusEvent,
   claudeUserMessageLine,
   NO_STREAMING_REPLY,
@@ -258,6 +260,33 @@ test('starts Claude Code in its stream mode, with the session’s options', () =
   assert.deepEqual(fresh.slice(-2), ['--session-id', 'new-id'])
   // Values are not quoted: there is no shell in between.
   assert.ok(claudeStreamArgs({ options: { model: 'claude-opus-5-5' } }).includes('claude-opus-5-5'))
+})
+
+test('only Claude Code itself is asked its version, never a command of the user’s own', () => {
+  assert.equal(isClaudeProgram(''), true)
+  assert.equal(isClaudeProgram('claude'), true)
+  assert.equal(isClaudeProgram('claude --model opus'), true)
+  assert.equal(isClaudeProgram('"C:\\Program Files\\Claude\\claude.exe"'), true)
+  assert.equal(isClaudeProgram('/home/me/.local/bin/claude'), true)
+  assert.equal(isClaudeProgram('C:\\npm\\claude.cmd'), true)
+  assert.equal(isClaudeProgram("node '/tmp/stand-in.mjs'"), false)
+  assert.equal(isClaudeProgram('my-claude-wrapper'), false)
+  assert.equal(isClaudeProgram('npx claude'), false)
+})
+
+test('asks a Claude Code that can to write what it thinks, and none that cannot or is not known', () => {
+  const args = claudeStreamArgs({ sessionId: 'id', showThinking: true })
+  assert.deepEqual(args.slice(args.indexOf('--thinking-display'), args.indexOf('--thinking-display') + 2), ['--thinking-display', 'summarized'])
+  assert.equal(claudeStreamArgs({ sessionId: 'id' }).includes('--thinking-display'), false)
+  assert.equal(claudeShowsThinking('2.1.333 (Claude Code)'), true)
+  assert.equal(claudeShowsThinking('2.1.94 (Claude Code)'), true)
+  assert.equal(claudeShowsThinking('2.2.0'), true)
+  assert.equal(claudeShowsThinking('3.0.1'), true)
+  assert.equal(claudeShowsThinking('2.1.93 (Claude Code)'), false)
+  assert.equal(claudeShowsThinking('2.0.99'), false)
+  assert.equal(claudeShowsThinking('1.9.200'), false)
+  assert.equal(claudeShowsThinking(''), false)
+  assert.equal(claudeShowsThinking(null), false)
 })
 
 test('sends a message with its images first', () => {

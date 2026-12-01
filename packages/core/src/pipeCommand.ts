@@ -43,3 +43,64 @@ export function cmdShimTarget(content: string): { script: string } | { program: 
   if (/\.exe$/i.test(target)) return { program: target }
   return null
 }
+
+/**
+ * The words of a command line as Windows PowerShell passes them to the program it runs, for the
+ * plain part of its language only: bare words, single-quoted strings (two quotes for one inside)
+ * and double-quoted strings with nothing in them PowerShell would expand. Null for anything else:
+ * variables, several commands, redirection, script blocks, arrays, a comment, the stop-parsing
+ * token, typographic quotes (PowerShell takes them as quotes too), or a quoted program (PowerShell
+ * runs that only after `&`). Such a line is left to PowerShell to run as written.
+ */
+export function powershellWords(command: string): string[] | null {
+  const s = command.trim()
+  const words: string[] = []
+  let i = 0
+  while (i < s.length) {
+    if (/\s/.test(s[i]!)) {
+      i++
+      continue
+    }
+    let word = ''
+    const quotedStart = s[i] === "'" || s[i] === '"'
+    if (quotedStart && words.length === 0) return null
+    while (i < s.length && !/\s/.test(s[i]!)) {
+      const ch = s[i]!
+      if (ch === "'") {
+        for (i++; ; ) {
+          if (i >= s.length) return null
+          if (s[i] === "'") {
+            if (s[i + 1] === "'") {
+              word += "'"
+              i += 2
+              continue
+            }
+            i++
+            break
+          }
+          word += s[i++]
+        }
+      } else if (ch === '"') {
+        for (i++; ; ) {
+          if (i >= s.length) return null
+          const c = s[i]!
+          if (c === '"') {
+            i++
+            break
+          }
+          if (c === '$' || c === '`' || /[‘-‟]/.test(c)) return null
+          word += c
+          i++
+        }
+      } else if (/[$`;|&<>(){}@#,‘-‟]/.test(ch)) {
+        return null
+      } else {
+        word += ch
+        i++
+      }
+    }
+    if (word === '--%') return null
+    words.push(word)
+  }
+  return words.length ? words : null
+}

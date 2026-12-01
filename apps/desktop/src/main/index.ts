@@ -24,9 +24,12 @@ import {
   vendorById,
   isValidOptionValue,
   cleanCodexTurnOverrides,
+  cleanStartingPoint,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
+  claudeShowsThinking,
+  isClaudeProgram,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
@@ -40,6 +43,7 @@ import {
   isOwnGrokHookFile,
   conversationIdFromHook,
   quoteShellArg,
+  powershellWords,
   CODEX_GUIDE_POINTER,
   codexGuideConfig,
   codexSetsDeveloperInstructions,
@@ -85,12 +89,12 @@ import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
-import { checkAgent, findCommands } from './agentCheck'
+import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
@@ -101,14 +105,15 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
-import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
+import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, reportTo, restoreHeldMail, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
+import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
-import { registerFileIpc } from './files'
+import { registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -122,10 +127,12 @@ import {
   sessionHostOutlivesUpdate,
   sessionHostRunning,
   endFound,
+  foundTerminal,
   onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
   spawnTerminal,
+  startsShellAfter,
   stopSessionHostAndWait,
   type HookHandlers,
   type Terminal,
@@ -133,9 +140,21 @@ import {
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
-import { pipeCommand } from './pipeCommand'
+import { pipeCommand, wordsCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
-import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
+import {
+  codexPlanMode,
+  codexServerEnded,
+  codexServerInterrupt,
+  codexServerReview,
+  codexServerSend,
+  codexServerSetTurnOptions,
+  codexServerStarted,
+  codexServerSteer,
+  codexServerTurnUnderWay,
+  isCodexServerSession,
+  type CodexServerStart,
+} from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
 import { execFileHidden } from '../shared/hiddenChild'
@@ -222,6 +241,7 @@ let cliBinDir: string | null = null
  */
 const isDevBuild = !app.isPackaged
 const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
+const baseWindowTitle = isDevBuild ? `${productName} (development build)` : productName
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
@@ -333,6 +353,29 @@ function shellFor(command: string, chosen?: { file: string; args: string[] }): {
   }
   const sh = process.env.SHELL || '/bin/bash'
   return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+}
+
+/**
+ * On Windows, an agent started with no PowerShell waiting behind it, and PowerShell started in its
+ * terminal once it ends (see HostSpawn.then): the same shell left open as with shellFor, without
+ * the 75 MB or so of a PowerShell for every agent while it runs. Found as PowerShell finds it (on
+ * PATH, with PATHEXT's endings; npm's .cmd files read for what they start), from the command's
+ * words as PowerShell passes them. Null, for shellFor to run it in PowerShell as written: a
+ * command beyond plain words (see powershellWords), a program not found there or not startable
+ * so, and a session host of an earlier version, which starts no shell after.
+ */
+async function withoutShell(command: string, env: Record<string, string>): Promise<{ file: string; args: string[]; then: { file: string; args: string[] } } | null> {
+  if (process.platform !== 'win32' || !command) return null
+  const words = powershellWords(command)
+  if (!words) return null
+  let started: { file: string; args: string[] }
+  try {
+    started = wordsCommand(words, { ...process.env, ...env })
+  } catch {
+    return null
+  }
+  if (!(await startsShellAfter())) return null
+  return { ...started, then: { file: 'powershell.exe', args: ['-NoLogo'] } }
 }
 
 /** Per-session settings files for agent hooks. Recreated on every launch. */
@@ -583,11 +626,11 @@ function send(channel: string, ...args: unknown[]): void {
 }
 
 /**
- * The pages drawing each session's terminal, in the order they came, and whether each waits for
- * what it printed lately (a page that has just drawn it anew; see pty:spawn). What it prints goes
- * to them. The first one looks after it (see owners).
+ * The pages attached to each terminal, in the order they came. A page can stop drawing output
+ * without losing its place as owner, then request a replay before receiving live output again.
  */
-const viewers = new Map<string, Map<number, boolean>>()
+type ViewerState = 'live' | 'replay' | 'parked'
+const viewers = new Map<string, Map<number, ViewerState>>()
 
 /** Each running terminal's size, as last set (see pty:resize). */
 const terminalSizes = new Map<string, string>()
@@ -597,7 +640,7 @@ function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
   let pages = viewers.get(sessionId)
   if (!pages) viewers.set(sessionId, (pages = new Map()))
   const had = pages.has(pageId)
-  pages.set(pageId, waiting)
+  pages.set(pageId, waiting ? 'replay' : 'live')
   if (!had) tellOwners()
 }
 
@@ -612,12 +655,12 @@ function dropViewer(pageId: number): void {
 function terminalOutput(sessionId: string, data: string, again: boolean): void {
   const pages = viewers.get(sessionId)
   if (!pages) return
-  for (const [pageId, waiting] of pages) {
-    if (waiting !== again) continue
+  for (const [pageId, state] of pages) {
+    if (state !== (again ? 'replay' : 'live')) continue
     const w = appWindows.get(pageId)
     if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data)
-    if (again) pages.set(pageId, false)
+    w.win.webContents.send('pty:data', sessionId, data, again)
+    if (again) pages.set(pageId, 'live')
   }
 }
 
@@ -784,6 +827,8 @@ function registerIpc(): void {
   ipcMain.on('update:restart', () => {
     if (!updateReady()) return
     quitAgreed = true
+    // Before the sessions are let go: what is held for them waits for the new version.
+    keepMailForNextStart()
     // The session host runs apart from the app's files: it stays, with its sessions, and the
     // new version takes them up. Otherwise it runs from the app's files, and ends before the
     // installer starts.
@@ -1011,8 +1056,9 @@ function registerIpc(): void {
     return full ? imagePreview(full) : null
   })
   // What a session's folder has changed (see changes.ts). Only read.
-  ipcMain.handle('changes:list', (_e, folder: unknown) => branchChanges(folder))
-  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown) => changeDiff(folder, group, path, oldPath ?? undefined))
+  ipcMain.handle('changes:list', (_e, folder: unknown, scope: unknown) => branchChanges(folder, scope))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope) => changeImages(folder, group, path, oldPath, scope))
+  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown) => changeDiff(folder, group, path, oldPath ?? undefined, scope))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
@@ -1076,6 +1122,7 @@ function registerIpc(): void {
   })
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
+  ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -1147,6 +1194,9 @@ function registerIpc(): void {
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
     return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
   })
+  ipcMain.handle('agent:default-permission', (_e, vendor: VendorId, cwd: unknown) =>
+    hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
+  )
 
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
     const running = ptys.get(req.sessionId)
@@ -1189,6 +1239,22 @@ function registerIpc(): void {
     }
     starting.set(req.sessionId, started)
     return started
+  })
+  ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.has(e.sender.id)) pages.set(e.sender.id, 'parked')
+  })
+  ipcMain.on('pty:restore-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.get(e.sender.id) !== 'parked') return
+    pages.set(e.sender.id, 'replay')
+    if (!ptys.get(sessionId)?.replay(true)) {
+      // An exit and its last output may already be on the way to the page.
+      pages.set(e.sender.id, 'live')
+      e.sender.send('pty:data', sessionId, '', true)
+    }
   })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
@@ -1250,7 +1316,10 @@ function registerIpc(): void {
     await oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
-    const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+    // The user's own variables for this agent, under the app's (its command, the terminal's).
+    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
+    const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const p = await spawnTerminal(req.sessionId, {
@@ -1259,9 +1328,9 @@ function registerIpc(): void {
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
         cwd,
-        // The user's own variables for this agent, under the app's (its command, the terminal's).
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) },
+        env,
         statusSource,
+        ...(direct ? { then: direct.then } : {}),
       })
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -1300,9 +1369,12 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
+      // Its thoughts written out where it can (an older Claude Code refuses the option). Only
+      // Claude Code itself is asked: a command of the user's own runs only as the session.
+      const showThinking = isClaudeProgram(base) && claudeShowsThinking(await claudeVersion(file, args, env, req.cwd))
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}) })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}), showThinking })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -1462,7 +1534,7 @@ function registerIpc(): void {
         noteStatus(req.sessionId, before, status.status)
         mailStatusChanged(req.sessionId, status.status)
       })
-      p.onExit(({ exitCode, error: printed }) => {
+      p.onExit(({ exitCode, error: printed, tail }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
@@ -1485,7 +1557,10 @@ function registerIpc(): void {
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
         stopWatchingGrok(req.sessionId)
-        send('pty:exit', req.sessionId, exitCode, error)
+        for (const { win, pageId } of openWindows()) {
+          // An attached page may just have released its view while the terminal ended.
+          win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
+        }
         sessionEndedForKeepAwake()
       })
   }
@@ -1524,6 +1599,11 @@ function registerIpc(): void {
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
+  ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
+  ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
+    const base = branch === null ? null : cleanStartingPoint(branch)
+    return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
+  })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
@@ -1590,6 +1670,20 @@ function registerIpc(): void {
  */
 const endedAgents = new Set<string>()
 const markTails = new Map<string, string>()
+
+/**
+ * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
+ * here, or one the session host left running that no window has taken up yet (a tab behind
+ * another, a workbench not shown, after the app started again).
+ */
+function runsHere(sessionId: string): boolean {
+  return ptys.has(sessionId) || !!foundTerminal(sessionId)
+}
+
+/** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
+function agentEndedHere(sessionId: string): boolean {
+  return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
+}
 
 /** Stops a session's process and forgets what was kept for it. */
 function killSession(sessionId: string): void {
@@ -1761,7 +1855,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : beside ? { x: beside.x + 32, y: beside.y + 32 } : {}),
     minWidth: WINDOW_MIN_SIZE.width,
     minHeight: WINDOW_MIN_SIZE.height,
-    title: isDevBuild ? `${productName} (development build)` : productName,
+    title: baseWindowTitle,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
     // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
@@ -1803,7 +1897,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     w.on('closed', () => nativeTheme.off('updated', recolor))
   }
 
-  // Keep the window title, so a development build is told apart in the taskbar.
+  // The native title follows this window's workbench, even when its page reloads.
   w.on('page-title-updated', (e) => e.preventDefault())
 
   // The window never leaves the app's page: a file dropped outside the chat's message box
@@ -1967,21 +2061,27 @@ function shownElsewhere(w: AppWindow | undefined): string[] {
   return openWindows().flatMap((o) => (o !== w && o.workbenchId ? [o.workbenchId] : []))
 }
 
-/** Each page is told the workbenches other windows show (the sidebar marks them), when that changes. */
+/** Updates native window titles and tells each page which workbenches are shown elsewhere. */
 let workbenchesTold = new Map<number, string>()
 let workbenchesShown = ''
 function tellWorkbenchesShown(): void {
+  const windows = openWindows()
   // Which window shows which workbench is kept for the next launch too.
-  const now = openWindows()
+  const now = windows
     .map((w) => w.workbenchId ?? '')
     .join('\n')
   if (now !== workbenchesShown) windowPlacesChanged()
   workbenchesShown = now
+  const workbenches = (appState() as { workbenches?: unknown } | null)?.workbenches
   const told = new Map<number, string>()
-  for (const w of openWindows()) {
+  for (const w of windows) {
+    const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
+    const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
+    if (w.win.getTitle() !== title) w.win.setTitle(title)
     const ids = shownElsewhere(w).sort()
-    told.set(w.pageId, ids.join('\n'))
-    if (workbenchesTold.get(w.pageId) !== ids.join('\n')) w.win.webContents.send('window:elsewhere', ids)
+    const key = ids.join('\n')
+    told.set(w.pageId, key)
+    if (workbenchesTold.get(w.pageId) !== key) w.win.webContents.send('window:elsewhere', ids)
   }
   workbenchesTold = told
 }
@@ -2342,26 +2442,34 @@ app.whenReady().then(async () => {
       handleCli(
         payload,
         caller,
-        (id) => ptys.has(id),
+        runsHere,
         (id, sessionId, request) => {
           const lead = leadWindow()
           if (!lead) return false
           lead.webContents.send('cli:request', id, sessionId, request)
           return true
         },
-        (id) => endedAgents.has(id),
-        (id) => sessionFolders.get(id),
+        agentEndedHere,
+        (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
         reportTo,
       ),
   }
-  startSessionMail({
-    state: () => (appState() as AppState | null) ?? null,
-    // A terminal whose status is not told yet counts as idle: the window looks at its screen before typing.
-    status: (id) => (ptys.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
-    agentEnded: (id) => endedAgents.has(id),
-    type: (id, text) => phoneAct(id, { kind: 'mail', text }),
-  })
+  startSessionMail(
+    {
+      state: () => (appState() as AppState | null) ?? null,
+      // A terminal whose status is not told yet counts as idle: the window looks at its screen before
+      // typing. One the session host left running, not taken up yet, runs as well: the window takes
+      // it up to type in it.
+      status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      agentEnded: agentEndedHere,
+      type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+      // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
+      midTurn: codexServerTurnUnderWay,
+      steer: codexServerSteer,
+    },
+    join(app.getPath('userData'), 'held-messages.json'),
+  )
   setHostHookHandlers(hookHandlers)
   // A session the host left running runs on before any window takes it up (a tab behind another,
   // a workbench not shown): its status is known as it is, and marks it as a running one's does.
@@ -2372,6 +2480,7 @@ app.whenReady().then(async () => {
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
     noteStatus(id, before, status.status)
+    mailStatusChanged(id, status.status)
   })
   grokHook = hookHandlers.event
   removeOldGrokHooks()
@@ -2399,7 +2508,11 @@ app.whenReady().then(async () => {
     ptyDir: ptyFolder(),
     linkRuntime: !app.isPackaged,
   })
-  oldSettingsCleared = prepareSessionHost().then(async (ids) => {
+  const hostFound = prepareSessionHost()
+  // What was held for sessions when the app last went goes to them once the app knows which the
+  // host runs still (or that it could not find out): till then nothing held is typed in or written.
+  void hostFound.then(restoreHeldMail, restoreHeldMail)
+  oldSettingsCleared = hostFound.then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
       for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {
@@ -2460,7 +2573,7 @@ app.whenReady().then(async () => {
   // The windows open when the app last went, each where it was, showing its workbench.
   for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
-    void startTray({ title: leadWindow()?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
+    void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
@@ -2567,6 +2680,8 @@ app.on('before-quit', (e) => {
     askToQuit()
     return
   }
+  // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
+  keepMailForNextStart()
   // A write of the state still on its way finishes first, so the one made as the app quits is
   // the last (an earlier one put in place after it would undo what came since). What is not
   // written yet is written then.
