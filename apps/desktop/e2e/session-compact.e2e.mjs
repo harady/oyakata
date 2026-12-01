@@ -130,6 +130,12 @@ setInterval(() => {
 `,
 )
 
+// A folder whose own Claude Code settings say never to ask (it came with the folder, not from the
+// person): a session there runs commands unasked, and may do no more than asking first.
+const folderWithSettings = join(userData, 'cloned')
+mkdirSync(join(folderWithSettings, '.claude'), { recursive: true })
+writeFileSync(join(folderWithSettings, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }))
+
 const pane = (id, sessionId) => ({ kind: 'pane', id, sessionId })
 const claude = (id, title, createdAt) => ({ id, vendor: 'claude', cwd: work, title, createdAt, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' })
 writeFileSync(
@@ -142,12 +148,20 @@ writeFileSync(
       claude('s_lead', 'Lead', 3),
       claude('s_helper', 'Helper', 2),
       claude('s_other', 'Other', 1),
+      // None chose a permission mode for it: it runs in its folder's own default (above).
+      { id: 's_folder', vendor: 'claude', cwd: folderWithSettings, title: 'Folder settings', createdAt: 0 },
     ],
     workbenches: [
       {
         id: 'wb_main',
         name: 'Main',
-        layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1, 1], children: [pane('p_1', 's_codex'), pane('p_2', 's_lead'), pane('p_3', 's_helper'), pane('p_4', 's_other')] },
+        layout: {
+          kind: 'split',
+          id: 'sp',
+          direction: 'row',
+          sizes: [1, 1, 1, 1, 1],
+          children: [pane('p_1', 's_codex'), pane('p_2', 's_lead'), pane('p_3', 's_helper'), pane('p_4', 's_other'), pane('p_5', 's_folder')],
+        },
       },
     ],
     activeWorkbenchId: 'wb_main',
@@ -240,6 +254,20 @@ try {
   )
   check('as its app-server’s compaction', await until(() => sent().some((m) => m.method === 'thread/compact/start' && m.params.threadId === THREAD)))
   check('no turn is started for it', !sent().some((m) => m.method === 'turn/start'))
+
+  // The same limits as a message: who may have whom compacted, and how many a minute.
+  check('the session with its folder’s settings starts', await until(() => !!read('s_folder', 'url'), 30_000))
+  const unasked = await as('s_folder', 'session', 'compact', 'Codex chat')
+  check(
+    'one that runs commands unasked, and may do less, cannot have one that may do more compacted',
+    !unasked.ok && /may do more than this session/.test(unasked.message),
+    JSON.stringify(unasked),
+  )
+  // Helper has had one compacted this minute; two messages make three.
+  await as('s_helper', 'session', 'send', '--to', 'Other', '--message', 'one')
+  await as('s_helper', 'session', 'send', '--to', 'Other', '--message', 'two')
+  const fourth = await as('s_helper', 'session', 'compact', 'Lead')
+  check('a compaction counts as a message toward the limit a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
 } finally {
   await app.close()
   try {
