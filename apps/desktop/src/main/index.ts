@@ -2689,7 +2689,7 @@ function askHere(): void {
   quitAsked = true
   const ja = uiLanguage === 'ja'
   const message = ja
-    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに続きをお願いします。`
+    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。`
     : n === 1
       ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
       : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`

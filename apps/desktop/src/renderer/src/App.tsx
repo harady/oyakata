@@ -117,6 +117,8 @@ import {
   savedState,
   StateFollower,
   worktreeToDelete,
+  conversationOf,
+  isHistoryVendor,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -268,9 +270,35 @@ function countBadge(count: number): string | null {
   return canvas.toDataURL('image/png')
 }
 
-/** What removing a session asks: saying so when its worktree and branch go with it, or why they stay. */
+/**
+ * What removing a session asks: saying so when its worktree and branch go with it, or why they
+ * stay, and that its conversation is not removed with it.
+ */
 function removeQuestion(state: AppState, session: Session): string {
   const tree = worktreeToDelete(state.sessions, session)
+  const question = removeWorktreeQuestion(session, tree)
+  const note = conversationNote(session, tree !== null)
+  return note ? `${question}\n\n${note}` : question
+}
+
+/** What is left of a session's conversation once it is removed; null when it has none. */
+function conversationNote(session: Session, folderGoes: boolean): string | null {
+  const has = conversationOf(session)
+  if (!has) return null
+  // The History tab resumes one it lists while its folder is there.
+  const resumable = !folderGoes && isHistoryVendor(session.vendor)
+  if (has === 'maybe') return resumable ? t('Any conversation record is kept: you can resume it from the History tab.') : t('Any conversation record is kept.')
+  return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
+}
+
+/** What the session menu says removing does. */
+function removeDetail(session: Session): string {
+  const has = conversationOf(session)
+  if (has === 'one') return t('Stops it; its conversation is kept')
+  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
+}
+
+function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>): string {
   if (tree?.keepsBranch) return t('Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.', { title: session.title, branch: tree.branch })
   if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
   // One there already is left as it is.
@@ -2635,7 +2663,7 @@ function SessionRowMenu(props: {
           onPick={pick(props.onArchive)}
         />
         <hr />
-        <MenuItem label={t('Remove…')} detail={t('Stops it and forgets it')} onPick={pick(props.onRemove)} />
+        <MenuItem label={t('Remove…')} detail={removeDetail(session)} onPick={pick(props.onRemove)} />
       </MenuList>
     </div>
   )

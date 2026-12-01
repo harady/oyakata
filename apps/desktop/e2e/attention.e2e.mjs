@@ -86,6 +86,10 @@ writeFileSync(
       claude('s_other', 'Other work', 2),
       { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 3, lastActiveAt: 90 },
       { id: 's_docs', vendor: 'shell', cwd: repo, title: 'Docs shell', createdAt: 4, lastActiveAt: 80 },
+      // One that has had a conversation, in no workbench: never started here.
+      { ...claude('s_kept', 'Earlier talk', 0), vendorSessionId: '0b7c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d' },
+      // One that worked with no conversation ID known, as Antigravity going on with its folder's.
+      { id: 's_agy', vendor: 'antigravity', cwd: repo, title: 'Folder talk', createdAt: 5, lastActiveAt: 70 },
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_other', 's_shell'] } },
@@ -209,6 +213,28 @@ try {
   check('with its pin, kept', (await until(page, async () => sessionOf('s_shell').pinned === true)) && (await row('A shell').locator('.s-pin').count()) === 1)
 
   await shot('attention-3-pinned.png')
+
+  // Removing a session says what is left of its conversation.
+  const removeItem = (m) => m.locator('.menu-item', { hasText: 'Remove…' })
+  menu = await openMenu('A shell')
+  check('a shell, which has no conversation, is only said to leave the list', (await removeItem(menu).innerText()).includes('takes it off the list'), await removeItem(menu).innerText())
+  await questions.clear()
+  await questions.sayNoTo('Stop and remove')
+  await removeItem(menu).click()
+  check('and its question speaks of none', (await until(page, async () => (await questions.asked()).length === 1)) && !(await questions.asked())[0].includes('conversation'), (await questions.asked()).join(' | '))
+  menu = await openMenu('Earlier talk')
+  check('one with a conversation says it is kept', (await removeItem(menu).innerText()).includes('its conversation is kept'), await removeItem(menu).innerText())
+  await questions.clear()
+  await removeItem(menu).click()
+  check('and its question says where to find it again', await until(page, async () => (await questions.asked()).some((m) => m.includes('resume it from the History tab'))), (await questions.asked()).join(' | '))
+  menu = await openMenu('Folder talk')
+  check('one that may have a conversation says any record is kept', (await removeItem(menu).innerText()).includes('any conversation record is kept'), await removeItem(menu).innerText())
+  await questions.clear()
+  await removeItem(menu).click()
+  check('and so does its question', await until(page, async () => (await questions.asked()).some((m) => m.includes('Any conversation record is kept: you can resume it from the History tab.'))), (await questions.asked()).join(' | '))
+  check('saying no keeps the session', sessionOf('s_kept') !== undefined && sessionOf('s_shell') !== undefined && sessionOf('s_agy') !== undefined)
+  await questions.sayNoTo(null)
+
   menu = await openMenu('A shell')
   await menu.locator('.menu-item', { hasText: 'Rename…' }).click()
   const edit = page.locator('.sidebar .session-edit')
