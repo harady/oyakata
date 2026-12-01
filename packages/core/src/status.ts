@@ -87,6 +87,8 @@ export interface AgentHookEvent {
   notificationType?: string
   /** Claude Code `SessionEnd` events carry a reason such as `clear` or `exit`. */
   reason?: string
+  /** Claude Code's compaction hooks say whether the person asked (`/compact`) or it began by itself. */
+  trigger?: 'manual' | 'auto'
   /** Claude Code `StopFailure` events name why the turn failed, such as `authentication_failed`. */
   error?: string
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
@@ -128,6 +130,9 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     case 'SubagentStart':
     case 'PreCompact':
       return 'working'
+    // Asked for with /compact, it was all there was to do; else the turn goes on.
+    case 'PostCompact':
+      return event.hook.trigger === 'manual' ? 'waiting' : prev
     case 'PermissionRequest':
       return 'needs-approval'
     case 'Notification':
