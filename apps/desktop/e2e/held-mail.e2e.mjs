@@ -1,0 +1,278 @@
+// End-to-end check that what `oyakata session send` holds for an agent at work outlives a restart:
+// kept when the app goes (the session host left running, as an update leaves it), typed in once
+// the agent, run on by the host and not taken up by any window yet, is at rest; one too old
+// dropped, its sender told; and kept as well when quitting stops the agents, typed in once the
+// agent is started again. Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/held-mail.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs. One pane, its tabs a shell (in front), a stand-in for Claude
+// Code ("Lead", its turns told through the app's real hooks) and a stand-in for Codex ("Codex
+// lane", the sender), the two behind. Each stand-in writes down what is pasted into it.
+
+import { chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder('held-')
+const out = (who, what) => join(userData, `${who}.${what}.txt`)
+const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
+const heldFile = join(userData, 'held-messages.json')
+const heldNow = () => {
+  try {
+    return JSON.parse(readFileSync(heldFile, 'utf8')).messages
+  } catch {
+    return null
+  }
+}
+
+// The stand-in. As Claude Code ('claude'): draws its input box, tells its turns through the hooks
+// the app passes with --settings, and works on while a file says so. As Codex ('codex'): at rest.
+// Each writes its address for the oyakata command when it starts.
+const standIn = join(userData, 'stand-in.mjs')
+writeFileSync(
+  standIn,
+  `import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const [who, ...args] = process.argv.slice(2)
+const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
+writeFileSync(out('url'), process.env.OYAKATA_CLI_URL ?? '')
+appendFileSync(out('started'), 'started\\n')
+const settingsAt = args.indexOf('--settings')
+const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
+const hook = (name) => {
+  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in-' + who }) }).catch(() => {}) : Promise.resolve()
+}
+const box = () => {
+  const width = process.stdout.columns || 80
+  const rule = '\\u2500'.repeat(width)
+  process.stdout.write('\\r\\n' + rule + '\\u276f ' + '\\x1b[2mTry "fix typecheck errors"\\x1b[22m' + '\\r\\n' + rule + '  [model]\\r\\n')
+}
+process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
+if (who === 'claude') box()
+else process.stdout.write('> ')
+let buf = ''
+let working = false
+let pasted = ''
+process.stdin.setRawMode?.(true)
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => {
+  buf += d
+  if (buf.includes('\\x1b[200~') && !buf.includes('\\x1b[201~')) return
+  const end = buf.indexOf('\\x1b[201~')
+  if (end >= 0) {
+    pasted = buf.slice(0, end).replace(/^[\\s\\S]*\\x1b\\[200~/, '')
+    appendFileSync(out('paste'), pasted + '\\n----\\n')
+    buf = buf.slice(end + 6)
+  }
+  if (!buf.includes('\\r')) return
+  buf = ''
+  if (!pasted) return
+  const last = pasted
+  pasted = ''
+  appendFileSync(out('enter'), 'enter\\n')
+  process.stdout.write('\\r\\n(got ' + last.length + ' characters)\\r\\n')
+  if (who === 'claude') {
+    void hook('UserPromptSubmit').then(() => {
+      if (!working) setTimeout(() => void hook('Stop').then(box), 300)
+    })
+  } else process.stdout.write('> ')
+})
+// Told by the test through a file: 'work' starts a long turn, 'stop' ends it.
+setInterval(() => {
+  const cue = out('cue')
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  if (what === 'work') {
+    working = true
+    process.stdout.write('\\r\\nworking...\\r\\n')
+    void hook('UserPromptSubmit')
+  }
+  if (what === 'stop') {
+    working = false
+    void hook('Stop').then(box)
+  }
+}, 100)
+`,
+)
+const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
+
+const work = join(userData, 'work')
+mkdirSync(work, { recursive: true })
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [
+      { id: 's_console', vendor: 'shell', cwd: work, title: 'Console', createdAt: 3 },
+      { id: 's_lead', vendor: 'claude', cwd: work, title: 'Lead', createdAt: 2, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' },
+      { id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex lane', createdAt: 1, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_console', tabs: ['s_console', 's_lead', 's_codex'] } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${standIn}' claude`, codex: `node '${standIn}' codex` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (fn, timeout = 15_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) if (await fn()) return true
+  return false
+}
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+const hostOf = () => {
+  try {
+    return JSON.parse(readFileSync(join(userData, 'session-host.json'), 'utf8')).pid
+  } catch {
+    return 0
+  }
+}
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
+
+// The app is started here and driven over its debugging port (the driver that starts an app ends
+// what the app started with it, the host among them). `keep`: quitting leaves the host running.
+let nextPort = 9950 + Math.floor(Math.random() * 40)
+const launch = async (keep) => {
+  const port = nextPort++
+  const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+    env: {
+      ...env,
+      OYAKATA_USER_DATA: userData,
+      OYAKATA_HIDDEN: '1',
+      OYAKATA_LANGUAGE: 'en',
+      CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+      CODEX_HOME: join(userData, 'codex-home'),
+      OYAKATA_E2E_OUT: userData,
+      ...(keep ? { OYAKATA_KEEP_SESSIONS: '1' } : {}),
+    },
+    stdio: 'ignore',
+  })
+  let browser = null
+  await until(async () => {
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)
+    return !!browser
+  }, 30_000)
+  let page = null
+  await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
+  // Quitting while Lead works asks first: yes.
+  page.on('dialog', (d) => void d.accept().catch(() => {}))
+  await page.locator('.sidebar').waitFor({ timeout: 20_000 })
+  return { proc, browser, page }
+}
+const quit = async ({ proc, browser, page }) => {
+  await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  await until(() => !alive(proc.pid), 30_000)
+  await browser.close().catch(() => {})
+  await sleep(1000)
+}
+const statusOf = (page, title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
+/** `oyakata <args>`, run in the Codex stand-in's session (its own address). */
+const asCodex = (...args) =>
+  fetch(read('codex', 'url').trim(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: work, args }) }).then(
+    (r) => r.json(),
+    (e) => ({ ok: false, message: String(e) }),
+  )
+const typedInLead = (text) => (read('claude', 'paste').match(new RegExp(text, 'g')) ?? []).length
+
+let host = 0
+try {
+  // 1. Held while Lead works; the app goes, leaving the host (and Lead, at work) running.
+  {
+    const run = await launch(true)
+    check('both stand-ins start (tabs behind the shell)', await until(() => read('claude', 'started') && read('codex', 'url'), 40_000))
+    check('Lead shows as started', await until(async () => !['Not started', null].includes(await statusOf(run.page, 'Lead')), 20_000), String(await statusOf(run.page, 'Lead')))
+    cue('claude', 'work')
+    check('Lead works', await until(async () => (await statusOf(run.page, 'Lead')) === 'Working'), String(await statusOf(run.page, 'Lead')))
+    const held = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Kept across a restart')
+    check('a message to Lead at work is held, no longer saying it is lost if the app quits', held.ok && held.message === 'Held for "Lead": typed in once its turn is over', JSON.stringify(held))
+    check(
+      'it is kept in the data folder',
+      await until(() => heldNow()?.length === 1 && heldNow()[0].to === 's_lead' && heldNow()[0].from?.id === 's_codex' && heldNow()[0].text.endsWith('Kept across a restart')),
+      JSON.stringify(heldNow()),
+    )
+    host = hostOf()
+    await quit(run)
+  }
+  check('the host runs on after the app went', host > 0 && alive(host), String(host))
+  check('what is held is still kept: the sessions let go as the app went did not drop it', heldNow()?.length === 1, JSON.stringify(heldNow()))
+  check('the sender was not told it was lost', !read('codex', 'paste').includes('not delivered'), read('codex', 'paste').slice(-300))
+
+  // One held long before (the app closed a long while): too old to type in.
+  const tooOld = { to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: '[Oyakata: a test message.]\n\nToo old to deliver', at: Date.now() - 2 * 60 * 60_000 }
+  writeFileSync(heldFile, JSON.stringify({ messages: [tooOld, ...heldNow()] }))
+
+  // 2. Opened again on the host left running: Lead and Codex run on there, not taken up by any window.
+  {
+    const run = await launch(false)
+    check('the app finds the host it left', await until(() => hostOf() === host, 20_000), `${hostOf()} ${host}`)
+    check(
+      'the sender of the one too old is told so (typed into Codex, run on by the host)',
+      await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: Oyakata restarted while it waited, and an hour passed before the session could take it. Send it again if it is still wanted.]'), 30_000),
+      read('codex', 'paste').slice(-300),
+    )
+    const list = await asCodex('session', 'list')
+    check('session list counts Lead, run on by the host, as working (not as not running)', list.ok && /"Lead"\s+Claude\s+Working/.test(list.message), JSON.stringify(list))
+    await sleep(2500)
+    check('nothing is typed into Lead while it works', typedInLead('Kept across a restart') === 0, read('claude', 'paste').slice(-300))
+    cue('claude', 'stop')
+    check('once its turn is over, the message held across the restart is typed in', await until(() => typedInLead('Kept across a restart') === 1, 30_000), read('claude', 'paste').slice(-300))
+    check('and sent with Enter', await until(() => read('claude', 'enter').length > 0))
+    check('the one too old never reaches Lead', !read('claude', 'paste').includes('Too old to deliver'))
+    check('nothing is held any more', await until(() => heldNow()?.length === 0), JSON.stringify(heldNow()))
+
+    // 3. Held again, and the app quits as usual, stopping the agents.
+    await until(async () => (await statusOf(run.page, 'Lead')) !== 'Working', 10_000)
+    await sleep(1000)
+    cue('claude', 'work')
+    check('Lead works again', await until(async () => (await statusOf(run.page, 'Lead')) === 'Working'), String(await statusOf(run.page, 'Lead')))
+    const again = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Kept across a quit')
+    check('held again', again.ok && again.message.startsWith('Held for "Lead"'), JSON.stringify(again))
+    check('and kept', await until(() => heldNow()?.length === 1), JSON.stringify(heldNow()))
+    await quit(run)
+  }
+  check('quitting as usual ends the host', await until(() => !alive(host), 15_000), String(host))
+  check('what is held is still kept after the agents stopped', heldNow()?.length === 1 && heldNow()[0].text.endsWith('Kept across a quit'), JSON.stringify(heldNow()))
+
+  // 4. Opened again with nothing running: Lead starts again, and then takes what waited for it.
+  {
+    const started = read('claude', 'started').split('\n').filter(Boolean).length
+    const run = await launch(false)
+    check('Lead is started again', await until(() => read('claude', 'started').split('\n').filter(Boolean).length > started, 40_000))
+    check('once it runs, the message kept across the quit is typed in', await until(() => typedInLead('Kept across a quit') === 1, 60_000), read('claude', 'paste').slice(-400))
+    check('nothing is held any more', await until(() => heldNow()?.length === 0), JSON.stringify(heldNow()))
+    host = hostOf()
+    await quit(run)
+  }
+} finally {
+  await until(() => !host || !alive(host), 15_000)
+  if (host && alive(host)) process.kill(host)
+  try {
+    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
+  } catch {
+    // Windows may still hold a file a moment.
+  }
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
