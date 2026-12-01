@@ -24,6 +24,7 @@ import {
   isValidOptionValue,
   cleanCodexTurnOverrides,
   claudeStreamArgs,
+  claudeShowsThinking,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
@@ -97,6 +98,7 @@ import { cliAnswered, handleCli, installCli } from './cli'
 import { mailSessionStopped, mailStatusChanged, reportTo, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
+import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
@@ -1244,9 +1246,11 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
+      // Its thoughts written out where it can (an older Claude Code refuses the option).
+      const showThinking = claudeShowsThinking(await claudeVersion(file, args, env))
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}) })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), showThinking })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
