@@ -1194,8 +1194,8 @@ export function App() {
       try {
         if (req.mode !== 'conversation') {
           // Its files are put back only once it has really stopped: never under a running agent.
+          // Nor is it started again while the old one may still run: the next message starts it.
           if (!(await window.oyakata.stopProcess(session.id))) {
-            void terminals.continueInChat(session)
             return t('The session did not stop in time, so its files were not put back.')
           }
           const settings = stateRef.current?.settings
