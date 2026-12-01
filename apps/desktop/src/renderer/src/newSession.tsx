@@ -2,15 +2,15 @@
 //
 // A page in the pane, with a message box at the bottom and the model and
 // permission chips under it. The agent is picked from a list, a plain shell
-// included, and it starts as a chat (Enter) or in the terminal (Ctrl+Enter).
+// included. Enter starts in the preferred view and Ctrl+Enter in the other.
 // The first message, if any, is sent once the agent has started, with any files
 // dropped on the page or pasted into the box, as in the chat.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   folderName,
-  acpAgentArgs,
-  hasChatView,
+  canStartAsChat,
+  newSessionView,
   hasLaunchOptions,
   isFolderIn,
   pullRequestAsked,
@@ -32,6 +32,7 @@ import type { WorktreeList } from '../../shared/api'
 
 export function NewSessionPage(props: {
   session: Session
+  defaultView: SessionView
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
   commandFor: (vendor: VendorId) => string
@@ -48,8 +49,10 @@ export function NewSessionPage(props: {
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
-  // Started as a chat: one shown over its terminal, or one with no terminal (an agent run over ACP).
-  const chat = hasChatView(session.vendor) || acpAgentArgs(session.vendor) !== null
+  const chat = canStartAsChat(session.vendor)
+  const primaryView = newSessionView(undefined, session.vendor, props.defaultView)
+  const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
+  const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
@@ -131,7 +134,7 @@ export function NewSessionPage(props: {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
     e.preventDefault()
-    start(e.ctrlKey || !chat ? 'terminal' : 'chat')
+    start(e.ctrlKey && chat ? alternateView : primaryView)
   }
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -244,15 +247,15 @@ export function NewSessionPage(props: {
             className="primary start"
             disabled={!ready || starting}
             title={ready ? undefined : t('Choose a folder first')}
-            onClick={() => start(chat ? 'chat' : 'terminal')}
+            onClick={() => start(primaryView)}
           >
-            {starting && worktree ? t('Making a worktree…') : chat ? t('Start chat') : t('Start')} {!starting && <kbd>↵</kbd>}
+            {starting && worktree ? t('Making a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
           </button>
         </div>
         <div className="new-foot">
           {chat ? (
-            <button className="link-button" disabled={!ready} onClick={() => start('terminal')}>
-              {t('Start in the terminal')} <kbd>Ctrl+↵</kbd>
+            <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
+              {viewLabel(alternateView)} <kbd>Ctrl+↵</kbd>
             </button>
           ) : (
             <span />

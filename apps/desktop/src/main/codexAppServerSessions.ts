@@ -32,7 +32,13 @@ import {
 } from '@oyakata/core'
 import { holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
-import type { CodexFollowUp, CodexFollowUpEdit } from '../shared/api'
+import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult } from '../shared/api'
+
+interface StartingTurn {
+  id: number
+  review: boolean
+  endedTurnId?: string
+}
 
 interface CodexSession {
   p: Terminal
@@ -40,18 +46,17 @@ interface CodexSession {
   nextId: number
   /** What each request the app sent does with its answer. */
   answers: Map<number | string, (result: unknown, error?: string) => void>
-  /** A normal turn was sent and its start has not been acknowledged yet. */
-  startingTurns: number
-  /** A notification takes precedence over a start reply that was still in flight. */
-  turnEvents: number
   threadId: string | null
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
   /** A separate operation, even before Codex identifies its turn. */
   compaction: { turnId?: string } | null
   compact: () => void
-  /** Lines waiting for the thread to be open. */
-  queued: string[]
+  /** Chat messages waiting to start a regular turn, including those sent during a review. */
+  queued: ReturnType<typeof codexUserInput>[]
+  showQueued: (pending: boolean) => void
+  startingTurn?: StartingTurn
+  reviewTurnId?: string
   /** The reply being written, so a new one starts the page's afresh. */
   replyItem: string | null
   /**
@@ -83,6 +88,8 @@ export interface CodexServerStart {
   resume?: string
   /** The app's version, which it gives Codex when it says who it is. */
   version: string
+  /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
+  developerInstructions?: string
 }
 
 /**
@@ -99,7 +106,28 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
 ): (data: string) => void {
-  const s: CodexSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), startingTurns: 0, turnEvents: 0, threadId: null, turnId: null, compaction: null, compact, queued: [], replyItem: null, nextTurn: {}, model: start?.options?.model, effort: start?.options?.effort ?? null, report, followUps: [], nextFollowUp: 1, advanceFollowUps: false, reportFollowUps }
+  const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
+  const s: CodexSession = {
+    p,
+    lines: new JsonLineSplitter(),
+    nextId: 1,
+    answers: new Map(),
+    threadId: start?.resume ?? null,
+    turnId: null,
+    compaction: null,
+    compact,
+    queued: [],
+    showQueued,
+    replyItem: null,
+    nextTurn: {},
+    model: start?.options?.model,
+    effort: start?.options?.effort ?? null,
+    report,
+    followUps: [],
+    nextFollowUp: 1,
+    advanceFollowUps: false,
+    reportFollowUps,
+  }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
@@ -120,7 +148,7 @@ export function codexServerStarted(
       compactFailed('Wait for Codex to open the conversation, then try again.')
       return
     }
-    if (s.turnId || s.startingTurns) {
+    if (s.turnId || s.startingTurn || s.reviewTurnId || s.queued.length) {
       compactFailed('Wait for the current turn to finish, then try again.')
       return
     }
@@ -137,13 +165,13 @@ export function codexServerStarted(
   const opened = (threadId: string) => {
     s.threadId = threadId
     onThread(threadId)
-    for (const line of s.queued.splice(0)) write(line.replace('"threadId":null', JSON.stringify({ threadId }).slice(1, -1)))
+    drainChatQueue(sessionId, s)
   }
   if (start) {
     const [hello, ready] = codexInitializeLines(s.nextId++, start.version, true)
     write(hello!)
     write(ready!)
-    const thread = codexThreadOptions(start.cwd, start.options)
+    const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
       const openedThread = result as { thread?: { id?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
       const id = openedThread?.thread?.id
@@ -167,12 +195,11 @@ export function codexServerStarted(
             break
           }
           case 'turn-start':
-            if (event.threadId === s.threadId) s.turnEvents++
             s.turnId = event.turnId
             if (s.compaction && event.threadId === s.threadId) s.compaction.turnId ??= event.turnId
+            if (s.startingTurn?.review) s.reviewTurnId = event.turnId
             break
           case 'turn-end': {
-            if (event.threadId === s.threadId) s.turnEvents++
             if (s.turnId === event.turnId) s.turnId = null
             const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
             if (compacted) s.compaction = null
@@ -185,10 +212,13 @@ export function codexServerStarted(
             }
             // What the turn asked and was not answered goes with it.
             releaseSession(sessionId)
+            if (s.reviewTurnId === event.turnId) s.reviewTurnId = undefined
+            if (s.startingTurn) s.startingTurn.endedTurnId = event.turnId
             if (event.threadId === s.threadId && !compacted) {
               s.advanceFollowUps = event.status === 'completed'
-              advanceFollowUps(sessionId, s)
             }
+            drainChatQueue(sessionId, s)
+            advanceFollowUps(sessionId, s)
             break
           }
           case 'compacting':
@@ -237,6 +267,8 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
     s.followUps = []
     s.reportFollowUps()
   }
+  s.queued.length = 0
+  if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
   releaseSession(sessionId)
 }
 
@@ -273,21 +305,23 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
 }
 
 function advanceFollowUps(sessionId: string, s: CodexSession): void {
-  if (s.advanceFollowUps && !s.turnId && !s.startingTurns && s.followUps.length) sendFollowUp(sessionId, s, 0)
+  if (s.advanceFollowUps && !s.turnId && s.followUps.length) sendFollowUp(sessionId, s, 0)
 }
 
 function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
-  if (s.startingTurns || s.compaction || pendingApprovals().some((request) => request.sessionId === sessionId)) return false
-  const item = s.followUps[at]!
-  const sent = codexServerSend(sessionId, item.text, item.attachments, () => {
+  if (s.startingTurn || s.reviewTurnId || s.queued.length || s.compaction || pendingApprovals().some((request) => request.sessionId === sessionId)) return false
+  const [item] = s.followUps.splice(at, 1)
+  if (!item) return false
+  const restore = () => {
+    if (sessions.get(sessionId) !== s) return
     s.advanceFollowUps = false
     s.followUps.splice(Math.min(at, s.followUps.length), 0, item)
     s.reportFollowUps()
-  })
-  if (!sent) return false
-  s.followUps.splice(at, 1)
-  s.reportFollowUps()
-  return true
+  }
+  const sent = codexServerSend(sessionId, item.text, item.attachments, restore)
+  if (sent) s.reportFollowUps()
+  else restore()
+  return sent
 }
 
 export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: boolean; error?: string } {
@@ -295,7 +329,7 @@ export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: bo
   const enabled = s?.mode === 'plan'
   if (!toggle) return { enabled }
   if (!s?.threadId || !s.model) return { enabled, error: 'Wait for Codex to open the conversation, then try again.' }
-  if (s.turnId || s.startingTurns || s.compaction) return { enabled, error: 'Wait for the current turn to finish, then try again.' }
+  if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return { enabled, error: 'Wait for the current turn to finish, then try again.' }
   s.mode = enabled ? 'default' : 'plan'
   s.report({ kind: 'codex-plan-mode', enabled: !enabled })
   return { enabled: !enabled }
@@ -318,37 +352,86 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
   if (!body && !images.length) return false
   const input = codexUserInput(body, images)
-  const id = s.nextId++
-  // A message joining the turn under way cannot change it; the options chosen go with the next.
+  if (!s.threadId || s.startingTurn || s.reviewTurnId || s.queued.length) {
+    if (onRejected) return false
+    s.queued.push(input)
+    if (s.queued.length === 1) s.showQueued(true)
+  } else if (s.turnId) {
+    // A regular turn can be steered. A review must finish before any chat message goes through.
+    const id = s.nextId++
+    if (onRejected) s.answers.set(id, (_result, error) => { if (error) onRejected() })
+    try {
+      s.p.write(codexRequestLine(id, 'turn/steer', { threadId: s.threadId, input, expectedTurnId: s.turnId }) + '\n')
+    } catch {
+      s.answers.delete(id)
+      return false
+    }
+  } else {
+    startChatTurn(sessionId, s, input, onRejected)
+  }
+  return true
+}
+
+function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typeof codexUserInput>, onRejected?: () => void): void {
   const model = typeof s.nextTurn.model === 'string' ? s.nextTurn.model : s.model
   const effort = typeof s.nextTurn.effort === 'string' ? s.nextTurn.effort : s.effort
   // The mode's settings take precedence over separate model and effort fields.
   const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
-  const params = s.turnId ? { threadId: s.threadId, input, expectedTurnId: s.turnId } : { ...s.nextTurn, threadId: s.threadId, input, collaborationMode }
-  if (!s.turnId) {
-    s.advanceFollowUps = false
-    s.nextTurn = {}
-    s.startingTurns++
-    const turnEvents = s.turnEvents
-    s.answers.set(id, (result, error) => {
-      s.startingTurns--
-      if (error) {
-        onRejected?.()
-        if (collaborationMode) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
-        return
-      }
+  const params = { ...s.nextTurn, threadId: s.threadId, input, collaborationMode }
+  s.advanceFollowUps = false
+  s.nextTurn = {}
+  startTurn(sessionId, s, 'turn/start', params, (result, error) => {
+    if (result === 'started') {
       s.model = model ?? s.model
       s.effort = effort
-      const turn = (result as { turn?: { id?: unknown; status?: unknown } } | undefined)?.turn
-      if (turnEvents === s.turnEvents && turn?.status === 'inProgress' && typeof turn.id === 'string') s.turnId ??= turn.id
-      advanceFollowUps(sessionId, s)
-    })
-  } else if (onRejected) s.answers.set(id, (_result, error) => { if (error) onRejected() })
-  const line = codexRequestLine(id, s.turnId ? 'turn/steer' : 'turn/start', params)
-  // Before the conversation is open, the message waits for it.
-  if (s.threadId) s.p.write(line + '\n')
-  else s.queued.push(line)
-  return true
+    } else {
+      onRejected?.()
+      if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
+    }
+  })
+}
+
+function drainChatQueue(sessionId: string, s: CodexSession): void {
+  if (!s.threadId || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction) return
+  const input = s.queued.shift()
+  if (!input) return
+  startChatTurn(sessionId, s, input)
+  if (!s.queued.length) s.showQueued(false)
+}
+
+/** Reserves the next turn until the server accepts or rejects it. Notifications may come first. */
+function startTurn(
+  sessionId: string,
+  s: CodexSession,
+  method: 'turn/start' | 'review/start',
+  params: Record<string, unknown>,
+  done?: (result: CodexReviewResult, error?: string) => void,
+): void {
+  const id = s.nextId++
+  const pending: StartingTurn = { id, review: method === 'review/start' }
+  s.startingTurn = pending
+  const finish = (result: unknown, error?: string) => {
+    s.answers.delete(id)
+    s.startingTurn = undefined
+    const turnId = (result as { turn?: { id?: unknown } } | undefined)?.turn?.id
+    if (typeof turnId === 'string' && turnId) {
+      if (pending.endedTurnId !== turnId) {
+        s.turnId ??= turnId
+        if (pending.review) s.reviewTurnId ??= turnId
+      }
+      done?.('started')
+    } else {
+      done?.('failed', error)
+    }
+    drainChatQueue(sessionId, s)
+    advanceFollowUps(sessionId, s)
+  }
+  s.answers.set(id, finish)
+  try {
+    s.p.write(codexRequestLine(id, method, params) + '\n')
+  } catch {
+    finish(undefined)
+  }
 }
 
 /**
@@ -361,6 +444,24 @@ export function codexServerSetTurnOptions(sessionId: string, overrides: Record<s
   if (!s) return false
   s.nextTurn = { ...s.nextTurn, ...overrides }
   return true
+}
+
+/** Requests an inline review. The server writes the findings to the conversation as a reply. */
+export async function codexServerReview(sessionId: string, branch: string | null): Promise<CodexReviewResult> {
+  const s = sessions.get(sessionId)
+  if (!s?.threadId) return 'not-ready'
+  if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return 'busy'
+  // review/start cannot apply policy overrides. A regular turn must apply the user's new policy first.
+  if (s.nextTurn.approvalPolicy !== undefined || s.nextTurn.sandboxPolicy !== undefined) return 'permissions-pending'
+  const target = branch === null ? { type: 'uncommittedChanges' } : { type: 'baseBranch', branch }
+  return new Promise((resolve) => {
+    // A slow reply can time out in the UI. The turn stays reserved until the server answers.
+    const timeout = setTimeout(() => resolve('failed'), 15_000)
+    startTurn(sessionId, s, 'review/start', { threadId: s.threadId, target, delivery: 'inline' }, (result) => {
+      clearTimeout(timeout)
+      resolve(result)
+    })
+  })
 }
 
 /** Stops the turn under way. */

@@ -339,6 +339,15 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Named a note, not a status: a session's status is already Working, Done or Needs you, which the app reads by itself.
 - `e2e/session-send.e2e.mjs` checks it typed in a shell: the answer, the mark and the tooltip, the list, the saved state, and `--clear`.
 
+## Done (the agents are told of the `oyakata` command)
+
+- The agents the app starts know the `oyakata` command without being told: a short pointer is in their conversation from the start, and the whole guide (`oyakata guide`: finding sessions, sending, reading, watching, starting, running one task on several agents, asking, the note, and what an `[Oyakata: …]` message is) is read only when they need it, so it weighs nothing on a conversation that never uses it.
+- Given to the sessions the app starts and to no others; nothing goes to a vendor CLI's user-wide settings or to the folder's own files:
+  - **Claude Code**: a plugin of the app's own, with one skill (`/oyakata:sessions`), written to the app's data folder on every start and loaded for each session alone with `--plugin-dir` (in the terminal and as a chat). Only the skill's description is in the conversation; its body, the guide, is read when the skill is used.
+  - **Codex**: it finds skills only in folders of its own (the user's, or the repository's), so its session gets the pointer in its developer instructions, given for it alone (`-c developer_instructions=…` in the terminal, the thread's `developerInstructions` as a chat). Not given when Codex's own settings (the user's, or the folder's) set developer instructions, as the app's would take their place.
+  - Other agents: none yet; `oyakata help` and `oyakata guide` are there for them.
+- `e2e/session-send.e2e.mjs` checks how the stand-ins are started (the plugin and its skill for Claude Code; the pointer for Codex, and none for a Codex in a folder whose settings set their own) and `oyakata guide`.
+
 ## Done (what fills the context, in the chat)
 
 - **See what fills it**, in the context chip's menu, sends Claude Code's `/context` and leaves the session as it is shown: it no longer switches to the terminal on its own. In the chat, the report shows in the conversation: Claude Code writes it there in Markdown, with tables, after what it prints for the terminal, and the chat shows it as a report with its tables, in place of the printed lines (or the printed lines, without the terminal's colors, where no report follows).
