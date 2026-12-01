@@ -312,6 +312,41 @@ try {
   check('a save over a file changed since the editor knew it is refused, the file left as it is', 'error' in stale && stale.error === 'changed' && disk(other) === 'the agent wrote this\n', JSON.stringify(stale))
   const current = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'mine\n', 'the agent wrote this\n', false), other)
   check('and written when the file is as the editor knew it', !('error' in current) && disk(other) === 'mine\n', JSON.stringify(current))
+  // Hold one save after it starts, then undo the edit and try to close and quit.
+  await row('notes.md').dblclick()
+  await page.locator('.pane .file-editor .view-lines').waitFor()
+  const saved = disk(notes)
+  await app.evaluate(({ ipcMain }, path) => {
+    const fs = process.getBuiltinModule('node:fs/promises')
+    ipcMain.removeHandler('files:write')
+    ipcMain.handle('files:write', async (_event, file, text) => {
+      if (file !== path) throw new Error('Unexpected file in the held save')
+      await new Promise((finish) => { globalThis.oyakataTestFinishSave = finish })
+      await fs.writeFile(file, text, 'utf8')
+      return { mtimeMs: (await fs.stat(file)).mtimeMs }
+    })
+    globalThis.oyakataTestMainQuestions = []
+    globalThis.oyakataTestMainSayNo = true
+  }, notes)
+  await page.evaluate(() => {
+    globalThis.oyakataTestDialogs = []
+    globalThis.oyakataTestSayNoTo = 'Discard unsaved changes'
+  })
+  await edit('x')
+  await page.keyboard.press('Control+S')
+  check('the save is held before writing', await until(page, () => app.evaluate(() => !!globalThis.oyakataTestFinishSave)))
+  await page.keyboard.press('Control+Z')
+  check('undo restores the old text while the save is held', await until(page, async () => !(await editorText()).includes('x') && disk(notes) === saved))
+  await notesTab.locator('.tab-x').click({ force: true })
+  await app.evaluate(({ app }) => app.quit())
+  await page.waitForTimeout(400)
+  const closeAsked = () => page.evaluate(() => globalThis.oyakataTestDialogs?.some((message) => message.includes('Discard unsaved changes')))
+  const quitAsked = () => app.evaluate(() => globalThis.oyakataTestMainQuestions?.includes('Discard unsaved file edits?'))
+  check('closing and quitting wait for the save without asking yet', (await notesTab.count()) === 1 && !(await closeAsked()) && !(await quitAsked()))
+  await app.evaluate(() => { globalThis.oyakataTestFinishSave?.() })
+  check('after saving, the undone text is still a draft and closing or quitting asks about it',
+    await until(page, async () => (await closeAsked()) && (await quitAsked()) && (await notesTab.count()) === 1 &&
+      !(await editorText()).includes('x') && disk(notes) === saved + 'x'))
   check('the editor’s helper started as a worker (not on the page)', !consoleLines.some((l) => /Could not create web worker/i.test(l)), consoleLines.filter((l) => /worker/i.test(l)).join(' | '))
 } finally {
   await app.close()

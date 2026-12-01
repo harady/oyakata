@@ -37,18 +37,35 @@ const until = async (fn, ms = 20_000) => {
 // A plain shell task: its prompt is a command that writes a line for each run.
 const ranFile = join(work, 'ran.txt')
 const command = `node -e "require('fs').appendFileSync('ran.txt','run\\n')"`
+const fakeClaude = join(userData, 'fake-claude.mjs')
+const chatPrompt = join(userData, 'chat-prompt.txt')
+writeFileSync(fakeClaude, `import { writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+const args = process.argv.slice(2)
+const session_id = args[args.indexOf('--session-id') + 1]
+console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id }))
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const message = JSON.parse(line).message
+  if (!message) return
+  writeFileSync(${JSON.stringify(chatPrompt)}, JSON.stringify(message))
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id }))
+})
+`)
 const created = new Date(2026, 11, 7, 9, 30).getTime()
 writeFileSync(
   join(userData, 'scheduled-tasks.json'),
   JSON.stringify({
-    tasks: [{ id: 'sched-1', name: 'Hourly check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, createdAt: created }],
+    tasks: [
+      { id: 'sched-1', name: 'Hourly check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, createdAt: created },
+      { id: 'sched-chat', name: 'Chat check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Check the summary', createdAt: created },
+    ],
     runs: {},
     checkedAt: { 'sched-1': created },
   }),
 )
 writeFileSync(
   join(userData, 'state.json'),
-  JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb' }),
+  JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fakeClaude}'` } } }),
 )
 const runs = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-1'] ?? []
 const sessions = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
@@ -58,7 +75,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !==
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '1500' },
+  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '1500', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
 const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
 // Captured by Electron itself after a repaint: CDP screenshots of an off-screen window can be stale.
@@ -106,6 +123,12 @@ try {
   check('opened again, the one tab comes back', await until(async () => (await page.locator('.scheduled-tab').count()) === 1 && (await page.locator('.scheduled-tab.on').count()) === 1))
   check('with the task still chosen', (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1)
 
+  await page.locator('.scheduled-item', { hasText: 'Chat check' }).click()
+  await page.getByRole('button', { name: 'Run now' }).click()
+  check('an agent task starts a chat and gets its prompt', await until(() =>
+    sessions().some((s) => s.title === 'Chat check' && s.chatOnly === true) &&
+    existsSync(chatPrompt) && readFileSync(chatPrompt, 'utf8').includes('Check the summary')))
+
   // A task made on the page is saved (paused, so it does not run below), then removed.
   await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
   await page.locator('.scheduled-edit input').first().fill('Daily note')
@@ -120,7 +143,7 @@ try {
   check('and listed, paused', await until(async () => (await page.locator('.scheduled-item.paused', { hasText: 'Daily note' }).count()) === 1))
   page.once('dialog', (d) => void d.accept())
   await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
-  check('removed, it is gone', await until(() => !made() && tasks().length === 1), JSON.stringify(tasks()))
+  check('removed, it is gone', await until(() => !made() && tasks().length === 2), JSON.stringify(tasks()))
   // The tab closes like any other.
   await page.locator('.scheduled-tab .tab-x').click()
   check('its tab closes', await until(async () => (await page.locator('.scheduled-tab').count()) === 0))

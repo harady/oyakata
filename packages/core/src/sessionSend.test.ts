@@ -69,7 +69,13 @@ test('the session sent to is found by its name, its ID, or its name in any case;
   assert.equal(found('s_c'), 's_c')
   assert.match(found('Old'), /archived/)
   assert.match(found('Draft'), /no session is named/)
-  assert.match(found('Nobody'), /no session is named "Nobody"/)
+  assert.match(found('Nobody'), /no session is named "Nobody" \(see/)
+  // A part of a name, one cut short, or one with something else in its brackets: those close to it are named, never taken.
+  assert.match(found('Do'), /no session is named "Do"; close to it: "Docs" \(s_a\) \(see/)
+  assert.match(found('Tw…'), /close to it: "Twin" \(s_c\), "Twin" \(s_d\)/)
+  assert.match(found('Api (Codex)'), /close to it: "Api" \(s_b\)/)
+  assert.match(found('Ol'), /named "Ol" \(see/)
+  assert.match(found('o'), /named "o" \(see/)
 })
 
 test('a message goes only to another agent that is running', () => {
@@ -107,6 +113,13 @@ test('a session that runs commands unasked sends only to one that may do no more
   assert.match(sessionSendPermission(as('codex'), bypass)!, /may do more/)
   // A mode not known counts as doing anything, for the one sent to.
   assert.match(sessionSendPermission(as('codex', 'workspace-write'), as('cursor'))!, /a mode not known/)
+  // Each runs in the default its settings set when none is passed to it.
+  const ownBypass = { runs: 'bypassPermissions', own: 'bypassPermissions' }
+  assert.equal(sessionSendPermission(as('claude'), bypass, false, { caller: ownBypass }), null)
+  assert.match(sessionSendPermission(auto, as('claude'), false, { target: ownBypass })!, /may do more than this session \(it runs in Bypass permissions\)/)
+  // Set only in its folder: it runs commands unasked, yet may do no more than asking.
+  assert.match(sessionSendPermission(as('claude'), fullAccess, false, { caller: { runs: 'bypassPermissions' } })!, /may do more/)
+  assert.equal(sessionSendPermission(as('claude'), asking, false, { caller: { runs: 'bypassPermissions' } }), null)
 })
 
 test('a session sends at most 3 messages a minute, and all of them together 5', () => {
@@ -133,7 +146,7 @@ test('the list names each session to send to, with its agent, status and folder'
   const s = state([session('s_me', 'Me'), session('s_c', 'Codex lane', { vendor: 'codex', cwd: 'C:\\work\\sub3\\' }), session('s_sh', 'Logs', { vendor: 'shell' }), session('s_old', 'Old', { archived: true })])
   const text = sessionListText(s, 's_me', (id) => (id === 's_c' ? 'working' : id === 's_me' ? 'working' : undefined))
   const lines = text.split('\n')
-  assert.match(lines[0]!, /^3 sessions \(send to one with: oyakata session send --to "<name>"/)
+  assert.match(lines[0]!, /^3 sessions \(send to one with: oyakata session send --to "<name or ID>"/)
   assert.equal(lines[1], '* "Me"  Claude  Working  s_me  s_me  (this session)')
   assert.equal(lines[2], '  "Codex lane"  Codex  Working  sub3  s_c')
   assert.equal(lines[3], '  "Logs"  Shell  Not started  s_sh  s_sh  (a shell: cannot be sent to)')
@@ -150,13 +163,20 @@ test('session read names the session, and how many of its latest turns', () => {
     [['session', 'read', 'Docs', '--last', '41'], /1 to 40/],
     [['session', 'read', 'Docs', '--last', 'x'], /1 to 40/],
     [['session', 'read', 'Docs', '--last', '2', '--last', '3'], /--last once/],
-    [['session', 'read', 'Docs', '--to', 'x'], /unknown option/],
+    [['session', 'read', 'Docs', '--to', 'x'], /give the name once/],
+    [['session', 'read', '--to', 'Docs', '--name', 'x'], /give the name once/],
+    [['session', 'read', '--to'], /--to needs a value/],
+    [['session', 'read', 'Docs', '--all'], /unknown option "--all"/],
   ] as const) {
     const read = parseCliArgs([...args])
     assert.ok('ok' in read && !read.ok, JSON.stringify(read))
     assert.match((read as { message: string }).message, says)
   }
   assert.match(CLI_HELP, /session read <name> \[--last <n>\]/)
+  // The name as `send` takes it, too.
+  assert.deepEqual(parseCliArgs(['session', 'read', '--to', 'Codex lane', '--last', '2']), { kind: 'session-read', name: 'Codex lane', last: 2 })
+  assert.deepEqual(parseCliArgs(['session', 'read', '--name=Docs']), { kind: 'session-read', name: 'Docs', last: 6 })
+  assert.deepEqual(parseCliArgs(['session', 'watch', '--to', 'Docs']), { kind: 'session-watch', name: 'Docs' })
 })
 
 test('only Claude Code and Codex conversations are read, once they have one', () => {
@@ -286,6 +306,27 @@ test('session note says what a session is doing now, kept with it and shown in t
   const cleared = applyCliRequest(noted.state, 's_a', { kind: 'session-note', note: '' }, 2)
   assert.equal(cleared.reply.message, 'Took the note away from "A"')
   assert.ok(!('note' in cleared.state.sessions[0]!))
+})
+
+test('help asked of any command prints the help and does nothing else', () => {
+  for (const args of [
+    ['session', '--help'],
+    ['session', 'help'],
+    ['workbench', '-h'],
+    ['session', 'rename', '--help'],
+    ['workbench', 'rename', '-h'],
+    ['session', 'send', '--help'],
+    ['session', 'read', '--help'],
+    ['session', 'list', '-h'],
+    ['session', 'note', '--help'],
+    ['session', 'new', '--help'],
+    ['ask', '--help'],
+  ]) {
+    assert.deepEqual(parseCliArgs(args), { ok: true, message: CLI_HELP }, args.join(' '))
+  }
+  // Among other words it is one of them: a name given after --name, a message after --.
+  assert.deepEqual(parseCliArgs(['session', 'rename', '--name', '-h']), { kind: 'session-rename', name: '-h' })
+  assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', '--', '--help']), { kind: 'session-send', to: 'Docs', message: '--help' })
 })
 
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {

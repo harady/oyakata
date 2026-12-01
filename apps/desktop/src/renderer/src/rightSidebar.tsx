@@ -109,12 +109,13 @@ export function SideToggle() {
  */
 export function RightSidebar(props: {
   folder: string | null
-  busy: unknown
+  busy: boolean
   onOpenFile: (path: string, keep: boolean) => void
   /** For the History tab (see HistoryView). */
   history: { workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; onResume: (c: PastConversation) => void }
   /** Notes on the folder's changes, for an agent (the Changes tab). */
   notes?: ChangesNotes
+  reviewSessionId?: string
 }) {
   const s = useSide()
   const { folder } = props
@@ -145,7 +146,7 @@ export function RightSidebar(props: {
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
-          <ChangesView folder={folder} trigger={props.busy} notes={props.notes} />
+          <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} />
         )}
       </div>
     </aside>
