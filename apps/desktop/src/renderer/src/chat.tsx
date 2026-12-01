@@ -1991,11 +1991,7 @@ function Composer(props: {
     }
     if (e.shiftKey) return
     e.preventDefault()
-    if (chord && canQueue) {
-      void queueFollowUp()
-      return
-    }
-    // Ctrl+Enter while the agent works: send, then steer (once the message is in), so it reads it now.
+    // Codex already steers a running turn on send. Other agents can need an explicit steer.
     if (send() && chord && working && !codex) steer()
   }
 
@@ -2138,7 +2134,7 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        {canQueue && <button className="mini" title={t('Queue for the next turn (Ctrl+Enter)')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
+        {canQueue && <button className="mini" title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
