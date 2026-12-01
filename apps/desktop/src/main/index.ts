@@ -2390,10 +2390,11 @@ app.whenReady().then(async () => {
     ptyDir: ptyFolder(),
     linkRuntime: !app.isPackaged,
   })
-  oldSettingsCleared = prepareSessionHost().then(async (ids) => {
-    // What was held for sessions when the app last went goes to them, now that the app knows
-    // which the host runs still.
-    void restoreHeldMail()
+  const hostFound = prepareSessionHost()
+  // What was held for sessions when the app last went goes to them once the app knows which the
+  // host runs still (or that it could not find out): till then nothing held is typed in or written.
+  void hostFound.then(restoreHeldMail, restoreHeldMail)
+  oldSettingsCleared = hostFound.then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
       for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {

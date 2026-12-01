@@ -90,6 +90,29 @@ test('a sender told its message was held is told when it goes in', () => {
   )
 })
 
+test('over KEPT_MAIL_MAX, the oldest sent go, whichever session they are for; each session’s stay in order', () => {
+  // Held as the app holds them, one session's after another's: for A, one read back and two sent
+  // since; for B, KEPT_MAIL_MAX - 1 in between.
+  const t = (n: number) => NOW - 1_000_000 + n
+  const forA = [{ to: 's_a', text: 'A old', at: t(0) }, { to: 's_a', text: 'A new 1', at: t(KEPT_MAIL_MAX + 1) }, { to: 's_a', text: 'A new 2', at: t(KEPT_MAIL_MAX + 2) }]
+  const forB = Array.from({ length: KEPT_MAIL_MAX - 1 }, (_, i) => ({ to: 's_b', text: `B ${i}`, at: t(i + 1) }))
+  const read = readKeptMail(JSON.parse(keptMailFile([...forA, ...forB])), NOW)
+  const texts = read.kept.map((m) => m.text)
+  assert.equal(texts.length, KEPT_MAIL_MAX)
+  // The two sent first went: A's oldest and B's first.
+  assert.ok(!texts.includes('A old') && !texts.includes('B 0'))
+  assert.deepEqual(
+    read.kept.filter((m) => m.to === 's_a').map((m) => m.text),
+    ['A new 1', 'A new 2'],
+  )
+  assert.equal(read.kept.filter((m) => m.to === 's_b')[0]!.text, 'B 1')
+})
+
+test('a clock put back never turns a session’s messages round', () => {
+  const read = readKeptMail(JSON.parse(keptMailFile([mail('s_a', 'first', 1_000), mail('s_a', 'second', 5_000), mail('s_b', 'other', 3_000)])), NOW)
+  assert.deepEqual(read.kept.filter((m) => m.to === 's_a').map((m) => m.text), ['first', 'second'])
+})
+
 test('a sender of one too old is told why, and to send it again', () => {
   assert.equal(
     sessionMailTooOldText({ title: 'Lead' }),

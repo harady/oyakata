@@ -32,9 +32,20 @@ const KEPT_TEXT_MAX = SESSION_SEND_MESSAGE_MAX + 1000
 /** The most messages kept, oldest dropped first (far more than are ever held: a few a minute may be sent). */
 export const KEPT_MAIL_MAX = 200
 
-/** What the file holds. */
+/**
+ * What the file holds: of the messages held (each session's in its own order, one session's after
+ * another's), the newest KEPT_MAIL_MAX by when they were sent, in that order. Each session's stay
+ * in their own order: a clock put back never turns one ahead of another it came after.
+ */
 export function keptMailFile(messages: readonly KeptMail[]): string {
-  return JSON.stringify({ messages: messages.slice(-KEPT_MAIL_MAX) })
+  const latest = new Map<string, number>()
+  const timed = messages.map((m, i) => {
+    const at = Math.max(m.at, latest.get(m.to) ?? -Infinity)
+    latest.set(m.to, at)
+    return { m, at, i }
+  })
+  timed.sort((a, b) => a.at - b.at || a.i - b.i)
+  return JSON.stringify({ messages: timed.slice(-KEPT_MAIL_MAX).map((t) => t.m) })
 }
 
 /**
