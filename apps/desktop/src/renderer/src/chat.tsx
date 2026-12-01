@@ -18,6 +18,7 @@ import {
   type ShownCache,
   formatChatQuote,
   type ChangedFile,
+  filesChangedSince,
   type DiffLine,
   toolsIn,
   type ChatShown,
@@ -1220,16 +1221,54 @@ function PastedText(props: { text: string }) {
  * Taking the chat back to before one of its messages, where it can be (a chat-only Claude Code
  * session): `busy` while a turn goes on, when it waits.
  */
-const Rewind = createContext<{ busy: boolean; go: (after: string | null, text: string) => void } | null>(null)
+const Rewind = createContext<{
+  busy: boolean
+  /** Resolves with why it could not, or null once done. */
+  go: (req: RewindRequest) => Promise<string | null>
+  /** The files putting them back to before this message changes. */
+  filesSince: (messageId: string) => ChangedFile[]
+} | null>(null)
+
+/**
+ * What a rewind puts back, as the agent's own rewind offers it: the files and the conversation,
+ * only the conversation, or only the files. `after`: where the conversation stood before the
+ * message `messageId`; `text`: the message, put back in the box.
+ */
+export interface RewindRequest {
+  mode: 'both' | 'conversation' | 'code'
+  after: string | null
+  messageId: string
+  text: string
+}
 
 /** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */
 function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const rewind = useContext(Rewind)
   const [open, setOpen] = useState(false)
+  const [doing, setDoing] = useState(false)
+  const [failed, setFailed] = useState('')
   const { item } = props
+  const files = useMemo(() => (open && rewind ? rewind.filesSince(item.id) : []), [open, rewind, item.id])
   if (!rewind || item.after === undefined) return null
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
-  const close = () => setOpen(false)
+  const close = () => {
+    setOpen(false)
+    setFailed('')
+  }
+  const go = (mode: RewindRequest['mode']) => {
+    setDoing(true)
+    setFailed('')
+    void rewind.go({ mode, after: item.after ?? null, messageId: item.id, text }).then((why) => {
+      setDoing(false)
+      if (why) setFailed(why)
+      else close()
+    })
+  }
+  const choice = (mode: RewindRequest['mode'], label: string, first = false) => (
+    <button type="button" role="menuitem" autoFocus={first} disabled={doing} onClick={() => go(mode)}>
+      {label}
+    </button>
+  )
   return (
     <div className={`chat-rewind${open ? ' open' : ''}`}>
       <button
@@ -1246,20 +1285,30 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       {open && (
         <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
           <p className="chat-rewind-note">{t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}</p>
-          <button
-            type="button"
-            role="menuitem"
-            autoFocus
-            onClick={() => {
-              close()
-              rewind.go(item.after ?? null, text)
-            }}
-          >
-            {t('Restore conversation')}
-          </button>
-          <button type="button" role="menuitem" onClick={close}>
+          {files.length > 0 && (
+            <div className="chat-rewind-files">
+              <p className="chat-rewind-note">{t('Putting the code back changes these files:')}</p>
+              <ul>
+                {files.map((f) => (
+                  <li key={f.path} title={f.path}>
+                    <span className="chat-rewind-path">{f.path}</span> <LineCounts added={f.added} removed={f.removed} />
+                  </li>
+                ))}
+              </ul>
+              <p className="chat-rewind-note">{t('What a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
+            </div>
+          )}
+          {files.length > 0 && choice('both', t('Restore code and conversation'), true)}
+          {choice('conversation', t('Restore conversation'), files.length === 0)}
+          {files.length > 0 && choice('code', t('Restore code'))}
+          <button type="button" role="menuitem" disabled={doing} onClick={close}>
             {t('Never mind')}
           </button>
+          {failed && (
+            <p className="chat-rewind-failed" role="alert">
+              {failed}
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -1473,16 +1522,21 @@ export function ChatView(props: {
   status: SessionStatus
   onShowTerminal: () => void
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
-  onRewind?: (after: string | null, text: string) => void
+  onRewind?: (req: RewindRequest) => Promise<string | null>
 }) {
   const { session, status, onRewind } = props
+  const { items, loaded } = useConversation(session)
   // Offered for a chat-only Claude Code session with a conversation, at rest between turns.
   const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background'
+  const itemsNow = useRef(items)
+  itemsNow.current = items
   const rewind = useMemo(
-    () => (onRewind && session.vendor === 'claude' && session.chatOnly && session.vendorSessionId ? { busy: rewindBusy, go: onRewind } : null),
+    () =>
+      onRewind && session.vendor === 'claude' && session.chatOnly && session.vendorSessionId
+        ? { busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => filesChangedSince(itemsNow.current, messageId) }
+        : null,
     [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, rewindBusy],
   )
-  const { items, loaded } = useConversation(session)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)

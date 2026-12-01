@@ -167,6 +167,18 @@ export function toolsIn(blocks: readonly ChatBlock[]): ChatTool[] {
   return blocks.flatMap((b) => (b.kind === 'tool' ? [b] : b.kind === 'tool-run' ? b.tools : []))
 }
 
+/**
+ * The files the agent's edits changed from the user's message `messageId` on: what putting the
+ * files back to before it changes. Only its own edits are kept to be put back (not what a command
+ * or a subagent changed), and only those that went through.
+ */
+export function filesChangedSince(items: readonly ChatItem[], messageId: string): ChangedFile[] {
+  const at = items.findIndex((i) => i.kind === 'user' && i.id === messageId)
+  if (at < 0) return []
+  const edits = items.slice(at).flatMap((i) => (i.kind === 'tool' && i.edits && i.result !== undefined && !i.isError ? i.edits : []))
+  return changedFiles(edits)
+}
+
 export type ToolKind = 'read' | 'search' | 'edit' | 'run' | 'fetch' | 'agent' | 'image' | 'other'
 
 const KINDS: Readonly<Record<string, ToolKind>> = {

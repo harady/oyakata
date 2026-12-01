@@ -209,6 +209,7 @@ const api: OyakataApi = {
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
   stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
+  rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string) => listener(id, data)
     ipcRenderer.on('pty:data', handler)

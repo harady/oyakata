@@ -25,6 +25,8 @@ import {
   isValidOptionValue,
   cleanCodexTurnOverrides,
   claudeStreamArgs,
+  claudeRewindFilesArgs,
+  CLAUDE_FILE_CHECKPOINTS_ENV,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
@@ -132,6 +134,7 @@ import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSe
 import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
+import { execFileHidden } from '../shared/hiddenChild'
 
 const ptys = new Map<string, Terminal>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
@@ -1251,7 +1254,8 @@ function registerIpc(): void {
         cols: 0,
         rows: 0,
         cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        // Its edits kept to be put back (Rewind to here), for this session only.
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...CLAUDE_FILE_CHECKPOINTS_ENV },
         statusSource,
       })
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -1492,6 +1496,24 @@ function registerIpc(): void {
     })
     killSession(sessionId)
     return ended
+  })
+  // A chat's files put back as they were before one of its messages, by Claude Code itself (its
+  // session stopped first: see the renderer's onRewind). What it said is returned.
+  ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+    const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
+    if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
+    const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
+    let program: { file: string; args: string[] }
+    try {
+      program = pipeCommand(req.command.trim() || 'claude', env)
+    } catch (err) {
+      return { ok: false, output: err instanceof Error ? err.message : String(err) }
+    }
+    return new Promise<{ ok: boolean; output: string }>((resolve) => {
+      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+        resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
+      )
+    })
   })
 }
 

@@ -441,6 +441,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chat-rewind-note { margin: 2px 6px 6px; font-size: 12px; color: var(--muted); }
 .chat-rewind-menu button { text-align: left; border: none; background: none; padding: 5px 8px; border-radius: 5px; cursor: pointer; color: var(--ink); font-size: 13px; }
 .chat-rewind-menu button:hover, .chat-rewind-menu button:focus-visible { background: var(--off-soft); }
+.chat-rewind-menu button:disabled { opacity: .5; cursor: default; }
+.chat-rewind-files ul { list-style: none; margin: 0 6px 4px; padding: 0; max-height: 140px; overflow: auto; font-size: 12px; }
+.chat-rewind-files li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.chat-rewind-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
+.chat-rewind-failed { margin: 4px 6px 2px; font-size: 12px; color: var(--ask); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Text pasted beside typed words: a card with its first lines, opened in full on a click. */
 .chat-pasted { display: flex; flex-direction: column; gap: 4px; width: min(85%, 420px); padding: 7px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; }
 .chat-pasted.open { width: 85%; }

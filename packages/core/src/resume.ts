@@ -145,6 +145,24 @@ export function rewindConversation(state: AppState, sessionId: string, after: st
   return sessions.some((s, i) => s !== state.sessions[i]) ? { ...state, sessions } : state
 }
 
+/**
+ * Has Claude Code keep a copy of each file as a turn's edits change it, so they can be put back
+ * (see claudeRewindFilesArgs): set only in the environment of the sessions the app starts, never
+ * in the user's own settings. Claude Code keeps them on its own in a terminal; in its stream
+ * mode, only with this set.
+ */
+export const CLAUDE_FILE_CHECKPOINTS_ENV = { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: '1' } as const
+
+/**
+ * Arguments for `claude` that put a conversation's files back as they were when the user's
+ * message `messageId` was sent (Claude Code's own rewind of files), and end. Null for what is not
+ * an ID.
+ */
+export function claudeRewindFilesArgs(conversation: string, messageId: string): string[] | null {
+  if (!isValidVendorSessionId(conversation) || !isValidVendorSessionId(messageId)) return null
+  return ['-p', '--resume', conversation, '--rewind-files', messageId]
+}
+
 /** Compares folders the way the OS does: slashes and, on Windows, case do not matter. */
 export function sameFolder(a: string, b: string, platform: string): boolean {
   const norm = (p: string) => {

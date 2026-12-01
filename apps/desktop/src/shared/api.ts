@@ -410,6 +410,11 @@ export interface OyakataApi {
   kill(sessionId: string): void
   /** Stops a session's process, resolving once it has ended (or after a few seconds). */
   stopProcess(sessionId: string): Promise<void>
+  /**
+   * Puts a Claude Code conversation's files back as they were before one of its messages (its
+   * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
+   */
+  rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
   onData(listener: (sessionId: string, data: string) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
   onExit(listener: (sessionId: string, exitCode: number, error?: string) => void): () => void
