@@ -159,6 +159,29 @@ test('Codex’s permission mode comes from its sandbox and approval policy, when
   assert.equal(mode('approval_policy = "never"'), undefined)
 })
 
+test('Codex’s settings are read under the table TOML puts them in', () => {
+  const mode = (text: string) => codexDefaults(text).permission
+  const work = 'profile = "work"\n[profiles.work]\nsandbox_mode = "workspace-write"\napproval_policy = "on-request"\n'
+  // A profile not chosen changes nothing, a comment after its name or not.
+  assert.equal(mode(`${work}[profiles.notes]\nsandbox_mode = "read-only"\n`), 'workspace-write')
+  assert.equal(mode(`${work}[profiles.notes] # for reading only\nsandbox_mode = "read-only"\n`), 'workspace-write')
+  assert.equal(mode('profile = "work"\n[profiles.work] # mine\nsandbox_mode = "danger-full-access"\napproval_policy = "never"\n'), 'full-access')
+  // Nor does an array of tables after it, nor a name written with spaces and quotes.
+  assert.equal(mode(`${work}[[skills]] # one\nsandbox_mode = "read-only"\n`), 'workspace-write')
+  assert.equal(mode('profile = "work"\n[ profiles . "work" ]\nsandbox_mode = "read-only"\n'), 'read-only')
+  // A dotted key is under the table it names.
+  assert.equal(mode('profile = "work"\nprofiles.work.sandbox_mode = "danger-full-access"\nprofiles.work.approval_policy = "never"\n'), 'full-access')
+  assert.equal(mode('profile = "work"\n[profiles]\nwork.sandbox_mode = "read-only"\nnotes.sandbox_mode = "danger-full-access"\n'), 'read-only')
+  // What is inside a multi-line string is not settings.
+  assert.equal(mode(`developer_instructions = """\n[profiles.work]\nsandbox_mode = "read-only"\n"""\n${work}`), 'workspace-write')
+  assert.equal(mode(`${work}[notes]\ntext = '''\n[profiles.work]\nsandbox_mode = 'danger-full-access'\n'''\n`), 'workspace-write')
+  // Set in a way not read here: no mode is claimed, rather than a looser one.
+  assert.equal(mode('profile = "work"\nsandbox_mode = "danger-full-access"\napproval_policy = "never"\n[profiles]\nwork = { sandbox_mode = "read-only" }\n'), undefined)
+  assert.equal(mode('sandbox_mode = "danger-full-access"\napproval_policy = { granular = { sandbox_approval = true } }\n'), undefined)
+  // The model and effort are read as before.
+  assert.deepEqual(codexDefaults('profile = "fast" # quick\n[profiles.fast] # the quick one\nmodel = "gpt-mini"\n'), { model: 'gpt-mini' })
+})
+
 test('Claude Code’s permission mode comes from the settings file that wins', () => {
   assert.equal(claudeDefaultPermission([{}, { permissions: { defaultMode: 'plan' } }, { permissions: { defaultMode: 'bypassPermissions' } }]), 'plan')
   assert.equal(claudeDefaultPermission([undefined, { permissions: { allow: [] } }, { permissions: { defaultMode: 'default' } }]), 'manual')
