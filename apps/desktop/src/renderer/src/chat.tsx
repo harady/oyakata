@@ -59,7 +59,7 @@ import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import type { CodexFollowUpEdit } from '../../shared/api'
 import { useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
-import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
@@ -1812,8 +1812,8 @@ function Composer(props: {
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
   approvals.useChatShown(session.id)
-  const picker = usePicker(session, text, setText, ref)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
+  const picker = usePicker(session, text, setText, ref, codex)
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
   const queueing = useRef(false)
@@ -1885,8 +1885,9 @@ function Composer(props: {
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   const canSend = hasMessage && !choosing
+  const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
-    !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
+    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
     setFollowUpError(!ok)
@@ -1922,6 +1923,12 @@ function Composer(props: {
     if (!hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
+      return false
+    }
+    if (showStatus) {
+      window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: session.id, which: 'context' } }))
+      setText('')
+      setFailed(false)
       return false
     }
     if (codex && isCodexPlanCommand(text, attachments.length)) {
