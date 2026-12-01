@@ -14,8 +14,8 @@ const isFile = (path: string): boolean => {
 }
 
 /** A program on PATH (with PATHEXT's endings on Windows), or the path itself when one is given. */
-function findProgram(name: string, env: NodeJS.ProcessEnv): string | null {
-  const windows = process.platform === 'win32'
+function findProgram(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
+  const windows = platform === 'win32'
   // On Windows a name with no ending is found with one of PATHEXT's, as the shell finds it: npm
   // puts a shell script with no ending beside its .cmd file, which Windows cannot run.
   const pathExt = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
@@ -40,18 +40,28 @@ export function pipeCommand(command: string, env: NodeJS.ProcessEnv): { file: st
   return wordsCommand(commandWords(command), env)
 }
 
+/**
+ * Whether Windows starts a file itself, as a program: an `.exe` or `.com`. Anything else (a
+ * PowerShell script, or a file PATHEXT names that runs by what it is opened with) needs the shell.
+ */
+const startsItself = (path: string, platform: NodeJS.Platform): boolean => platform !== 'win32' || /\.(exe|com)$/i.test(path)
+
 /** As pipeCommand, for a command already split into its program and arguments. */
-export function wordsCommand(words: readonly string[], env: NodeJS.ProcessEnv): { file: string; args: string[] } {
+export function wordsCommand(words: readonly string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): { file: string; args: string[] } {
   const [name, ...args] = words
   if (!name) throw new Error('No command to start')
-  const program = findProgram(name, env)
+  const program = findProgram(name, env, platform)
   if (!program) throw new Error(`${name} was not found`)
-  if (!/\.(cmd|bat)$/i.test(program)) return { file: program, args }
+  if (!/\.(cmd|bat)$/i.test(program)) {
+    if (!startsItself(program, platform)) throw new Error(`${program} cannot be started without a shell`)
+    return { file: program, args }
+  }
   const target = cmdShimTarget(readFileSync(program, 'utf8'))
   if (!target) throw new Error(`${program} cannot be started without a shell`)
   const folder = dirname(program)
   if ('program' in target) return { file: join(folder, target.program), args }
-  const node = isFile(join(folder, 'node.exe')) ? join(folder, 'node.exe') : findProgram('node', env)
+  const node = isFile(join(folder, 'node.exe')) ? join(folder, 'node.exe') : findProgram('node', env, platform)
   if (!node) throw new Error('Node.js was not found, which runs ' + program)
+  if (!startsItself(node, platform)) throw new Error(`${node} cannot be started without a shell, which runs ${program}`)
   return { file: node, args: [join(folder, target.script), ...args] }
 }
