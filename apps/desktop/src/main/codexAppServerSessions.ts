@@ -73,6 +73,8 @@ interface CodexSession {
   nextFollowUp: number
   advanceFollowUps: boolean
   reportFollowUps: () => void
+  /** A follow-up the person queued was sent: into the turn under way, or as the next one. */
+  followUpSent: () => void
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -95,7 +97,7 @@ export interface CodexServerStart {
 /**
  * A session's app-server started, or was taken up (`start` unset: it was opened before): returns
  * what to do with what it prints. `onThread` learns the conversation's ID; `onRateLimits` takes
- * the plan's limits.
+ * the plan's limits; `onFollowUpSent` is told when a queued follow-up is sent.
  */
 export function codexServerStarted(
   sessionId: string,
@@ -105,6 +107,7 @@ export function codexServerStarted(
   onThread: (threadId: string) => void,
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
+  onFollowUpSent: () => void,
 ): (data: string) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const s: CodexSession = {
@@ -127,6 +130,7 @@ export function codexServerStarted(
     nextFollowUp: 1,
     advanceFollowUps: false,
     reportFollowUps,
+    followUpSent: onFollowUpSent,
   }
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
@@ -320,8 +324,10 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
     s.reportFollowUps()
   }
   const sent = codexServerSend(sessionId, item.text, item.attachments, restore)
-  if (sent) s.reportFollowUps()
-  else restore()
+  if (sent) {
+    s.reportFollowUps()
+    s.followUpSent()
+  } else restore()
   return sent
 }
 

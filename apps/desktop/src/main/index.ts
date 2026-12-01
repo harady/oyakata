@@ -1501,6 +1501,8 @@ function registerIpc(): void {
                 codexFailures.set(req.sessionId, message)
                 p.kill()
               },
+              // The person's words, as what they send from the message box (see stream:send).
+              () => delegated.personPrompted(req.sessionId),
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId))
       ptys.set(req.sessionId, p)

@@ -1,6 +1,6 @@
 // End-to-end check of notifications for a chat-only Codex session that works for another agent: a
-// turn another session's message started ends quietly; once a person's own message joins such a
-// turn, its end notifies. Drives a build of the app with Playwright.
+// turn another session's message started ends quietly; once a person's own message (or a follow-up
+// they queued) joins such a turn, its end notifies. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e delegated-chat
 //
@@ -127,6 +127,7 @@ try {
   const chatStatus = () => page.locator('.sidebar .session', { hasText: 'Chat' }).first().locator('.status').getAttribute('title')
   await show('Away')
 
+  const firstSend = Date.now()
   const quick = await send('a quick one')
   check('the message reaches the chat', quick.ok && (await until(() => sent().includes('a quick one'))), JSON.stringify(quick))
   await until(async () => (await chatStatus()) === 'Done')
@@ -155,6 +156,19 @@ try {
   const added = await page.evaluate((path) => window.oyakata.streamSend('s_chat', '', [{ path, image: true }]), picture)
   check('the person’s picture joins the turn', added === true && (await until(() => sent().includes('localImage'))), String(added))
   check('its end then notifies too', await until(async () => (await notes()) === 2), `${await notes()} ${await chatStatus()}`)
+
+  // So does a queued follow-up the person sends into the turn. A session sends at most 3 messages
+  // a minute, so that minute passes first.
+  await page.waitForTimeout(Math.max(6000, firstSend + 61_000 - Date.now()))
+  const last = await send('please hold once more')
+  check('a fourth turn starts for the agent', last.ok && (await until(async () => sent().includes('please hold once more') && (await chatStatus()) === 'Working')), JSON.stringify(last))
+  const queued = await page.evaluate(async () => {
+    await window.oyakata.editCodexFollowUp('s_chat', { kind: 'add', text: 'queued by me', attachments: [] })
+    const [first] = await window.oyakata.codexFollowUps('s_chat')
+    return !!first && (await window.oyakata.editCodexFollowUp('s_chat', { kind: 'send', id: first.id }))
+  })
+  check('the person’s follow-up joins the turn', queued && (await until(() => sent().includes('queued by me'))), String(queued))
+  check('its end then notifies as well', await until(async () => (await notes()) === 3), `${await notes()} ${await chatStatus()}`)
 } finally {
   await app.close().catch(() => {})
   try {
