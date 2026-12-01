@@ -11,7 +11,8 @@
 // before. One for a session not running again yet (the app quit, stopping it) waits for it to
 // start; one sent over an hour before is dropped, and its sender told.
 
-import { unlinkSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
@@ -338,21 +339,43 @@ function keptNow(): KeptMail[] {
   return [...held].flatMap(([to, queue]) => queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id })))
 }
 
-/** When this run of the app started, which names its own file beside the file (see sideFileOf), and its messages. */
-const startedAt = Date.now()
+/** This run of the app, as the names of its messages say it (see newMailId): never the same as another's, whatever the clock says. */
+const thisRun = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
 let mails = 0
 
 /** A name for a message held, its own among all runs of the app (see KeptMail.id). */
 function newMailId(): string {
-  return `${startedAt.toString(36)}-${(mails++).toString(36)}`
+  return `${thisRun}-${(mails++).toString(36)}`
+}
+
+/** The number of this run's own file beside the file (see sideFileOf), once it is first wanted. */
+let sideNumber: number | null = null
+
+/** The number in the name of a file beside the file, or null when it is no such file. */
+function sideNumberOf(name: string, file: string): number | null {
+  const prefix = `${basename(file)}.more-`
+  if (!name.startsWith(prefix) || !name.endsWith('.json')) return null
+  const n = Number(name.slice(prefix.length, -'.json'.length))
+  return Number.isSafeInteger(n) && n >= 0 ? n : null
 }
 
 /**
  * Where what is held goes while the file cannot be read (it is never written over then): a file
- * of this run's own beside it, taken in with the file at the next start (see readAllKept).
+ * of this run's own beside it, taken in with the file at the next start (see readAllKept). Its
+ * number comes after those of the files beside it from earlier runs, so it is read after them:
+ * counted, not the time it was made (a clock put back would put it first).
  */
 function sideFileOf(file: string): string {
-  return `${file}.more-${startedAt}.json`
+  if (sideNumber === null) {
+    let last = 0
+    try {
+      for (const name of readdirSync(dirname(file))) last = Math.max(last, sideNumberOf(name, file) ?? 0)
+    } catch {
+      // No folder yet: the first.
+    }
+    sideNumber = last + 1
+  }
+  return `${file}.more-${sideNumber}.json`
 }
 
 /**
@@ -454,13 +477,19 @@ function messagesOf(data: unknown): unknown[] {
   return Array.isArray(messages) ? [...messages] : []
 }
 
-/** The files beside the file that earlier runs wrote (see sideFileOf), the oldest first. */
+/** The files beside the file that earlier runs wrote (see sideFileOf), the first written first (by their numbers). */
 async function sidesOf(file: string): Promise<string[]> {
   const dir = dirname(file)
-  const name = `${basename(file)}.more-`
+  const own = sideFileOf(file)
   try {
-    const names = (await readdir(dir)).filter((n) => n.startsWith(name) && n.endsWith('.json')).sort()
-    return names.map((n) => join(dir, n)).filter((path) => path !== sideFileOf(file))
+    const sides = (await readdir(dir)).flatMap((name) => {
+      const n = sideNumberOf(name, file)
+      return n === null ? [] : [{ n, path: join(dir, name) }]
+    })
+    return sides
+      .sort((a, b) => a.n - b.n)
+      .map((s) => s.path)
+      .filter((path) => path !== own)
   } catch {
     return []
   }
