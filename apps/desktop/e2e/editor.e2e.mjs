@@ -318,6 +318,10 @@ try {
       !(await editorText()).includes('x') && disk(notes) === saved + 'x'))
   check('the editor’s helper started as a worker (not on the page)', !consoleLines.some((l) => /Could not create web worker/i.test(l)), consoleLines.filter((l) => /worker/i.test(l)).join(' | '))
 } finally {
+  await app.evaluate(() => {
+    globalThis.oyakataTestMainSayNo = false
+    globalThis.oyakataTestFinishSave?.()
+  }).catch(() => {})
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
