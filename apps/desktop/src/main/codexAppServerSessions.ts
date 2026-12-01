@@ -32,6 +32,7 @@ import {
 } from '@oyakata/core'
 import { holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
+import { sameFolder } from './worktrees'
 import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult } from '../shared/api'
 
 interface StartingTurn {
@@ -42,6 +43,8 @@ interface StartingTurn {
 
 interface CodexSession {
   p: Terminal
+  /** This app attached to a server that was already running. */
+  adopted: boolean
   lines: JsonLineSplitter
   nextId: number
   /** What each request the app sent does with its answer. */
@@ -88,6 +91,8 @@ export interface CodexServerStart {
   options?: LaunchOptions
   /** The session's conversation, to go on with; unset starts one. */
   resume?: string
+  /** A handoff has to open this thread in the requested folder before it can be saved. */
+  verifyResume?: true
   /** The conversation to copy when starting a new fork. */
   fork?: string
   /** The app's version, which it gives Codex when it says who it is. */
@@ -114,10 +119,12 @@ export function codexServerStarted(
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const s: CodexSession = {
     p,
+    adopted: start === null,
     lines: new JsonLineSplitter(),
-    nextId: 1,
+    // Replies sent before this app was attached may still arrive from the old client.
+    nextId: start ? 1 : Date.now(),
     answers: new Map(),
-    threadId: start?.resume ?? null,
+    threadId: start?.verifyResume ? null : start?.resume ?? null,
     turnId: null,
     compaction: null,
     compact,
@@ -180,11 +187,13 @@ export function codexServerStarted(
     write(ready!)
     const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
-      const openedThread = result as { thread?: { id?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
-      const id = openedThread?.thread?.id
+      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
+      const resumedThread = openedThread?.thread
+      const id = resumedThread?.id
+      const verified = !start.verifyResume || (id === start.resume && typeof resumedThread?.cwd === 'string' && sameFolder(resumedThread.cwd, start.cwd))
       if (typeof openedThread?.model === 'string') s.model = openedThread.model
       if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
-      if (typeof id === 'string' && id !== start.fork) opened(id)
+      if (typeof id === 'string' && id !== start.fork && verified) opened(id)
       else onFailed(error ?? 'Codex did not open the conversation')
     }
     if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
@@ -278,6 +287,33 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   s.queued.length = 0
   if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
   releaseSession(sessionId)
+}
+
+/** A handoff may stop this process only while it holds the requested thread idle. */
+export async function codexServerIdle(sessionId: string, threadId: string, cwd: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  // A follow-up can return to the queue if its server reply is still pending.
+  const idle = () => !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length && !s.followUps.length && !s.answers.size
+  if (!idle()) return false
+  if (!s.adopted) return s.threadId === threadId
+
+  // The previous app opened the thread. Check the live server without loading history or
+  // resuming a thread that it doesn't have open.
+  return new Promise<boolean>((done) => {
+    const id = s.nextId++
+    const timer = setTimeout(() => {
+      s.answers.delete(id)
+      done(false)
+    }, 3000)
+    s.answers.set(id, (result) => {
+      clearTimeout(timer)
+      const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: { type?: unknown } } } | undefined)?.thread
+      done(sessions.get(sessionId) === s && idle() && thread?.id === threadId &&
+        typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd) && thread.status?.type === 'idle')
+    })
+    s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')
+  })
 }
 
 export function codexFollowUps(sessionId: string): CodexFollowUp[] {

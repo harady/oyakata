@@ -87,6 +87,7 @@ interface Running {
   /** The process running in it now. */
   p: Proc
   kind: 'terminal' | 'pipe'
+  cwd?: string
   cols: number
   rows: number
   /** The end of what it printed, to send again to a client that takes it up. */
@@ -353,7 +354,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
       resize: () => {},
       kill: () => endTrees([pid]),
     }
-    const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
+    const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cwd: spawn.cwd, cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
     lastEvents.delete(id)
     lastStatusLines.delete(id)
     terminals.set(id, r)
@@ -451,7 +452,7 @@ function handle(socket: Socket, raw: unknown): void {
     keep = null
     if (keepTimer) clearTimeout(keepTimer)
     keepTimer = null
-    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
+    const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, cwd: r.cwd, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
     send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, shellAfter: true, ...(hooks ? { hooks } : {}) })

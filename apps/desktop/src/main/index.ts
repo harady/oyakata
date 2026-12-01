@@ -19,6 +19,12 @@ import {
   type MobileAct,
   type SessionMailAct,
   type AppState,
+  type Session,
+  usesCodexAppServer,
+  startLaunchOptions,
+  sameLaunchOptions,
+  vendorCommand,
+  vendorEnv,
   claudeHookSettings,
   acpAgentArgs,
   vendorById,
@@ -84,7 +90,7 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -94,7 +100,7 @@ import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
@@ -147,6 +153,7 @@ import {
   codexFollowUps,
   codexPlanMode,
   codexServerEnded,
+  codexServerIdle,
   codexServerInterrupt,
   codexServerReview,
   codexServerSend,
@@ -165,6 +172,9 @@ const ptys = new Map<string, Terminal>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 const starting = new Map<string, Promise<SpawnReply>>()
 const stops = new Map<string, number>()
+const movingCodex = new Map<string, Promise<CodexWorktreeResult>>()
+/** A destination process cannot receive messages until the move is committed or reverted. */
+const unconfirmedCodex = new Set<string>()
 /** Settings files left behind cleared, once the session host is found or started (see whenReady). */
 let oldSettingsCleared: Promise<void> = Promise.resolve()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -1217,9 +1227,127 @@ function registerIpc(): void {
     hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
   )
 
+  ipcMain.handle('codex:worktree-plan', (_e, id: unknown, target: unknown) => {
+    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target)) return null
+    const session = handoffSession(id)
+    return session ? codexWorktreePlan(session.cwd, target) : null
+  })
+
+  ipcMain.handle('codex:move-worktree', (_e, id: unknown, target: unknown, revision: unknown): CodexWorktreeResult | Promise<CodexWorktreeResult> => {
+    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target) || typeof revision !== 'string') {
+      return { ok: false, error: 'The worktree could not be verified.' }
+    }
+    if (movingCodex.has(id)) return { ok: false, error: 'This conversation is already moving.' }
+    const moving = moveCodexWorktree(id, target, revision).finally(() => movingCodex.delete(id))
+    movingCodex.set(id, moving)
+    return moving
+  })
+
+  function handoffSession(id: string): (Session & { vendorSessionId: string }) | null {
+    const session = parseState(appState())?.sessions.find((s) => s.id === id)
+    if (!session || !usesCodexAppServer(session) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
+    return { ...session, vendorSessionId: session.vendorSessionId! }
+  }
+
+  async function moveCodexWorktree(id: string, target: string, revision: string): Promise<CodexWorktreeResult> {
+    const original = handoffSession(id)
+    if (!original) return { ok: false, error: 'This conversation is no longer available.' }
+    const stopCount = stops.get(id)
+    const stillThere = () => {
+      const current = handoffSession(id)
+      return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
+    }
+    const plan = await codexWorktreePlan(original.cwd, target)
+    if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The work areas changed. Review them again before moving.' }
+    const oldProcess = ptys.get(id)
+    const runningIn = sessionFolders.get(id)
+    const busy = () => {
+      const status = statuses.get(id)?.status
+      return status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === id)
+    }
+    if (!oldProcess || !runningIn || !sameFolder(runningIn, original.cwd) || busy() ||
+        !(await codexServerIdle(id, original.vendorSessionId, original.cwd)) || ptys.get(id) !== oldProcess || !stillThere() || busy()) {
+      return { ok: false, error: 'Wait for Codex to finish and try again.' }
+    }
+    const session = stillThere()!
+    if (!(await stopCodexProcess(oldProcess))) return { ok: false, error: 'Codex did not stop in the original folder.' }
+    if (!stillThere()) return { ok: false, error: 'This conversation is no longer available.' }
+
+    unconfirmedCodex.add(id)
+    const resumed = await resumeForHandoff(session, plan.to.cwd)
+    const checked = resumed.ok ? await codexWorktreePlan(original.cwd, target) : null
+    const current = stillThere()
+    if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
+        sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session))) {
+      const toLocal = sameFolder(plan.root, plan.to.path)
+      const patch: StatePatch = { sessions: { change: [{
+        id,
+        set: { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
+        unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
+      }] } }
+      keepState(applyStatePatch(appState(), patch))
+      for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+      unconfirmedCodex.delete(id)
+      return { ok: true }
+    }
+
+    const failedProcess = ptys.get(id)
+    if (failedProcess && !(await stopCodexProcess(failedProcess))) {
+      return { ok: false, error: 'Codex did not stop in the destination folder.' }
+    }
+    const restore = stillThere()
+    if (!restore) return { ok: false, error: 'This conversation is no longer available.' }
+    const restored = await resumeForHandoff(restore, restore.cwd)
+    if (!restored.ok) {
+      const failed = ptys.get(id)
+      if (failed) await stopCodexProcess(failed)
+      return { ok: false, error: 'Could not reopen the original conversation. Start it again from the same tab.' }
+    }
+    unconfirmedCodex.delete(id)
+    return { ok: false, error: 'The move failed. The conversation reopened in its original folder.' }
+  }
+
+  function stopCodexProcess(p: Terminal): Promise<boolean> {
+    return new Promise((done) => {
+      const timer = setTimeout(() => done(false), 5000)
+      p.onExit(() => {
+        clearTimeout(timer)
+        done(true)
+      })
+      p.kill()
+    })
+  }
+
+  async function resumeForHandoff(session: Session, cwd: string): Promise<SpawnReply> {
+    let finish!: (error?: string) => void
+    const ready = new Promise<string | undefined>((resolve) => { finish = resolve })
+    const settings = savedSettings()
+    const started = await startCodexServer({
+      sessionId: session.id,
+      vendor: 'codex',
+      cwd,
+      cols: 0,
+      rows: 0,
+      command: vendorCommand(settings, 'codex'),
+      env: vendorEnv(settings, 'codex'),
+      stream: { resume: session.vendorSessionId, options: startLaunchOptions(session) },
+    }, finish)
+    if (!started.ok) return started
+    const timer = setTimeout(() => finish('Codex did not reopen the conversation.'), 15_000)
+    const error = await ready
+    clearTimeout(timer)
+    return error ? { ok: false, error } : started
+  }
+
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
+    const moving = movingCodex.get(req.sessionId)
+    if (moving) {
+      addViewer(req.sessionId, e.sender.id, false)
+      return moving.then(() => ptys.has(req.sessionId) && !unconfirmedCodex.has(req.sessionId) ? { ok: true, statusSource: 'hooks' } : { ok: false, error: 'The conversation is not running.' })
+    }
     const running = ptys.get(req.sessionId)
     if (running) {
+      if (unconfirmedCodex.has(req.sessionId)) return { ok: false, error: 'Restart the conversation from its original tab.' }
       // A page that draws it anew (loaded again, a window opened again after it was folded, or
       // another window): what it printed lately comes again to that page alone, and its status.
       addViewer(req.sessionId, e.sender.id, running.replay())
@@ -1287,6 +1415,10 @@ function registerIpc(): void {
     const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
     const got = await adoptTerminal(req.sessionId, statusSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
+    if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
+      await stopCodexProcess(got.terminal)
+      return { ok: false, error: 'The saved conversation is in a different folder' }
+    }
     if ((stops.get(req.sessionId) ?? 0) !== stopped) {
       got.terminal.kill()
       return { ok: false, error: 'Stopped before it started' }
@@ -1404,7 +1536,7 @@ function registerIpc(): void {
    * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
    * the session host, its status read from the protocol itself, and no shell in between.
    */
-  async function startCodexServer(req: SpawnRequest): Promise<SpawnReply> {
+  async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void): Promise<SpawnReply> {
     const base = req.command.trim() || 'codex'
     const fork = req.stream?.fork
     if (fork !== undefined && !isValidVendorSessionId(fork)) {
@@ -1428,15 +1560,17 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
+      if (!ready) unconfirmedCodex.delete(req.sessionId)
       const pointer = codexGuidePointer(req.cwd)
       runTerminal(req, p, 'hooks', {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
         ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
+        ...(ready ? { verifyResume: true } : {}),
         ...(fork ? { fork } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
-      })
+      }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -1482,7 +1616,7 @@ function registerIpc(): void {
    * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
    * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
    */
-  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null): void {
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
       const streamed = !req.stream
         ? null
         : acpStart
@@ -1501,11 +1635,15 @@ function registerIpc(): void {
               p,
               send,
               codexStart,
-              (threadId) => send('agent:vendor-session', req.sessionId, threadId),
+              (threadId) => {
+                send('agent:vendor-session', req.sessionId, threadId)
+                codexReady?.()
+              },
               (rateLimits) => recordCodexRateLimits(rateLimits),
               (message) => {
                 codexFailures.set(req.sessionId, message)
-                p.kill()
+                if (codexReady) codexReady(message)
+                else p.kill()
               },
               // The person's words, as what they send from the message box (see stream:send).
               () => delegated.personPrompted(req.sessionId),
@@ -1548,6 +1686,7 @@ function registerIpc(): void {
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
+        codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
         else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
@@ -1600,7 +1739,7 @@ function registerIpc(): void {
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
   ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
-    if (typeof sessionId !== 'string' || typeof text !== 'string') return false
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const clean = cleanChatAttachments(attachments)
     const acp = isAcpSession(sessionId)
     const codex = !acp && isCodexServerSession(sessionId)
@@ -1623,6 +1762,7 @@ function registerIpc(): void {
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
   ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
+    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const { kind, text, attachments, id, by } = edit as Record<string, unknown>
     if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
     if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false

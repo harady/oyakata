@@ -9,8 +9,9 @@
 //
 //   pnpm build && pnpm e2e codex-chat-only
 
-import { _electron as electron } from 'playwright-core'
+import { _electron as electron, chromium } from 'playwright-core'
 import { createRequire } from 'node:module'
+import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,11 +23,22 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const userData = tempFolder()
 const codexHome = join(userData, 'codex-home')
-const work = join(userData, 'work')
+const local = join(userData, 'local')
+const worktree = join(userData, 'worktree')
+const work = join(local, 'project')
+const destination = join(worktree, 'project')
 mkdirSync(work, { recursive: true })
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgSign=false', ...args], { cwd, windowsHide: true, encoding: 'utf8' }).trim()
+writeFileSync(join(work, 'tracked.txt'), 'example\n')
+git(local, 'init', '-b', 'main')
+git(local, 'add', 'project/tracked.txt')
+git(local, 'commit', '-m', 'Fixture')
+git(local, 'worktree', 'add', '-b', 'feature', worktree)
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const badResume = join(userData, 'bad-resume')
+const activeOnRead = join(userData, 'thread-active')
 const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
@@ -86,14 +98,23 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
   while ((i = rest.indexOf('\\n')) >= 0) {
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
-    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
+    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, processCwd: process.cwd() }) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       if (m.method === 'thread/resume') {
         threadId = m.params.threadId
         file = rollout(threadId)
       }
-      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+      if (m.method === 'thread/resume' && m.params.cwd === ${JSON.stringify(destination)} && existsSync(${JSON.stringify(badResume)})) {
+        await new Promise((r) => setTimeout(r, 350))
+        out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
+      } else {
+        out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+      }
+    } else if (m.method === 'thread/read') {
+      const active = turn || existsSync(${JSON.stringify(activeOnRead)})
+      const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
+      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: status } } } })
     } else if (m.method === 'thread/fork') {
       threadId = '${FORK}'
       file = rollout(threadId)
@@ -185,17 +206,15 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
 `,
 )
 
-writeFileSync(
-  join(userData, 'state.json'),
-  JSON.stringify({
-    version: 2,
-    chosenPermissions: true,
-    sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
-    activeWorkbenchId: 'wb_main',
-    settings: { commands: { codex: `node '${fake}'` } },
-  }),
-)
+const initialState = {
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { codex: `node '${fake}'` } },
+}
+writeFileSync(join(userData, 'state.json'), JSON.stringify(initialState))
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -217,10 +236,67 @@ const until = async (fn, ms = 15000) => {
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 const settled = (page) => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+async function checkAdoptedHandoff() {
+  const data = join(userData, 'adopted')
+  mkdirSync(data)
+  const stateFile = join(data, 'state.json')
+  writeFileSync(stateFile, JSON.stringify(initialState))
+  const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions[0]
+  const host = () => JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid
+  const appServers = () => sent().filter((m) => m.method === 'initialize').length
+  const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome }
+  const port = 9700 + Math.floor(Math.random() * 500)
+  // Use the debugging port so closing this app does not make the driver kill its retained host.
+  const retained = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+    env: { ...env, OYAKATA_KEEP_SESSIONS: '1' },
+    stdio: 'ignore',
+    windowsHide: true,
+  })
+  let browser, reopened
+  try {
+    if (!(await until(async () => {
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 900 }).catch(() => null)
+      return !!browser
+    }, 30000))) throw new Error('Could not reach the app with a retained host')
+    let first
+    if (!(await until(() => first = browser.contexts()[0]?.pages()[0], 20000))) throw new Error('No first window')
+    await first.waitForSelector('.chat')
+    if (!(await until(() => session()?.vendorSessionId === THREAD && host()))) throw new Error('The original chat did not open')
+    const hostPid = host()
+    const starts = appServers()
+    await first.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+    if (!(await until(() => retained.exitCode !== null || retained.signalCode !== null, 20000))) throw new Error('The first app did not quit')
+    await browser.close().catch(() => {})
+    browser = null
+    reopened = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_KEEP_SESSIONS: '0' } })
+    const page = await reopened.firstWindow()
+    const dialog = page.getByRole('dialog', { name: 'Change working location' })
+    const move = dialog.getByRole('button', { name: 'Move conversation' })
+    await page.waitForSelector('.chat')
+    await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
+    await page.locator('.tab-menu').getByText('Change working location…').click()
+    check('the restarted app takes up the same host and Codex server', await until(() => move.isEnabled()) && host() === hostPid && appServers() === starts)
+
+    writeFileSync(activeOnRead, '')
+    await move.click()
+    check('the adopted server must report the conversation idle before moving', await until(() =>
+      dialog.getByText('Wait for Codex to finish and try again.').isVisible()) && session()?.cwd === work && appServers() === starts)
+    rmSync(activeOnRead)
+    await move.click()
+    check('an idle adopted conversation can move to its worktree', await until(() => session()?.cwd === destination && session()?.vendorSessionId === THREAD))
+    check('the adopted thread was checked without loading turns', sent().some((m) =>
+      m.method === 'thread/read' && m.params.threadId === THREAD && m.params.includeTurns === false))
+  } finally {
+    if (browser) await browser.close().catch(() => {})
+    if (retained.exitCode === null && retained.signalCode === null) retained.kill()
+    if (reopened) await reopened.close().catch(() => {})
+  }
+}
+
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
 const capture = async (name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -417,6 +493,78 @@ try {
   await settled(page)
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
 
+  const currentChat = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')
+  const menu = page.locator('.tab-menu')
+  const worktreeDialog = page.getByRole('dialog', { name: 'Change working location' })
+  const moveButton = worktreeDialog.getByRole('button', { name: 'Move conversation' })
+  const openMove = async () => {
+    await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
+    await menu.getByText('Change working location…').click()
+    await worktreeDialog.getByRole('button', { name: 'Cancel' }).waitFor()
+  }
+  const dirty = join(destination, 'untracked.txt')
+  writeFileSync(dirty, 'not committed\n')
+  await openMove()
+  check('a dirty destination is shown and the move is unavailable', await until(() => worktreeDialog.getByText('feature · Has uncommitted changes').isVisible()) && await moveButton.isDisabled())
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  rmSync(dirty)
+  git(worktree, 'commit', '--allow-empty', '-m', 'Different commit')
+  await openMove()
+  check('different commits block a move', await until(() => worktreeDialog.getByText('Both locations must be on the same commit.').isVisible()) && await moveButton.isDisabled())
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  git(worktree, 'switch', '--detach', 'HEAD^')
+
+  await openMove()
+  check('a clean destination shows its detached commit', await until(async () => await moveButton.isEnabled() && (await worktreeDialog.innerText()).includes(git(worktree, 'rev-parse', '--short=12', 'HEAD'))))
+  await capture('codex-worktree-handoff.png')
+  writeFileSync(dirty, 'changed after confirmation\n')
+  const resumes = () => sent().filter((m) => m.method === 'thread/resume' && m.params.threadId === THREAD)
+  const beforeMove = resumes().length
+  await moveButton.click()
+  check('a change made after preview is found before stopping Codex', await until(() => worktreeDialog.getByText('The work areas changed. Review them again before moving.').isVisible()) && resumes().length === beforeMove && currentChat()?.cwd === work)
+  await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
+  rmSync(dirty)
+
+  writeFileSync(badResume, '')
+  const rejected = await page.evaluate(async (path) => {
+    const id = 's_codex'
+    const plan = await window.oyakata.codexWorktreePlan(id, path)
+    const started = window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const duplicate = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const sent = await window.oyakata.streamSend(id, 'do not send during the move', [])
+    const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'do not queue during the move', attachments: [] })
+    return { first: await started, duplicate, sent, queued }
+  }, worktree)
+  check('a concurrent move and a send during it are refused', rejected.duplicate.error === 'This conversation is already moving.' && !rejected.sent)
+  check('queuing a follow-up during a move is refused', !rejected.queued)
+  check('a resume in the wrong folder reopens the original conversation', rejected.first.error === 'The move failed. The conversation reopened in its original folder.' && resumes().at(-1)?.processCwd === work && currentChat()?.cwd === work)
+  rmSync(badResume)
+
+  await openMove()
+  await moveButton.click()
+  check('the same session and thread move into the corresponding subfolder', await until(() => currentChat()?.cwd === destination && currentChat()?.vendorSessionId === THREAD && currentChat()?.existingWorktree?.path === worktree))
+  check('Codex starts in that folder and resumes the same thread there', resumes().at(-1)?.processCwd === destination && resumes().at(-1)?.params.cwd === destination)
+  await worktreeDialog.waitFor({ state: 'hidden' })
+  const queuedMove = await page.evaluate(async (path) => {
+    const id = 's_codex'
+    const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'pending follow-up', attachments: [] })
+    const plan = await window.oyakata.codexWorktreePlan(id, path)
+    const move = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const [followUp] = await window.oyakata.codexFollowUps(id)
+    if (followUp) await window.oyakata.editCodexFollowUp(id, { kind: 'delete', id: followUp.id })
+    return { queued, move, followUp }
+  }, local)
+  check('a waiting follow-up blocks a move and stays queued', queuedMove.queued && !queuedMove.move.ok &&
+    queuedMove.followUp?.text === 'pending follow-up' && currentChat()?.cwd === destination)
+  await box.fill('after handoff')
+  await box.press('Enter')
+  check('the next turn runs from the new working directory', await until(() => sent().some((m) => m.method === 'turn/start' && m.processCwd === destination && m.params.threadId === THREAD && m.params.input.some((x) => x.text === 'after handoff'))))
+  await settled(page)
+  await openMove()
+  await moveButton.click()
+  check('the same tab can move back to Local', await until(() => currentChat()?.cwd === work && currentChat()?.vendorSessionId === THREAD && !currentChat()?.existingWorktree) && resumes().at(-1)?.processCwd === work)
+  await worktreeDialog.waitFor({ state: 'hidden' })
+
   await box.fill('late start answer')
   await box.press('Enter')
   check('the turn ends before its start response arrives', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: late start answer')))
@@ -513,7 +661,6 @@ try {
 
   // Continue in terminal: a copy of the conversation (codex fork), in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
-  const menu = page.locator('.tab-menu')
   await menu.waitFor({ timeout: 5000 })
   check('its tab offers Continue in terminal, not Show as', (await menu.getByText('Continue in terminal').count()) === 1 && (await menu.getByText('Show as').count()) === 0, await menu.innerText())
   await menu.getByText('Continue in terminal').click()
@@ -557,6 +704,8 @@ try {
     const history = await original.innerText()
     return history.includes('Got it: hello') && !history.includes('only in the fork')
   }))
+  await app.close()
+  await checkAdoptedHandoff()
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

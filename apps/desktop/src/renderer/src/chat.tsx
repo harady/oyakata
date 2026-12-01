@@ -2026,8 +2026,11 @@ function Composer(props: {
   }
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
+  const sending = useRef(false)
+  const latestAttachments = useRef(attachments)
+  latestAttachments.current = attachments
   const queueFollowUp = async () => {
-    if (!canQueue || queueingDrafts.has(session.id)) return
+    if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
     setDraftQueueing(session.id, true)
     setSendQueued(false)
     try {
@@ -2050,15 +2053,15 @@ function Composer(props: {
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
-    send()
+    void send()
   })
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
    * seems to be waiting in the terminal, for when the screen was misread.
    */
-  const send = (anyway = false): boolean => {
+  const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -2079,15 +2082,19 @@ function Composer(props: {
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
       return false
     }
-    if (chatTerminal().sendMessage(session.id, text, session.vendor, attachments)) {
+    sending.current = true
+    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
+    const accepted = typeof result === 'boolean' ? result : await result
+    sending.current = false
+    if (accepted) {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
-      setText('')
-      props.onClearAttachments()
+      if (draftText(session.id) === text) setText('')
+      if (latestAttachments.current === attachments) props.onClearAttachments()
       setFailed(false)
       return true
     }
@@ -2139,7 +2146,7 @@ function Composer(props: {
     if (e.shiftKey) return
     e.preventDefault()
     // Codex already steers a running turn on send. Other agents can need an explicit steer.
-    if (send() && chord && working && !codex) steer()
+    void send().then((sent) => { if (sent && chord && working && !codex) steer() })
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.

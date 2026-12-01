@@ -66,6 +66,8 @@ export interface HostSpawn {
 export interface HostTerminal {
   id: string
   pid: number
+  /** The folder of a pipe, for checking it against the app's saved session location. */
+  cwd?: string
   /** Its agent has ended, its shell left open (see HostSpawn.agent). */
   agentEnded: boolean
   /** Its status as the host keeps it (see statusTracker.ts). */
