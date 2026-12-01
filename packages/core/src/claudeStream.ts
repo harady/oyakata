@@ -41,6 +41,8 @@ export type ClaudeStreamEvent =
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }
+  /** Chat input held at the transport until a regular Codex turn can start. */
+  | { kind: 'send-queued'; pending: boolean }
   | { kind: 'thinking-delta'; index: number; text: string }
   /** A question the user has to answer, asked through `can_use_tool`. */
   | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }

@@ -51,7 +51,7 @@ import {
   runsChatOnly,
   type ApprovalAnswer,
 } from '@oyakata/core'
-import { useStreamingReply } from './streamingReplies'
+import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -1469,11 +1469,12 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   const latestItems = useRef(items)
   latestItems.current = items
   const waitingCount = sent.filter((m) => !m.lost).length
+  const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
-    if (busy || firstWaiting || !loaded || !waitingCount) return
+    if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
     const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, waitingCount])
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
