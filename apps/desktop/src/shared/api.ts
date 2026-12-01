@@ -260,6 +260,7 @@ export interface OyakataApi {
    * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
    */
   openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
   /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */

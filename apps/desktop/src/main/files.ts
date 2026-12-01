@@ -6,10 +6,11 @@
 // folder is never read through a link, and git runs from outside the folder.
 
 import { constants, watch, type FSWatcher } from 'node:fs'
-import { copyFile, cp, lstat, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { copyFile, cp, lstat, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
-import { copyName, insidePath, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { copyName, insidePath, isNetworkPath, isPdfFile, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
 
 /** Most rows one folder shows; a bigger one says there are more. */
@@ -156,6 +157,25 @@ async function fileInSession(path: unknown): Promise<string | null> {
     const inside = relative(root, real)
     if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
     return (await stat(real)).isFile() ? real : null
+  } catch {
+    return null
+  }
+}
+
+/** A local PDF in a session's folder, to open in the sandboxed browser. */
+export async function sessionPdfUrl(path: string | null): Promise<string | null> {
+  if (!path || !isPdfFile(path)) return null
+  const real = await fileInSession(path)
+  if (!real || isNetworkPath(real) || !isPdfFile(real)) return null
+  try {
+    const file = await open(real, 'r')
+    try {
+      const header = Buffer.alloc(1024)
+      const { bytesRead } = await file.read(header, 0, header.length, 0)
+      return header.subarray(0, bytesRead).includes('%PDF-') ? pathToFileURL(real).href : null
+    } finally {
+      await file.close()
+    }
   } catch {
     return null
   }
