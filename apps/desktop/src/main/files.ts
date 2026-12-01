@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
+import { readBoundedFile } from './readBoundedFile'
 
 /** Most rows one folder shows; a bigger one says there are more. */
 const ENTRIES_MAX = 5000
@@ -142,6 +143,8 @@ export function unwatchFolder(folder: unknown, page: WebContents): void {
 
 /** The largest file opened for editing; a larger one opens elsewhere. */
 const TEXT_MAX = 5 * 1024 * 1024
+/** The largest relative image sent to a Markdown preview. */
+const DOCUMENT_IMAGE_MAX = 4 * 1024 * 1024
 const BOM = '﻿'
 
 /**
@@ -173,8 +176,10 @@ async function documentImage(document: unknown, ref: unknown): Promise<string | 
   if (!real || !insidePath(relative(await realpath(folder), real).split(sep).join('/'))) return null
   const types: Record<string, string> = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp', '.gif': 'gif', '.svg': 'svg+xml' }
   const type = types[extname(real).toLowerCase()]
-  if (!type || (await stat(real)).size > 4 * 1024 * 1024) return null
-  return 'data:image/' + type + ';base64,' + (await readFile(real)).toString('base64')
+  if (!type) return null
+
+  const data = await readBoundedFile(real, DOCUMENT_IMAGE_MAX)
+  return data === null ? null : 'data:image/' + type + ';base64,' + data.toString('base64')
 }
 
 /** A local PDF in a session's folder, to open in the sandboxed browser. */

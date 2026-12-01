@@ -18,6 +18,8 @@ export const CLAUDE_STATUS_HOOKS = [
   'Stop',
   'SubagentStart',
   'SubagentStop',
+  'PreCompact',
+  'PostCompact',
   'StopFailure',
   'SessionEnd',
 ] as const
@@ -60,6 +62,7 @@ export function parseClaudeHookPayload(
   const event: AgentHookEvent & { vendorSessionId?: string } = { name }
   if (typeof b.notification_type === 'string') event.notificationType = b.notification_type
   if (typeof b.reason === 'string') event.reason = b.reason
+  if (b.trigger === 'manual' || b.trigger === 'auto') event.trigger = b.trigger
   if (typeof b.error === 'string' && /^[a-z_]{1,60}$/.test(b.error)) event.error = b.error
   if (typeof b.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(b.permission_mode)) event.permissionMode = b.permission_mode
   // A subagent's start and stop name it; its record is beside the conversation's.

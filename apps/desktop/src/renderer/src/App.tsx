@@ -432,7 +432,7 @@ export function App() {
     if (!setup) return
     const shellId = newId('s')
     terminals.runSetup(sessionId, shellId, setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings)), setup.wait === true)
-    update((s) => shellBeside(s, sessionId, t('Setup: {branch}', { branch }), shellId)?.state ?? s)
+    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch }), id: shellId })?.state ?? s)
   }
   // Succeeded: its shell has nothing more to show.
   useEffect(
@@ -1187,6 +1187,12 @@ export function App() {
       setFocusedPaneId(paneId)
       setDrag(null)
     },
+    onOpenShellTab: (paneId: string, sessionId: string) => {
+      const id = newId('s')
+      update((s) => shellBeside(s, sessionId, { id, asTab: true })?.state ?? s)
+      setFocusedPaneId(paneId)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
     onHandOff: async (session: Session, vendor: VendorId) => {
       // The brief is read first, so the new session is opened with everything it needs.
@@ -1207,7 +1213,7 @@ export function App() {
       }
       const id = newId('s')
       const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
-      update((s) => shellBeside(s, session.id, title, id)?.state ?? s)
+      update((s) => shellBeside(s, session.id, { title, id })?.state ?? s)
       terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
     },
     onStartFresh: (session: Session) => {
@@ -1600,6 +1606,7 @@ type PaneProps = {
   onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
+  onOpenShellTab: (paneId: string, sessionId: string) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number } | null
   onCloseSearch: () => void
@@ -1657,6 +1664,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
+        onOpenShellTab={(sessionId) => props.onOpenShellTab(node.id, sessionId)}
         searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
         onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
@@ -2667,6 +2675,7 @@ function TabMenu(props: {
   onContinueIn: (form: 'chat' | 'terminal') => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
+  onOpenShell?: () => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -2678,7 +2687,6 @@ function TabMenu(props: {
   /** Shown with more than one pane. */
   onEvenPanes?: () => void
   /** Shows the session's changes in the right sidebar. */
-  onShowChanges: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -2765,7 +2773,6 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {!props.session.draft && <MenuItem label={t('Show changes')} detail="Ctrl+Shift+D" onPick={pick(props.onShowChanges)} />}
         {props.session.worktree?.branch && (
           <>
             <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
@@ -2773,6 +2780,7 @@ function TabMenu(props: {
           </>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
+        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(props.onOpenShell)} />}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
@@ -2954,6 +2962,7 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
+  onOpenShellTab: (sessionId: string) => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
   onCloseSearch: () => void
@@ -3311,6 +3320,26 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
+      {tabMenu && menuSession && (
+        <TabMenu
+          at={tabMenu}
+          session={menuSession}
+          onView={(view) => {
+            if (menuSession.id !== shownTab) props.onActivate(menuSession.id)
+            props.onSetView(menuSession, view)
+          }}
+          onContinueIn={(form) => props.onContinueIn(menuSession, form)}
+          onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
+          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : () => props.onOpenShellTab(menuSession.id)}
+          onCloseTab={() => props.onCloseTab(menuSession.id)}
+          onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
+          onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
+          onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
+          onClosePane={props.canClosePane ? props.onClose : undefined}
+          onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
+          onClose={closeTabMenu}
+        />
+      )}
       {shownFile || shownPage || props.shownScheduled ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
@@ -3372,29 +3401,6 @@ function Pane(props: {
               <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
                 {t('Cancel')}
               </button>
-            )}
-            {tabMenu && menuSession && (
-              <TabMenu
-                at={tabMenu}
-                session={menuSession}
-                onView={(view) => {
-                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
-                  props.onSetView(menuSession, view)
-                }}
-                onContinueIn={(form) => props.onContinueIn(menuSession, form)}
-                onShowChanges={() => {
-                  if (menuSession.id !== session.id) props.onActivate(menuSession.id)
-                  showSideTab('changes')
-                }}
-                onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
-                onCloseTab={() => props.onCloseTab(menuSession.id)}
-                onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
-                onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
-                onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
-                onClosePane={props.canClosePane ? props.onClose : undefined}
-                onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
-                onClose={closeTabMenu}
-              />
             )}
             {branchFolder && <ChangesChip folder={branchFolder} trigger={branchBusy} shown={props.focused && side.open && side.tab === 'changes'} onClick={(wasShown) => (wasShown ? toggleSideTab('changes') : showSideTab('changes'))} />}
             {!isDraft && <StatusBadge status={props.status} short />}

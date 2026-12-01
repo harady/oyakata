@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -204,15 +204,20 @@ try {
   check('Save writes the manual edit and clears its indicator', await until(page, async () => disk(notes) === before + 'Manual save.' && (await bar.count()) === 0))
   await edit(' Shortcut.')
   await page.keyboard.press('Control+S')
-  check('Ctrl+S also writes in manual mode', await until(page, async () => disk(notes).endsWith(' Shortcut.')))
+  check('Ctrl+S also writes in manual mode', await until(page, async () => disk(notes).endsWith(' Shortcut.') && (await bar.count()) === 0))
   await edit('Unpublished.')
+  check('the manual draft is visible before leaving its tab', await until(page, async () => (await editorText()).includes('Unpublished.') && (await bar.innerText()).includes('Unsaved changes')))
   await page.locator('.pane .tab.file-tab', { hasText: 'other.txt' }).click()
+  await page.locator('.pane .tab.file-tab.on', { hasText: 'other.txt' }).waitFor()
   writeFileSync(notes, 'Edited elsewhere.\n')
   await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
-  await bar.getByRole('button', { name: 'Take the file on disk' }).waitFor()
-  check('a disk change while the manual draft was hidden keeps both versions', (await editorText()).includes('Unpublished.') && disk(notes) === 'Edited elsewhere.\n')
-  await bar.getByRole('button', { name: 'Take the file on disk' }).click()
-  await until(page, async () => (await bar.count()) === 0)
+  const takeDisk = bar.getByRole('button', { name: 'Take the file on disk' })
+  await takeDisk.waitFor()
+  // The conflict bar can paint before Monaco lays out the lines of the restored buffer.
+  const bothKept = await until(page, async () => (await editorText()).includes('Unpublished.') && disk(notes) === 'Edited elsewhere.\n')
+  check('a disk change while the manual draft was hidden keeps both versions', bothKept, JSON.stringify({ editor: await editorText().catch(() => ''), disk: disk(notes) }))
+  await takeDisk.click()
+  check('taking the disk version shows it and clears the conflict', await until(page, async () => (await editorText()).includes('Edited elsewhere.') && (await bar.count()) === 0))
 
   // Ctrl+P finds a file by a few letters, from a terminal and from the editor alike.
   const palette = page.locator('.quick-open')
@@ -272,6 +277,27 @@ try {
   await notesTab.locator('.tab-x').click({ force: true })
   check('× closes a file’s tab', await until(page, async () => (await notesTab.count()) === 0))
   check('the session’s tab is still there', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
+
+  // A relative image that fits the Markdown preview's limit is read and displayed.
+  const illustrated = join(work, 'illustrated.md')
+  const largeImage = join(work, 'large.png')
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg==', 'base64')
+  writeFileSync(join(work, 'pixel.png'), pixel)
+  writeFileSync(largeImage, pixel)
+  truncateSync(largeImage, 4 * 1024 * 1024 + 1)
+  writeFileSync(illustrated, '# Illustrated\n\n![A pixel](pixel.png)\n')
+  await page.locator('.pane .tab', { hasText: 'Work' }).click()
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Control+P')
+  await palette.waitFor()
+  await page.keyboard.type('illustrated')
+  await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === 'illustrated.md')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const image = page.getByRole('img', { name: 'A pixel' })
+  check('a relative image renders in the Markdown preview', await until(page, () => image.evaluate((img) => img.naturalWidth === 1, undefined, { timeout: 500 })))
+  const tooLarge = await page.evaluate((document) => window.oyakata.documentImage(document, 'large.png'), illustrated)
+  check('a relative image over the size limit is not sent to the preview', tooLarge === null)
 
   // Only a session's files are read or written.
   const outside = join(userData, 'outside.txt')

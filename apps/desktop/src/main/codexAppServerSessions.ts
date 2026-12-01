@@ -9,7 +9,7 @@
 //
 //   - the reply as it is written and the end of a turn go to the page (\`stream:event\`, in the
 //     shape Claude Code's stream gives them, so the chat follows both the same way);
-//   - a command or a file change to allow, and questions, become the chat's approvals, and the
+//   - commands, file changes, additional permissions and questions become the chat's approvals, and the
 //     user's answer goes back by the request's ID; anything else Codex asks is declined at once;
 //   - the plan's limits go to the usage bar.
 
@@ -131,6 +131,9 @@ export function codexServerStarted(
             releaseSession(sessionId)
             break
           }
+          case 'compacting':
+            page('stream:event', sessionId, { kind: 'compacting', on: event.on } satisfies ClaudeStreamEvent)
+            break
           case 'text-delta':
             if (s.replyItem !== event.itemId) {
               s.replyItem = event.itemId
@@ -139,8 +142,13 @@ export function codexServerStarted(
             page('stream:event', sessionId, { kind: 'text-delta', index: 0, text: event.text } satisfies ClaudeStreamEvent)
             break
           case 'approval':
+          case 'permissions':
           case 'question': {
             const ask = event
+            if (ask.kind === 'permissions' && (ask.threadId !== s.threadId || ask.turnId !== s.turnId)) {
+              write(codexServerAnswerLine(ask, null))
+              break
+            }
             const approval = codexServerApproval(`codex-${randomBytes(8).toString('hex')}`, sessionId, ask)
             holdStreamApproval(approval, (answer) => {
               if (sessions.get(sessionId) === s) write(codexServerAnswerLine(ask, answer))

@@ -28,6 +28,15 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
+const permissionMethod = 'item/permissions/requestApproval'
+const requestedAccess = {
+  network: { enabled: true },
+  fileSystem: {
+    read: [join(work, 'reference')],
+    write: null,
+    entries: [{ access: 'write', path: { type: 'path', path: join(work, 'output') } }],
+  },
+}
 
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
@@ -93,6 +102,13 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
         out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId: '${THREAD}', turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
+      } else if (text === 'allow access' || text === 'deny access' || text === 'stale access') {
+        asked.set(text, text)
+        out({ id: text, method: '${permissionMethod}', params: {
+          threadId: '${THREAD}', turnId: text === 'stale access' ? 'old-turn' : turn, itemId: 'permissions-1',
+          environmentId: null, startedAtMs: 1, cwd: ${JSON.stringify(work)},
+          reason: 'Read the reference and save the result', permissions: ${JSON.stringify(requestedAccess)},
+        } })
       } else if (text === 'slow') {
         out({ method: 'item/agentMessage/delta', params: { threadId: '${THREAD}', turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
@@ -102,6 +118,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       asked.delete(m.id)
       if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
+      if (was.endsWith(' access')) await reply('Received the decision.')
     }
   }
 })
@@ -182,6 +199,40 @@ try {
   check('a question shows as a card', await until(async () => (await card.count()) === 1))
   await card.getByRole('button', { name: /Blue/ }).click()
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  await settled(page)
+
+  const permissionCard = page.getByRole('alertdialog', { name: 'Codex requests additional permissions' })
+  const permissionReply = (id) => sent().find((m) => m.id === id && m.result)
+  for (const [message, choice, permissions] of [
+    ['allow access', 'Allow for this turn', requestedAccess],
+    ['deny access', 'No', {}],
+  ]) {
+    await box.fill(message)
+    await box.press('Enter')
+    await permissionCard.waitFor()
+    if (message === 'allow access') {
+      const detail = await permissionCard.locator('.approval-detail').innerText()
+      check('the permissions card shows the reason, network and exact read/write paths',
+        ['Network access', 'Read access to ' + join(work, 'reference'), 'Write access to ' + join(work, 'output'),
+          'Reason: Read the reference and save the result'].every((line) => detail.includes(line)), detail)
+      const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+        const wc = BrowserWindow.getAllWindows()[0].webContents
+        wc.invalidate()
+        await new Promise((r) => setTimeout(r, 400))
+        return (await wc.capturePage()).toPNG().toString('base64')
+      })
+      writeFileSync(join(shotsDir, 'codex-additional-permissions.png'), Buffer.from(b64, 'base64'))
+    }
+    await permissionCard.getByRole('button', { name: choice, exact: true }).click()
+    check(`${choice} sends only the selected grant for this turn`, await until(() =>
+      JSON.stringify(permissionReply(message)?.result) === JSON.stringify({ permissions, scope: 'turn' })))
+    await settled(page)
+  }
+  await box.fill('stale access')
+  await box.press('Enter')
+  check('a request for a previous turn is declined without a card', await until(() =>
+    JSON.stringify(permissionReply('stale access')?.result) === JSON.stringify({ permissions: {}, scope: 'turn' })) &&
+    (await permissionCard.count()) === 0)
   await settled(page)
 
   await box.fill('slow')

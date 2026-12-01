@@ -8,6 +8,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   appendChatQuote,
+  beginCompaction,
   isCompactCommand,
   pathPieces,
   fileLinkTarget,
@@ -60,6 +61,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
+import { isCompacting, useCompacting, useCompactionAsked } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -505,7 +507,7 @@ const MessageText = memo(function MessageText(props: { text: string; quotable?: 
  * is doing now (the call still running, or thinking). Counted from when the app saw the turn
  * start; the count moves once a second, and only while the turn goes on.
  */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
+function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
   // Looked for again only when the conversation changes, from its end.
@@ -549,9 +551,14 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean }) {
     }
   }, [])
   const last = props.items[props.items.length - 1]
-  // Asked to compact (/compact), and not done yet: said as such, with how long it usually takes.
-  if (last?.kind === 'user' && isCompactCommand(last.text)) {
-    const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  // One that began by itself counts from when it did, not from the turn's start.
+  const compactSince = useRef<number | null>(null)
+  if (!props.compacting) compactSince.current = null
+  else compactSince.current ??= Date.now()
+  // Compacting, as the agent says, or asked to (/compact) and not done yet: said as such, with
+  // how long it usually takes.
+  if (props.compacting || (last?.kind === 'user' && isCompactCommand(last.text))) {
+    const seconds = Math.max(0, Math.floor((Date.now() - (last?.kind === 'user' && isCompactCommand(last.text) ? since : (compactSince.current ?? since))) / 1000))
     return (
       <p className="chat-working" role="status" ref={ref}>
         <span className="chat-working-mark" aria-hidden="true">
@@ -1420,6 +1427,7 @@ const STEER_AFTER_MS = 1500
 export function ChatView(props: { session: Session; status: SessionStatus; onShowTerminal: () => void }) {
   const { session, status } = props
   const { items, loaded } = useConversation(session)
+  const compacting = useCompacting(session.id)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
@@ -1483,6 +1491,13 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
   useEffect(() => {
     if (waiting.length !== sent.length) setSent(waiting)
   }, [waiting, sent])
+  // A /compact that has begun shows as a message of the person's, not as one waiting to be
+  // taken: the conversation gets it only once the compaction is done.
+  const compactionAsked = useCompactionAsked(session.id)
+  useEffect(() => {
+    if (compactionAsked) setSent(beginCompaction)
+  }, [compactionAsked, sent])
+  const begun = waiting.filter((m) => m.begun)
   // The first message of a session just started waits for its agent to be ready (see
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
@@ -1661,7 +1676,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
           else if (from === null) setFrom(start)
         }}
       >
-        {(items.length === 0 || !loaded) && !streamingText.length ? (
+        {(items.length === 0 || !loaded) && !streamingText.length && !begun.length ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className="chat-empty">
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
@@ -1669,12 +1684,15 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
         ) : (
           onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)
         )}
+        {begun.map((m) => (
+          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
+        ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
             <MessageText text={text} />
           </div>
         ))}
-        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} />}
+        {busy && <WorkingRow items={items} asking={status === 'needs-approval'} compacting={compacting} />}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -1693,7 +1711,7 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
       <Composer
         session={session}
         status={status}
-        sent={waiting}
+        sent={waiting.filter((m) => !m.begun)}
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         attachments={attachments}
@@ -1878,6 +1896,8 @@ function Composer(props: {
   // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
   // messages at once instead of after the step.
   const working = status === 'working'
+  // Not while the conversation is compacted: Esc would stop the compaction.
+  const compacting = useCompacting(session.id)
   // A message sent a moment ago may not be in the agent's queue yet: Esc then would stop the
   // step with nothing to take in, and the message would wait for the turn after all. Steering
   // waits until a fresh message has had time to arrive.
@@ -1888,7 +1908,7 @@ function Composer(props: {
     const press = () => {
       // Pressed late (the message had to arrive first): only while the agent still works. If the
       // turn ended meanwhile, the agent takes the message in its next turn, and an Esc would stop that.
-      if (chatTerminal().statusOf(session.id) !== 'working') return
+      if (chatTerminal().statusOf(session.id) !== 'working' || isCompacting(session.id)) return
       // The time is noted, so the interruption this causes shows as the message sent now.
       recordSteer(session.id)
       chatTerminal().sendEscape(session.id)
@@ -1998,7 +2018,7 @@ function Composer(props: {
                   </button>
                 </>
               )}
-              {m === firstQueued && working && (
+              {m === firstQueued && working && !compacting && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
@@ -2428,25 +2448,37 @@ function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTe
     void approvals.answer(request, a).finally(() => setBusy(false))
   }
   const oneLine = request.detail === request.summary
+  const permissions = request.turnPermissions
+  const permissionTitle = t('{agent} requests additional permissions', { agent: label })
+  const detail = permissions
+    ? [
+        [
+          ...(permissions.network ? [t('Network access')] : []),
+          ...permissions.read.map((path) => t('Read access to {path}', { path })),
+          ...permissions.write.map((path) => t('Write access to {path}', { path })),
+        ].join('\n'),
+        ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
+      ].join('\n\n')
+    : request.detail
   // The bold tool name sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
-    <div className="approval" role="alertdialog" aria-label={t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
+    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           !
         </span>
-        <span>
+        {permissions ? <b>{permissionTitle}</b> : <span>
           {wantsBefore}
           <b>{request.toolName}</b>
           {wantsAfter}
           {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
-        </span>
+        </span>}
       </div>
-      {request.detail && <pre className="approval-detail">{request.detail}</pre>}
+      {detail && <pre className="approval-detail">{detail}</pre>}
       <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
-          {t('Yes')}
+          {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
         {request.suggestions.map((s, i) => (
           <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
