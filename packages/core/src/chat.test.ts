@@ -549,9 +549,9 @@ test('where Claude Code compacted the conversation, one notice says so, with the
 
 test('once a compaction asked for begins, its /compact is no longer waiting', () => {
   const sent = [
-    { id: 1, text: 'one thing first', before: [], at: 10 },
-    { id: 2, text: '/compact keep the plan', before: [], at: 20 },
-    { id: 3, text: '/compact', before: [], at: 30 },
+    { id: 1, text: 'one thing first', before: [], order: 10 },
+    { id: 2, text: '/compact keep the plan', before: [], order: 20 },
+    { id: 3, text: '/compact', before: [], order: 30 },
   ]
   const begun = beginCompaction(sent, 40)
   assert.deepEqual(begun.map((m) => !!m.begun), [false, true, false])
@@ -561,10 +561,12 @@ test('once a compaction asked for begins, its /compact is no longer waiting', ()
   assert.equal(beginCompaction(plain, 40), plain)
   // One sent while a compaction begun some other way goes on did not ask for it: it waits, and
   // is marked when the one it asked for begins.
-  const later = [{ id: 4, text: '/compact', before: [], at: 50 }]
+  const later = [{ id: 4, text: '/compact', before: [], order: 41 }]
   assert.equal(beginCompaction(later, 40), later)
   assert.equal(beginCompaction(later, 60)[0]!.begun, true)
-  // One whose time was not noted counts as sent before.
+  // The very next place before it began, however close in time, counts as sent before.
+  assert.equal(beginCompaction([{ id: 7, text: '/compact', before: [], order: 39 }], 40)[0]!.begun, true)
+  // One whose place was not noted counts as sent before.
   assert.equal(beginCompaction([{ id: 5, text: '/compact', before: [] }], 40)[0]!.begun, true)
   // One that seems not to have arrived stays as it is.
   const lost = [{ id: 6, text: '/compact', before: [], lost: true }]

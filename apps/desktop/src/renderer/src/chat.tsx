@@ -61,7 +61,7 @@ import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
-import { isCompacting, useCompacting, useCompactionAskedSince } from './compacting'
+import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
@@ -1485,7 +1485,9 @@ export function ChatView(props: { session: Session; status: SessionStatus; onSho
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
-    setSent((list) => [...list, { id: nextSent.current++, text, files, before, at: Date.now() }])
+    // Its place taken now, before any key goes to the agent: before what the agent then says of it.
+    const order = nextNoted()
+    setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
   const waiting = unshownMessages(sent, items)
   useEffect(() => {
