@@ -220,6 +220,9 @@ export const ja: Readonly<Record<string, string>> = {
   'In: {names}': '表示中：{names}',
   'Not in any workbench': 'どのワークベンチにも出ていません',
   'Click to show in the focused pane, or drag onto a pane (edges open a new pane)': 'クリックで選んでいるパネルに出します。パネルへドラッグもできます（端に落とすと新しいパネル）',
+  'Open in split view': '分割パネルで開く',
+  'Alt+click': 'Alt+クリック',
+  'Option+click': 'Option+クリック',
   'Remove {title}': '{title} を削除',
   'Stop and remove this session': 'このセッションを止めて削除',
   'Stop and remove "{title}"?': '「{title}」を止めて削除しますか？',
@@ -363,6 +366,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Close all editor tabs': 'エディターのタブをすべて閉じる',
   'Next tab': '次のタブ',
   'Previous tab': '前のタブ',
+  'Next tab of the same kind': '同じ種類の次のタブ',
+  'Previous tab of the same kind': '同じ種類の前のタブ',
   'Back to the tab shown before': '直前に見ていたタブへ',
   'Show as chat or terminal': 'チャットとターミナルを切り替える',
   'Cycle the conversation view': '会話の表示モードを切り替える',
@@ -867,6 +872,8 @@ export const ja: Readonly<Record<string, string>> = {
 
   // New session page
   Agent: 'エージェント',
+  'Agent options': 'エージェントの操作',
+  'Set as default': '既定にする',
   'Choose a folder…': 'フォルダを選ぶ…',
   'A command to run (optional)': '実行するコマンド（省略可）',
   'Describe a task for {agent} (optional)': '{agent} にタスクを説明するか、質問を入力（省略可）',

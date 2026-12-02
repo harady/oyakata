@@ -32,6 +32,8 @@ export type ShortcutId =
   | 'evenPanes'
   | 'nextTab'
   | 'previousTab'
+  | 'nextSameKindTab'
+  | 'previousSameKindTab'
   | 'recentTab'
   | 'toggleView'
   | 'cycleTranscriptView'
@@ -72,6 +74,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'closeEditorTabs', keys: 'Ctrl+Alt+W', label: 'Close all editor tabs', group: 'Sessions and tabs' },
   { id: 'nextTab', keys: 'Ctrl+Shift+]', label: 'Next tab', group: 'Sessions and tabs' },
   { id: 'previousTab', keys: 'Ctrl+Shift+[', label: 'Previous tab', group: 'Sessions and tabs' },
+  { id: 'nextSameKindTab', keys: 'Ctrl+Alt+]', label: 'Next tab of the same kind', group: 'Sessions and tabs' },
+  { id: 'previousSameKindTab', keys: 'Ctrl+Alt+[', label: 'Previous tab of the same kind', group: 'Sessions and tabs' },
   { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
   { id: 'recentTab', keys: 'Ctrl+Tab', label: 'Back to the tab shown before', group: 'Sessions and tabs' },
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
@@ -113,7 +117,7 @@ const letter = (e: KeyPress, l: string) => (ascii(e) ? e.key.toLowerCase() === l
 const slash = (e: KeyPress) => (ascii(e) ? e.key === '/' : e.code === 'Slash')
 
 /** Shortcuts that act again while their keys are held down; the rest act once per press. */
-const REPEATING: ReadonlySet<ShortcutId> = new Set(['nextTab', 'previousTab', 'zoomIn', 'zoomOut'])
+const REPEATING: ReadonlySet<ShortcutId> = new Set(['nextTab', 'previousTab', 'nextSameKindTab', 'previousSameKindTab', 'zoomIn', 'zoomOut'])
 
 /** Whether holding a shortcut's keys down repeats it (moving between tabs, zooming) or not (closing, splitting). */
 export function repeatsWhileHeld(id: ShortcutId): boolean {
@@ -125,7 +129,12 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (e.metaKey || e.isComposing || e.keyCode === 229) return null
   const ctrl = e.ctrlKey
   const shift = e.shiftKey
-  if (e.altKey) return ctrl && !shift && letter(e, 'w') && !e.getModifierState?.('AltGraph') ? 'closeEditorTabs' : null
+  if (e.altKey) {
+    if (!ctrl || shift || e.getModifierState?.('AltGraph')) return null
+    if (e.key === ']') return 'nextSameKindTab'
+    if (e.key === '[') return 'previousSameKindTab'
+    return letter(e, 'w') ? 'closeEditorTabs' : null
+  }
   if (!ctrl) {
     if (e.key === 'F11' && !shift) return 'fullScreen'
     if (e.key === 'F12' && !shift) return 'devTools'
