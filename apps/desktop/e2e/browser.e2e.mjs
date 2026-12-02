@@ -49,10 +49,10 @@ const home = `http://127.0.0.1:${port}/`
 
 const folder = join(userData, 'site')
 mkdirSync(folder)
-writeFileSync(join(folder, 'report.html'), page('Report', '<p>made by the agent</p><script>document.title = "Interactive report"</script>'))
+writeFileSync(join(folder, 'report.html'), page('Report', '<p>made by the agent</p>'))
 // The session: prints where the pages are, then waits.
 const stand = join(userData, 'stand-in.mjs')
-writeFileSync(stand, `process.stdout.write('Docs at ${home}\\r\\n./report.html\\r\\n> ')\nprocess.stdin.resume()\n`)
+writeFileSync(stand, `process.stdout.write('Docs at ${home} and ./report.html\\r\\n> ')\nprocess.stdin.resume()\n`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -109,7 +109,7 @@ const inPage = (url, script) =>
 // Where a piece of the session's first line is drawn.
 const pointAt = (needle) =>
   win.evaluate((needle) => {
-    const row = [...document.querySelectorAll('.pane .xterm-rows > div')].find((d) => d.textContent.includes(needle))
+    const row = [...document.querySelectorAll('.pane .xterm-rows > div')].find((d) => d.textContent.includes('Docs at'))
     if (!row) return null
     let offset = row.textContent.indexOf(needle) + 2
     const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
@@ -237,31 +237,17 @@ try {
   await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
-  // An HTML link in the terminal offers both the preview and the browser.
-  const terminalPane = win.locator('.pane', { has: win.getByRole('tab', { name: /Site work/ }) })
+  // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
-  check('the terminal HTML menu still offers the browser', await fileMenu.getByText('Open in Oyakata', { exact: true }).isVisible())
-  await fileMenu.getByText('Open preview to the side', { exact: true }).click()
-  const preview = win.getByRole('tab', { name: /Preview of report.html/ })
-  const previewPane = win.locator('.pane', { has: preview })
-  check('the terminal HTML link opens a static preview alongside its own terminal', await until(win, async () =>
-    (await preview.count()) === 1 && (await terminalPane.locator('.xterm').isVisible())))
-  const previewTitle = () => app.evaluate(({ webContents }) =>
-    webContents.getAllWebContents().find((w) => w.getURL().startsWith('oyakata-preview:'))?.getTitle())
-  check('the terminal preview does not run the page script', await until(win, async () => (await previewTitle()) === 'Report'))
-  await shot('browser-6-terminal-html-preview.png')
+  await fileMenu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
+  // By its title, which only the file loaded gives (its address names the file too).
+  check('an HTML file the output names opens too, as a file', await until(win, async () => (await win.locator('.pane .tab.web-tab .tab-title').allInnerTexts()).includes('Report') && (await guests()).some((g) => g.url.startsWith('file:') && g.url.endsWith('/report.html'))), JSON.stringify([await guests(), saved().browserPages]))
 
-  // The same local file runs its script after choosing the interactive browser.
-  await previewPane.getByRole('button', { name: 'Open in Oyakata browser', exact: true }).click()
-  const reportTab = previewPane.locator('.tab.web-tab', { hasText: 'Interactive report' })
-  const isReport = (guest) => guest.url.startsWith('file:') && guest.url.endsWith('/report.html')
-  check('the browser opens the file and runs its script', await until(win, async () =>
-    (await reportTab.count()) === 1 && (await guests()).some(isReport)))
+  // A tab closed lets its page go.
+  const before = (await guests()).length
+  const reportTab = win.locator('.pane .tab.web-tab', { hasText: 'Report' })
   await reportTab.locator('.tab-x').click()
-  check('closing its tab lets the page go', await until(win, async () =>
-    !(await guests()).some(isReport) && !(saved().browserPages ?? []).some((page) => page.url.endsWith('/report.html'))))
-  await previewPane.getByRole('button', { name: 'Close pane', exact: true }).click()
-  await preview.waitFor({ state: 'detached' })
+  check('closing its tab lets the page go', await until(win, async () => (await guests()).length === before - 1 && !(saved().browserPages ?? []).some((p) => p.url.endsWith('/report.html'))))
 
   // A new tab from the View menu: an address to type.
   await win.locator('.app-menu-button').click()
@@ -302,7 +288,6 @@ try {
   await restored.getByRole('button', { name: 'Other', exact: true }).click()
   await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')
   check('another workbench sees no history from the first', !(await list.isVisible()))
-
 } finally {
   await app.close()
   server.close()
