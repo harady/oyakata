@@ -128,7 +128,7 @@ export class DraftAttachments {
       const path = join(dir, pasted ? id + extname(file.name) : file.name)
       // Keep the same path on retries. Never rewrite a file an earlier turn may be reading.
       if (await stat(path).catch(() => null)) return path
-      const temporary = path + '.tmp'
+      const temporary = join(dir, '.copy-' + id)
       try {
         await copyFile(file.path, temporary)
         await rename(temporary, path)
