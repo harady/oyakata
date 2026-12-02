@@ -141,6 +141,21 @@ try {
     (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'New sessions' &&
     (await modal.locator('[data-setting="session-view"]:focus').count()) === 1 &&
     (await search.inputValue()) === '')
+  const waitUntil = async (fn) => {
+    for (let i = 0; i < 40; i++) {
+      if (fn()) return true
+      await page.waitForTimeout(200)
+    }
+    return false
+  }
+  // Running without asking is allowed (nothing stored) until the Agents setting is turned off.
+  await modal.getByRole('button', { name: 'Agents', exact: true }).click()
+  const allowSkipping = modal.getByRole('checkbox', { name: 'Allow agents to run without asking' })
+  check('running without asking is allowed by default', (await allowSkipping.isChecked()) && saved().settings?.allowSkippingPermissions === undefined)
+  await allowSkipping.uncheck()
+  check('turning it off is kept, as false', await waitUntil(() => saved().settings?.allowSkippingPermissions === false))
+  await allowSkipping.check()
+  check('and on again keeps nothing', await waitUntil(() => saved().settings?.allowSkippingPermissions === undefined))
   await modal.getByRole('button', { name: 'General', exact: true }).click()
   for (const label of ['When you quit', 'Install a downloaded update']) {
     await search.fill(label)
@@ -216,6 +231,30 @@ try {
   await editorFont.fill('Courier New')
   await editorFont.press('Enter')
   await shot('settings-5-fonts.png')
+
+  if (process.platform === 'win32') {
+    await modal.locator('.settings-nav').getByRole('button', { name: 'Agents', exact: true }).click()
+    const preset = modal.getByLabel('Shell preset')
+    const shell = modal.getByRole('textbox', { name: 'Shell and its arguments' })
+    const kept = async (command) => {
+      for (const end = Date.now() + 5_000; Date.now() < end; await page.waitForTimeout(100)) {
+        if (saved().settings?.shell === command) return true
+      }
+      return false
+    }
+    check('the shell preset starts at the system default', (await preset.inputValue()) === '')
+    await preset.selectOption('powershell.exe -NoLogo')
+    check('Windows PowerShell is a preset', (await shell.inputValue()) === 'powershell.exe -NoLogo' && await kept('powershell.exe -NoLogo'))
+    await preset.selectOption('cmd.exe')
+    check('Command Prompt is a preset', (await shell.inputValue()) === 'cmd.exe' && await kept('cmd.exe'))
+    await shell.fill('cmd.exe /Q')
+    await shell.press('Enter')
+    check('a shell with custom arguments stays editable', (await preset.inputValue()) === 'custom' && await kept('cmd.exe /Q'))
+    await shell.evaluate((element) => element.closest('.shell-row')?.scrollIntoView({ block: 'center' }))
+    await shot('settings-windows-shell.png')
+    await preset.selectOption('')
+    check('restoring the system default clears the command', (await shell.inputValue()) === '' && await kept(undefined))
+  }
 
   // New sessions: the agent the New session page starts with, and that agent's defaults.
   await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
