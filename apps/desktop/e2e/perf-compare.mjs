@@ -1,0 +1,212 @@
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, realpathSync, rmdirSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, relative, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const project = resolve(here, '../../..')
+const inTurn = join(project, 'scripts', 'in-turn.mjs')
+const QUIET_MS = 30_000
+const MAX_CPU = 35
+const MIN_FREE_GB = 8
+const CHANGE_THRESHOLD = 20
+const MAIN_SAMPLE = 'PERF-SAMPLE\t'
+const LOAD_SAMPLE = 'PERF-LOAD-SAMPLE\t'
+const METRICS = [
+  ['startMs', 'Startup', 'ms'],
+  ['memoryMb', 'App memory', 'MB'],
+  ['idleCpu', 'Idle CPU (whole computer)', '%'],
+  ['openLongMs', 'Open the long conversation', 'ms'],
+  ['keyMs', 'Typed key to display', 'ms'],
+  ['resizeFrameMs', 'Resize frame (90th percentile)', 'ms'],
+  ['historyOpenMs', 'Open History', 'ms'],
+  ['historyStallMs', 'Longest stall while opening History', 'ms'],
+  ['newSessionMs', 'Start a new session', 'ms'],
+  ['switchTabMs', 'Switch to a loaded tab', 'ms'],
+  ['growingCpu', 'Growing conversations CPU (one core)', '%'],
+  ['growingMemoryMb', 'Growing conversations memory', 'MB'],
+]
+
+const usage = `Compare two Oyakata builds using the same performance fixtures.
+
+  pnpm perf:compare --previous <git-ref> [--candidate <git-ref>] [--runs <count>]
+  pnpm perf:compare --previous-exe <unpacked.exe> --candidate-exe <unpacked.exe> [--runs <count>]
+
+Git refs are built with their locked dependencies in temporary working trees; the candidate
+defaults to HEAD. The executable form uses two unpacked Windows distributions.
+The default is two runs per build, alternating previous and candidate. Before each run
+the turn gate waits for at least 30 seconds below 35% CPU with 8 GiB free.
+Changes of more than 20% are marked in the table. Baseline files are left as they are.`
+
+function run(command, args, cwd, capture = false) {
+  const child = spawnSync(command, args, { cwd, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit', windowsHide: true })
+  if (child.error) throw child.error
+  if (child.status !== 0) throw new Error(`${command} ${args[0]} failed (${child.signal ?? child.status}).`)
+  return child.stdout?.trim()
+}
+
+function unpackedExe(input) {
+  if (process.platform !== 'win32') throw new Error('Unpacked executable comparison supports Windows.')
+  const path = realpathSync(input)
+  if (!/\.exe$/i.test(path) || !statSync(path).isFile() || !existsSync(join(dirname(path), 'resources', 'app.asar'))) {
+    throw new Error('Choose an executable in an unpacked distribution, such as dist/win-unpacked/Oyakata.exe.')
+  }
+  if (process.env.LOCALAPPDATA) {
+    const installed = join(realpathSync(process.env.LOCALAPPDATA), 'Programs', 'oyakata')
+    const installedPath = existsSync(installed) ? realpathSync(installed) : installed
+    if (path.toLowerCase().startsWith(installedPath.toLowerCase() + '\\')) {
+      throw new Error('Choose an unpacked distribution outside the installed app folder.')
+    }
+  }
+  return { label: path, env: { OYAKATA_PERF_UNPACKED_EXE: path } }
+}
+
+function buildTargets(previous, candidate) {
+  const git = (args, capture) => run('git', args, project, capture)
+  const repo = git(['rev-parse', '--show-toplevel'], true)
+  const prefix = relative(repo, project)
+  const refs = [previous, candidate].map((ref) => ({
+    ref,
+    commit: git(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], true),
+  }))
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-perf-compare-')))
+  const worktrees = []
+  process.on('exit', () => {
+    for (const folder of worktrees) {
+      if (!existsSync(folder)) continue
+      try {
+        if (realpathSync(folder) !== folder) throw new Error(`The temporary working tree moved: ${folder}`)
+        git(['worktree', 'remove', '--force', '--', folder])
+      } catch (error) {
+        console.error(error.message)
+        process.exitCode ||= 1
+      }
+    }
+    try {
+      rmdirSync(scratch)
+    } catch (error) {
+      console.error(`Could not remove the comparison directory ${scratch}: ${error.message}`)
+      process.exitCode ||= 1
+    }
+  })
+
+  return refs.map(({ ref, commit }, idx) => {
+    const folder = join(scratch, idx === 0 ? 'previous' : 'candidate')
+    const checkout = join(folder, prefix)
+    worktrees.push(folder)
+    console.log(`Preparing ${ref} (${commit.slice(0, 8)})`)
+    git(['worktree', 'add', '--detach', '--', folder, commit])
+    for (const [label, ...args] of [['install', 'install', '--frozen-lockfile'], ['build', 'build']]) {
+      run(process.execPath, [inTurn, label, 'pnpm', ...args], checkout)
+    }
+    return { label: `${ref} (${commit.slice(0, 8)})`, env: { OYAKATA_PERF_APP_DIR: join(checkout, 'apps', 'desktop') } }
+  })
+}
+
+function positiveEnv(name, fallback) {
+  const value = Number(process.env[name])
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+async function measure(target) {
+  const configuredCpu = positiveEnv('OYAKATA_CPU_MAX', MAX_CPU)
+  const configuredMemory = positiveEnv('OYAKATA_E2E_MIN_FREE_GB', MIN_FREE_GB)
+  const child = spawn(process.execPath, [join(here, 'perf.mjs'), '--sample'], {
+    env: {
+      ...process.env,
+      OYAKATA_PERF_APP_DIR: '',
+      OYAKATA_PERF_UNPACKED_EXE: '',
+      ...target.env,
+      OYAKATA_CPU_MAX: String(Math.min(MAX_CPU, configuredCpu)),
+      OYAKATA_E2E_MIN_FREE_GB: String(Math.max(MIN_FREE_GB, configuredMemory)),
+      OYAKATA_TURN_QUIET_MS: String(QUIET_MS),
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+    windowsHide: true,
+  })
+  let spawnError
+  const finished = new Promise((done) => {
+    child.on('error', (error) => { spawnError = error })
+    child.on('close', (status, signal) => done({ status, signal }))
+  })
+  let main
+  let load
+  for await (const line of createInterface({ input: child.stdout })) {
+    if (line.startsWith(MAIN_SAMPLE)) main = line.slice(MAIN_SAMPLE.length)
+    else if (line.startsWith(LOAD_SAMPLE)) load = line.slice(LOAD_SAMPLE.length)
+    else console.log(line)
+  }
+  const { status, signal } = await finished
+  if (spawnError) throw spawnError
+  if (status !== 0) throw new Error(`Measuring ${target.label} failed (${signal ?? status}).`)
+  if (!main || !load) throw new Error(`Incomplete sample from ${target.label}.`)
+  const { growingCpu, memoryMb: growingMemoryMb } = JSON.parse(load)
+  const sample = { ...JSON.parse(main), growingCpu, growingMemoryMb }
+  const missing = METRICS.find(([key]) => !Number.isFinite(sample[key]) || sample[key] < 0)
+  if (missing) throw new Error(`Invalid ${missing[1]} sample from ${target.label}.`)
+  return sample
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b)
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
+}
+
+function report(previous, candidate) {
+  console.log('\n| Metric | Previous median | Candidate median | Change | >20% |')
+  console.log('| --- | ---: | ---: | ---: | --- |')
+  for (const [key, label, unit] of METRICS) {
+    const from = median(previous.map((sample) => sample[key]))
+    const to = median(candidate.map((sample) => sample[key]))
+    const change = from ? (to / from - 1) * 100 : to ? null : 0
+    const difference = change === null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(1)}%`
+    const note = change === null ? 'Above zero' : Math.abs(change) > CHANGE_THRESHOLD + 1e-9 ? change > 0 ? 'Heavier' : 'Lighter' : ''
+    const digits = unit === '%' ? 3 : 1
+    const format = (value) => `${value.toFixed(digits)}${unit === '%' ? '' : ' '}${unit}`
+    console.log(`| ${label} | ${format(from)} | ${format(to)} | ${difference} | ${note} |`)
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      previous: { type: 'string' },
+      candidate: { type: 'string' },
+      'previous-exe': { type: 'string' },
+      'candidate-exe': { type: 'string' },
+      runs: { type: 'string', default: '2' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  })
+  if (values.help) return console.log(usage)
+  const runs = Number(values.runs)
+  if (!/^[0-9]+$/.test(values.runs) || !Number.isSafeInteger(runs) || runs < 1) {
+    throw new Error('--runs must be a positive integer.')
+  }
+  const useExe = values['previous-exe'] !== undefined || values['candidate-exe'] !== undefined
+  if (useExe ? values.previous !== undefined || values.candidate !== undefined || !values['previous-exe'] || !values['candidate-exe'] : !values.previous) {
+    throw new Error('Give --previous with an optional --candidate, or give both unpacked executables.')
+  }
+  const targets = useExe
+    ? [unpackedExe(values['previous-exe']), unpackedExe(values['candidate-exe'])]
+    : buildTargets(values.previous, values.candidate ?? 'HEAD')
+  const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [] }))
+  for (let round = 1; round <= runs; round++) {
+    for (const target of measurements) {
+      console.log(`\n${target.side} ${round}/${runs}: ${target.label}`)
+      target.samples.push(await measure(target))
+    }
+  }
+  console.log(`\nPrevious: ${targets[0].label}\nCandidate: ${targets[1].label}`)
+  report(measurements[0].samples, measurements[1].samples)
+}
+
+process.on('SIGINT', () => process.exit(130))
+process.on('SIGTERM', () => process.exit(143))
+main().catch((error) => {
+  console.error(`${basename(process.argv[1])}: ${error.message}`)
+  process.exitCode = 1
+})
