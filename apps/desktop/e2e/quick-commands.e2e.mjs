@@ -95,8 +95,11 @@ try {
   await menu().getByRole('textbox', { name: 'Name', exact: true }).fill('Record any folder')
   await menu().getByRole('textbox', { name: 'Shell command' }).fill(marker('global.txt'))
   await menu().getByLabel('Command scope').selectOption('global')
+  const previewAddress = 'http://localhost:3210/'
+  await menu().getByRole('textbox', { name: 'Local preview address' }).fill(previewAddress)
   await menu().getByRole('button', { name: 'Save', exact: true }).click()
-  assert(await until(() => saved().some((c) => c.name === 'Record any folder' && c.global === true && c.folder === undefined)), 'the command is saved for all projects')
+  assert(await until(() => saved().some((c) => c.name === 'Record any folder' && c.global === true &&
+    c.folder === undefined && c.previewUrl === previewAddress)), 'the command and its preview address are saved for all projects')
   await menu().getByRole('button', { name: 'Run Record any folder' }).click()
   const globalRun = join(other, 'global.txt')
   assert(await until(() => existsSync(globalRun) && readFileSync(globalRun, 'utf8').trim() === other), 'the global command uses the folder it was run from')
@@ -172,6 +175,7 @@ try {
   assert.equal(await menu().getByRole('button', { name: 'Run Record from terminal' }).count(), 0)
   await menu().getByRole('button', { name: 'Edit Record any folder' }).click()
   assert.equal(await menu().getByLabel('Command scope').inputValue(), 'global', 'the saved scope is restored when editing')
+  assert.equal(await menu().getByRole('textbox', { name: 'Local preview address' }).inputValue(), previewAddress, 'the saved preview address is restored when editing')
   console.log('PASS the edited command survives an app restart and can be deleted')
 } finally {
   await app?.close()

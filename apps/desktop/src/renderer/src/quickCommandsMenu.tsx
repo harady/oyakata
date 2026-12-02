@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
+import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
 import { t } from './i18n'
 
 export interface QuickCommandsTarget {
@@ -26,16 +26,17 @@ export function QuickCommandsMenu(props: {
   const { x, y, mode } = props.target
   const menu = useRef<HTMLDivElement>(null)
   const [opener] = useState(() => document.activeElement)
-  const [draft, setDraft] = useState<{ id?: string; name: string; command: string; global?: true }>()
+  const [draft, setDraft] = useState<{ id?: string; name: string; command: string; global?: true; previewUrl?: string }>()
   const [failed, setFailed] = useState(false)
   const [position, setPosition] = useState({ left: x, top: y })
   const command = draft && cleanQuickCommand({ ...draft, folder: draft.global ? undefined : props.folder })
+  const invalidPreview = !!draft?.previewUrl?.trim() && !cleanCommandPreviewUrl(draft.previewUrl)
   const editing = !!draft
   const count = props.commands.length
   useLayoutEffect(() => {
     const box = menu.current?.getBoundingClientRect()
     if (box) setPosition({ left: Math.max(4, Math.min(x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - box.height - 4)) })
-  }, [x, y, editing, count, failed])
+  }, [x, y, editing, count, failed, invalidPreview])
   useLayoutEffect(() => {
     if (!editing) menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
   }, [editing, count])
@@ -69,7 +70,7 @@ export function QuickCommandsMenu(props: {
       {draft ? (
         <form className="quick-command-form" onSubmit={(event) => {
           event.preventDefault()
-          if (!command) return
+          if (!command || invalidPreview) return
           props.onSave(draft.id, command)
           setDraft(undefined)
         }}>
@@ -91,9 +92,16 @@ export function QuickCommandsMenu(props: {
               <option value="global">{t('All projects')}</option>
             </select>
           </label>
+          <label>
+            {t('Local preview address')}
+            <input value={draft.previewUrl ?? ''} maxLength={2048} spellCheck={false} autoCapitalize="off"
+              placeholder="http://localhost:3000" aria-invalid={invalidPreview}
+              onChange={(event) => setDraft({ ...draft, previewUrl: event.currentTarget.value })} />
+          </label>
+          {invalidPreview && <p className="menu-note" role="alert">{t('Enter a local HTTP or HTTPS URL without credentials, a query, or a fragment.')}</p>}
           <div className="quick-command-buttons">
             <button type="button" className="mini" onClick={() => setDraft(undefined)}>{t('Cancel')}</button>
-            <button type="submit" className="primary" disabled={!command}>{t('Save')}</button>
+            <button type="submit" className="primary" disabled={!command || invalidPreview}>{t('Save')}</button>
           </div>
         </form>
       ) : (
