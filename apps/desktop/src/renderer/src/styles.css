@@ -1064,6 +1064,8 @@ button.p-branch:hover { text-decoration: underline; }
 .palette-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .palette-digit { margin-left: auto; flex-shrink: 0; }
 .palette-more { align-self: flex-start; margin: 0 16px 8px; }
+.palette-project-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 10px 8px; }
+.palette-project-menu { margin: 0 10px 8px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .palette-empty { padding: 10px 16px; color: var(--muted); }
 
 /* Finding text in a terminal (Ctrl+F): a box over its top right corner, right under the tabs. */

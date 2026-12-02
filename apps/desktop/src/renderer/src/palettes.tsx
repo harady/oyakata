@@ -9,6 +9,8 @@ import {
   folderName,
   jumpItems,
   pastConversationMatches,
+  projectFolder,
+  projectKey,
   quickOpenFiles,
   RECENT_JUMPS,
   SHORTCUTS,
@@ -20,6 +22,7 @@ import {
   type ShortcutGroup,
 } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from './agentMark'
+import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
 import { t } from './i18n'
 
@@ -27,10 +30,10 @@ import { t } from './i18n'
  * A window over the app. It takes the keyboard while open, so keys never reach the
  * terminal behind it (Esc there would stop the agent), and gives it back when closed.
  */
-function Overlay(props: { label: string; className: string; onClose: () => void; children: ReactNode }) {
+function Overlay(props: { label: string; className: string; onClose: () => void; onEscape?: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
-  const onClose = useRef(props.onClose)
-  onClose.current = props.onClose
+  const onEscape = useRef(props.onEscape ?? props.onClose)
+  onEscape.current = props.onEscape ?? props.onClose
   // Read while rendering, before a box inside takes the focus.
   const [back] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
   useEffect(() => {
@@ -39,7 +42,7 @@ function Overlay(props: { label: string; className: string; onClose: () => void;
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
-      onClose.current()
+      onEscape.current()
     }
     window.addEventListener('keydown', onKey, true)
     return () => {
@@ -196,12 +199,34 @@ export function JumpPalette(props: {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const [showMore, setShowMore] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [selected, setSelected] = useState<readonly string[]>([])
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
+  const filterTrigger = useRef<HTMLButtonElement>(null)
+  const projectMenu = useRef<HTMLDivElement>(null)
+  const platform = window.oyakata.platform
+  const { projects, projectByCwd } = useMemo(() => {
+    const projects = new Map<string, string>()
+    const projectByCwd = new Map<string, string>()
+    for (const session of props.state.sessions) {
+      const folder = projectFolder(session)
+      if (!folder) continue
+      const key = projectKey(folder, platform)
+      projectByCwd.set(projectKey(session.cwd, platform), key)
+      if (!session.draft && !session.archived) projects.set(key, folder)
+    }
+    return { projects, projectByCwd }
+  }, [platform, props.state.sessions])
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
   const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId), [])
   const typed = query.trim() !== ''
-  const items = typed ? jumpItems(props.state, props.statusOf, query, props.currentSessionId) : showMore ? recent : recent.slice(0, RECENT_JUMPS)
+  const matchesProject = (key: string) => selected.length === 0 || selected.includes(key)
+  const matchesSession = (item: JumpItem) => matchesProject(projectKey(projectFolder(item.session), platform))
+  const recentMatches = selected.length > 0 ? recent.filter(matchesSession) : recent
+  const items = typed
+    ? jumpItems(props.state, props.statusOf, query, props.currentSessionId).filter(matchesSession)
+    : showMore ? recentMatches : recentMatches.slice(0, RECENT_JUMPS)
   const [conversations, setConversations] = useState<PastConversation[] | null>(null)
   useEffect(() => {
     if (!typed || conversations) return
@@ -211,10 +236,16 @@ export function JumpPalette(props: {
       live = false
     }
   }, [typed, conversations])
-  const past = typed ? (conversations ?? []).filter((c) => !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)).slice(0, PAST_IN_PALETTE) : []
+  const past = typed ? (conversations ?? []).filter((c) => {
+    const cwd = projectKey(c.cwd, platform)
+    return matchesProject(projectByCwd.get(cwd) ?? cwd) && !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)
+  }).slice(0, PAST_IN_PALETTE) : []
   const count = items.length + past.length
   const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
+  useEffect(() => {
+    if (filterOpen) projectMenu.current?.querySelector<HTMLButtonElement>('.menu-item')?.focus()
+  }, [filterOpen])
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [at])
@@ -230,8 +261,21 @@ export function JumpPalette(props: {
     props.onClose()
     props.onResume(c)
   }
+  const closeFilter = () => {
+    setFilterOpen(false)
+    input.current?.focus()
+  }
+  const toggleProject = (key: string) => {
+    setSelected((keys) => keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key])
+    setIndex(0)
+    setShowMore(false)
+    closeFilter()
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && projects.size > 0) {
+      e.preventDefault()
+      setFilterOpen(true)
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (count) setIndex((at + (e.key === 'ArrowDown' ? 1 : count - 1)) % count)
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -243,7 +287,7 @@ export function JumpPalette(props: {
     }
   }
   return (
-    <Overlay label={t('Jump to a session')} className="jump-palette" onClose={props.onClose}>
+    <Overlay label={t('Jump to a session')} className="jump-palette" onClose={props.onClose} onEscape={filterOpen ? closeFilter : props.onClose}>
       <input
         className="palette-input"
         ref={input}
@@ -254,7 +298,33 @@ export function JumpPalette(props: {
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      {!query.trim() && items.length > 0 && <p className="palette-section">{t('Recent sessions')}</p>}
+      {projects.size > 0 && (
+        <div className="palette-project-filters">
+          <button type="button" className="mini" ref={filterTrigger} aria-haspopup="menu" aria-expanded={filterOpen}
+            onClick={() => filterOpen ? closeFilter() : setFilterOpen(true)}>
+            {t('Projects')} <kbd>Tab</kbd>
+          </button>
+          {selected.map((key) => {
+            const folder = projects.get(key) ?? key
+            const name = folderName(folder)
+            return <button type="button" className="mini" key={key} title={folder}
+              aria-label={t('Remove {name} project filter', { name })}
+              onClick={() => toggleProject(key)}>{name} <span aria-hidden="true">×</span></button>
+          })}
+        </div>
+      )}
+      {filterOpen && (
+        <div className="palette-project-menu" role="menu" aria-label={t('Projects')} ref={projectMenu}
+          onBlur={(e) => { if (e.relatedTarget !== filterTrigger.current && !e.currentTarget.contains(e.relatedTarget)) setFilterOpen(false) }}
+          onKeyDown={(e) => menuKeys(e.nativeEvent)}>
+          <MenuList>
+            {[...projects].sort((a, b) => folderName(a[1]).localeCompare(folderName(b[1]))).map(([key, folder]) => (
+              <MenuItem key={key} label={folderName(folder)} detail={folder} toggle checked={selected.includes(key)} onPick={() => toggleProject(key)} />
+            ))}
+          </MenuList>
+        </div>
+      )}
+      {!typed && items.length > 0 && <p className="palette-section">{t('Recent sessions')}</p>}
       <ul className="palette-list" role="listbox" ref={list}>
         {items.map((item, i) => (
           <li
@@ -307,7 +377,7 @@ export function JumpPalette(props: {
           )
         })}
       </ul>
-      {!typed && recent.length > RECENT_JUMPS && (
+      {!typed && recentMatches.length > RECENT_JUMPS && (
         <button
           type="button"
           className="mini palette-more"
