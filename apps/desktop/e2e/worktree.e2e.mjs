@@ -673,6 +673,8 @@ try {
 
   // A GitHub pull request, named by its number, its page or `gh pr checkout`: looked up and shown
   // as it is typed, then worked on, on its branch.
+  // The draft closes on success. Read any diagnostics still there without waiting for it to return.
+  const draftDetail = async () => (await page.locator('.new-page').allInnerTexts()).join('\n').slice(-300)
   const pullRequestIn = async () => {
     await newSessionIn('In the repository')
     await until(page, async () => worktreeChip.isEnabled())
@@ -694,7 +696,7 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
   const onReview = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'feature/review-me')
-  check('the worktree is made on its branch, fetched from the remote first', await until(page, async () => !!onReview(), GIT_CHAIN_MS) && existsSync(join(onReview().worktreeOnBranch.path, 'REVIEW.md')), (await page.locator('.new-page').innerText().catch(() => '')).slice(-300))
+  check('the worktree is made on its branch, fetched from the remote first', await until(page, async () => !!onReview(), GIT_CHAIN_MS) && existsSync(join(onReview().worktreeOnBranch.path, 'REVIEW.md')), await draftDetail())
   check('following the remote’s branch, to pull and push', git(onReview().worktreeOnBranch.path, 'rev-parse', '--abbrev-ref', '@{upstream}') === 'origin/feature/review-me')
   // One from a fork: its commits, as the remote keeps them for it, on a branch of its number.
   const forkBox = await pullRequestIn()
@@ -703,7 +705,7 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
   const onFork = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'pr-8')
-  check('a fork’s is fetched from the pull request’s ref, onto that branch', await until(page, async () => !!onFork(), GIT_CHAIN_MS) && existsSync(join(onFork().worktreeOnBranch.path, 'FORK.md')), (await page.locator('.new-page').innerText().catch(() => '')).slice(-300))
+  check('a fork’s is fetched from the pull request’s ref, onto that branch', await until(page, async () => !!onFork(), GIT_CHAIN_MS) && existsSync(join(onFork().worktreeOnBranch.path, 'FORK.md')), await draftDetail())
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session

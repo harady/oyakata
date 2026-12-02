@@ -73,7 +73,10 @@ export class EditorDocument {
     return documents.get(path)
   }
 
+  private lineEnds: typeof Monaco.editor.EndOfLineSequence
+
   constructor(api: typeof Monaco, private path: string, read: Contents) {
+    this.lineEnds = api.editor.EndOfLineSequence
     this.known = read.text
     this.bom = read.bom === true
     this.model = api.editor.createModel(read.text, undefined, api.Uri.file(path))
@@ -189,6 +192,10 @@ export class EditorDocument {
         if (this.model.getValue() !== read.text) {
           this.model.pushEditOperations([], [{ range: this.model.getFullModelRange(), text: read.text }], () => null)
         }
+        // The model keeps the line ends it was made with: take the disk's too, or a save would write the old ones back.
+        const crlf = (read.text.match(/\r\n/g) ?? []).length
+        const lf = (read.text.match(/\n/g) ?? []).length - crlf
+        if (crlf + lf > 0) this.model.setEOL(crlf > lf ? this.lineEnds.CRLF : this.lineEnds.LF)
         this.known = read.text
         this.savedVersion = this.model.getAlternativeVersionId()
         this.bom = read.bom === true

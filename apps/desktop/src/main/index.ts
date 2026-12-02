@@ -1019,7 +1019,7 @@ function registerIpc(): void {
     scheduledDone.get(n)?.(r?.ok === true && typeof r.sessionId === 'string' ? { ok: true, sessionId: r.sessionId } : { ok: false, error: typeof r?.error === 'string' ? r.error : 'It could not be started' })
   })
   ipcMain.handle('scheduled:list', () => scheduledTasks())
-  ipcMain.handle('scheduled:save', (_e, task: unknown) => saveScheduledTask(task))
+  ipcMain.handle('scheduled:save', (_e, task: unknown, editing?: unknown) => saveScheduledTask(task, editing === true))
   ipcMain.handle('scheduled:remove', (_e, id: unknown) => removeScheduledTask(id))
   ipcMain.handle('scheduled:run-now', (_e, id: unknown) => runScheduledTaskNow(id))
   // A test run looks at the tasks when it says, as if that much time had gone by (from the main

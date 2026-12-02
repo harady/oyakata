@@ -43,9 +43,11 @@ writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SES
 appendFileSync(out('argv'), JSON.stringify({ cwd: process.cwd(), args }) + '\\n')
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
+const relay = join(process.env.OYAKATA_E2E_OUT, 'session-hooks', process.env.OYAKATA_SESSION_ID ?? '', process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
+const codexHookUrl = who === 'codex' && existsSync(relay) ? /["'](http:[^"']+)["']/.exec(readFileSync(relay, 'utf8'))?.[1] : undefined
 let conversation = 'stand-in-' + who
 const hook = (name, more = {}) => {
-  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  const url = codexHookUrl ?? hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
 const box = () => {
@@ -61,6 +63,27 @@ let working = false
 // What was pasted since the last Enter: an Enter on an empty input (the app presses it again
 // when nothing seems to have happened) does nothing, as in the real agents.
 let pasted = ''
+const runOyakata = (command, log) => new Promise((resolve) => {
+  exec(command, (_error, stdout, stderr) => {
+    appendFileSync(out(log), (stdout || '') + (stderr || '') + '\\n')
+    resolve()
+  })
+})
+async function codexTurn(text) {
+  // Leave the first pasted message without hooks to exercise waiting for a turn that never starts.
+  // After that, tell the app when each fixture turn starts and ends as Codex does.
+  const reportTurn = !text.includes('Hello codex')
+  if (reportTurn) await hook('UserPromptSubmit', { prompt: text })
+  const commands = []
+  if (text.includes('watch please')) commands.push('oyakata session watch Lead')
+  if (text.includes('answer please')) commands.push('oyakata session send --to "Lead" --message "codex says hi"')
+  if (commands.length) await runOyakata(commands.join(' && '), 'sent')
+  if (text.includes('start please')) {
+    await runOyakata('oyakata session new --agent claude --view terminal --name Worker --report --message "report test"', 'started')
+  }
+  process.stdout.write('> ')
+  if (reportTurn) await hook('Stop')
+}
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
@@ -98,15 +121,7 @@ process.stdin.on('data', (d) => {
       if (!working) setTimeout(() => void hook('Stop').then(box), ends)
     })
   } else {
-    // Asked to watch Lead (a session it did not start), it does so before it sends.
-    const commands = []
-    if (last.includes('watch please')) commands.push('oyakata session watch Lead')
-    if (last.includes('answer please')) commands.push('oyakata session send --to "Lead" --message "codex says hi"')
-    if (commands.length) exec(commands.join(' && '), (err, stdout, stderr) => appendFileSync(out('sent'), (stdout || '') + (stderr || '') + '\\n'))
-    if (last.includes('start please')) {
-      exec('oyakata session new --agent claude --view terminal --name Worker --report --message "report test"', (err, stdout, stderr) => appendFileSync(out('started'), (stdout || '') + (stderr || '') + '\\n'))
-    }
-    process.stdout.write('> ')
+    void codexTurn(last)
   }
 })
 // Told by the test through a file: 'work' starts a long turn, 'stop' ends it, 'exit' ends the agent.
@@ -248,6 +263,20 @@ try {
     fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
   const send = (...args) => command('session', 'send', ...args)
 
+  // `oyakata session rename --session`: another session's name, never one another session has.
+  const renamed = await command('session', 'rename', '--session', 'Codex lane', 'Codex lane 2')
+  check('rename --session renames another session', renamed.ok && /Renamed the session "Codex lane" to "Codex lane 2"/.test(renamed.message), JSON.stringify(renamed))
+  check('the sidebar shows the new name', await until(async () => (await page.locator('.sidebar .session', { hasText: 'Codex lane 2' }).count()) >= 1))
+  // The commands answer from the app's saved state, which follows the window a moment later.
+  await until(async () => /"Codex lane 2"/.test((await command('session', 'list')).message ?? ''))
+  const taken = await command('session', 'rename', '--session', 'Codex lane 2', 'lead')
+  check('a name another session has is refused, in any case', taken.ok === false && /another session is named "Lead" already/.test(taken.message), JSON.stringify(taken))
+  const takenBySelf = await command('session', 'rename', 'Lead')
+  check('renaming itself to a name another has is refused too', takenBySelf.ok === false && /another session is named "Lead" already/.test(takenBySelf.message), JSON.stringify(takenBySelf))
+  const back = await command('session', 'rename', '--session', 's_codex', 'Codex lane')
+  check('and back again', back.ok === true, JSON.stringify(back))
+  await until(async () => /"Codex lane"\s/.test((await command('session', 'list')).message ?? ''))
+
   // The listings a script reads: --json for the sessions, the workbenches, and a check the app answers.
   const asJson = await command('session', 'list', '--json')
   const rows = asJson.ok ? JSON.parse(asJson.message) : []
@@ -353,8 +382,7 @@ try {
   const asks = await send('--to', 'Codex lane', 'watch please, then answer please')
   check('a third message goes', asks.ok, JSON.stringify(asks))
   check('Codex watches Lead with the command', await until(() => /Watching "Lead": this session is told the next time it finishes its turn or waits for a person/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
-  // The stand-in tells the app nothing of its turns, so the app gives it 20 seconds to start on
-  // the message before it types the next.
+  // The stand-in sends no hooks for the first message, so the app eventually lets the next one in.
   check('Codex sends its answer with the command', await until(() => /Sent to "Lead"/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
   check(
     'it reaches the Claude stand-in, saying it came from the Codex session and how to answer it',
