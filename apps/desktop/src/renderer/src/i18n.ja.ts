@@ -261,6 +261,8 @@ export const ja: Readonly<Record<string, string>> = {
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':
     'シェルのセッションで起動するシェルと、その引数です。空白を含むパスは引用符で囲みます。新しいシェルのセッションから使われます（エージェントは既定のシェルで起動します）。',
   'Find in the terminal': 'ターミナルの中を検索',
+  'Find in the pane': 'ペイン内を検索',
+  'Find in chat': '会話内を検索',
   Find: '検索',
   'No results': '0 件',
   'Match case': '大文字と小文字を区別',
