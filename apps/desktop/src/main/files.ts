@@ -10,9 +10,15 @@ import { copyFile, cp, lstat, open, readdir, readFile, realpath, stat, writeFile
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
-import { copyName, insidePath, isNetworkPath, isPdfFile, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { copyName, insidePath, isNetworkPath, isPdfFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
 import { readBoundedFile } from './readBoundedFile'
+
+/** A local file that could execute when opened is only shown in its folder. */
+export function localFileRunsWhenOpened(path: string, mode: number): boolean {
+  const runnable = process.platform === 'win32' ? (process.env.PATHEXT ?? '').split(';').filter((ext) => /^\.?\w{1,12}$/.test(ext)) : []
+  return runsWhenOpened(path, runnable) || (process.platform !== 'win32' && (mode & 0o111) !== 0)
+}
 
 /** Most rows one folder shows; a bigger one says there are more. */
 const ENTRIES_MAX = 5000
@@ -151,10 +157,10 @@ const BOM = '﻿'
  * The real path of a file in a session's folder, the file itself a plain file there (through a
  * link too, as long as what it points to is inside the folder), or null.
  */
-async function fileInSession(path: unknown): Promise<string | null> {
+async function fileInSession(path: unknown, fromFolder?: string): Promise<string | null> {
   if (typeof path !== 'string') return null
-  const folder = sessionFolderHolding(path)
-  if (!folder) return null
+  const folder = fromFolder ?? sessionFolderHolding(path)
+  if (!folder || (fromFolder && (!folderOk(fromFolder) || !insidePath(relative(fromFolder, path))))) return null
   try {
     const [root, real] = await Promise.all([realpath(folder), realpath(path)])
     const inside = relative(root, real)
@@ -206,8 +212,8 @@ export async function sessionPdfUrl(path: string | null): Promise<string | null>
  * was changed meanwhile) and whether it starts with a byte order mark (kept on saving). Not a
  * file that is not text, nor a very large one.
  */
-export async function readTextFile(path: unknown): Promise<TextFile> {
-  const real = await fileInSession(path)
+export async function readTextFile(path: unknown, fromFolder?: string): Promise<TextFile> {
+  const real = await fileInSession(path, fromFolder)
   if (!real) return { error: 'unreadable' }
   try {
     const found = await stat(real)
@@ -219,6 +225,13 @@ export async function readTextFile(path: unknown): Promise<TextFile> {
   } catch {
     return { error: 'unreadable' }
   }
+}
+
+/** A file the chat names and the editor can read within the chat's own session folder. */
+export async function chatEditorPath(path: string | null, folder: unknown): Promise<string | null> {
+  if (!path || typeof folder !== 'string' || !isAbsolute(path)) return null
+  const full = resolve(path)
+  return 'error' in await readTextFile(full, folder) ? null : full
 }
 
 /**

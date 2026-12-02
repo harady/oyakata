@@ -1,4 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell } from 'electron'
+// First of the app's own: it counts the window's calls to every handler set up after it.
+import { startProfile } from './debugProfile'
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
@@ -65,7 +67,6 @@ import {
   parseSettings,
   themeSetting,
   parseClaudeStatusLineInfo,
-  runsWhenOpened,
   isNetworkPath,
   keepAwakeMode,
   type AppSettings,
@@ -99,6 +100,7 @@ import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSour
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
+import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
@@ -106,9 +108,10 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
+import { branchChanges, changeDiff, changeImages, comparisonBranches, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
-import { guardWebviews, picturePart } from './browser'
+import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
+import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
 import { copyFileToClipboard } from './fileClipboard'
@@ -125,7 +128,7 @@ import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimit
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
-import { registerFileIpc, sessionPdfUrl } from './files'
+import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -267,6 +270,7 @@ const baseWindowTitle = isDevBuild ? `${productName} (development build)` : prod
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
+const draftAttachments = new DraftAttachments(app.getPath('userData'))
 const isFirstInstance = app.requestSingleInstanceLock()
 const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
@@ -340,12 +344,6 @@ function savedSettings(): AppSettings {
   } catch {
     return {}
   }
-}
-
-/** The extensions Windows runs as programs on this computer (PATHEXT), read each time it may have changed. */
-function runnableExtensions(): string[] {
-  if (process.platform !== 'win32') return []
-  return (process.env.PATHEXT ?? '').split(';').filter((e) => /^\.?\w{1,12}$/.test(e))
 }
 
 /**
@@ -1077,11 +1075,39 @@ function registerIpc(): void {
     return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
+  ipcMain.handle('draft-attachments:list', (_e, id: unknown) => hasDraftSession(id) ? draftAttachments.list(id) : [])
+  ipcMain.handle('draft-attachments:add', async (e, id: unknown, source: unknown) => {
+    if (!hasDraftSession(id)) return null
+    const attachment = await draftAttachments.add(id, source)
+    if (attachment) draftAttachmentsChanged(id, e.sender.id)
+    return attachment
+  })
+  ipcMain.handle('draft-attachments:remove', async (e, id: unknown, files: unknown) => {
+    if (!hasDraftSession(id) || !Array.isArray(files) || files.length > 32 || files.some((file) => typeof file !== 'string')) return false
+    try {
+      await draftAttachments.remove(id, files)
+      return true
+    } finally {
+      // Even after a partial removal, the remaining files are what all windows should show.
+      draftAttachmentsChanged(id, e.sender.id)
+    }
+  })
+  ipcMain.handle('draft-attachments:prepare', (_e, id: unknown, file: unknown) =>
+    hasDraftSession(id) && typeof file === 'string' ? draftAttachments.prepare(id, file) : null)
+  ipcMain.handle('draft-attachments:finish-send', (_e, id: unknown, files: unknown, sent: unknown) => {
+    if (typeof id === 'string' && Array.isArray(files) && files.length <= 32 && files.every((file) => typeof file === 'string')) {
+      // The session can have closed while its composer was sending.
+      return draftAttachments.finishSend(id, files, sent === true)
+    }
+  })
   // A picture of a part of a page of the app's browser, saved as a pasted image is: where, or null.
   ipcMain.handle('browser:picture-part', async (_e, webContentsId: unknown, rect: unknown) => {
     const png = await picturePart(webContentsId, rect)
     return png ? saveAttachment(app.getPath('userData'), new Uint8Array(png), 'image/png') : null
   })
+  ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
+  ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
+  ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
@@ -1101,9 +1127,10 @@ function registerIpc(): void {
     return full ? imagePreview(full) : null
   })
   // What a session's folder has changed (see changes.ts). Only read.
-  ipcMain.handle('changes:list', (_e, folder: unknown, scope: unknown) => branchChanges(folder, scope))
-  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope) => changeImages(folder, group, path, oldPath, scope))
-  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown) => changeDiff(folder, group, path, oldPath ?? undefined, scope))
+  ipcMain.handle('changes:list', (_e, folder, scope, branch) => branchChanges(folder, scope, branch))
+  ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, branch) => changeImages(folder, group, path, oldPath, scope, branch))
+  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, branch) => changeDiff(folder, group, path, oldPath ?? undefined, scope, branch))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
@@ -1131,7 +1158,7 @@ function registerIpc(): void {
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
-  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown) => listPastConversations(limit, fresh))
+  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
@@ -1168,6 +1195,7 @@ function registerIpc(): void {
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
+  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => chatEditorPath(sessionPath(path, cwd), cwd))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -1193,8 +1221,7 @@ function registerIpc(): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
-    const onlyShow = found.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
+    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
     // A test run opens nothing on the computer; it notes what it would have done.
     if (hiddenWindow) {
       ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
@@ -1572,6 +1599,10 @@ function registerIpc(): void {
     if (fork !== undefined && !isValidVendorSessionId(fork)) {
       return { ok: false, error: 'Invalid conversation to fork' }
     }
+    const beforeTurn = req.stream?.beforeTurn
+    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) {
+      return { ok: false, error: 'Invalid turn to rewind to' }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -1598,6 +1629,7 @@ function registerIpc(): void {
         ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
         ...(ready ? { verifyResume: true } : {}),
         ...(fork ? { fork } : {}),
+        ...(beforeTurn ? { beforeTurn } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
       }, null, ready)
@@ -2365,6 +2397,11 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   const showing = typeof own === 'string' ? openWindows().find((w) => w !== from && w.workbenchId === own) : undefined
   const applied: StatePatch = showing ? { ...patch, set } : patch
   keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, applied))
+  for (const id of applied.sessions?.remove ?? []) {
+    if (hasDraftSession(id)) continue
+    void draftAttachments.remove(id).catch(() => {})
+    send('draft-attachments:changed', id, true)
+  }
   from.applied = n
   if (typeof own === 'string' && !showing) from.workbenchId = own
   from.win.webContents.send('state:applied', n)
@@ -2376,6 +2413,18 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   // Only what the other windows have to take (a switch of workbench is this window's own).
   if (Object.keys(passed).length) for (const w of openWindows()) if (w !== from) w.win.webContents.send('state:patched', passed, w.applied)
   settleWindows()
+}
+
+function hasDraftSession(id: unknown): id is string {
+  if (typeof id !== 'string') return false
+  const sessions = (appState() as { sessions?: unknown } | null)?.sessions
+  return Array.isArray(sessions) && sessions.some((session) => session?.id === id && !session.draft)
+}
+
+function draftAttachmentsChanged(id: string, from: number): void {
+  for (const w of openWindows()) {
+    if (w.win.webContents.id !== from) w.win.webContents.send('draft-attachments:changed', id, false)
+  }
 }
 
 /** A change to the state: kept with the marks, written a moment later. */
@@ -2699,6 +2748,7 @@ app.whenReady().then(async () => {
         (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
         sessionStarted,
+        (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
       ),
   }
   startSessionMail(
@@ -2782,6 +2832,7 @@ app.whenReady().then(async () => {
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
+  void draftAttachments.prune().catch(() => {})
   initMobile({
     userData: app.getPath('userData'),
     pageDir: join(__dirname, '../renderer'),
@@ -2989,6 +3040,12 @@ app.on('before-quit', (e) => {
     if (stateTimer) clearTimeout(stateTimer)
     stateTimer = null
     void stateWriting.then(() => app.quit())
+    return
+  }
+  const draftWrites = draftAttachments.flushing()
+  if (draftWrites) {
+    e.preventDefault()
+    void draftWrites.then(() => app.quit())
     return
   }
   // Left running for the next start (only in tests for now): its terminals, and their settings

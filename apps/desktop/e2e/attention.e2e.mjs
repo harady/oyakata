@@ -175,8 +175,32 @@ try {
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
 
+  cue('s_main', 'turn')
+  check('the current session has finished', await until(page, async () => (await row('Main work').innerText()).includes('Done')))
+  await page.keyboard.press('Control+j')
+  const palette = page.getByRole('dialog', { name: 'Jump to a session' })
+  const waiting = palette.getByRole('option').filter({ hasText: /Main work|Other work/ })
+  await waiting.first().waitFor()
+  check('Ctrl+J ranks sessions needing attention first, with approval ahead of done', (await waiting.count()) === 2 &&
+    (await palette.getByRole('option').first().innerText()).includes('Other work'))
+  await shot('attention-2-palette.png')
+  await page.keyboard.press('Enter')
+  check('Enter jumps to the session waiting for approval', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
+
+  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('menuitemradio', { name: 'Needs attention', exact: true }).click()
+  const clear = page.getByRole('button', { name: 'Clear status filter (Needs attention)' })
+  await page.keyboard.press('Escape')
+  check('the sidebar filter shows approval and done and hides idle shells', (await row('Other work').count()) === 1 &&
+    (await row('Main work').count()) === 1 && (await row('A shell').count()) === 0)
+  await shot('attention-2-sidebar.png')
+  await row('Main work').click()
+  check('the sidebar opens a done session from that filter', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_main'))
+  await row('Other work').click()
+  await clear.click()
+  check('clearing the filter restores other sessions', (await row('A shell').count()) === 1)
+
   // Looking at it reads it.
-  await tab('Other work').click()
   check('showing the session reads it', await until(page, async () => !(await row('Other work').getAttribute('class')).includes('unread')))
   check('and the taskbar count goes', await until(page, async () => (await badge()) === 0))
 

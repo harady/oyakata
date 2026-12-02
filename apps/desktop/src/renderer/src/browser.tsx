@@ -9,7 +9,10 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { browserAddress, isPdfFile, type BrowserPage } from '@oyakata/core'
+import { browserOrigin } from '../../shared/browserOrigin'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
+import { BrowserDownloads } from './browserDownloads'
+import { BrowserSiteDataDialog } from './browserSiteData'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 
@@ -55,6 +58,7 @@ export function cancelPickOnPage(pageId: string): void {
 
 /** Where a page is and what it can do now, for its bar. */
 export interface PageNav {
+  guestId?: number
   url: string
   title: string
   loading: boolean
@@ -214,7 +218,7 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
     const id = page.id
     const update = () => {
       if (!ready.has(id)) return
-      navs.set(id, { url: view.getURL(), title: view.getTitle(), loading: view.isLoading(), canBack: view.canGoBack(), canForward: view.canGoForward() })
+      navs.set(id, { guestId: view.getWebContentsId(), url: view.getURL(), title: view.getTitle(), loading: view.isLoading(), canBack: view.canGoBack(), canForward: view.canGoForward() })
       changed()
     }
     const went = (e: Event) => {
@@ -365,10 +369,12 @@ export function BrowserBar(props: {
   tools?: ReactNode
 }) {
   const nav = useNav(props.pageId)
+  const origin = browserOrigin(nav.url)
   const viewportWidth = useViewportWidth(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
+  const [siteToClear, setSiteToClear] = useState<{ guestId: number; origin: string } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const addressField = useRef<HTMLDivElement>(null)
   const results = useRef<HTMLDivElement>(null)
@@ -529,18 +535,34 @@ export function BrowserBar(props: {
       <button className="mini" disabled={!url} aria-label={t('Developer tools')} title={t('Developer tools')} onClick={() => view()?.openDevTools()}>
         {'</>'}
       </button>
-      <ChipMenu className="web-width-menu-button" ariaLabel={t('Page width')} title={t('Page width')} label="⋯" below minRoomBelow={245}>
+      <ChipMenu className="web-width-menu-button" ariaLabel={t('Browser options')} title={t('Browser options')} label="⋯" below minRoomBelow={290}>
         {(close) => (
           <MenuList>
+            <div className="menu-heading">{t('Page width')}</div>
             <MenuItem label={t('Fit to pane')} checked={!viewportWidth} onPick={() => { setWidth(undefined); close() }} />
             {viewportPresets.map(({ label, width }) => (
               <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewportWidth === width} onPick={() => { setWidth(width); close() }} />
             ))}
+            {origin && nav.guestId !== undefined && (
+              <button className="menu-item" type="button" role="menuitem" onClick={() => {
+                if (nav.guestId === undefined) return
+                close()
+                setSiteToClear({ guestId: nav.guestId, origin })
+              }}>
+                {t('Clear site data…')}
+              </button>
+            )}
           </MenuList>
         )}
       </ChipMenu>
+      {siteToClear && <BrowserSiteDataDialog {...siteToClear} onClose={() => setSiteToClear(null)} />}
     </div>
   )
+}
+
+export function BrowserDownloadShelf(props: { pageId: string }) {
+  const { guestId } = useNav(props.pageId)
+  return guestId === undefined ? null : <BrowserDownloads key={guestId} guestId={guestId} />
 }
 
 /** A page's tab title: its title, else where it is, else a new tab. */

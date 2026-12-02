@@ -20,23 +20,13 @@ import {
 import { MenuItem, MenuList, menuKeys, useAgentCheck } from './agents'
 import { currentLanguage, t } from './i18n'
 import { KeepAwakeChip } from './keepAwake'
+import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 
-/** Vendors that offer a way to read usage. */
-const USAGE_VENDORS: VendorId[] = ['claude', 'codex', 'grok']
 /** How often the bar asks again on its own. */
 const REFRESH_MS = 5 * 60_000
 
 type Show = 'used' | 'left'
 const SHOW_KEY = 'oyakata.usageShow'
-const visibilityKey = (vendor: VendorId) => `oyakata.usageHidden.${vendor}`
-
-function loadHidden(): VendorId[] {
-  try {
-    return USAGE_VENDORS.filter((vendor) => localStorage.getItem(visibilityKey(vendor)) === 'true')
-  } catch {
-    return []
-  }
-}
 
 function loadShow(): Show {
   try {
@@ -80,7 +70,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [show, setShowState] = useState<Show>(loadShow)
-  const [hidden, setHidden] = useState(loadHidden)
+  const hidden = useHiddenUsageVendors()
   const [menuLeft, setMenuLeft] = useState<number | null>(null)
   const ref = useRef<HTMLElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -105,13 +95,6 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     return () => clearInterval(timer)
   }, [refresh])
   useEffect(() => window.oyakata.onUsage(setReadings), [])
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === null || USAGE_VENDORS.some((vendor) => event.key === visibilityKey(vendor))) setHidden(loadHidden())
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [])
   // Reset times count down.
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
@@ -156,16 +139,6 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   }
 
   const installed = USAGE_VENDORS.filter((vendor) => checks[vendor]?.installed === true)
-  const toggleVendor = (vendor: VendorId) => {
-    const hide = !hidden.includes(vendor)
-    setHidden((current) => (hide ? [...current, vendor] : current.filter((entry) => entry !== vendor)))
-    try {
-      if (hide) localStorage.setItem(visibilityKey(vendor), 'true')
-      else localStorage.removeItem(visibilityKey(vendor))
-    } catch {
-      // Remembered for this window only.
-    }
-  }
 
   // One entry per visible vendor that is installed (or not known to be missing).
   const shown: VendorUsage[] = USAGE_VENDORS.filter((vendor) => !hidden.includes(vendor)).flatMap((vendor) => {
@@ -220,7 +193,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
         >
           <MenuList>
             {installed.map((vendor) => (
-              <MenuItem key={vendor} label={vendorById(vendor).label} toggle checked={!hidden.includes(vendor)} onPick={() => toggleVendor(vendor)} />
+              <MenuItem key={vendor} label={vendorById(vendor).label} toggle checked={!hidden.includes(vendor)} onPick={() => setUsageVisible(vendor, hidden.includes(vendor))} />
             ))}
           </MenuList>
         </div>
