@@ -8,7 +8,7 @@
 // - when that check ends, however it ends (passing, failing, Ctrl+C, an uncaught error), every
 //   process that runs from or for one of its folders is ended, with all it started, by its ID,
 //   and the check fails: the app and its host should have ended them already;
-// - before and after checks in `run-all.mjs` (or at startup for a standalone check), hosts in
+// - around checks in `run-all.mjs` (or at startup for a standalone check), hosts in
 //   folders whose check was killed outright and could not clean up are ended too. A check still running, as one
 //   in another working copy, is left alone: its folders' owner is alive;
 // - a check's folders are removed when it ends, and folders left by checks that have gone (with
@@ -18,7 +18,7 @@
 //   launch makes, those of the app it starts) go inside its first folder, and so go with it.
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { takeTurn } from './turn.mjs'
@@ -29,6 +29,7 @@ const PREFIX = 'oyakata-e2e-'
 const BASE = tmpdir()
 const mine = []
 export const SWEEP_PARENT = 'OYAKATA_E2E_SWEEP_PARENT'
+export const CLEANUP_REPORT = 'OYAKATA_E2E_CLEANUP_REPORT'
 /** How long something in a folder with no owner written down runs before it is taken as left over. */
 const UNOWNED_AGE_S = 20 * 60
 
@@ -67,7 +68,7 @@ function processes() {
   if (process.platform === 'win32') {
     const out = spawnSync(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress'],
+      ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress'],
       { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 },
     )
     if (out.error || out.status !== 0) return null
@@ -139,7 +140,7 @@ function endIn(folders) {
   // What runs could not be told: say so, so the folders are not removed under it.
   if (!all) return { found: [], left: [], unknown: true }
   const found = runningIn(folders, all)
-  if (!found.length) return { found, left: [] }
+  if (!found.length) return { found, left: [], snapshot: all }
   endTrees(found.map((p) => p.pid))
   const deadline = Date.now() + 10_000
   let left = found.filter((p) => alive(p.pid))
@@ -158,8 +159,7 @@ const describe = (ps) => ps.map((p) => `${p.pid} ${p.cmd.slice(0, 160)}`).join('
  * owner is no longer running, or, for folders made before owners were written down, whose app (the
  * host's parent) is gone. Returns how many it ended, or null when the process list was unavailable.
  */
-export function endLeftovers() {
-  const all = processes()
+export function endLeftovers(all = processes()) {
   // Not knowing what runs, nothing is taken as left over: the next check tries again.
   if (!all) return null
   const byPid = new Map(all.map((p) => [p.pid, p]))
@@ -237,7 +237,7 @@ let cleaned = false
 function cleanUp() {
   if (cleaned) return
   cleaned = true
-  const { found, left, unknown } = endIn(mine)
+  const { found, left, unknown, snapshot } = endIn(mine)
   // The app ends its host when it goes, and the host ends itself when the app is gone: one still
   // running when the check ends means that failed (or the check did not close its app).
   if (found.length) {
@@ -264,6 +264,16 @@ function cleanUp() {
   for (const folder of mine) {
     if (now.some((p) => p.pid !== process.pid && within(p.cmd, folder))) continue
     removeFolder(folder)
+  }
+  const report = process.env[CLEANUP_REPORT]
+  if (report && snapshot && mine.every((folder) => !existsSync(folder)) && endLeftovers(snapshot) === 0) {
+    // The child and the runner check the same processes. Reuse the child's snapshot when
+    // there was nothing to end and both the child's files and abandoned checks were swept.
+    try {
+      writeFileSync(report, String(process.pid))
+    } catch {
+      // The runner can still do its own sweep.
+    }
   }
 }
 
