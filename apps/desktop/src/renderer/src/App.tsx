@@ -191,7 +191,7 @@ import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BR
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
@@ -795,15 +795,19 @@ export function App() {
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
+  const openChatEditorRef = useRef<(path: string) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
+    const chatFile = (e: Event) => openChatEditorRef.current((e as CustomEvent<string>).detail)
+    window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
+      window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
       off()
     }
   }, [])
@@ -1164,6 +1168,10 @@ export function App() {
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else openEditorTab(path, keep)
+  }
+  openChatEditorRef.current = (path) => {
+    if (/\.html?$/i.test(path)) previewHtmlBeside(path)
+    else openEditorTab(path, false)
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>

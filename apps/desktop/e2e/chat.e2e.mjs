@@ -964,8 +964,12 @@ try {
   check('a path that is not there stays words', (await pathsReply.innerText()).includes('docs/no-such-file.md'))
   await shot('chat-25-file-paths.png')
   await pathsReply.locator('.file-link').nth(1).click()
-  const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('a click opens the file, found from the session’s folder', opened?.how === 'opened' && /packages[\\/]core[\\/]src[\\/]chat\.ts$/.test(opened.path), JSON.stringify(opened))
+  const editor = page.locator('.pane .file-editor .monaco-editor')
+  check('a click opens the file from the session’s folder in the editor', await soon(async () =>
+    (await page.locator('.pane .tab.on .tab-title').innerText()) === 'chat.ts' && (await editor.isVisible())))
+  await shot('chat-25a-file-editor.png')
+  await page.keyboard.press('Control+w')
+  await pathsReply.waitFor()
   // Right-click: the same menu as a path in a terminal.
   const pathMenu = page.locator('.link-menu')
   const linkLabel = await pathsReply.locator('.file-link').nth(1).innerText()

@@ -139,6 +139,7 @@ const api: OyakataApi = {
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
+  chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),

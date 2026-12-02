@@ -167,6 +167,7 @@ const known: Record<string, unknown> = {
   pathForFile: () => '',
   saveAttachment: async () => null,
   imageFile: async () => null,
+  chatEditorPath: async () => null,
   imagePreview: async () => null,
   openFile: async () => '',
   fileExists: async () => false,

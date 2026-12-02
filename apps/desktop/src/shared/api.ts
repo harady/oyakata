@@ -393,6 +393,8 @@ export interface OyakataApi {
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
+  /** An editor-readable file in the session that names it, as an absolute path. */
+  chatEditorPath(path: string, cwd: string): Promise<string | null>
   /** An agent's commands and skills on disk, for the user and for a folder. */
   composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */

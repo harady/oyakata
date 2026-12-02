@@ -432,7 +432,7 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
         onClick={(e) => {
           // A double click selects a word (to quote it); it opens nothing, and never twice.
           if (e.detail > 1) return
-          void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))
+          void openFile(props.path, folder, true).then((why) => setProblem(why ? t(why) : ''))
         }}
         onContextMenu={(e) => showPathMenu(e, props.path, folder)}
       >
@@ -1093,7 +1093,7 @@ function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; too
   const [problem, setProblem] = useState('')
   const added = props.files.reduce((n, f) => n + f.added, 0)
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
-  const open = (path: string) => void openFile(path, folder).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  const open = (path: string) => void openFile(path, folder, true).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
   const remembered = useRememberedOpen(`turn-changes:${props.id}`)
   useWholeWhenOpen(remembered.open, props.cut ? props.toolIds : null)
   return (
