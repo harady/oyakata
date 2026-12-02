@@ -233,9 +233,18 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const size = terminalFontSize(props.settings)
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null)
   const chatText = chatTextSize(props.settings)
   const scrollback = terminalScrollback(props.settings)
-  const setSize =(terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
+  const setSize = (terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
+  const commitSize = () => {
+    setSizeDraft(null)
+    if (!sizeDraft) return
+    const value = Number(sizeDraft)
+    if (!Number.isFinite(value)) return
+    const next = terminalFontSize({ terminalFontSize: value })
+    if (next !== size) setSize(next)
+  }
   return (
     <>
       <h2>{t('General')}</h2>
@@ -298,7 +307,23 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           <button aria-label={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
             −
           </button>
-          <output aria-live="polite">{size}px</output>
+          <input
+            className="terminal-size-input"
+            type="number"
+            min={TERMINAL_FONT_SIZE.min}
+            max={TERMINAL_FONT_SIZE.max}
+            step={1}
+            aria-labelledby="font-label"
+            value={sizeDraft ?? size}
+            onChange={(e) => setSizeDraft(e.currentTarget.value)}
+            onBlur={commitSize}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              e.currentTarget.blur()
+            }}
+          />
+          <span aria-hidden="true">px</span>
           <button aria-label={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
             ＋
           </button>
