@@ -63,6 +63,7 @@ const ids = {
   grok: '88888888-8888-4888-8888-888888888888',
   grokHeadless: '99999999-9999-4999-8999-999999999999',
   agy: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  olderCodex: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
 }
 
 // Claude Code: <config>/projects/<folder>/<id>.jsonl.
@@ -103,9 +104,10 @@ claudeFile(ids.big, app, [user(ids.big, app, 'Rewrite the parser', 'b1'), ...fil
 const codexHome = join(userData, 'codex-home')
 const codexDay = join(codexHome, 'sessions', '2026', '11', '29')
 mkdirSync(codexDay, { recursive: true })
+const codexPath = (id) => join(codexDay, `rollout-2026-11-29T10-00-00-${id}.jsonl`)
 const codexFile = (id, meta, prompt) =>
   writeFileSync(
-    join(codexDay, `rollout-2026-11-29T10-00-00-${id}.jsonl`),
+    codexPath(id),
     [
       { timestamp: at(20), type: 'session_meta', payload: { id, cwd: app, timestamp: at(20), git: { branch: 'feature/x' }, ...meta } },
       { timestamp: at(20), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] } },
@@ -115,6 +117,8 @@ const codexFile = (id, meta, prompt) =>
       .join('\n') + '\n',
   )
 codexFile(ids.dark, { source: 'cli', originator: 'codex-tui' }, 'Add a dark mode')
+codexFile(ids.olderCodex, { source: 'cli', timestamp: at(48 * 60), git: { branch: 'main' } }, 'Older Codex conversation')
+utimesSync(codexPath(ids.olderCodex), new Date(at(48 * 60)), new Date(at(48 * 60)))
 // A run no one talked with (a tool ran `codex exec`): not listed.
 codexFile(ids.exec, { source: 'exec', originator: 'codex_exec' }, 'Summarize this for a script')
 writeFileSync(join(codexHome, 'session_index.jsonl'), JSON.stringify({ id: ids.dark, thread_name: 'Dark mode', updated_at: at(19) }) + '\n')
@@ -227,6 +231,7 @@ try {
   const options = side.getByRole('button', { name: 'History options' })
   const historyOptions = side.getByRole('menu', { name: 'History options' })
   await options.click()
+  await shot('history-3-options.png')
   await historyOptions.getByRole('menuitemradio', { name: 'Creation date' }).click()
   check('creation date uses the conversation timestamp', (await titles())[0] === 'Translate the help page')
   await options.click()
@@ -235,7 +240,8 @@ try {
   for (const name of ['Claude', 'Grok Build', 'Antigravity']) {
     await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
   }
-  check('the agent filters select only conversations from that agent', await until(page, async () => (await titles()).join('|') === 'Dark mode'))
+  check('the agent filter lists conversations older than the unfiltered page', await until(page, async () =>
+    (await titles()).join('|') === 'Dark mode|Older Codex conversation'))
   await historyOptions.getByRole('menuitemcheckbox', { name: 'Codex', exact: true }).click()
   check('when all agents are deselected the list is empty', await until(page, async () => !(await rows.count()) &&
     await side.getByText('Select an agent in History options.').isVisible()))
@@ -265,6 +271,7 @@ try {
   await copy('Copy transcript path', readmeFile)
   await readmeHead.press('Shift+F10')
   await copyMenu.getByRole('menuitem', { name: 'Copy resume command' }).waitFor()
+  await shot('history-4-copy.png')
   await page.keyboard.press('Escape')
   check('keyboard opens and dismisses the copy menu, returning focus to the row', !(await copyMenu.isVisible()) &&
     await readmeHead.evaluate((el) => el === document.activeElement))
