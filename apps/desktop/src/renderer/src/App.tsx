@@ -186,7 +186,7 @@ import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
-import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
@@ -3777,6 +3777,7 @@ function Pane(props: {
                 onVisitAddress={props.onVisitBrowserAddress}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
+              <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>

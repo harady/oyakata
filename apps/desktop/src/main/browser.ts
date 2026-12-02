@@ -7,6 +7,7 @@
 
 import { HTML_PARTITION, isPreviewAddress } from './htmlPreview'
 import { session, webContents, type WebContents } from 'electron'
+import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
 
 /** The session every page of the app's browser shares (kept on disk: signing in to a site lasts). */
 export const BROWSER_PARTITION = 'persist:oyakata-browser'
@@ -21,6 +22,7 @@ function setUpSession(): void {
   const pages = session.fromPartition(BROWSER_PARTITION)
   pages.setPermissionRequestHandler((_wc, _permission, answer) => answer(false))
   pages.setPermissionCheckHandler(() => false)
+  observeBrowserDownloads(pages)
 }
 
 /**
@@ -52,6 +54,7 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void):
       guest.on('will-frame-navigate', event => event.preventDefault())
       return
     }
+    registerBrowserDownloadPage(guest, page)
     guest.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) onOpen(url)
       return { action: 'deny' }

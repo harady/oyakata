@@ -25,6 +25,8 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`
 let stylesheetColor = 'red'
 const stylesheetRequests = []
+const pendingDownloads = new Map()
+const downloadPayload = Buffer.alloc(32 * 1024, 97)
 const server = createServer((req, res) => {
   if (req.url === '/cache.css') {
     stylesheetRequests.push(req.headers['cache-control'])
@@ -32,8 +34,20 @@ const server = createServer((req, res) => {
     res.end(`h1 { color: ${stylesheetColor}; }`)
     return
   }
+  const name = { '/save-report': 'report.txt', '/cancel-report': 'cancel.txt', '/save-runnable': 'sample.cmd' }[req.url]
+  if (name) {
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'content-disposition': `attachment; filename="${name}"`,
+      'content-length': downloadPayload.length,
+    })
+    res.write(downloadPayload.subarray(0, 4096))
+    pendingDownloads.set(name, () => res.end(downloadPayload.subarray(4096)))
+    res.once('close', () => pendingDownloads.delete(name))
+    return
+  }
   const pages = {
-    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a>'),
+    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a> <a id="save-runnable" href="/save-runnable" download>Save sample</a>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
@@ -175,17 +189,17 @@ try {
   // The pane split above shows a page too: the bar of the pane showing this one.
   const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('combobox', { name: 'Address' })
   await bar.fill('javascript:alert(1)')
-  await bar.press('Enter')
+  await win.keyboard.press('Enter')
   check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
   await bar.fill(`127.0.0.1:${port}/second`)
-  await bar.press('Enter')
+  await win.keyboard.press('Enter')
   check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
 
   // Reload only the current tab. A hard reload must request its long-lived asset again.
   const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
   const secondAddress = secondPane.getByRole('combobox', { name: 'Address' })
   await secondAddress.fill(`${home}cached`)
-  await secondAddress.press('Enter')
+  await win.keyboard.press('Enter')
   const cached = `${home}cached`
   const headingColor = () => inPage(cached, 'document.querySelector("h1") && getComputedStyle(document.querySelector("h1")).color')
   const cachedPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
@@ -237,6 +251,68 @@ try {
   await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
+  // Keep native save and file handling inside the test process and its temporary folder.
+  const downloads = {
+    'report.txt': join(userData, 'downloads', 'report.txt'),
+    'cancel.txt': join(userData, 'downloads', 'cancel.txt'),
+    'sample.cmd': join(userData, 'downloads', 'sample.cmd'),
+  }
+  await app.evaluate(({ session, shell }, paths) => {
+    session.fromPartition('persist:oyakata-browser').prependListener('will-download', (event, item) => {
+      const path = paths[item.getFilename()]
+      if (path) item.setSavePath(path)
+      else event.preventDefault()
+    })
+    globalThis.fixtureShellCalls = []
+    shell.openPath = async (path) => { globalThis.fixtureShellCalls.push(['open', path]); return '' }
+    shell.showItemInFolder = (path) => { globalThis.fixtureShellCalls.push(['reveal', path]) }
+  }, downloads)
+  const homePane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) })
+  const shelf = homePane.getByRole('list', { name: 'Downloads' })
+  const report = shelf.getByRole('listitem').filter({ hasText: 'report.txt' })
+  await inPage(home, 'document.getElementById("save-report").click()')
+  const progress = report.getByRole('progressbar')
+  await progress.waitFor({ timeout: 10_000 })
+  check('a download shows partial progress and its save path under the initiating tab', await until(win, async () =>
+    Number(await progress.getAttribute('value')) > 0 && Number(await progress.getAttribute('value')) < downloadPayload.length &&
+    await report.getByText(downloads['report.txt'], { exact: true }).isVisible()))
+  check('the other tab has no download shelf', !(await cachedPane.getByRole('list', { name: 'Downloads' }).isVisible()))
+  await shot('browser-6-download.png')
+  pendingDownloads.get('report.txt')()
+  await report.getByText('Completed', { exact: true }).waitFor()
+  check('a completed download reaches the chosen file', readFileSync(downloads['report.txt']).equals(downloadPayload))
+  await report.getByRole('button', { name: 'Open', exact: true }).click()
+  await report.getByRole('button', { name: 'Show in folder' }).click()
+  check('Open and Show in folder act on the actual downloaded file', await until(win, async () => {
+    const calls = await app.evaluate(() => globalThis.fixtureShellCalls)
+    return JSON.stringify(calls) === JSON.stringify([['open', downloads['report.txt']], ['reveal', downloads['report.txt']]])
+  }))
+  await inPage(home, 'document.getElementById("cancel-report").click()')
+  const cancelled = shelf.getByRole('listitem').filter({ hasText: 'cancel.txt' })
+  await cancelled.getByRole('button', { name: 'Cancel', exact: true }).click()
+  check('Cancel stops the in-progress download', await until(win, async () => await cancelled.getByText('Cancelled', { exact: true }).isVisible() && !pendingDownloads.has('cancel.txt')))
+  await cancelled.getByRole('button', { name: 'Dismiss download' }).click()
+  check('Dismiss hides the download row', await until(win, async () => (await cancelled.count()) === 0))
+
+  // An inert fixture wearing a runnable suffix can only be shown in its folder.
+  await inPage(home, 'document.getElementById("save-runnable").click()')
+  const runnable = shelf.getByRole('listitem').filter({ hasText: 'sample.cmd' })
+  await runnable.getByRole('progressbar').waitFor()
+  pendingDownloads.get('sample.cmd')()
+  await runnable.getByText('Completed', { exact: true }).waitFor()
+  check('a runnable download has only the folder action', !(await runnable.getByRole('button', { name: 'Open', exact: true }).isVisible()) &&
+    await runnable.getByRole('button', { name: 'Show in folder' }).isVisible())
+  const homeGuest = await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.id, home)
+  check('the main process also refuses to open a runnable download', await win.evaluate(async (guestId) => {
+    const row = (await window.oyakata.browserDownloads(guestId)).find((entry) => entry.name === 'sample.cmd')
+    return row && !await window.oyakata.actOnBrowserDownload(guestId, row.id, 'open')
+  }, homeGuest))
+  await runnable.getByRole('button', { name: 'Show in folder' }).click()
+  check('the runnable download is passed only to the folder action', await until(win, async () => {
+    const calls = (await app.evaluate(() => globalThis.fixtureShellCalls)).filter(([, path]) => path === downloads['sample.cmd'])
+    return JSON.stringify(calls) === JSON.stringify([['reveal', downloads['sample.cmd']]])
+  }))
+
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
   await fileMenu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
@@ -266,7 +342,7 @@ try {
   const localPage = `${home}recent-test`
   const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
   await newAddress.fill(`${localPage}?key=sample#section`)
-  await newAddress.press('Enter')
+  await win.keyboard.press('Enter')
   check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
     const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
     return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
@@ -274,6 +350,7 @@ try {
   await app.close()
   app = await launch()
   const restored = await app.firstWindow()
+  check('download rows last for the running app', !(await restored.getByRole('list', { name: 'Downloads' }).isVisible()))
   const restoredAddress = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Recent page' }) }).getByRole('combobox', { name: 'Address' })
   await restoredAddress.fill('RECENT-TEST')
   const list = restored.getByRole('listbox', { name: 'Recent local pages' })
@@ -281,9 +358,9 @@ try {
   await option.waitFor()
   check('a restart restores a clean, case-insensitive partial match', (await list.getByRole('option').count()) === 1)
   await shot('browser-5-history.png')
-  await restoredAddress.press('ArrowDown')
+  await restored.keyboard.press('ArrowDown')
   check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
-  await restoredAddress.press('Enter')
+  await restored.keyboard.press('Enter')
   check('Enter opens the chosen address without its former query or fragment', await until(restored, async () => (await restoredAddress.inputValue()) === localPage))
   await restored.getByRole('button', { name: 'Other', exact: true }).click()
   await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')
