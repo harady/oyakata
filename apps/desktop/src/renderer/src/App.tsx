@@ -84,6 +84,7 @@ import {
   moveTab,
   paneHolding,
   tabsOf,
+  matchShortcut,
   type JumpItem,
   type SessionWorktree,
   type ShortcutId,
@@ -109,6 +110,7 @@ import {
   terminalFontSize,
   terminalScrollback,
   terminalLook,
+  cleanFontFamily,
   editorWordWrap,
   updateSettings,
   themeSetting,
@@ -130,6 +132,7 @@ import {
   renameWorkbench,
   renameSession,
   cleanName,
+  addFileTab,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -182,12 +185,13 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
+import { isCompacting } from './compacting'
 import { menuKeys, MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
-import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
@@ -236,6 +240,12 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const fontSize = terminalFontSize(settings)
   const scrollback = terminalScrollback(settings)
   const { fontFamily, lineHeight, cursor, cursorBlink } = terminalLook(settings)
+  const appFont = cleanFontFamily(settings?.appFontFamily)
+  useEffect(() => {
+    const root = document.documentElement.style
+    if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)
+    else root.removeProperty('--app-font')
+  }, [appFont])
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)
   }, [setting, loaded])
@@ -628,12 +638,14 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
-  // The file editors take the terminals' font, and wrap long lines unless turned off (Alt+Z).
-  const editorFont = terminalLook(state?.settings).fontFamily
+  const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   useEffect(() => {
     setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
   }, [editorFont, editorWrap, update])
+  useEffect(() => {
+    document.documentElement.style.setProperty('--editor-font', editorFont)
+  }, [editorFont])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
   // those the person can see, with the window in front, and notifies only of the others.
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
@@ -866,6 +878,11 @@ export function App() {
         }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        if (request.kind === 'open') {
+          const { reply } = addFileTab(current, sessionId, request.file)
+          if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
+          return window.oyakata.answerCli(id, reply)
+        }
         const now = Date.now()
         const { reply } = applyCliRequest(current, sessionId, request, now)
         if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
@@ -1309,10 +1326,12 @@ export function App() {
       setFocusedPaneId(paneId)
       setDrag(null)
     },
-    onOpenShellTab: (paneId: string, sessionId: string) => {
+    onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => {
       const id = newId('s')
-      update((s) => shellBeside(s, sessionId, { id, asTab: true })?.state ?? s)
-      setFocusedPaneId(paneId)
+      const target = side ? newId('p') : paneId
+      const placement = side ? { split: { side, paneId: target } } : { asTab: true }
+      update((s) => shellBeside(s, sessionId, { id, ...placement })?.state ?? s)
+      setFocusedPaneId(target)
       setTimeout(() => terminals.focusSession(id), 0)
     },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
@@ -1343,12 +1362,22 @@ export function App() {
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
     // that message back in its box to send again or change. Says why, when the files could not be.
     onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
-      const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
-      if (!moved || moved === session || !session.vendorSessionId) return null
       // As things are now, not as when the menu opened: a turn begun since is never stopped by a
       // rewind. And one rewind at a time for a session.
       const now = terminals.statusOf(session.id)
       if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
+        if (req.vendor === 'codex') {
+          if (isCompacting(session.id)) return t('Available when the chat is idle')
+          const current = stateRef.current
+          if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
+          const id = newId('s')
+          const title = t('{title} (fork)', { title: session.title })
+          if (req.text.trim()) addToChatDraft(id, req.text)
+          update((s) => forkCodexChat(s, session.id, title, id, req.beforeTurn)?.state ?? s)
+          return null
+        }
+        const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
+        if (!moved || moved === session || !session.vendorSessionId) return null
       const conversation = session.vendorSessionId
       rewinding.current.add(session.id)
       try {
@@ -1558,6 +1587,7 @@ export function App() {
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     onResume: (c: PastConversation) => void resumeConversation(c),
+    commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
   const openPage = (url: string, reuse = false) => {
@@ -1609,7 +1639,7 @@ export function App() {
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
     newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
-      ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
+      ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
@@ -1852,7 +1882,7 @@ type PaneProps = {
   onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
-  onOpenShellTab: (paneId: string, sessionId: string) => void
+  onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number } | null
   onCloseSearch: () => void
@@ -1914,7 +1944,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
-        onOpenShellTab={(sessionId) => props.onOpenShellTab(node.id, sessionId)}
+        onOpenShell={(sessionId, side) => props.onOpenShell(node.id, sessionId, side)}
         searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
         onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
@@ -3115,7 +3145,7 @@ function TabMenu(props: {
   onContinueIn: (form: ContinueIn) => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
-  onOpenShell?: () => void
+  onOpenShell?: (side?: 'right' | 'bottom') => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -3235,7 +3265,13 @@ function TabMenu(props: {
           </>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
-        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(props.onOpenShell)} />}
+        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
+        {props.onOpenShell && view === 'terminal' && !runsChatOnly(props.session) && (
+          <>
+            <MenuItem label={t('Split terminal right')} onPick={pick(() => props.onOpenShell?.('right'))} />
+            <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
+          </>
+        )}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
@@ -3421,7 +3457,7 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
-  onOpenShellTab: (sessionId: string) => void
+  onOpenShell: (sessionId: string, side?: 'right' | 'bottom') => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
   onCloseSearch: () => void
@@ -3797,7 +3833,7 @@ function Pane(props: {
           onContinueIn={(form) => props.onContinueIn(menuSession, form)}
           onQuickCommands={menuSession.draft || !menuSession.cwd ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
-          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : () => props.onOpenShellTab(menuSession.id)}
+          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
           onCloseTab={() => props.onCloseTab(menuSession.id)}
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
           onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
@@ -3831,6 +3867,7 @@ function Pane(props: {
                 onVisitAddress={props.onVisitBrowserAddress}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
+              <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
@@ -3960,7 +3997,19 @@ function Pane(props: {
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
-            <div className="pane-main">
+            <div
+              className="pane-main"
+              onKeyDown={chat && !isDraft && session.vendor === 'codex' && session.cwd ? (event) => {
+                if (event.defaultPrevented || matchShortcut(event.nativeEvent) !== 'copyChatWorkingDirectory') return
+                const target = event.target
+                if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+                if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
+                if (window.getSelection()?.isCollapsed === false) return
+                event.preventDefault()
+                event.stopPropagation()
+                if (!event.repeat) window.oyakata.copyText(session.cwd)
+              } : undefined}
+            >
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
               {chat && <ChatView
                 key={session.id}
