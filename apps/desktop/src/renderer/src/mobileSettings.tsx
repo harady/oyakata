@@ -54,7 +54,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
   return (
     <>
       <p className="hint">{t('See your sessions on your phone, from its browser. Kept on its home screen, it opens like an app.')}</p>
-      <div className="setting">
+      <div className="setting" data-setting="phone" tabIndex={-1}>
         <span className="setting-name">{t('Phone')}</span>
         <div className="mobile-step">
           <label className="check">

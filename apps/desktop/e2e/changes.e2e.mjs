@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -27,7 +27,10 @@ const repo = join(userData, 'app')
 mkdirSync(repo)
 git(repo, 'init', '-q', '-b', 'main')
 writeFileSync(join(repo, 'README.md'), '# app\n\nOne line.\n')
-git(repo, 'add', 'README.md')
+const beforeImage = 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAIAAADZF8uwAAAAFElEQVR4nGPwzu8hiBhGFTEMQkUA6663Yb/etBUAAAAASUVORK5CYII='
+const afterImage = 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAIAAADZF8uwAAAAFUlEQVR4nGOYeGgaQcQwqohhECoCAJS+EyCR+9VcAAAAAElFTkSuQmCC'
+writeFileSync(join(repo, 'icon.png'), Buffer.from(beforeImage, 'base64'))
+git(repo, 'add', 'README.md', 'icon.png')
 git(repo, 'commit', '-q', '-m', 'first')
 const remote = join(userData, 'origin.git')
 git(userData, 'init', '-q', '--bare', '-b', 'main', remote)
@@ -156,13 +159,18 @@ try {
     (await committed.locator('.changes-name').allTextContents()).join(',') + ' / ' + (await uncommitted.locator('.changes-name').allTextContents()).join(','),
   )
 
-  // Ctrl+Shift+D hides and shows them; so does the tab's menu.
+  // Ctrl+Shift+D hides and shows them. The tab menu does not repeat the command.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('Control+Shift+D')
   check('Ctrl+Shift+D hides the changes', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click({ button: 'right' })
-  await page.locator('.tab-menu .menu-item', { hasText: 'Show changes' }).click()
-  check('the tab’s menu shows them again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  const tabMenu = page.getByRole('menu', { name: 'Tab', exact: true })
+  await tabMenu.waitFor()
+  check('the tab menu does not offer Show changes', (await tabMenu.getByText('Show changes', { exact: true }).count()) === 0)
+  await page.keyboard.press('Escape')
+  await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+Shift+D')
+  check('Ctrl+Shift+D shows the changes again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
 
   // A repository's own commands never run, though its files were counted and diffed.
   check('no command the repository names is run (a file system monitor, a diff converter)', readdirSync(marks).length === 0, readdirSync(marks).join(','))
@@ -179,6 +187,27 @@ try {
   check('a folder on the network is refused', (await asked('\\\\server\\share\\app', 'README.md')) === null)
   const elsewhere = await page.evaluate((f) => window.oyakata.branchChanges(f), join(userData, 'other'))
   check('a folder that is no session’s is not looked at', elsewhere.uncommitted.length === 0 && elsewhere.committed.length === 0)
+
+  writeFileSync(join(tree, 'README.md'), '# app\n\nStaged line.\n')
+  git(tree, 'add', 'README.md')
+  writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
+  writeFileSync(join(tree, 'untracked-after-stage.txt'), 'A new file.\n')
+  const scope = frame.getByRole('combobox', { name: 'Show uncommitted changes' })
+  await scope.selectOption('staged')
+  const staged = group('Staged changes')
+  await staged.getByRole('button', { name: /README\.md/ }).click()
+  check('the staged view reads what is in the index and leaves out untracked files', await until(page, async () => {
+    const text = await staged.innerText()
+    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage.txt')
+  }))
+  await scope.selectOption('unstaged')
+  const unstaged = group('Unstaged changes')
+  await unstaged.getByRole('button', { name: /README\.md/ }).click()
+  check('the unstaged view compares the same file with the index and includes untracked files', await until(page, async () => {
+    const text = await unstaged.innerText()
+    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage.txt')
+  }))
+  await scope.selectOption('all')
 
   // A repository with no remote counts what its branch committed from its own main.
   // The sidebar, open, follows the tab shown.
@@ -198,6 +227,51 @@ try {
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
   await shot('changes-2-repository.png')
+  const worktreeImage = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg=='
+  writeFileSync(join(tree, 'icon.png'), Buffer.from(worktreeImage, 'base64'))
+  await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
+  const icon = frame.locator('.changes-file', { has: page.getByText('icon.png', { exact: true }) })
+  await icon.waitFor()
+  await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
+  writeFileSync(join(repo, 'icon.png'), Buffer.from(afterImage, 'base64'))
+  await page.waitForTimeout(5100)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await icon.locator('.changes-file-row').click()
+  const before = icon.getByRole('img', { name: 'Before' })
+  const after = icon.getByRole('img', { name: 'After' })
+  await after.waitFor()
+  check('the expanded image row shows both revisions', (await before.getAttribute('src')).endsWith(beforeImage) && (await after.getAttribute('src')).endsWith(afterImage))
+  await shot('changes-image-comparison.png')
+  await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
+  await frame.locator('.right-side-folder', { hasText: 'feature' }).waitFor()
+  check('the same image path in another folder opens without the previous image', (await after.count()) === 0 && (await icon.locator('.changes-file-row').getAttribute('aria-expanded')) === 'false')
+  await icon.locator('.changes-file-row').click()
+  check('opening it loads that folder’s own image', await until(page, async () => (await after.getAttribute('src', { timeout: 500 }).catch(() => ''))?.endsWith(worktreeImage)))
+  writeFileSync(join(tree, 'icon.png'), Buffer.from(beforeImage, 'base64'))
+  writeFileSync(join(tree, 'new.png'), Buffer.from(afterImage, 'base64'))
+  const pairFor = (group, name, scope = 'all') => page.evaluate(([f, g, p, s]) => window.oyakata.changeImages(f, g, p, undefined, s), [tree, group, name, scope])
+  writeFileSync(join(tree, 'icon.png'), Buffer.from(afterImage, 'base64'))
+  git(tree, 'add', 'icon.png')
+  writeFileSync(join(tree, 'icon.png'), Buffer.from(worktreeImage, 'base64'))
+  const stagedImage = await pairFor('uncommitted', 'icon.png', 'staged')
+  check('the staged image compares HEAD to the index', stagedImage?.before?.endsWith(beforeImage) && stagedImage.after?.endsWith(afterImage))
+  const unstagedImage = await pairFor('uncommitted', 'icon.png', 'unstaged')
+  check('the unstaged image compares the index to the working file', unstagedImage?.before?.endsWith(afterImage) && unstagedImage.after?.endsWith(worktreeImage))
+  git(tree, 'restore', '--staged', '--', 'icon.png')
+  writeFileSync(join(tree, 'icon.png'), Buffer.from(beforeImage, 'base64'))
+  const addedImage = await pairFor('uncommitted', 'new.png')
+  check('a new image has only an after side', addedImage?.before === null && addedImage.after.endsWith(afterImage))
+  const largeImage = join(tree, 'large.png')
+  writeFileSync(largeImage, Buffer.from(afterImage, 'base64'))
+  truncateSync(largeImage, 4 * 1024 * 1024 + 1)
+  check('a working image over the size limit is not returned', (await pairFor('uncommitted', 'large.png'))?.after === 'unavailable')
+  rmSync(largeImage)
+  git(tree, 'rm', 'icon.png')
+  git(tree, 'add', 'new.png')
+  git(tree, 'commit', '-qm', 'change images')
+  const removedImage = await pairFor('committed', 'icon.png')
+  check('a committed deletion has only its original image', removedImage?.before.endsWith(beforeImage) && removedImage.after === null)
+  check('a committed addition uses its blob', (await pairFor('committed', 'new.png'))?.after.endsWith(afterImage))
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {

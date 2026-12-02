@@ -2,9 +2,10 @@
 // groups on the left and shows one at a time; every change is saved at once,
 // so there is no Save button and nothing to hand-edit.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   defaultVendor,
+  defaultSessionView,
   hasLaunchOptions,
   installsUpdatesOnQuit,
   notifies,
@@ -48,6 +49,7 @@ import {
   type AppSettings,
   type AppState,
   type LaunchOptions,
+  type SessionView,
   type VendorId,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
@@ -60,17 +62,90 @@ import * as terminals from './terminalPool'
 type Update = (fn: (s: AppState) => AppState) => void
 
 const GROUPS = [
-  { id: 'general', label: () => t('General') },
-  { id: 'new-sessions', label: () => t('New sessions') },
-  { id: 'agents', label: () => t('Agents') },
-  { id: 'phone', label: () => t('Phone') },
+  { id: 'general', label: 'General' },
+  { id: 'new-sessions', label: 'New sessions' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'phone', label: 'Phone' },
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
 const AGENT_VENDORS = VENDORS.filter((v) => hasLaunchOptions(v.id))
 
+const INSTALL_ON_QUIT = { name: 'When you quit', option: 'Install a downloaded update' }
+type SettingNames = string | readonly [name: string, ...aliases: string[]]
+
+const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
+  general: {
+    theme: 'Theme',
+    language: 'Language',
+    'terminal-text-size': 'Terminal text size',
+    'terminal-font': 'Terminal font',
+    'terminal-line-spacing': 'Terminal line spacing',
+    'terminal-cursor': 'Terminal cursor',
+    'terminal-scrollback': 'Terminal scrollback',
+    'terminal-clipboard': 'Terminal clipboard',
+    'chat-text-size': 'Chat text size',
+    notifications: 'Notifications',
+    'keep-awake': 'Keep computer awake',
+    updates: 'Updates',
+    version: 'Version',
+    'update-source': 'Update from',
+    'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
+  },
+  'new-sessions': {
+    'default-agent': 'Agent',
+    'session-view': 'Start sessions in',
+    ...Object.fromEntries(AGENT_VENDORS.map((v) => [`defaults-${v.id}`, v.label])),
+    worktrees: 'Worktrees',
+    'worktree-location': 'Location',
+    'branch-prefix': 'Branch prefix',
+    'worktree-setup': 'Setup command for new worktrees',
+  },
+  agents: {
+    ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
+    'other-agents': 'Other agents',
+  },
+  phone: { phone: 'Open Oyakata on the phone' },
+}
+
+const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
+const searchText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
+
 export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void }) {
   const [group, setGroup] = useState<GroupId>('general')
+  const [query, setQuery] = useState('')
+  const [target, setTarget] = useState<string | null>(null)
+  const page = useRef<HTMLDivElement>(null)
+  const words = searchText(query).split(/\s+/).filter(Boolean)
+  const searching = words.length > 0
+  const matches = searching ? GROUPS.flatMap(({ id, label }) =>
+    Object.entries(SETTING_NAMES[id]).flatMap(([key, entry]) => {
+      const [name, ...aliases]: readonly [string, ...string[]] = typeof entry === 'string' ? [entry] : entry
+      const translated = t(name)
+      const groupName = t(label)
+      const terms = [translated, groupName, name, label, ...aliases, ...aliases.map((alias) => t(alias))]
+      const text = searchText(terms.join(' '))
+      return words.every((word) => text.includes(word)) ? [{ group: id, groupName, key, name: translated }] : []
+    }),
+  ) : []
+  const openResult = (result: { group: GroupId; key: string }) => {
+    setGroup(result.group)
+    setQuery('')
+    setTarget(result.key)
+  }
+  useEffect(() => {
+    const container = page.current
+    if (!container) return
+    if (!target || searching) {
+      container.scrollTop = 0
+      return
+    }
+    const row = container.querySelector<HTMLElement>(`[data-setting="${target}"]`)
+    const folded = row?.closest('details')
+    if (folded && row?.tagName !== 'SUMMARY') folded.open = true
+    row?.scrollIntoView({ block: 'nearest' })
+    row?.focus({ preventScroll: true })
+  }, [group, searching, target])
   useEffect(() => {
     // Taken first and kept from going further: Esc closes the settings and must not reach a
     // terminal or a chat behind them, where it would stop the agent.
@@ -94,24 +169,49 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
             ×
           </button>
         </header>
+        <input
+          type="search"
+          className="settings-search"
+          aria-label={t('Search settings')}
+          placeholder={t('Search settings')}
+          value={query}
+          onChange={(e) => { setQuery(e.target.value); setTarget(null) }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && matches[0]) openResult(matches[0])
+          }}
+        />
         <div className="settings-body">
           <nav className="settings-nav" aria-label={t('Settings groups')}>
             {GROUPS.map((g) => (
               <button
                 key={g.id}
-                className={g.id === group ? 'on' : ''}
-                aria-current={g.id === group ? 'page' : undefined}
-                onClick={() => setGroup(g.id)}
+                className={!searching && g.id === group ? 'on' : ''}
+                aria-current={!searching && g.id === group ? 'page' : undefined}
+                onClick={() => { setGroup(g.id); setQuery(''); setTarget(null) }}
               >
-                {g.label()}
+                {t(g.label)}
               </button>
             ))}
           </nav>
-          <div className="settings-page">
-            {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
-            {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
-            {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
-            {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
+          <div className="settings-page" ref={page}>
+            {searching && (matches.length ? (
+              <ul className="settings-results">
+                {matches.map((match) => (
+                  <li key={match.key}>
+                    <button type="button" onClick={() => openResult(match)}>
+                      <span>{match.name}</span>
+                      <small>{match.groupName}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="hint" role="status">{t('No settings found')}</p>)}
+            <div hidden={searching}>
+              {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
+              {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
+              {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
+              {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
+            </div>
           </div>
         </div>
       </section>
@@ -129,7 +229,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
   return (
     <>
       <h2>{t('General')}</h2>
-      <div className="setting">
+      <div className="setting" {...settingTarget('theme')}>
         <span className="setting-name" id="theme-label">
           {t('Theme')}
         </span>
@@ -147,7 +247,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           ))}
         </div>
       </div>
-      <div className="setting">
+      <div className="setting" {...settingTarget('language')}>
         <span className="setting-name" id="language-label">
           {t('Language')}
         </span>
@@ -165,7 +265,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           ))}
         </div>
       </div>
-      <div className="setting">
+      <div className="setting" {...settingTarget('terminal-text-size')}>
         <span className="setting-name" id="font-label">
           {t('Terminal text size')}
         </span>
@@ -185,7 +285,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         </div>
       </div>
       <TerminalLookSettings settings={props.settings} update={props.update} />
-      <div className="setting">
+      <div className="setting" {...settingTarget('terminal-scrollback')}>
         <span className="setting-name" id="scrollback-label">
           {t('Terminal scrollback')}
         </span>
@@ -204,7 +304,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         </div>
       </div>
       <p className="hint setting-note">{t('Each terminal keeps this many lines to scroll back to. More use more memory.')}</p>
-      <div className="setting">
+      <div className="setting" {...settingTarget('terminal-clipboard')}>
         <span className="setting-name">{t('Terminal clipboard')}</span>
         <div className="checks">
           <label className="check">
@@ -218,7 +318,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         </div>
       </div>
       <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
-      <div className="setting">
+      <div className="setting" {...settingTarget('chat-text-size')}>
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}
         </span>
@@ -236,7 +336,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           ))}
         </div>
       </div>
-      <div className="setting">
+      <div className="setting" {...settingTarget('notifications')}>
         <span className="setting-name">{t('Notifications')}</span>
         <div className="checks">
           <label className="check">
@@ -313,8 +413,8 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
   const busy = status.kind === 'checking' || status.kind === 'downloading'
   return (
     <>
-      <h3 className="setting-group">{t('Updates')}</h3>
-      <div className="setting">
+      <h3 className="setting-group" {...settingTarget('updates')}>{t('Updates')}</h3>
+      <div className="setting" {...settingTarget('version')}>
         <span className="setting-name">{t('Version')}</span>
         <div className="update-row">
           <span className="update-version">{info?.version ?? ''}</span>
@@ -334,7 +434,7 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           )}
         </div>
       </div>
-      <div className="setting">
+      <div className="setting" {...settingTarget('update-source')}>
         <span className="setting-name">{t('Update from')}</span>
         <div className="update-row">
           {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
@@ -349,11 +449,11 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           )}
         </div>
       </div>
-      <div className="setting">
-        <span className="setting-name">{t('When you quit')}</span>
+      <div className="setting" {...settingTarget('install-update')}>
+        <span className="setting-name">{t(INSTALL_ON_QUIT.name)}</span>
         <label className="check">
           <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
-          {t('Install a downloaded update')}
+          {t(INSTALL_ON_QUIT.option)}
         </label>
       </div>
       <p className="hint setting-note">
@@ -369,8 +469,8 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
   return (
     <>
       <h2>{t('New sessions')}</h2>
-      <p className="hint">{t('What the New session page starts with. You can still change it there for each session.')}</p>
-      <div className="setting">
+      <p className="hint">{t('Choose how new sessions start. Agents that only support a terminal always use it.')}</p>
+      <div className="setting" {...settingTarget('default-agent')}>
         <label className="setting-name" htmlFor="default-agent">
           {t('Agent')}
         </label>
@@ -384,6 +484,17 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
               {v.label}
             </option>
           ))}
+        </select>
+      </div>
+      <div className="setting" {...settingTarget('session-view')}>
+        <label className="setting-name" htmlFor="default-session-view">{t('Start sessions in')}</label>
+        <select
+          id="default-session-view"
+          value={defaultSessionView(props.settings)}
+          onChange={(e) => props.update((s) => updateSettings(s, { defaultSessionView: e.target.value as SessionView }))}
+        >
+          <option value="chat">{t('Chat')}</option>
+          <option value="terminal">{t('Terminal')}</option>
         </select>
       </div>
       {AGENT_VENDORS.map((v) => (
@@ -406,8 +517,8 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
   }
   return (
     <>
-      <h3 className="setting-group">{t('Worktrees')}</h3>
-      <div className="setting">
+      <h3 className="setting-group" {...settingTarget('worktrees')}>{t('Worktrees')}</h3>
+      <div className="setting" {...settingTarget('worktree-location')}>
         <span className="setting-name">{t('Location')}</span>
         <div className="update-row">
           <span className="worktree-location" title={folder}>
@@ -421,7 +532,7 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
           )}
         </div>
       </div>
-      <div className="setting">
+      <div className="setting" {...settingTarget('branch-prefix')}>
         <label className="setting-name" htmlFor="branch-prefix">
           {t('Branch prefix')}
         </label>
@@ -457,7 +568,7 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
   const sorted = [...folders.values()].sort((a, b) => folderName(a).localeCompare(folderName(b)))
   return (
     <>
-      <h3 className="setting-group">{t('Setup command for new worktrees')}</h3>
+      <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, such as installing what it needs.')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (
@@ -508,7 +619,7 @@ function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefine
   const [draft, setDraft] = useState<LaunchOptions>(() => newSessionDefaults(props.settings, vendor))
   const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor), undefined, true)
   return (
-    <fieldset className="defaults-row">
+    <fieldset className="defaults-row" {...settingTarget(`defaults-${vendor}`)}>
       <legend>{vendorById(vendor).label}</legend>
       <LaunchOptionFields
         vendor={vendor}
@@ -557,7 +668,7 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
   useEffect(() => look(false), [key])
   return (
     <details className="other-agents">
-      <summary>{t('Other agents')}</summary>
+      <summary data-setting="other-agents">{t('Other agents')}</summary>
       <p className="hint">{t('Started in a terminal; their status is told from it. They show in the New session page once found.')}</p>
       <ul className="agent-rows">
         {extras.map((v, i) => (
@@ -607,7 +718,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
-    <li className="agent-row">
+    <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
       <label>
         <span className="agent-name">{vendorProgram(vendor)}</span>
         <input
@@ -636,7 +747,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
   const [draft, setDraft] = useState(props.settings?.shell ?? '')
   const save = () => props.update((s) => setShellCommand(s, draft))
   return (
-    <li className="agent-row shell-row">
+    <li className="agent-row shell-row" {...settingTarget('agent-shell')}>
       <label>
         <span className="agent-name">{t(vendorById('shell').label)}</span>
         <input
@@ -661,7 +772,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
-    <li className="agent-row">
+    <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
       <label>
         <span className="agent-name">{vendorProgram(vendor)}</span>
         <input
@@ -694,7 +805,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
-      <div className="setting">
+      <div className="setting" {...settingTarget('terminal-font')}>
         <span className="setting-name" id="term-font-label">
           {t('Terminal font')}
         </span>
@@ -722,7 +833,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           )}
         </div>
       </div>
-      <div className="setting">
+      <div className="setting" {...settingTarget('terminal-line-spacing')}>
         <span className="setting-name" id="term-line-label">
           {t('Terminal line spacing')}
         </span>
@@ -741,7 +852,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           )}
         </div>
       </div>
-      <div className="setting">
+      <div className="setting" {...settingTarget('terminal-cursor')}>
         <span className="setting-name" id="term-cursor-label">
           {t('Terminal cursor')}
         </span>

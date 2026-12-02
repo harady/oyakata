@@ -44,32 +44,42 @@ export interface ChatTurnSteps {
   id: string
   blocks: ChatBlock[]
 }
+
+export type TranscriptView = 'normal' | 'thinking' | 'verbose'
+
+function presentTurns(items: readonly ChatItem[], active: boolean, keepOpen: boolean, view?: TranscriptView): ChatShown[] {
+  const visible = view === 'normal' ? items.filter((item) => item.kind !== 'thinking') : items
+  const blocks = view === 'verbose' ? visible : groupToolRuns(visible)
+  return foldFinishedTurns(blocks, active, keepOpen, view)
+}
 /**
  * The conversation as shown (see foldFinishedTurns), worked out again only for its last turn
  * when the turns before it are as they were: a long conversation grows at its end, and folding
  * all of it on every line added would cost a pass over thousands of items each time. `cache`
  * holds the turns before the last, as last worked out; pass the same object each time.
  */
-export function shownConversation(items: readonly ChatItem[], lastTurnActive: boolean, cache: ShownCache, keepLastOpen = false): ChatShown[] {
+export function shownConversation(items: readonly ChatItem[], lastTurnActive: boolean, cache: ShownCache, keepLastOpen = false, view?: TranscriptView): ChatShown[] {
   let last = items.length
   while (last > 0 && !startsTurnItem(items[last - 1]!)) last--
   // The last turn starts at `last - 1` (its user message), or there is only one turn.
   const split = Math.max(0, last - 1)
   // The turns worked out last time, as they were: those finished since are worked out and added.
-  const kept = cache.items.length <= split && cache.items.every((item, i) => item === items[i])
+  const kept = cache.view === view && cache.items.length <= split && cache.items.every((item, i) => item === items[i])
   if (!kept) {
+    cache.view = view
     cache.items = items.slice(0, split)
-    cache.shown = foldFinishedTurns(groupToolRuns(cache.items), false)
+    cache.shown = presentTurns(cache.items, false, false, view)
   } else if (cache.items.length < split) {
     const added = items.slice(cache.items.length, split)
     cache.items = items.slice(0, split)
-    cache.shown = [...cache.shown, ...foldFinishedTurns(groupToolRuns(added), false)]
+    cache.shown = [...cache.shown, ...presentTurns(added, false, false, view)]
   }
-  return [...cache.shown, ...foldFinishedTurns(groupToolRuns(items.slice(split)), lastTurnActive, keepLastOpen)]
+  return [...cache.shown, ...presentTurns(items.slice(split), lastTurnActive, keepLastOpen, view)]
 }
 export interface ShownCache {
   items: ChatItem[]
   shown: ChatShown[]
+  view?: TranscriptView
 }
 
 function startsTurnItem(item: ChatItem): boolean {
@@ -100,7 +110,7 @@ export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
  * answer): it may be being read, and folding it then would take away what the
  * reader is on.
  */
-export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean, keepLastOpen = false): ChatShown[] {
+export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean, keepLastOpen = false, view?: TranscriptView): ChatShown[] {
   const out: ChatShown[] = []
   // Turns start at each user message, or at a notification the agent answers (a background
   // task's report, a scheduled run); anything before the first one is a turn of its own.
@@ -116,8 +126,8 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     const head = startsTurn(turn[0]) ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
-    if (active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
-    else out.push(...turn.slice(0, head), ...foldWork(work, last), last)
+    if (view === 'verbose' || active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
+    else out.push(...turn.slice(0, head), ...foldWork(work, last, view === 'thinking'), last)
     // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
     const editing = active ? [] : toolsIn(turn).filter((t) => t.edits && t.result !== undefined && !t.isError)
     const edits = editing.flatMap((t) => t.edits ?? [])
@@ -138,13 +148,15 @@ const TOOLS_IN_VIEW = new Set(['AskUserQuestion', 'ExitPlanMode', 'Agent', 'Task
  */
 function staysInView(step: ChatItem, next: ChatItem): boolean {
   if (step.kind === 'tool') return TOOLS_IN_VIEW.has(step.name)
+  // What it thought on the way folds with the work it led to.
+  if (step.kind === 'thinking') return false
   if (step.kind !== 'text') return true
   if (next.kind === 'text' || next.kind === 'notice') return true
   return next.kind === 'tool' && (next.name === 'AskUserQuestion' || next.name === 'ExitPlanMode')
 }
 
 /** A finished turn's work, the steps that stay in view among rows for the rest. */
-function foldWork(work: readonly ChatBlock[], answer: ChatItem): ChatShown[] {
+function foldWork(work: readonly ChatBlock[], answer: ChatItem, showThinking: boolean): ChatShown[] {
   const steps: ChatItem[] = work.flatMap((b) => (b.kind === 'tool-run' ? b.tools : [b]))
   const out: ChatShown[] = []
   let folded: ChatItem[] = []
@@ -153,7 +165,7 @@ function foldWork(work: readonly ChatBlock[], answer: ChatItem): ChatShown[] {
     folded = []
   }
   steps.forEach((step, i) => {
-    if (staysInView(step, steps[i + 1] ?? answer)) {
+    if ((showThinking && step.kind === 'thinking') || staysInView(step, steps[i + 1] ?? answer)) {
       flush()
       out.push(step)
     } else folded.push(step)
@@ -165,6 +177,18 @@ function foldWork(work: readonly ChatBlock[], answer: ChatItem): ChatShown[] {
 /** Every tool call in some blocks, runs opened up. */
 export function toolsIn(blocks: readonly ChatBlock[]): ChatTool[] {
   return blocks.flatMap((b) => (b.kind === 'tool' ? [b] : b.kind === 'tool-run' ? b.tools : []))
+}
+
+/**
+ * The files the agent's edits changed from the user's message `messageId` on: what putting the
+ * files back to before it changes. Only its own edits are kept to be put back (not what a command
+ * or a subagent changed), and only those that went through.
+ */
+export function filesChangedSince(items: readonly ChatItem[], messageId: string): ChangedFile[] {
+  const at = items.findIndex((i) => i.kind === 'user' && i.id === messageId)
+  if (at < 0) return []
+  const edits = items.slice(at).flatMap((i) => (i.kind === 'tool' && i.edits && i.result !== undefined && !i.isError ? i.edits : []))
+  return changedFiles(edits)
 }
 
 export type ToolKind = 'read' | 'search' | 'edit' | 'run' | 'fetch' | 'agent' | 'image' | 'other'

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -58,7 +58,7 @@ const api: OyakataApi = {
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
   phoneActs: () => ipcRenderer.invoke('phone:acts'),
-  phoneActDone: (n, ok) => ipcRenderer.send('phone:act-done', n, ok),
+  phoneActDone: (n, ok, why) => ipcRenderer.send('phone:act-done', n, ok, why),
   onPhoneActsWaiting: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('phone:acts-waiting', handler)
@@ -104,6 +104,7 @@ const api: OyakataApi = {
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
+  defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {
@@ -117,6 +118,7 @@ const api: OyakataApi = {
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
+  setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
   onAttention: (listener) => {
@@ -135,6 +137,7 @@ const api: OyakataApi = {
   picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
+  sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
@@ -152,12 +155,17 @@ const api: OyakataApi = {
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
+  codexWorktreePlan: (sessionId, target) => ipcRenderer.invoke('codex:worktree-plan', sessionId, target),
+  moveCodexWorktree: (sessionId, target, revision) => ipcRenderer.invoke('codex:move-worktree', sessionId, target, revision),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
-  branchChanges: (folder) => ipcRenderer.invoke('changes:list', folder),
+  branchChanges: (folder, scope) => ipcRenderer.invoke('changes:list', folder, scope),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
+  openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
+  closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
@@ -167,7 +175,8 @@ const api: OyakataApi = {
     ipcRenderer.on('files:changed', handler)
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
-  changeDiff: (folder, group, path, oldPath) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath),
+  changeImages: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope),
+  changeDiff: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
@@ -209,20 +218,40 @@ const api: OyakataApi = {
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
+  releaseTerminalView: (sessionId) => ipcRenderer.send('pty:release-view', sessionId),
+  restoreTerminalView: (sessionId) => ipcRenderer.send('pty:restore-view', sessionId),
   kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
   stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
+  rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, data: string) => listener(id, data)
+    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean) => listener(id, data, again)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
   onExit: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string) => listener(id, code, typeof error === 'string' ? error : undefined)
+    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string, tail?: string) => listener(id, code, error, tail)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
+  codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  editCodexFollowUp: (sessionId, edit) => ipcRenderer.invoke('codex:follow-up-edit', sessionId, edit),
+  onCodexFollowUps: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)
+    ipcRenderer.on('codex:follow-ups-changed', receive)
+    return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
+  },
+  codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
+  streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
+  streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),
+  streamStopTask: (sessionId, taskId) => ipcRenderer.invoke('stream:stop-task', sessionId, taskId),
+  onStreamTasks: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, tasks: ClaudeTask[]) => listener(id, tasks)
+    ipcRenderer.on('stream:tasks', handler)
+    return () => ipcRenderer.removeListener('stream:tasks', handler)
+  },
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   onStreamEvent: (listener) => {

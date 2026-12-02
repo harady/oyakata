@@ -18,19 +18,25 @@ export interface KeyPress {
   isComposing?: boolean
   /** 229 while an input method has the key. */
   keyCode?: number
+  getModifierState?(key: string): boolean
 }
 
 export type ShortcutId =
   | 'newSession'
+  | 'newTerminalTab'
   | 'closeTab'
+  | 'closeEditorTabs'
   | 'closePane'
   | 'splitRight'
   | 'splitDown'
   | 'evenPanes'
   | 'nextTab'
   | 'previousTab'
+  | 'nextSameKindTab'
+  | 'previousSameKindTab'
   | 'recentTab'
   | 'toggleView'
+  | 'cycleTranscriptView'
   | 'findInTerminal'
   | 'changes'
   | 'sideBar'
@@ -39,6 +45,7 @@ export type ShortcutId =
   | 'permissionMenu'
   | 'jump'
   | 'quickOpen'
+  | 'copyTreeRelativePath'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -61,21 +68,27 @@ export interface Shortcut {
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
+  { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
   { id: 'jump', keys: 'Ctrl+Shift+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
+  { id: 'closeEditorTabs', keys: 'Ctrl+Alt+W', label: 'Close all editor tabs', group: 'Sessions and tabs' },
   { id: 'nextTab', keys: 'Ctrl+Shift+]', label: 'Next tab', group: 'Sessions and tabs' },
   { id: 'previousTab', keys: 'Ctrl+Shift+[', label: 'Previous tab', group: 'Sessions and tabs' },
+  { id: 'nextSameKindTab', keys: 'Ctrl+Alt+]', label: 'Next tab of the same kind', group: 'Sessions and tabs' },
+  { id: 'previousSameKindTab', keys: 'Ctrl+Alt+[', label: 'Previous tab of the same kind', group: 'Sessions and tabs' },
   { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
   { id: 'recentTab', keys: 'Ctrl+Tab', label: 'Back to the tab shown before', group: 'Sessions and tabs' },
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
-  { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the terminal', group: 'Panes' },
+  { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the pane', group: 'Panes' },
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
+  { id: 'copyTreeRelativePath', keys: 'Ctrl+Alt+Shift+C', label: 'Copy relative path from the file tree', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
+  { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
   { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
@@ -106,18 +119,25 @@ const letter = (e: KeyPress, l: string) => (ascii(e) ? e.key.toLowerCase() === l
 const slash = (e: KeyPress) => (ascii(e) ? e.key === '/' : e.code === 'Slash')
 
 /** Shortcuts that act again while their keys are held down; the rest act once per press. */
-const REPEATING: ReadonlySet<ShortcutId> = new Set(['nextTab', 'previousTab', 'zoomIn', 'zoomOut'])
+const REPEATING: ReadonlySet<ShortcutId> = new Set(['nextTab', 'previousTab', 'nextSameKindTab', 'previousSameKindTab', 'zoomIn', 'zoomOut'])
 
 /** Whether holding a shortcut's keys down repeats it (moving between tabs, zooming) or not (closing, splitting). */
 export function repeatsWhileHeld(id: ShortcutId): boolean {
   return REPEATING.has(id)
 }
 
-/** The shortcut a key press is, or null. Keys pressed with Alt or the Windows key are none of the app's. */
+/** The shortcut a key press is, or null. */
 export function matchShortcut(e: KeyPress): ShortcutId | null {
-  if (e.altKey || e.metaKey || e.isComposing || e.keyCode === 229) return null
+  if (e.metaKey || e.isComposing || e.keyCode === 229) return null
+  if (e.ctrlKey && e.altKey && e.shiftKey && letter(e, 'c') && !e.getModifierState?.('AltGraph')) return 'copyTreeRelativePath'
   const ctrl = e.ctrlKey
   const shift = e.shiftKey
+  if (e.altKey) {
+    if (!ctrl || shift || e.getModifierState?.('AltGraph')) return null
+    if (e.key === ']') return 'nextSameKindTab'
+    if (e.key === '[') return 'previousSameKindTab'
+    return letter(e, 'w') ? 'closeEditorTabs' : null
+  }
   if (!ctrl) {
     if (e.key === 'F11' && !shift) return 'fullScreen'
     if (e.key === 'F12' && !shift) return 'devTools'
@@ -131,10 +151,12 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (shift && e.key === 'F11') return 'toggleView'
   if (slash(e)) return shift ? null : 'shortcuts'
   if (letter(e, 'n') && !shift) return 'newSession'
+  if (letter(e, 't') && !shift) return 'newTerminalTab'
   if (letter(e, 'f') && !shift) return 'findInTerminal'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (shift && letter(e, 'j')) return 'jump'
   if (!shift && letter(e, 'p')) return 'quickOpen'
+  if (!shift && letter(e, 'o')) return 'cycleTranscriptView'
   if (shift && letter(e, 'i')) return 'modelMenu'
   if (shift && letter(e, 'e')) return 'effortMenu'
   if (shift && letter(e, 'm')) return 'permissionMenu'

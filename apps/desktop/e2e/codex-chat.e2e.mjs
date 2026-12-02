@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -94,6 +94,8 @@ writeFileSync(
   fake,
   `import { appendFileSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+// Started for a usage reading, not as the session: it has nothing to say (what it is sent is not typed).
+if (process.argv.includes('app-server')) process.exit(0)
 const file = process.env.OYAKATA_E2E_ROLLOUT
 // The app's hook relay, from the -c options it starts Codex with; its address is in the script.
 const relay = process.argv.slice(2).map((a) => /command='([^']+)'/.exec(a)?.[1]).find(Boolean)
@@ -234,7 +236,8 @@ try {
   await page.keyboard.press('Escape')
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
-  check('a Codex tab offers Chat, Terminal, Rename, its changes and Open in on right-click, and to continue in a chat', /^Chat,Terminal,Continue in chat,Rename…,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test((await tabMenuItems()).join(',')), (await tabMenuItems()).join(','))
+  const menuItems = (await tabMenuItems()).join(',')
+  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test(menuItems), menuItems)
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
@@ -365,6 +368,70 @@ try {
   check('asked while shown as a terminal, Codex’s own prompt appears there', await nextPrompt(drawn), (await terminalText()).slice(-200))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
+
+  // The first match is inside a folded turn, far enough back that the chat has not drawn it.
+  const transcriptMessage = (role, text) => item({
+    type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }],
+  })
+  const oldMatch = 'Earlier 計画 [plan]'
+  const newMatch = 'Latest 計画 [PLAN]'
+  const historyForFind = [
+    transcriptMessage('user', 'An earlier question'),
+    transcriptMessage('assistant', oldMatch),
+    item({ type: 'function_call', name: 'shell_command', arguments: JSON.stringify({ command: 'ls docs', workdir: repo }), call_id: 'find_history' }),
+    item({ type: 'function_call_output', call_id: 'find_history', output: 'README.md' }),
+    transcriptMessage('assistant', 'The final answer to the earlier question'),
+    ...Array.from({ length: 90 }, (_, i) => [
+      transcriptMessage('user', 'Following question ' + i),
+      transcriptMessage('assistant', 'Following answer ' + i),
+    ]).flat(),
+    transcriptMessage('user', newMatch),
+    transcriptMessage('assistant', 'Visible **bold sample** with [Read docs](https://example.invalid/qa-marker).'),
+  ]
+  appendFileSync(file, historyForFind.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+  await showAs('Chat')
+  await chat.getByText(newMatch, { exact: true }).waitFor()
+  check('the earlier match starts outside the drawn chat window', await chat.getByText(oldMatch, { exact: true }).count() === 0)
+  await box.press('Control+f')
+  const finder = chat.getByRole('textbox', { name: 'Find in chat' })
+  const current = chat.locator('[data-chat-find-current]')
+  const found = (text) => page.waitForFunction((expected) => document.querySelector('[data-chat-find-current]')?.textContent.includes(expected), text, { timeout: 5_000 }).then(() => true, () => false)
+  await finder.fill('計画 [plan]')
+  check('find searches across the chat and opens the earlier folded match', await found(oldMatch) &&
+    await current.evaluate((el) => el.closest('details')?.open === true) &&
+    (await chat.locator('.ts-count').innerText()) === '1 / 2')
+  check('find highlights the matched words', await page.evaluate(() =>
+    Array.from(CSS.highlights.get('chat-find') ?? []).some((range) => range.toString() === '計画 [plan]')))
+  await shot('codex-chat-4-find.png')
+  await finder.press('Control+g')
+  check('the next match moves to the latest message', await found(newMatch) && (await chat.locator('.ts-count').innerText()) === '2 / 2')
+  await finder.press('Shift+F3')
+  check('the previous match returns to the earlier message', await found(oldMatch))
+  await finder.fill('Visible bold sample')
+  check('find matches and highlights text across Markdown formatting', await found('Visible bold sample') &&
+    (await chat.locator('.ts-count').innerText()) === '1 / 1' && await page.evaluate(() =>
+      Array.from(CSS.highlights.get('chat-find') ?? []).some((range) => range.toString() === 'Visible bold sample')))
+  await finder.fill('Read docs')
+  check('find includes a link’s visible label', await found('Read docs') &&
+    (await chat.locator('.ts-count').innerText()) === '1 / 1')
+  await finder.fill('qa-marker')
+  check('find excludes a URL that occurs only in a link destination', (await chat.locator('.ts-count').innerText()) === 'No results')
+  await finder.fill('no matching message')
+  check('find shows when no messages match', (await chat.locator('.ts-count').innerText()) === 'No results')
+  await finder.press('Escape')
+  check('Escape closes find and returns focus to the composer', (await finder.count()) === 0 && await box.evaluate((el) => document.activeElement === el))
+
+  const planEntries = [
+    item({ type: 'function_call', name: 'update_plan', arguments: JSON.stringify({ plan: [{ step: 'Read the docs', status: 'completed' }] }), call_id: 'call_plan' }),
+    item({ type: 'function_call_output', call_id: 'call_plan', output: 'Plan updated' }),
+  ]
+  appendFileSync(file, planEntries.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+  const latestPlan = chat.locator('.composer .task-panel')
+  await latestPlan.waitFor()
+  check('a completed plan remains above the prompt', (await latestPlan.locator('summary').innerText()).includes('Latest plan') &&
+    !(await latestPlan.locator('.task-panel-body').isVisible()))
+  await latestPlan.locator('summary').click()
+  check('opening the plan shows the completed step', await latestPlan.locator('.task.completed').getByText('Read the docs', { exact: true }).isVisible())
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

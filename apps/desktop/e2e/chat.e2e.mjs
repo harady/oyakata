@@ -9,9 +9,10 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -66,7 +67,9 @@ process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 let n = Date.now()
 let buf = ''
 let busy = false
+let compacting = false
 let held = []
+const renameCase = (state) => writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'rename-case'), state)
 // The app's hooks, from the settings file it passes with --settings.
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks : {}
@@ -195,6 +198,11 @@ process.stdin.on('data', (d) => {
     planWords += d.replace(/\\x1b\\[20[01]~/g, '')
     return
   }
+  // Esc while it compacts would stop that; noted, for the check that none comes.
+  if (compacting && d === '\\x1b') {
+    appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'compact-escaped'), 'esc')
+    return
+  }
   if (busy && d === '\\x1b') {
     endBusy('Steered in')
     return
@@ -222,14 +230,21 @@ process.stdin.on('data', (d) => {
       exec(run[2], (err, stdout, stderr) => {
         process.stdout.write('ran: ' + (stdout + stderr).trim() + (err ? ' (failed)' : '') + '\\r\\n')
         setTimeout(() => {
-          if (how === 'busy') return box('')
+          if (how === 'busy') {
+            box('')
+            renameCase(how)
+            return
+          }
           if (how === 'ask') {
             void post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' } })
-            return process.stdout.write('Do you want to run pnpm build? 1. Yes 2. No\\r\\n')
+            process.stdout.write('Do you want to run pnpm build? 1. Yes 2. No\\r\\n')
+            renameCase(how)
+            return
           }
           void post('Stop', {})
-          if (how === 'menu') return process.stdout.write('\\r\\n  Select model\\r\\n  1. Default\\r\\n  Enter to confirm · Esc to exit\\r\\n')
-          box(how === 'draft' ? 'fix the login' : '')
+          if (how === 'menu') process.stdout.write('\\r\\n  Select model\\r\\n  1. Default\\r\\n  Enter to confirm · Esc to exit\\r\\n')
+          else box(how === 'draft' ? 'fix the login' : '')
+          renameCase(how || 'ready')
         }, 200)
       })
       continue
@@ -237,6 +252,7 @@ process.stdin.on('data', (d) => {
     if (text === 'settle') {
       void post('PostToolUse', { tool_name: 'Bash' }).then(() => post('Stop', {}))
       box('')
+      renameCase('settled')
       continue
     }
     // 'work' is a turn with work before its answer: a read, a note, a command, then the answer.
@@ -282,6 +298,25 @@ process.stdin.on('data', (d) => {
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command: 'context', args: '' }, content: '<local-command-stdout> \\x1b[1mContext usage\\x1b[22m\\n⛁ ⛁ ⛀  12k/200k tokens (6%)</local-command-stdout>' })
       const report = '## Context Usage\\n\\n**Tokens:** 12k / 200k (6%)\\n\\n### Estimated usage by category\\n\\n| Category | Tokens | Percentage |\\n|----------|--------|------------|\\n| Messages | 9k | 4.5% |\\n| Free space | 188k | 94% |\\n'
       line({ type: 'user', uuid: 'r' + ++n, isMeta: true, message: { role: 'user', content: report } })
+      continue
+    }
+    // '/compact' compacts until the check says it is done (a compact-done file), saying so with
+    // its hooks, and records the command only then, as Claude Code does. What is sent meanwhile waits.
+    // 'compact elsewhere' compacts the same way, as when asked some other way than from the chat.
+    if ((text === '/compact' || text === 'compact elsewhere') && !compacting) {
+      if (text !== '/compact') appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      busy = compacting = true
+      void post('PreCompact', { trigger: 'manual', custom_instructions: '' })
+      const done = join(process.env.CLAUDE_CONFIG_DIR, 'compact-done')
+      busyTimer = setInterval(() => {
+        if (!existsSync(done)) return
+        rmSync(done, { force: true })
+        const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
+        line({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'b' + ++n, compactMetadata: { trigger: 'manual', preTokens: 107800 } })
+        line({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: '<command-name>/compact</command-name>\\n<command-message>compact</command-message>\\n<command-args></command-args>' } })
+        compacting = false
+        void post('PostCompact', { trigger: 'manual' }).then(() => endBusy('Took in'))
+      }, 100)
       continue
     }
     // A message with text pasted into it, recorded with Claude Code's paste tags, and then a
@@ -444,7 +479,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers Chat, Terminal, Rename, its message name, its changes and Open in on right-click, and to continue in a chat', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Show changes,VS Code,.*(File Explorer|Finder|File manager),Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -561,6 +596,44 @@ try {
   const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
   check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
   await shot('chat-26-sent-now.png')
+
+  // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
+  // it only once done), and nothing offers to stop it.
+  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await box.fill('/compact ')
+  await box.press('Enter')
+  const compactAsked = chat.locator('.chat-user-text', { hasText: /^\/compact$/ })
+  const cards = chat.locator('.chat-sent-card')
+  const compactShown = async () => `${await compactAsked.count()} shown, ${(await cards.allInnerTexts()).join(' | ')}`
+  check('a /compact under way shows as sent, not waiting above the box', await soon(async () => (await chat.locator('.chat-working', { hasText: 'Compacting the session' }).count()) === 1 && (await compactAsked.count()) === 1 && (await cards.count()) === 0, 10_000), await compactShown())
+  await box.fill('And then this')
+  await box.press('Enter')
+  const meanwhile = chat.locator('.chat-sent-card', { hasText: 'And then this' })
+  check('a message sent meanwhile waits, with no Send now, which would stop the compaction', (await soon(async () => (await meanwhile.count()) === 1)) && (await meanwhile.getByRole('button', { name: 'Send now' }).count()) === 0, await compactShown())
+  await box.press('Control+Shift+Enter')
+  // Longer than a stop waits for its message to arrive.
+  await page.waitForTimeout(2_500)
+  check('nor does Ctrl+Shift+Enter stop it', !existsSync(join(claudeConfig, 'compact-escaped')))
+  await shot('chat-27-compacting.png')
+  writeFileSync(join(claudeConfig, 'compact-done'), '')
+  await chat.getByText('Took in: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
+  check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
+  // While one begun some other way goes on, a /compact sent here has not begun: it waits.
+  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await box.fill('compact elsewhere')
+  await box.press('Enter')
+  const compactingRow = chat.locator('.chat-working', { hasText: 'Compacting the session' })
+  await compactingRow.waitFor({ timeout: 10_000 }).catch(() => {})
+  await box.fill('/compact ')
+  await box.press('Enter')
+  const compactWaiting = chat.locator('.chat-sent-card', { hasText: '/compact' })
+  await soon(async () => (await compactWaiting.count()) === 1)
+  // Longer than the chat takes to move one that has begun.
+  await page.waitForTimeout(1_000)
+  check('a /compact sent while one goes on waits for its turn', (await compactingRow.count()) === 1 && (await compactWaiting.count()) === 1 && (await compactAsked.count()) === 1, await compactShown())
+  writeFileSync(join(claudeConfig, 'compact-done'), '')
+  await chat.getByText('Took in: /compact').waitFor({ timeout: 15_000 }).catch(() => {})
+  check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
@@ -899,7 +972,7 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path`, pathItems.join(','))
+  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path,Copy file name`, pathItems.join(','))
   await shot('chat-25b-path-menu.png')
   await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
@@ -918,6 +991,10 @@ try {
   await pathMenu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
   const copiedRelative = await app.evaluate(() => globalThis.oyakataTestClipboard)
   check('Copy relative path copies it from the session’s folder', copiedRelative === join(named), `${linkLabel} → ${copiedRelative}`)
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.getByText('Copy file name', { exact: true }).click()
+  const copiedName = await app.evaluate(() => globalThis.oyakataTestClipboard)
+  check('Copy file name copies the name and extension without the folder or line number', copiedName === 'chat.ts', `${linkLabel} → ${copiedName}`)
   // Attach to chat: the file in this chat's message box, as if dropped on it.
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Attach to chat' }).click()
@@ -1416,10 +1493,20 @@ try {
     }
     return false
   }
-  // Long enough for the 15 seconds after typing and a check after them: only the case itself holds it back.
-  const HOLD_S = 22
+  const startRenameCase = async (text, state) => {
+    const marker = join(claudeConfig, 'rename-case')
+    rmSync(marker, { force: true })
+    await send(text)
+    if (!(await soon(() => existsSync(marker) && readFileSync(marker, 'utf8') === state, 15_000))) {
+      throw new Error(`The rename fixture did not reach ${state}`)
+    }
+    // Age the input past the 15-second typing guard. The real five-second rename polling still
+    // runs, so the next assertion exercises the condition even after that guard has expired.
+    await advancePageTime(page, 15_000)
+  }
+  const RENAME_POLL_S = 7
   const before = renames().length
-  await send('run: oyakata session rename "Release prep"')
+  await startRenameCase('run: oyakata session rename "Release prep"', 'ready')
   check('a name given with the oyakata command is also sent to Claude Code as /rename', await renamedTo('Release prep', 30), JSON.stringify(saved().sessions[0]))
   check('it is typed once the turn is over', renames().slice(before).join('|') === 'Release prep', renames().join('|'))
   await page.waitForTimeout(7000)
@@ -1427,19 +1514,19 @@ try {
   check('the tab keeps the name', saved().sessions[0].title === 'Release prep')
 
   // Never typed over something: words half-typed in the box, a menu of its own, a turn still going.
-  await send('run-draft: oyakata session rename "Held back"')
-  check('not typed while words are half-typed in its box', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
-  await send('run-menu: echo menu')
-  check('not typed while a menu of its own is open', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
-  await send('run-busy: echo busy')
-  check('not typed while the agent works', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  await startRenameCase('run-draft: oyakata session rename "Held back"', 'draft')
+  check('not typed while words are half-typed in its box', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
+  await startRenameCase('run-menu: echo menu', 'menu')
+  check('not typed while a menu of its own is open', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
+  await startRenameCase('run-busy: echo busy', 'busy')
+  check('not typed while the agent works', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
   const settledAt = Date.now()
   await send('settle')
   check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
   check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
-  await send('run-ask: oyakata session rename "Asked"')
-  check('not typed while the agent waits for an approval', !(await renamedTo('Asked', HOLD_S)), renames().join('|'))
-  await send('settle')
+  await startRenameCase('run-ask: oyakata session rename "Asked"', 'ask')
+  check('not typed while the agent waits for an approval', !(await renamedTo('Asked', RENAME_POLL_S)), renames().join('|'))
+  await startRenameCase('settle', 'settled')
   check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
   check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
 
@@ -1475,18 +1562,6 @@ try {
   check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
   check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
   check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
-  // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
-  // nothing is typed, though the names differ again (the resumed conversation's made-up name).
-  await app.close()
-  app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
-  page = await app.firstWindow()
-  const unhookedFrom = renames().length
-  await page.waitForTimeout(25_000)
-  check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
-  await app.close()
-  app = await launch()
-  page = await app.firstWindow()
-
   // The New session page takes files too: dropped on the page or pasted into its box, shown
   // as in the chat, and given to the agent with the first message.
   const draft = page.locator('.new-page')
@@ -1589,6 +1664,18 @@ try {
     )
     .then(() => true, () => false)
   check('a file alone, pasted and started in the terminal at once, still reaches the agent', alone, JSON.stringify(await gotLines()))
+
+  // Run the no-hooks case last so the attachments above can use the already running app.
+  // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
+  // nothing is typed, though the names differ again (the resumed conversation's made-up name).
+  await page.locator('.pane .tab', { hasText: 'Asked' }).click()
+  await app.close()
+  app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
+  page = await app.firstWindow()
+  await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
+  const unhookedFrom = renames().length
+  await page.waitForTimeout(25_000)
+  check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

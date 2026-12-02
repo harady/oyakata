@@ -30,6 +30,7 @@ import {
   type ClaudeStreamStatus,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
+import { ClaudeTasks } from './claudeTasks'
 import type { Terminal } from './sessionHost'
 
 interface StreamSession {
@@ -37,6 +38,7 @@ interface StreamSession {
   lines: JsonLineSplitter
   /** What it has said of its model and context, for what a status line would say. */
   status: ClaudeStreamStatus
+  tasks: ClaudeTasks
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -62,13 +64,34 @@ export function streamStarted(
   page: (channel: string, ...args: unknown[]) => void,
   /** Takes what a status line would have passed in (the stream mode runs none): the model, the context, the limits. */
   statusLine: (payload: Record<string, unknown>) => void,
-): (data: string) => void {
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {} }
+  vendorSessionId?: string,
+): (data: string, tasksOnly?: boolean) => void {
+  sessions.get(sessionId)?.tasks.end()
+  const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
+  tasks.setVendorSession(vendorSessionId)
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks }
   sessions.set(sessionId, s)
-  return (data) => {
+  return (data, tasksOnly) => {
     if (sessions.get(sessionId) !== s) return
+    let tasksChanged = false
     for (const line of s.lines.push(data)) {
       for (const event of parseClaudeStreamLine(line)) {
+        switch (event.kind) {
+          case 'init':
+            tasks.setVendorSession(event.sessionId)
+            break
+          case 'task-started':
+          case 'task-progress':
+          case 'task-ended':
+          case 'task-agent-text':
+          case 'task-shell-file':
+            if (tasks.accept(event)) tasksChanged = true
+            continue
+          case 'control-response':
+            if (!tasksOnly) tasks.response(event.requestId, event.ok)
+            break
+        }
+        if (tasksOnly) continue
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
@@ -87,14 +110,29 @@ export function streamStarted(
         }
       }
     }
+    if (tasksChanged) page('stream:tasks', sessionId, tasks.list())
   }
 }
 
 /** Its process ended. What it asked is let go of. */
 export function streamEnded(sessionId: string, p: Terminal): void {
-  if (sessions.get(sessionId)?.p !== p) return
+  const s = sessions.get(sessionId)
+  if (s?.p !== p) return
   sessions.delete(sessionId)
+  s.tasks.end()
   releaseSession(sessionId)
+}
+
+export function streamTasks(sessionId: string) {
+  return sessions.get(sessionId)?.tasks.list() ?? []
+}
+
+export function streamTaskOutput(sessionId: string, id: string) {
+  return sessions.get(sessionId)?.tasks.shellOutput(id) ?? null
+}
+
+export function streamStopTask(sessionId: string, id: string) {
+  return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }
 
 /** An image attached to a message, as a data URL; null when it cannot be read or is too large. */

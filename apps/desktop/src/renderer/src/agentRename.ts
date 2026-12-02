@@ -13,7 +13,7 @@
 // A conversation resumed after a restart is idle at its box without having said anything
 // (its status is 'running'), and is told the name too, unless a message waits to go to it.
 
-import { claudeInputEmpty, namesToSendToAgent, renameCommand, selectorOpen, type AppState, type CurrentName, type SessionStatus } from '@oyakata/core'
+import { claudeInputEmpty, namesToSendToAgent, renameCommand, selectorOpen, type AppState, type CurrentName, type Session, type SessionStatus } from '@oyakata/core'
 import * as terminals from './terminalPool'
 
 /** The agent has finished its turn, or has said nothing since it started, and waits at its box. */
@@ -36,9 +36,14 @@ function boxIsEmpty(sessionId: string): boolean {
  * means the agent has reported nothing since it started (resumed, idle at its box); without
  * them the status is guessed from the terminal and the agent may be working.
  */
-function readyForKeys(sessionId: string): boolean {
+function readyForKeys(session: Session): boolean {
+  const sessionId = session.id
   if (!READY.has(terminals.statusOf(sessionId)) || terminals.mayBeWorking(sessionId)) return false
   if (terminals.inputWithin(sessionId, TYPING_MS) || terminals.composingIn(sessionId) || terminals.messagePending(sessionId)) return false
+  if (!terminals.drawsHere(sessionId)) {
+    terminals.startHidden(session)
+    return false
+  }
   return boxIsEmpty(sessionId)
 }
 
@@ -51,7 +56,9 @@ function check(state: AppState | null, current: readonly CurrentName[]): void {
     if (current.some((c) => c.sessionId === vendorSessionId && c.name === name)) sent.delete(id)
   }
   for (const { sessionId, name } of namesToSendToAgent(state, current)) {
-    if (sent.get(sessionId) === name || !terminals.looksAfter(sessionId) || !readyForKeys(sessionId)) continue
+    if (sent.get(sessionId) === name || !terminals.looksAfter(sessionId)) continue
+    const session = state.sessions.find((s) => s.id === sessionId)
+    if (!session || !readyForKeys(session)) continue
     if (terminals.sendCommand(sessionId, renameCommand(name), () => READY.has(terminals.statusOf(sessionId)) && !terminals.mayBeWorking(sessionId))) sent.set(sessionId, name)
   }
 }

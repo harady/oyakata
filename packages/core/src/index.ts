@@ -112,10 +112,14 @@ export interface Session {
   chatOnly?: true
   /**
    * Claude Code and Codex: the conversation this session starts from as a copy (Claude Code's
-   * `--fork-session`, `codex fork`), when it continues a chat-only session's conversation in a
-   * terminal. Its own ID comes once it starts.
+   * `--fork-session`, `codex fork` or `thread/fork`). Its own ID comes once it starts.
    */
   forkOf?: string
+  /**
+   * Claude Code: where in `forkOf`'s conversation the copy ends (a record's UUID), when the session
+   * was taken back to before one of its messages (see rewindConversation). Unset: all of it.
+   */
+  forkAt?: string
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
   lastActiveAt?: number
   /**
@@ -161,6 +165,7 @@ export * from './codexChat.ts'
 export * from './approval.ts'
 export * from './claudeHooks.ts'
 export * from './claudeStream.ts'
+export * from './claudeTasks.ts'
 export * from './pipeCommand.ts'
 export * from './codexAppServer.ts'
 export * from './acp.ts'
@@ -178,6 +183,7 @@ export * from './composerPicker.ts'
 export * from './compaction.ts'
 export * from './signIn.ts'
 export * from './worktreeSetup.ts'
+export * from './quickCommands.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
 export * from './fileChanges.ts'
@@ -209,19 +215,23 @@ export * from './devData.ts'
 export * from './cli.ts'
 export * from './ask.ts'
 export * from './sessionSend.ts'
+export * from './delegatedTurns.ts'
+export * from './agentGuide.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './scheduled.ts'
+export * from './heldMail.ts'
+export * from './sessionCompact.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
-import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
+import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type BrowserPage } from './browserPages.ts'
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { parseSettings, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -244,6 +254,8 @@ export interface Workbench {
   id: string
   name: string
   layout: LayoutNode
+  /** Most recent loopback URLs opened from the address field, without query or fragment. */
+  recentLocalPages?: string[]
   /**
    * Put to sleep: its sessions' processes are stopped (their conversations kept, to go on), and they
    * do not start when the app opens. Opening the workbench wakes it.
@@ -339,7 +351,7 @@ export function wakeWorkbench(state: AppState, id: string): AppState {
 
 export function addSession(
   state: AppState,
-  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions },
+  input: { vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; view?: SessionView },
 ): { state: AppState; session: Session } {
   const session: Session = {
     id: newId('s'),
@@ -347,6 +359,7 @@ export function addSession(
     cwd: input.cwd,
     title: input.title?.trim() || defaultTitle(input.vendor, input.cwd),
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, input.vendor, input.view),
   }
   const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
   if (launch) session.launch = launch
@@ -378,6 +391,7 @@ export function handOffSession(
     cwd: from.cwd,
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
+    ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
@@ -386,16 +400,27 @@ export function handOffSession(
 }
 
 /**
- * A shell for a session, in its folder: beside it where it is shown (for its agent to sign in at,
- * or a new worktree's setup to run in), else among the sessions only. Null when there is no such
- * session.
+ * A shell in a session's folder. A tab goes just after that session's tab, even when it is
+ * inactive. A shell for sign-in or worktree setup goes in its own pane, if the session is shown.
  */
-export function shellBeside(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function shellBeside(
+  state: AppState,
+  fromSessionId: string,
+  options: { title?: string; id?: string; asTab?: boolean } = {},
+): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
+  const pane = paneHolding(activeWorkbench(state).layout, from.id)
+  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab } = options
+  if (asTab && (!pane || from.draft || !from.cwd)) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => (paneHolding(l, from.id) ? placeBeside(l, from.id, session.id) : l)), session }
+  const place = (layout: LayoutNode) => {
+    if (!pane) return layout
+    if (asTab) return setPaneSession(layout, pane.id, id, tabsOf(pane).indexOf(from.id) + 1)
+    return placeBeside(layout, from.id, id)
+  }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, place), session }
 }
 
 /**
@@ -418,14 +443,26 @@ export function removeTaskShell(state: AppState, id: string): AppState {
  */
 export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s')): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  if (!from || !from.chatOnly || !isValidVendorSessionId(from.vendorSessionId)) return null
+  return from?.chatOnly ? copyConversationToTab(state, from, id) : null
+}
+
+/** Copies a Codex conversation into a chat tab using the same working folder. */
+export function forkCodexChat(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from || from.vendor !== 'codex' || !from.chatOnly || from.draft || from.archived) return null
+  return copyConversationToTab(state, from, id, title)
+}
+
+function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string): { state: AppState; session: Session } | null {
+  if (!isValidVendorSessionId(from.vendorSessionId)) return null
   const session: Session = {
     id,
     vendor: from.vendor,
     cwd: from.cwd,
-    title: from.title,
+    title: chatTitle ?? from.title,
     createdAt: Date.now(),
     forkOf: from.vendorSessionId,
+    ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
     ...(from.launch ? { launch: from.launch } : {}),
     ...(from.chosenPermission ? { chosenPermission: from.chosenPermission } : {}),
     ...(from.worktree ? { worktree: from.worktree } : {}),
@@ -433,7 +470,9 @@ export function continueInTerminal(state: AppState, fromSessionId: string, id: s
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const layoutOf = (l: LayoutNode) => {
     const holding = paneHolding(l, from.id)
-    return holding ? setPaneSession(l, holding.id, session.id) : l
+    if (!holding) return l
+    const index = chatTitle === undefined ? undefined : tabsOf(holding).indexOf(from.id) + 1
+    return setPaneSession(l, holding.id, session.id, index)
   }
   return { state: updateLayout(withSession, state.activeWorkbenchId, layoutOf), session }
 }
@@ -559,19 +598,19 @@ export function startDraft(
     ...state,
     sessions: state.sessions.map((s): Session => {
       if (s.id !== id || !s.draft || !s.cwd) return s
-      const { draft: _draft, view: _view, useWorktree: _useWorktree, ...rest } = s
-      const next: Session = { ...rest, title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd), createdAt: Date.now() }
+      const { draft: _draft, view: _view, chatOnly: _chatOnly, useWorktree: _useWorktree, ...rest } = s
+      const next: Session = {
+        ...rest,
+        title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd),
+        createdAt: Date.now(),
+        ...newSessionViewFields(state.settings, s.vendor, input.view),
+      }
       // Started in a worktree made for it: it runs there, and keeps which repository and branch it is.
       if (input.worktree) {
         const { cwd, ...worktree } = input.worktree
         next.cwd = cwd
         next.worktree = worktree
       }
-      if (input.view === 'chat' && hasChatView(s.vendor)) next.view = 'chat'
-      // Claude Code, Codex and the agents run over ACP, started as a chat, run as one with no
-      // terminal (Claude Code's stream mode, Codex's app-server, ACP: see claudeStream.ts,
-      // codexAppServer.ts, acp.ts).
-      if (input.view === 'chat' && (s.vendor === 'claude' || s.vendor === 'codex' || acpAgentArgs(s.vendor))) next.chatOnly = true
       // What it starts with was chosen on the page (or is the settings' default).
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
@@ -741,7 +780,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -777,14 +816,24 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex' || acpAgentArgs(out.vendor))) out.chatOnly = true
-    if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) out.forkOf = forkOf
+    if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
+      out.forkOf = forkOf
+      if (out.vendor === 'claude' && typeof forkAt === 'string' && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
+    }
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown }[]).map((w): Workbench => {
+  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown }[]).map((w): Workbench => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
-    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids), ...(w.asleep === true ? { asleep: true } : {}) }
+    const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
+    return {
+      id: w.id,
+      name: w.name,
+      layout: keepKnownSessions(layout, ids),
+      ...(w.asleep === true ? { asleep: true } : {}),
+      ...(recentLocalPages.length ? { recentLocalPages } : {}),
+    }
   })
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)

@@ -2,15 +2,15 @@
 //
 // A page in the pane, with a message box at the bottom and the model and
 // permission chips under it. The agent is picked from a list, a plain shell
-// included, and it starts as a chat (Enter) or in the terminal (Ctrl+Enter).
+// included. Enter starts in the preferred view and Ctrl+Enter in the other.
 // The first message, if any, is sent once the agent has started, with any files
 // dropped on the page or pasted into the box, as in the chat.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   folderName,
-  acpAgentArgs,
-  hasChatView,
+  canStartAsChat,
+  newSessionView,
   hasLaunchOptions,
   isFolderIn,
   pullRequestAsked,
@@ -32,12 +32,15 @@ import type { WorktreeList } from '../../shared/api'
 
 export function NewSessionPage(props: {
   session: Session
+  defaultView: SessionView
+  defaultAgent: VendorId
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the list (one found here and not used can be left out in the settings). */
   shownFor: (vendor: VendorId) => boolean
   onPickVendor: (vendor: VendorId) => void
+  onSetDefaultAgent: (vendor: VendorId) => void
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
@@ -45,11 +48,14 @@ export function NewSessionPage(props: {
   onToggleWorktree: (on: boolean) => void
 }) {
   const { session } = props
+  const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
-  // Started as a chat: one shown over its terminal, or one with no terminal (an agent run over ACP).
-  const chat = hasChatView(session.vendor) || acpAgentArgs(session.vendor) !== null
+  const chat = canStartAsChat(session.vendor)
+  const primaryView = newSessionView(undefined, session.vendor, props.defaultView)
+  const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
+  const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
@@ -131,7 +137,7 @@ export function NewSessionPage(props: {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
     e.preventDefault()
-    start(e.ctrlKey || !chat ? 'terminal' : 'chat')
+    start(e.ctrlKey && chat ? alternateView : primaryView)
   }
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -158,7 +164,9 @@ export function NewSessionPage(props: {
                   vendor={v.id}
                   command={props.commandFor(v.id)}
                   checked={v.id === session.vendor}
+                  isDefault={v.id === props.defaultAgent}
                   onPick={() => props.onPickVendor(v.id)}
+                  onMenu={(anchor) => setDefaultMenu({ vendor: v.id, anchor })}
                 />
               ))}
             </div>
@@ -180,6 +188,9 @@ export function NewSessionPage(props: {
               </details>
             )}
           </section>
+          {defaultMenu && (
+            <DefaultAgentMenu anchor={defaultMenu.anchor} onClose={() => setDefaultMenu(null)} onPick={() => props.onSetDefaultAgent(defaultMenu.vendor)} />
+          )}
           <section className="new-card" aria-label={t('Folder')}>
             <h3>{t('Folder')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Folder')}>
@@ -244,15 +255,15 @@ export function NewSessionPage(props: {
             className="primary start"
             disabled={!ready || starting}
             title={ready ? undefined : t('Choose a folder first')}
-            onClick={() => start(chat ? 'chat' : 'terminal')}
+            onClick={() => start(primaryView)}
           >
-            {starting && worktree ? t('Making a worktree…') : chat ? t('Start chat') : t('Start')} {!starting && <kbd>↵</kbd>}
+            {starting && worktree ? t('Making a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
           </button>
         </div>
         <div className="new-foot">
           {chat ? (
-            <button className="link-button" disabled={!ready} onClick={() => start('terminal')}>
-              {t('Start in the terminal')} <kbd>Ctrl+↵</kbd>
+            <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
+              {viewLabel(alternateView)} <kbd>Ctrl+↵</kbd>
             </button>
           ) : (
             <span />
@@ -497,7 +508,39 @@ function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<V
   return found
 }
 
-function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; onPick: () => void }) {
+function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => void; onPick: () => void }) {
+  const menu = useRef<HTMLButtonElement>(null)
+  useEffect(() => { menu.current?.focus() }, [])
+  const bounds = props.anchor.getBoundingClientRect()
+  const closeWithFocus = () => {
+    props.onClose()
+    props.anchor.focus()
+  }
+  return (
+    <div
+      className="options-menu"
+      role="menu"
+      aria-label={t('Agent options')}
+      style={{
+        left: `clamp(8px, ${bounds.left}px, calc(100vw - 268px))`,
+        ...(window.innerHeight - bounds.bottom < 55 ? { bottom: window.innerHeight - bounds.top + 4 } : { top: bounds.bottom + 4 }),
+      }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) props.onClose() }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        closeWithFocus()
+      }}
+    >
+      <button ref={menu} type="button" className="menu-item" role="menuitem" onClick={() => { props.onPick(); closeWithFocus() }}>
+        {t('Set as default')}
+      </button>
+    </div>
+  )
+}
+
+function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
   const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
   const v = vendorById(props.vendor)
   const note =
@@ -520,12 +563,22 @@ function AgentOption(props: { vendor: VendorId; command: string; checked: boolea
       data-vendor={props.vendor}
       title={props.vendor === 'shell' ? undefined : t('Runs {command}', { command: props.command })}
       onClick={props.onPick}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        if (!props.isDefault) props.onMenu(e.currentTarget)
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+        e.preventDefault()
+        if (!props.isDefault) props.onMenu(e.currentTarget)
+      }}
     >
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
       </span>
       {note && <span className="pi-hint">{note}</span>}
+      {props.isDefault && <span className="pi-hint">{t('Default')}</span>}
       {props.checked && (
         <span className="pi-check" aria-hidden="true">
           ✓

@@ -72,7 +72,25 @@ export function parseClaudeHookPayload(
   if (typeof b.session_id === 'string') event.vendorSessionId = b.session_id
   // Grok Build sends camelCase fields next to Claude Code compatible ones.
   else if (typeof b.sessionId === 'string') event.vendorSessionId = b.sessionId
+  // Whose words a prompt is, and nothing of what it says.
+  if (name === 'UserPromptSubmit' && typeof b.prompt === 'string' && isPersonsPrompt(b.prompt)) event.byPerson = true
   return event
+}
+
+/** The blocks an agent puts into its own conversation as if prompted: a background task's end, another agent's words. */
+const AGENTS_OWN_BLOCK = /^<(task-notification|cross-session-message|agent-message|teammate-message|system-reminder)[\s>]/
+
+/**
+ * Whether what was submitted to an agent is a person's own words: not what the app typed in for
+ * another agent (a message, a report, word of a watch; see sessionSend.ts), nor what the agent put
+ * in itself. A message sent from a shell session is a person's. Anything not known to be an
+ * agent's counts as a person's. Claude Code hands a hook a long paste inside a `<pasted_content>`
+ * tag: what is inside says whose it is.
+ */
+export function isPersonsPrompt(prompt: string): boolean {
+  const text = prompt.trimStart().replace(/^<pasted_content\b[^>]*>\s*/, '')
+  if (text.startsWith('[Oyakata: a message sent with oyakata session send from the shell session ')) return true
+  return text !== '' && !text.startsWith('[Oyakata:') && !AGENTS_OWN_BLOCK.test(text)
 }
 
 /** Quotes a path as one argument for the shell that starts the CLI. */

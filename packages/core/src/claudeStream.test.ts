@@ -10,6 +10,8 @@ import {
   claudeStreamApproval,
   continueInChat,
   continueInTerminal,
+  forkCodexChat,
+  setVendorSessionId,
   pane,
   parseState,
   permissionReply,
@@ -18,6 +20,8 @@ import {
   claudeStreamLiveChange,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
+  createInitialState,
+  rewindConversation,
   claudeStreamStatusLine,
   parseClaudeStatusLineInfo,
   parseClaudeStatusLineUsage,
@@ -25,6 +29,8 @@ import {
   usesClaudeStream,
   claudeQuestionAnswerLine,
   claudeStreamArgs,
+  claudeShowsThinking,
+  isClaudeProgram,
   claudeStreamStatusEvent,
   claudeUserMessageLine,
   NO_STREAMING_REPLY,
@@ -258,6 +264,33 @@ test('starts Claude Code in its stream mode, with the session’s options', () =
   assert.ok(claudeStreamArgs({ options: { model: 'claude-opus-5-5' } }).includes('claude-opus-5-5'))
 })
 
+test('only Claude Code itself is asked its version, never a command of the user’s own', () => {
+  assert.equal(isClaudeProgram(''), true)
+  assert.equal(isClaudeProgram('claude'), true)
+  assert.equal(isClaudeProgram('claude --model opus'), true)
+  assert.equal(isClaudeProgram('"C:\\Program Files\\Claude\\claude.exe"'), true)
+  assert.equal(isClaudeProgram('/home/me/.local/bin/claude'), true)
+  assert.equal(isClaudeProgram('C:\\npm\\claude.cmd'), true)
+  assert.equal(isClaudeProgram("node '/tmp/stand-in.mjs'"), false)
+  assert.equal(isClaudeProgram('my-claude-wrapper'), false)
+  assert.equal(isClaudeProgram('npx claude'), false)
+})
+
+test('asks a Claude Code that can to write what it thinks, and none that cannot or is not known', () => {
+  const args = claudeStreamArgs({ sessionId: 'id', showThinking: true })
+  assert.deepEqual(args.slice(args.indexOf('--thinking-display'), args.indexOf('--thinking-display') + 2), ['--thinking-display', 'summarized'])
+  assert.equal(claudeStreamArgs({ sessionId: 'id' }).includes('--thinking-display'), false)
+  assert.equal(claudeShowsThinking('2.1.333 (Claude Code)'), true)
+  assert.equal(claudeShowsThinking('2.1.94 (Claude Code)'), true)
+  assert.equal(claudeShowsThinking('2.2.0'), true)
+  assert.equal(claudeShowsThinking('3.0.1'), true)
+  assert.equal(claudeShowsThinking('2.1.93 (Claude Code)'), false)
+  assert.equal(claudeShowsThinking('2.0.99'), false)
+  assert.equal(claudeShowsThinking('1.9.200'), false)
+  assert.equal(claudeShowsThinking(''), false)
+  assert.equal(claudeShowsThinking(null), false)
+})
+
 test('sends a message with its images first', () => {
   const line = JSON.parse(claudeUserMessageLine('What is this?', ['data:image/png;base64,iVBORw0KGgo=', 'data:text/plain;base64,aGk=']))
   assert.deepEqual(line, {
@@ -403,6 +436,32 @@ test('a chat-only conversation continues in a terminal as a copy, and a terminal
   assert.deepEqual(planLaunch(codexMoved.session, 'x'), { command: `codex fork ${conv}`, resumed: false })
 })
 
+test('a Codex chat forks into a named chat in the same folder and resumes by its new ID', () => {
+  const source = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const own = 'aaaaaaaa-375c-4363-ab0a-9f192e0a26f5'
+  const chat: Session = {
+    id: 's_chat', vendor: 'codex', cwd: '/work/feature', title: 'Work', createdAt: 0,
+    chatOnly: true, view: 'chat', vendorSessionId: source,
+    worktree: { root: '/work', path: '/work/feature', branch: 'feature' },
+    launch: { permission: 'read-only' }, chosenPermission: 'read-only',
+  }
+  const state: AppState = { version: 2, sessions: [chat], workbenches: [{ id: 'w', name: 'W', layout: pane(chat.id) }], activeWorkbenchId: 'w' }
+  const fork = forkCodexChat(state, chat.id, 'Work (fork)', 's_fork')!
+  assert.equal(fork.state.sessions[0], chat)
+  assert.deepEqual(fork.session, {
+    id: 's_fork', vendor: 'codex', title: 'Work (fork)', createdAt: fork.session.createdAt, cwd: chat.cwd,
+    chatOnly: true, view: 'chat', forkOf: source, worktree: chat.worktree,
+    launch: chat.launch, chosenPermission: chat.chosenPermission,
+  })
+  const layout = fork.state.workbenches[0]!.layout
+  assert.equal(layout.kind === 'pane' && layout.sessionId, 's_fork')
+  assert.equal(parseState(fork.state)?.sessions[1]?.forkOf, source)
+  const opened = setVendorSessionId(fork.state, 's_fork', own)
+  assert.equal(opened.sessions[1]?.forkOf, undefined)
+  assert.deepEqual(parseState(opened)?.sessions.map((s) => s.vendorSessionId), [source, own])
+  assert.equal(forkCodexChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'Work (fork)'), null)
+})
+
 test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {
   const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 0 }
   assert.equal(usesClaudeStream({ ...base, chatOnly: true }), true)
@@ -420,4 +479,33 @@ test('a Claude session started as a chat with no terminal runs in the stream mod
   assert.deepEqual(claudeStreamPlan({ ...base, view: 'chat', vendorSessionId: id }, 'x'), { start: { resume: id }, resumed: true })
   const fresh = claudeStreamPlan({ ...base, view: 'chat', launch: { model: 'opus' } }, id)
   assert.deepEqual(fresh, { start: { sessionId: id, options: { model: 'opus' } }, resumed: false, assignedId: id })
+})
+
+test('a chat taken back to before one of its messages goes on in a copy of its conversation up to there', () => {
+  const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 1, chatOnly: true as const }
+  const old = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const at = 'd0185785-b3a2-4046-89b3-fb6c38a5ea14'
+  const next = '378d9e98-d164-4442-a2e9-34325f2d0676'
+  const state = { ...createInitialState(), sessions: [{ ...base, vendorSessionId: old }] }
+  const back = rewindConversation(state, 's', at).sessions[0]!
+  assert.equal(back.vendorSessionId, undefined)
+  assert.equal(back.forkOf, old)
+  assert.equal(back.forkAt, at)
+  const plan = claudeStreamPlan(back, next)
+  assert.deepEqual(plan, { start: { resume: old, forkSession: { at }, sessionId: next }, resumed: false, assignedId: next })
+  const args = claudeStreamArgs(plan.start)
+  assert.deepEqual(args.slice(args.indexOf('--resume'), args.indexOf('--resume') + 7), ['--resume', old, '--resume-session-at', at, '--fork-session', '--session-id', next])
+  // Kept through a save and load until it has started.
+  const saved = parseState(JSON.parse(JSON.stringify({ ...state, sessions: [back] })))!.sessions[0]!
+  assert.equal(saved.forkAt, at)
+  // Before its first message: a new conversation.
+  const first = rewindConversation(state, 's', null).sessions[0]!
+  assert.equal(first.vendorSessionId, undefined)
+  assert.equal(first.forkOf, undefined)
+  assert.deepEqual(claudeStreamPlan(first, next), { start: { sessionId: next }, resumed: false, assignedId: next })
+  // Only a chat-only Claude Code session with a conversation, and a record that can be one.
+  assert.equal(rewindConversation({ ...state, sessions: [{ ...base, vendorSessionId: old, chatOnly: undefined }] }, 's', at).sessions[0]!.vendorSessionId, old)
+  const noConversation = { ...state, sessions: [{ ...base }] }
+  assert.equal(rewindConversation(noConversation, 's', at), noConversation)
+  assert.equal(rewindConversation(state, 's', 'not an id'), state)
 })

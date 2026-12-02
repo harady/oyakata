@@ -21,6 +21,40 @@ export const webTabPage = (id: string): string => id.slice(WEB_TAB.length)
 
 /** Pages kept at most. */
 export const BROWSER_PAGES_MAX = 100
+const RECENT_LOCAL_PAGES_MAX = 20
+
+/** A history address contains only a loopback web origin and its path. */
+function localHistoryAddress(raw: string): string | null {
+  try {
+    const url = new URL(raw)
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return null
+    const address = url.origin + url.pathname
+    return address.length <= 2048 ? address : null
+  } catch {
+    return null
+  }
+}
+
+/** Cleans a workbench's saved history and keeps its most recent distinct addresses. */
+export function parseRecentLocalPages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const pages = new Set<string>()
+  for (const entry of raw) {
+    const address = typeof entry === 'string' ? localHistoryAddress(entry) : null
+    if (address) pages.add(address)
+    if (pages.size === RECENT_LOCAL_PAGES_MAX) break
+  }
+  return [...pages]
+}
+
+/** Remembers an address opened from a workbench's address field after it has loaded. */
+export function rememberLocalBrowserPage(state: AppState, workbenchId: string, address: string): AppState {
+  const page = localHistoryAddress(address)
+  const workbench = state.workbenches.find((w) => w.id === workbenchId)
+  if (!page || !workbench || workbench.recentLocalPages?.[0] === page) return state
+  const recentLocalPages = [page, ...(workbench.recentLocalPages ?? []).filter((url) => url !== page)].slice(0, RECENT_LOCAL_PAGES_MAX)
+  return { ...state, workbenches: state.workbenches.map((w) => w === workbench ? { ...w, recentLocalPages } : w) }
+}
 
 /**
  * What the address bar (or a link) is taken to mean, as an address to load: http(s) and file
@@ -44,6 +78,8 @@ export function fileAddress(path: string): string {
   const rooted = unified.startsWith('/') ? unified : `/${unified}`
   return `file://${rooted.split('/').map((part, i) => (i === 1 && /^[a-z]:$/i.test(part) ? part : encodeURIComponent(part))).join('/')}`
 }
+
+export const isPdfFile = (path: string): boolean => /\.pdf$/i.test(path)
 
 /** Opens a page (`url` may be empty: a new page to type an address in). Its tab is the caller's to place. */
 export function openBrowserPage(state: AppState, url: string, id: string = newId('w')): { state: AppState; page: BrowserPage } {

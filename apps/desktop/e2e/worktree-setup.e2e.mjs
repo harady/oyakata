@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const startedAt = Date.now()
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 const userData = tempFolder()
 mkdirSync(shotsDir, { recursive: true })
@@ -161,6 +162,9 @@ try {
   const kept = () => Object.values(saved().settings.worktreeSetups ?? {})
   check('a change is kept', await until(() => kept().length === 1 && kept()[0].command === 'node setup.mjs --quick' && kept()[0].wait === undefined, 5000), JSON.stringify(kept()))
   await shot('worktree-setup-3-settings.png')
+  // The agent's command is run only as its sessions, in their folders: nothing it writes lands elsewhere.
+  const strays = [...new Set([appDir, process.cwd()])].map((d) => join(d, 'agent-started.txt')).filter((f) => existsSync(f) && statSync(f).mtimeMs >= startedAt)
+  check('the agent’s command ran nowhere but its sessions’ folders', strays.length === 0, strays.join(', '))
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

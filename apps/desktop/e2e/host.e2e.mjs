@@ -17,7 +17,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { tempFolder, rootArgs } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -234,7 +234,7 @@ const readNumber = (file, key) => {
   rmSync(agentPid, { force: true })
 }
 
-const launched = spawn(electronPath, [appDir], {
+const launched = spawn(electronPath, [appDir, ...rootArgs], {
   env: { ...env, OYAKATA_USER_DATA: crashData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_STATUS_SOURCE: 'activity' },
   stdio: 'ignore',
 })
@@ -249,12 +249,15 @@ try {
     process.platform === 'win32'
       ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${crashHost}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
       : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(crashHost)], { encoding: 'utf8' }).stdout.trim())
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(crashMain), '/F'], { stdio: 'ignore' })
-  else process.kill(crashMain, 'SIGKILL')
+  // Not found, it is not killed: elsewhere than Windows, 0 would kill this check's own group.
+  if (crashMain > 1) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(crashMain), '/F'], { stdio: 'ignore' })
+    else process.kill(crashMain, 'SIGKILL')
+  }
   check(
     'when the app’s main process is killed outright, its host and the agent in it go too, with what it started',
     // Ending a whole tree of processes takes a while on a busy computer.
-    crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
+    crashMain > 1 && crashHost > 0 && !!crashAgent && (await until(() => !alive(crashHost) && crashAgent.every((pid) => !alive(pid)), 30_000)),
     `main ${crashMain} host ${crashHost} (${alive(crashHost)}) agent and its child ${crashAgent} (${crashAgent?.map(alive)})`,
   )
 } finally {
@@ -312,7 +315,7 @@ const selfLine = process.platform === 'win32' ? (tag) => `Write-Output ("${tag}=
 let nextPort = 9400 + Math.floor(Math.random() * 400)
 const launchKeeping = async (data = keptData, extra = {}) => {
   const port = nextPort++
-  const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+  const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
     env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1', ...extra },
     stdio: 'ignore',
   })
@@ -323,7 +326,7 @@ const launchKeeping = async (data = keptData, extra = {}) => {
   }, 30_000)
   let page = null
   await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
-  return { proc, browser, page, data }
+  return { proc, browser, page }
 }
 const hostOf = (data) => {
   try {
@@ -333,15 +336,13 @@ const hostOf = (data) => {
   }
 }
 /** Quits an app started by launchKeeping (from its menu, as a person quits it completely), and waits for its main process to end. */
-const quitKeeping = async ({ proc, browser, page, data }) => {
-  const mainProcess =
-    process.platform === 'win32'
-      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${hostOf(data)}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
-      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(hostOf(data))], { encoding: 'utf8' }).stdout.trim())
+const quitKeeping = async ({ proc, browser, page }) => {
+  // On a restart the retained host still points to its original parent. The process we launched
+  // identifies this instance, whether it started the host or took it up.
   await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-  await until(() => !alive(mainProcess) && !alive(proc.pid), 20_000)
+  const exited = await until(() => proc.exitCode !== null || proc.signalCode !== null, 20_000)
   await browser.close().catch(() => {})
-  await sleep(1000)
+  if (!exited) throw new Error(`App ${proc.pid} did not quit`)
 }
 let keptHost = 0
 let keptShell = 0

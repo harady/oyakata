@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { foldFinishedTurns, groupToolRuns, reduceChat, shownConversation, summarizeToolRun, toolsIn, type ChatEntry, type ChatItem, type ChatTool, type ShownCache } from './index.ts'
+import { claudeRewindFilesArgs, filesChangedSince, foldFinishedTurns, groupToolRuns, reduceChat, shownConversation, summarizeToolRun, toolsIn, type ChatEntry, type ChatItem, type ChatTool, type ShownCache } from './index.ts'
 
 const tool = (id: string, name: string, extra: Partial<ChatTool> = {}): ChatTool => ({ kind: 'tool', id, name, summary: '', result: 'ok', ...extra })
 
@@ -42,6 +42,22 @@ test('a run says what it did by kind, how many calls failed, and which call is s
   assert.equal(summarizeToolRun([tool('1', 'Read')]).running, null)
 })
 
+test('switching transcript views rebuilds earlier turns and keeps the change summary', () => {
+  const items: ChatItem[] = [
+    { kind: 'user', id: 'u1', text: 'Fix it', images: [] },
+    { kind: 'thinking', id: 'thought', text: 'Read the file first' },
+    tool('read', 'Read'),
+    tool('edit', 'Edit', { edits: [{ path: '/a.ts', added: 1, removed: 0, lines: [] }] }),
+    { kind: 'text', id: 'answer', text: 'Done.' },
+    { kind: 'user', id: 'u2', text: 'Thanks', images: [] },
+  ]
+  const cache: ShownCache = { items: [], shown: [] }
+  assert.deepEqual(shownConversation(items, false, cache, false, 'normal').map((b) => b.id), ['u1', 'read', 'answer', 'changes:u1', 'u2'])
+  assert.deepEqual(shownConversation(items, false, cache, false, 'thinking').map((b) => b.kind), ['user', 'thinking', 'turn-steps', 'text', 'turn-changes', 'user'])
+  assert.deepEqual(shownConversation(items, false, cache, false, 'verbose').map((b) => b.kind), ['user', 'thinking', 'tool', 'tool', 'text', 'turn-changes', 'user'])
+  assert.deepEqual(shownConversation(items, false, cache, false, 'normal').map((b) => b.kind), ['user', 'turn-steps', 'text', 'turn-changes', 'user'])
+})
+
 test('a finished turn folds to its answer; the turn still going stays open', () => {
   const user = (id: string): ChatItem => ({ kind: 'user', id, text: 'Go', images: [] })
   const text = (id: string): ChatItem => ({ kind: 'text', id, text: id })
@@ -73,6 +89,13 @@ test('a finished turn folds to its answer; the turn still going stays open', () 
   assert.deepEqual(
     kept.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.map((x) => x.id).join(',')})` : b.id)),
     ['u1', 'steps(note1,t1)', 'answer1', 'u2', 'just-an-answer', 'u3', 't3', 'answer3'],
+  )
+  // What the agent thought on the way folds with the work; with no work, it stays as its own row.
+  const thought = (id: string): ChatItem => ({ kind: 'thinking', id, text: id })
+  const thinking = foldFinishedTurns(groupToolRuns([user('u'), thought('th1'), tool('t', 'Read'), thought('th2'), text('a'), user('v'), thought('th3'), text('b')]), false)
+  assert.deepEqual(
+    thinking.map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.flatMap((x) => (x.kind === 'tool-run' ? x.tools.map((t) => t.id) : [x.id])).join(',')})` : b.id)),
+    ['u', 'steps(th1,t,th2)', 'a', 'v', 'th3', 'b'],
   )
   // A turn that ends on a tool call (no answer yet) is not folded.
   assert.equal(foldFinishedTurns(groupToolRuns([user('u'), text('n'), tool('t', 'Bash')]), false).some((b) => b.kind === 'turn-steps'), false)
@@ -166,4 +189,28 @@ test('a conversation growing line by line is shown as when worked out whole, its
   assert.equal(items.length, before.length + 1)
   assert.equal(reduceChat(before, [{ kind: 'text', id: 'a4', text: 'More.' }]).length, before.length + 1)
   assert.equal(reduceChat(before, [entries[1]!]).length, before.length)
+})
+
+test('putting files back to before a message changes what the edits since changed, and only those that went through', () => {
+  const user = (id: string): ChatItem => ({ kind: 'user', id, text: id, images: [] })
+  const edit = (path: string, added: number, removed: number) => ({ path, added, removed, lines: [] })
+  const items: ChatItem[] = [
+    user('u1'),
+    tool('t1', 'Write', { edits: [edit('a.txt', 1, 0)] }),
+    user('u2'),
+    tool('t2', 'Edit', { edits: [edit('a.txt', 1, 1)] }),
+    tool('t3', 'Edit', { edits: [edit('b.txt', 2, 0)], isError: true }),
+    tool('t4', 'Bash'),
+    tool('t5', 'Edit', { edits: [edit('c.txt', 3, 1)], result: undefined }),
+    user('u3'),
+    tool('t6', 'Write', { edits: [edit('a.txt', 2, 0)] }),
+  ]
+  assert.deepEqual(filesChangedSince(items, 'u2').map((f) => [f.path, f.added, f.removed]), [['a.txt', 3, 1]])
+  assert.deepEqual(filesChangedSince(items, 'u1').map((f) => f.path), ['a.txt'])
+  assert.deepEqual(filesChangedSince(items, 'u3').map((f) => [f.path, f.added]), [['a.txt', 2]])
+  assert.deepEqual(filesChangedSince(items, 'nowhere'), [])
+  const conv = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const msg = 'e5393ea1-3299-4680-b920-4c1c9b1d2ca0'
+  assert.deepEqual(claudeRewindFilesArgs(conv, msg), ['-p', '--resume', conv, '--rewind-files', msg])
+  assert.equal(claudeRewindFilesArgs(conv, 'u2'), null)
 })

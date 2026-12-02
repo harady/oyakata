@@ -212,7 +212,7 @@ try {
   const linkMenu = page.locator('.link-menu')
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on it offers to open or copy it', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path`, fileItems.join(','))
+  check('right-click offers the file actions and quick commands', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path,Copy file name,Quick commands…`, fileItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies its full path', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join(repo, 'apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   // Back over the link (the menu took the pointer), then its menu again.
@@ -230,7 +230,7 @@ try {
   await page.mouse.click(urlPoint.x, urlPoint.y, { button: 'right' })
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('a web address too (and opens in the app’s browser)', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link', urlItems.join(','))
+  check('a web address offers its link actions and quick commands', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', urlItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
   check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
   // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.

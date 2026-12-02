@@ -14,6 +14,8 @@ export interface CommandItem {
    * dialog) that the chat cannot show, so the pane switches to the terminal.
    */
   opensInTerminal?: boolean
+  /** Its screen opens with words after it too, as the answer to a side question does. */
+  withWords?: boolean
 }
 
 /**
@@ -30,6 +32,13 @@ export function opensOwnScreen(vendor: string, name: string): boolean {
   return Boolean(NOT_OFFERED_SCREENS[vendor]?.includes(name) || builtInCommands(vendor).some((c) => c.name === name && c.opensInTerminal))
 }
 
+/** Whether sending a message opens such a screen: a command that does, alone or, for some, with words after it. */
+export function messageOpensOwnScreen(vendor: string, message: string): boolean {
+  const [, name, words] = /^\/(\S+)(\s[\s\S]*)?$/.exec(message.trim()) ?? []
+  if (!name || !opensOwnScreen(vendor, name)) return false
+  return !words || builtInCommands(vendor).some((c) => c.name === name && c.withWords)
+}
+
 /**
  * Built-in commands worth offering. The agents publish no list of their commands; Claude
  * Code's are the ones its /help lists (version 2.1), less those that would confuse the app:
@@ -43,7 +52,9 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
     { name: 'context', description: 'Show what fills the context', kind: 'command' },
     { name: 'rename', description: 'Rename the current conversation', kind: 'command' },
     { name: 'recap', description: 'Generate a one-line session recap now', kind: 'command' },
-    { name: 'btw', description: 'Ask a side question without interrupting Claude', kind: 'command' },
+    // Its answer is shown over the agent's own screen and kept out of the conversation; Claude
+    // Code's stream mode has no such command.
+    { name: 'btw', description: 'Ask a side question without interrupting Claude', kind: 'command', opensInTerminal: true, withWords: true },
     { name: 'plan', description: 'Turn on plan mode or view the plan', kind: 'command' },
     { name: 'goal', description: 'Set a goal Claude checks before stopping', kind: 'command' },
     { name: 'fast', description: 'Toggle fast mode', kind: 'command' },
@@ -77,6 +88,7 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
   codex: [
     { name: 'new', description: 'Start a new conversation', kind: 'command' },
     { name: 'compact', description: 'Summarize the conversation to free up context', kind: 'command' },
+    { name: 'plan', description: 'Switch between planning and implementation', kind: 'command' },
     { name: 'init', description: 'Write an AGENTS.md for this folder', kind: 'command' },
     { name: 'review', description: 'Review the current changes', kind: 'command', opensInTerminal: true },
     { name: 'diff', description: 'Show the changes', kind: 'command', opensInTerminal: true },
@@ -184,6 +196,19 @@ export function enterPicksCommand(name: string, typed: string): boolean {
   return n.startsWith(t) && n !== t
 }
 
+/** Adds the folders represented by the file list, marked with a trailing slash. */
+export function withFolderMentions(files: readonly string[]): string[] {
+  const folders = new Set<string>()
+  for (const file of files) {
+    for (let slash = file.lastIndexOf('/'); slash > 0; slash = file.lastIndexOf('/', slash - 1)) {
+      const folder = file.slice(0, slash + 1)
+      if (folders.has(folder)) break
+      folders.add(folder)
+    }
+  }
+  return [...files, ...folders]
+}
+
 /**
  * Files matching what was typed, as paths relative to the folder: the file's
  * own name starting with it first, then its name containing it, then any
@@ -194,7 +219,8 @@ export function rankFiles(paths: readonly string[], query: string, limit = 50): 
   const score = (path: string) => {
     if (!q) return 0
     const p = path.toLowerCase()
-    const base = p.slice(p.lastIndexOf('/') + 1)
+    const name = p.endsWith('/') ? p.slice(0, -1) : p
+    const base = name.slice(name.lastIndexOf('/') + 1)
     if (base.startsWith(q)) return 0
     if (base.includes(q)) return 1
     return p.includes(q) ? 2 : -1

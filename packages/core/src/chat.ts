@@ -26,6 +26,12 @@ export interface ChatUser {
   parts?: ChatUserPart[]
   /** When it was recorded (ms since 1970), when the conversation file says. */
   at?: number
+  /**
+   * The record it follows in Claude Code's conversation file: where the conversation is taken back
+   * to, to go on from before this message (see rewindConversation). Null for the first message;
+   * unset when the file does not say (another agent's, a message queued during a turn).
+   */
+  after?: string | null
 }
 /** Typed or pasted text in a user's message. */
 export interface ChatUserPart {
@@ -117,7 +123,16 @@ export interface ChatCommandOutput {
   /** Written in Markdown (a report with tables), shown as such rather than as printed. */
   markdown?: true
 }
-export type ChatItem = ChatUser | ChatText | ChatTool | ChatNotice | ChatCommandOutput
+/**
+ * What the agent thought before it went on, as its conversation file keeps it (Claude Code's
+ * `thinking` blocks, with their text when it is started to show it: see claudeStream.ts).
+ */
+export interface ChatThinking {
+  kind: 'thinking'
+  id: string
+  text: string
+}
+export type ChatItem = ChatUser | ChatText | ChatThinking | ChatTool | ChatNotice | ChatCommandOutput
 
 /** A tool result, which updates the tool call it belongs to. */
 export interface ChatToolResult {
@@ -148,6 +163,8 @@ export type ChatEntry = ChatItem | ChatToolResult | ChatRevision
 
 /** Longest tool result kept, in characters. The full output stays in the terminal. */
 export const TOOL_RESULT_LIMIT = 4000
+/** Longest thought kept, in characters (a summary is a few paragraphs). */
+const THINKING_LIMIT = 8000
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
@@ -409,8 +426,12 @@ function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
  */
 function stamped(entries: ChatEntry[], line: Record<string, unknown>): ChatEntry[] {
   const at = Date.parse(str(line.timestamp))
-  if (Number.isNaN(at)) return entries
-  return entries.map((e) => (e.kind === 'user' || (e.kind === 'notice' && e.text === 'Interrupted') ? { ...e, at } : e))
+  // Where the conversation stood before a message the user typed (see ChatUser's `after`).
+  const after = line.type === 'user' ? (typeof line.parentUuid === 'string' && line.parentUuid ? line.parentUuid : line.parentUuid === null ? null : undefined) : undefined
+  return entries.map((e) => {
+    if (e.kind === 'user') return { ...e, ...(Number.isNaN(at) ? {} : { at }), ...(after !== undefined ? { after } : {}) }
+    return e.kind === 'notice' && e.text === 'Interrupted' && !Number.isNaN(at) ? { ...e, at } : e
+  })
 }
 
 /**
@@ -473,6 +494,9 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     const output = commandOutput(uuid, content)
     if (output !== undefined) {
       const command = str((entry.commandRun as { command?: unknown } | undefined)?.command)
+      // With no terminal (the stream mode), what /context prints is its report in Markdown itself.
+      const report = command === 'context' ? contextReport(uuid, COMMAND_OUTPUT.exec(content)?.[2]) : null
+      if (report) return [report]
       return output && REPORTING_COMMANDS.has(command) ? [{ ...output, command }] : []
     }
     const e = userText(uuid, content)
@@ -513,6 +537,10 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     if (block?.type === 'text') {
       const text = str(block.text)
       if (text.trim()) out.push({ kind: 'text', id: `${uuid}:${index}`, text, ...(messageId ? { messageId } : {}) })
+    } else if (block?.type === 'thinking') {
+      // Kept with no text unless the agent was started to show it: then there is nothing to show.
+      const text = str((block as { thinking?: unknown }).thinking)
+      if (text.trim()) out.push({ kind: 'thinking', id: `${uuid}:${index}`, text: truncate(text.trim(), THINKING_LIMIT) })
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
       const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined
@@ -718,6 +746,25 @@ export interface SentMessage {
   before: readonly string[]
   /** The agent stopped working and it never showed: it seems not to have arrived. */
   lost?: boolean
+  /** The agent has begun on it (a compaction asked for): no longer waiting to be taken. */
+  begun?: boolean
+  /**
+   * Where it came in what the page noted, counting up (a clock cannot tell two in the same
+   * millisecond apart); unset for one whose place was not noted.
+   */
+  order?: number
+}
+
+/**
+ * The sent messages once a compaction asked for has begun (noted at `since` in the same count as
+ * their `order`): the /compact that asked is no longer waiting. Claude Code records it only when
+ * the compaction is done. One sent after it began did not ask for it, and waits for its turn.
+ * The same list when there is none to mark.
+ */
+export function beginCompaction(sent: readonly SentMessage[], since: number): SentMessage[] {
+  const asked = sent.find((m) => !m.lost && isCompactCommand(m.text) && (m.order ?? 0) < since)
+  if (!asked || asked.begun) return sent as SentMessage[]
+  return sent.map((m) => (m === asked ? { ...m, begun: true } : m))
 }
 
 const oneSpaced = (text: string): string => text.replace(/\s+/g, ' ').trim()

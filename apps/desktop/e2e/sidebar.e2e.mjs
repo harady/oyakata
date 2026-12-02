@@ -1,5 +1,5 @@
 // End-to-end check of the sidebar: the Workbenches section, the sessions
-// grouped by project, and the group and sort menu. Drives a build of the app
+// grouped by project, and the group, sort and filter menu. Drives a build of the app
 // with Playwright.
 //
 //   pnpm build && pnpm e2e
@@ -82,8 +82,8 @@ const groupView = () =>
     groups.map((g) => `${g.querySelector('.project-name')?.textContent ?? ''}:${[...g.querySelectorAll('.s-title')].map((t) => t.textContent).join(',')}`).join(' | '),
   )
 const openMenu = async () => {
-  await sessionsSection.getByRole('button', { name: 'Group and sort' }).click()
-  const menu = page.getByRole('menu', { name: 'Group and sort' })
+  await sessionsSection.getByRole('button', { name: 'Group, sort and filter' }).click()
+  const menu = page.getByRole('menu', { name: 'Group, sort and filter' })
   await menu.waitFor()
   return menu
 }
@@ -151,11 +151,31 @@ try {
   menu = await openMenu()
   await menu.getByRole('menuitemradio', { name: 'Created' }).click()
   await page.keyboard.press('Escape')
-  check('Escape closes the menu', (await page.getByRole('menu', { name: 'Group and sort' }).count()) === 0)
+  check('Escape closes the menu', (await page.getByRole('menu', { name: 'Group, sort and filter' }).count()) === 0)
   check('by creation, the newest session leads', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
   await page.reload()
   await page.waitForSelector('.pane .xterm-rows')
   check('the group and sort choice comes back', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
+
+  menu = await openMenu()
+  await menu.getByRole('menuitemradio', { name: 'Working', exact: true }).click()
+  check('the active status is marked in the menu', (await menu.getByRole('menuitemradio', { name: 'Working', exact: true }).getAttribute('aria-checked')) === 'true')
+  await shot('sidebar-5-status-menu.png')
+  await page.keyboard.press('Escape')
+  const clearFilter = sessionsSection.getByRole('button', { name: 'Clear status filter (Working)' })
+  check('a filter with no matches leaves the panes open and can be cleared', (await groupView()) === '' &&
+    (await sessionsSection.getByText('No sessions match this status.').isVisible()) &&
+    (await page.locator('.pane .tab.on').count()) === 1 && (await clearFilter.isVisible()))
+  await shot('sidebar-6-filtered.png')
+  await page.keyboard.press('Control+Shift+J')
+  await page.getByRole('textbox', { name: 'Jump to a session' }).fill('Zulu')
+  check('jump search still finds sessions hidden by the filter', (await page.getByRole('option', { name: /Zulu/ }).count()) === 1)
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await clearFilter.waitFor()
+  check('the status filter survives a reload', (await groupView()) === '')
+  await clearFilter.click()
+  check('clearing the status filter restores sessions with the previous sort', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
 
   const sessionRow = (title) => sessionsSection.getByRole('button', { name: new RegExp(`^${title}\\b`) })
   const sessionName = sessionsSection.getByRole('textbox', { name: 'Session name' })
@@ -185,6 +205,30 @@ try {
   await sessionName.press('Escape')
   check('Escape closes the editor and keeps the saved name', (await sessionName.count()) === 0 &&
     (await sessionRow('Renamed Beta').count()) === 1 && (await activeTabTitle()) === 'Renamed Beta')
+
+  const projectHead = (name) => sessionsSection.getByRole('region', { name, exact: true }).locator('.project-head')
+  await projectHead('desktop').dragTo(projectHead('oyakata'), { targetPosition: { x: 15, y: 2 } })
+  const projectNames = () => sessionsSection.locator('.project-head .project-name').allTextContents()
+  check('dragging a project header above another moves the whole group', (await projectNames()).join(',') === 'desktop,oyakata')
+  await page.reload()
+  await projectHead('desktop').waitFor()
+  check('the manual project order survives a reload', (await projectNames()).join(',') === 'desktop,oyakata')
+  await projectHead('desktop').locator('.project-toggle').press('Alt+ArrowDown')
+  check('the keyboard moves a focused project header down', (await projectNames()).join(',') === 'oyakata,desktop')
+  menu = await openMenu()
+  await menu.getByRole('menuitem', { name: 'Reset to default' }).click()
+  check('reset clears the manual project order', await page.evaluate(() => localStorage.getItem('oyakata.projectOrder') === '[]'))
+
+  await sessionRow('Zulu').click({ modifiers: ['Alt'] })
+  const shownTabs = () => page.locator('.pane .tab.on .tab-title').allInnerTexts()
+  const focusedTab = () => page.locator('.pane.focused .tab.on .tab-title').innerText()
+  check('Alt+click takes an existing tab out to the right of the focused pane', (await shownTabs()).join(',') === 'Renamed Beta,Zulu' && (await focusedTab()) === 'Zulu')
+  await sessionRow('Renamed Beta').click({ modifiers: ['Alt'] })
+  check('Alt+click focuses an already visible session without adding a pane', (await shownTabs()).join(',') === 'Renamed Beta,Zulu' && (await focusedTab()) === 'Renamed Beta')
+  await sessionRow('Alpha').click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Session', exact: true }).getByText('Open in split view').click()
+  check('the session menu can also open an existing session in a split', (await shownTabs()).join(',') === 'Renamed Beta,Alpha,Zulu' && (await focusedTab()) === 'Alpha')
+  await shot('sidebar-7-split.png')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

@@ -3,9 +3,8 @@
 // app's installation folder: an update's installer then finds none of the app's files held, and
 // can replace them while the host runs on with its sessions. The copy of the program has another
 // name (`oyakata-host.exe`), so an installer that ends the app's running program by its name
-// leaves the host alone. Uninstalling the app leaves the copy in place (at most one runtime and
-// the host's code, as old ones are removed), as the updater leaves its cache: the uninstaller is
-// also run, quietly, by each update, while the host runs on from this copy.
+// leaves the host alone. Each update runs the old uninstaller quietly and keeps the copy in place
+// while the host runs on from it. A normal uninstall stops the host and removes the copy.
 //
 // Each copy is made once, in a folder named after what it holds, written under another name first
 // and renamed when whole: `runtime-electron-<version>-<size>` holds the Electron files it runs on
