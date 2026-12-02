@@ -3,12 +3,11 @@ import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
 import { loopbackHttpUrl } from './browserPages.ts'
 
-export interface QuickCommand {
-  folder: string
+export type QuickCommand = {
   name: string
   command: string
   previewUrl?: string
-}
+} & ({ folder: string; global?: undefined } | { global: true; folder?: undefined })
 
 export const QUICK_COMMAND_NAME_MAX = 80
 export const QUICK_COMMAND_MAX = 2000
@@ -36,8 +35,11 @@ export function cleanQuickCommand(raw: unknown): QuickCommand | undefined {
   const folder = line(value.folder, 1024)
   const name = line(value.name, QUICK_COMMAND_NAME_MAX)
   const command = line(value.command, QUICK_COMMAND_MAX)
+  if (!name || !command) return undefined
   const previewUrl = cleanCommandPreviewUrl(value.previewUrl)
-  return folder && name && command ? { folder, name, command, ...(previewUrl ? { previewUrl } : {}) } : undefined
+  const saved = { name, command, ...(previewUrl ? { previewUrl } : {}) }
+  if (value.global === true) return { ...saved, global: true }
+  return folder ? { ...saved, folder } : undefined
 }
 
 export function parseQuickCommands(raw: unknown): AppSettings['quickCommands'] {
@@ -53,7 +55,7 @@ export function parseQuickCommands(raw: unknown): AppSettings['quickCommands'] {
 
 export function quickCommandsFor(settings: AppSettings | undefined, folder: string, platform: string): [string, QuickCommand][] {
   const key = projectKey(folder, platform)
-  return Object.entries(settings?.quickCommands ?? {}).filter(([, command]) => projectKey(command.folder, platform) === key)
+  return Object.entries(settings?.quickCommands ?? {}).filter(([, command]) => command.global || projectKey(command.folder, platform) === key)
 }
 
 export function setQuickCommand(state: AppState, id: string, command?: QuickCommand): AppState {
