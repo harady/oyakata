@@ -105,6 +105,24 @@ try {
       [...(style.sheet?.cssRules ?? [])].some((rule) => rule.selectorText?.endsWith('.xterm-rows') && rule.style.color === foreground))
   })
   check('the existing terminal uses the system text color in forced colors', await until(page, systemText))
+  await page.waitForFunction(() => !!document.querySelector('.pane .xterm .xterm-rows')?.textContent.trim())
+  await page.locator('.pane .xterm').click({ button: 'right', position: { x: 40, y: 16 } })
+  await page.locator('.quick-commands-menu').getByRole('button', { name: 'Select all', exact: true }).click()
+  check('the drawn terminal selection uses the system highlight background and text', await until(page, () => page.evaluate(() => {
+    const terminal = document.querySelector('.pane .xterm')
+    const selection = terminal?.querySelector('.xterm-selection > div')
+    if (!terminal || !selection) return false
+    const sample = document.createElement('span')
+    sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Highlight;color:HighlightText'
+    document.body.appendChild(sample)
+    const expected = getComputedStyle(sample)
+    const matched = getComputedStyle(selection).backgroundColor === expected.backgroundColor &&
+      [...terminal.querySelectorAll('.xterm-rows span')].some((cell) =>
+        cell.textContent.trim() && getComputedStyle(cell).color === expected.color)
+    sample.remove()
+    return matched
+  })))
+  await shot('editor-terminal-forced-selection.png')
   await page.emulateMedia({ forcedColors: 'none', colorScheme: 'no-preference' })
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
   await page.keyboard.press('Control+Shift+L')
