@@ -21,6 +21,10 @@ export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
+export function cleanAccentColor(value: unknown): 'blue' | 'purple' | undefined {
+  return value === 'blue' || value === 'purple' ? value : undefined
+}
+
 /**
  * Whether the app keeps the computer from sleeping: always, only while an
  * agent is in the middle of a turn, or never. The display may still turn off.
@@ -99,6 +103,10 @@ export const LANGUAGE_CHOICES: readonly { id: LanguageSetting; label: string }[]
 export interface AppSettings {
   /** Light or dark. Missing means the system's choice. */
   theme?: ThemeSetting
+  /** The interface's accent. Missing uses the theme's neutral accent. */
+  accentColor?: 'blue' | 'purple'
+  /** More closely spaced navigation rows. Missing keeps the standard spacing. */
+  interfaceDensity?: 'compact'
   /** Text size in the terminals, in pixels. */
   terminalFontSize?: number
   /** The terminals' fonts (a CSS font list). Missing means TERMINAL_FONT_FAMILY_DEFAULT. */
@@ -387,7 +395,7 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'accentColor' | 'interfaceDensity' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     terminalFontFamily?: string
     appFontFamily?: string
     editorFontFamily?: string
@@ -420,6 +428,15 @@ export function updateSettings(
   if ('theme' in patch) {
     if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
     else delete next.theme
+  }
+  if ('accentColor' in patch) {
+    const accent = cleanAccentColor(patch.accentColor)
+    if (accent) next.accentColor = accent
+    else delete next.accentColor
+  }
+  if ('interfaceDensity' in patch) {
+    if (patch.interfaceDensity === 'compact') next.interfaceDensity = 'compact'
+    else delete next.interfaceDensity
   }
   if ('language' in patch) {
     if (patch.language === 'en' || patch.language === 'ja') next.language = patch.language
@@ -690,6 +707,9 @@ export function parseSettings(raw: unknown): AppSettings {
   const settings: AppSettings = { commands: {} }
 
   if (r.theme === 'light' || r.theme === 'dark') settings.theme = r.theme
+  const accent = cleanAccentColor(r.accentColor)
+  if (accent) settings.accentColor = accent
+  if (r.interfaceDensity === 'compact') settings.interfaceDensity = 'compact'
   if (r.language === 'en' || r.language === 'ja') settings.language = r.language
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size

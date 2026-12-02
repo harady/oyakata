@@ -58,13 +58,13 @@ const launchOptions = {
 const app = await electron.launch(launchOptions)
 let closed = false
 const page = await app.firstWindow()
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+const shot = async (name, region) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }, region) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
     await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
+    return (await wc.capturePage(region)).toPNG().toString('base64')
+  }, region)
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 // The color actually painted near the bottom left of the terminal, where no text is.
@@ -141,10 +141,10 @@ try {
     (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'New sessions' &&
     (await modal.locator('[data-setting="session-view"]:focus').count()) === 1 &&
     (await search.inputValue()) === '')
-  const waitUntil = async (fn) => {
+  const waitUntil = async (fn, window = page) => {
     for (let i = 0; i < 40; i++) {
       if (fn()) return true
-      await page.waitForTimeout(200)
+      await window.waitForTimeout(200)
     }
     return false
   }
@@ -189,6 +189,27 @@ try {
   check('the terminal turns dark too', brightness(lightBg) > 128 && brightness(darkBg) < 48, `${lightBg} → ${darkBg}`)
   const source = await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)
   check('the window frame follows', source === 'dark', source)
+
+  const accent = modal.getByLabel('Accent color')
+  const density = modal.getByLabel('Interface density')
+  const sidebarRow = page.locator('.sidebar .session').first()
+  const sidebarHeight = () => sidebarRow.evaluate((row) => row.getBoundingClientRect().height)
+  const standardHeight = await sidebarHeight()
+  check('settings saved without appearance options keep the default accent and spacing',
+    (await accent.inputValue()) === '' && (await density.inputValue()) === '' &&
+    (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())) === '#ededed')
+  await accent.selectOption('blue')
+  await density.selectOption('compact')
+  await page.waitForFunction(() => document.documentElement.dataset.accent === 'blue' &&
+    document.documentElement.dataset.density === 'compact')
+  check('the chosen accent colors a selected control',
+    (await modal.getByRole('radio', { name: 'Dark' }).evaluate((button) => getComputedStyle(button).backgroundColor)) === 'rgb(134, 180, 240)')
+  check('compact spacing fits shorter sidebar rows',
+    (await sidebarHeight()) < standardHeight && (await sidebarHeight()) >= 24)
+  check('both appearance choices are saved', await waitUntil(() =>
+    saved().settings?.accentColor === 'blue' && saved().settings?.interfaceDensity === 'compact'))
+  const { x, y, width, height } = await modal.boundingBox()
+  await shot('settings-appearance.png', { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) })
 
   // Terminal text size.
   const before = await termFontSize()
@@ -353,8 +374,16 @@ try {
     await first.getByRole('button', { name: 'Settings' }).click()
     check('both font choices survive an app restart', (await first.getByRole('textbox', { name: 'Interface font' }).inputValue()) === 'Arial' &&
       (await first.getByRole('textbox', { name: 'Editor font' }).inputValue()) === 'Courier New')
+    check('both appearance choices survive an app restart', (await first.getByLabel('Accent color').inputValue()) === 'blue' &&
+      (await first.getByLabel('Interface density').inputValue()) === 'compact')
     await first.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' }).click()
     await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+    check('the accent follows the light palette',
+      (await first.getByRole('radio', { name: 'Light' }).evaluate((button) => getComputedStyle(button).backgroundColor)) === 'rgb(42, 93, 159)')
+    await first.getByLabel('Accent color').selectOption({ label: 'Default' })
+    await first.getByLabel('Interface density').selectOption({ label: 'Standard' })
+    check('restoring the appearance defaults clears both settings', await waitUntil(() =>
+      saved().settings?.accentColor === undefined && saved().settings?.interfaceDensity === undefined, first))
     await first.keyboard.press('Escape')
     await first.waitForTimeout(500)
     await first.evaluate(() => window.oyakata.menuAction('reload'))

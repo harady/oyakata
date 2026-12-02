@@ -79,8 +79,8 @@ export function FileEditor(props: {
   const { request, complete } = useContext(EditorJumpContext)
   const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
-  const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv|ipynb)$/i.test(path)
-  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb)$/i.test(path))
+  const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
+  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid)$/i.test(path))
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
