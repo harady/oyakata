@@ -122,6 +122,18 @@ try {
   assert.equal(await clipboard(), 'unchanged')
   assert.equal(await pane.getByRole('button', { name: /^Copy branch name:/ }).count(), 0)
   console.log('PASS The pane header reads the current branch at click time, including after a switch without refocusing, and keeps the clipboard on a detached HEAD')
+
+  const previousShell = session()
+  await pane.getByRole('tab', { name: 'Shell · frontend' }).click()
+  await page.keyboard.press('Control+t')
+  await pane.locator('.tab[aria-selected="true"][data-vendor="shell"]').filter({ hasText: 'Shell · frontend' }).waitFor()
+  const addedShell = () => saved().sessions.find((s) => s.title === previousShell.title && s.id !== previousShell.id)
+  for (const end = Date.now() + 5000; !addedShell() && Date.now() < end;) await delay(50)
+  assert.equal(addedShell()?.cwd, folder)
+  assert.deepEqual(addedShell()?.worktree, worktree)
+  assert.deepEqual(await pane.locator('.tab-title').allTextContents(), ['Worktree session', 'Shell · frontend', 'Shell · frontend', 'Active session', 'notes.txt'])
+  assert.equal(await page.locator('.pane').count(), 2)
+  console.log('PASS Ctrl+T opens a terminal tab in the current worktree and pane')
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
