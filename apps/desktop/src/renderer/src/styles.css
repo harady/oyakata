@@ -364,6 +364,11 @@ button.p-branch:hover { text-decoration: underline; }
 .codex-worktree dt { font-weight: 600; }
 .codex-worktree dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .codex-worktree footer { display: flex; justify-content: flex-end; gap: 8px; }
+.browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }
+.browser-site-data::backdrop { background: var(--backdrop); }
+.browser-site-origin { overflow-wrap: anywhere; }
+.browser-site-cookies { display: flex; align-items: center; gap: 6px; }
+.browser-site-data footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .modal h1 { font-size: 16px; margin: 0; }
 .modal h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .modal .hint { font-size: 12px; margin-bottom: 10px; }

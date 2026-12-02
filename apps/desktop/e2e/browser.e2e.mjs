@@ -93,6 +93,10 @@ const until = async (page, fn, timeout = 15000) => {
   return false
 }
 
+// Chromium can leave native input pending when the handler transfers focus to a webview.
+// Send Enter to the address field so the check can wait for the navigation itself.
+const submitAddress = (field) => field.dispatchEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+
 const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
@@ -189,17 +193,17 @@ try {
   // The pane split above shows a page too: the bar of the pane showing this one.
   const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('combobox', { name: 'Address' })
   await bar.fill('javascript:alert(1)')
-  await win.keyboard.press('Enter')
+  await submitAddress(bar)
   check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
   await bar.fill(`127.0.0.1:${port}/second`)
-  await win.keyboard.press('Enter')
+  await submitAddress(bar)
   check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
 
   // Reload only the current tab. A hard reload must request its long-lived asset again.
   const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
   const secondAddress = secondPane.getByRole('combobox', { name: 'Address' })
   await secondAddress.fill(`${home}cached`)
-  await win.keyboard.press('Enter')
+  await submitAddress(secondAddress)
   const cached = `${home}cached`
   const headingColor = () => inPage(cached, 'document.querySelector("h1") && getComputedStyle(document.querySelector("h1")).color')
   const cachedPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
@@ -232,8 +236,8 @@ try {
   // The actual guest viewport follows its preset. Other tabs keep their own widths.
   const paneWidth = await inPage(cached, 'window.innerWidth')
   const otherWidth = await inPage(home, 'window.innerWidth')
-  const widthButton = cachedPane.getByRole('button', { name: 'Page width', exact: true })
-  const widthMenu = cachedPane.getByRole('menu', { name: 'Page width' })
+  const widthButton = cachedPane.getByRole('button', { name: 'Browser options', exact: true })
+  const widthMenu = cachedPane.getByRole('menu', { name: 'Browser options' })
   await widthButton.click()
   check('the viewport starts at the width of the pane', (await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).getAttribute('aria-checked')) === 'true')
   await widthMenu.getByRole('menuitemradio', { name: /Mobile S/ }).click()
@@ -322,6 +326,10 @@ try {
   // A tab closed lets its page go.
   const before = (await guests()).length
   const reportTab = win.locator('.pane .tab.web-tab', { hasText: 'Report' })
+  const reportPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Report' }) })
+  await reportPane.getByRole('button', { name: 'Browser options' }).click()
+  check('local files offer no site data clearing', (await reportPane.getByRole('menuitem', { name: 'Clear site data…' }).count()) === 0)
+  await win.keyboard.press('Escape')
   await reportTab.locator('.tab-x').click()
   check('closing its tab lets the page go', await until(win, async () => (await guests()).length === before - 1 && !(saved().browserPages ?? []).some((p) => p.url.endsWith('/report.html'))))
 
@@ -342,7 +350,7 @@ try {
   const localPage = `${home}recent-test`
   const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
   await newAddress.fill(`${localPage}?key=sample#section`)
-  await win.keyboard.press('Enter')
+  await submitAddress(newAddress)
   check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
     const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
     return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
@@ -360,11 +368,88 @@ try {
   await shot('browser-5-history.png')
   await restored.keyboard.press('ArrowDown')
   check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
-  await restored.keyboard.press('Enter')
+  await submitAddress(restoredAddress)
   check('Enter opens the chosen address without its former query or fragment', await until(restored, async () => (await restoredAddress.inputValue()) === localPage))
   await restored.getByRole('button', { name: 'Other', exact: true }).click()
   await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')
   check('another workbench sees no history from the first', !(await list.isVisible()))
+
+  // Check clearing against two isolated local sites and a separate browser partition.
+  await restored.locator('button.workbench', { hasText: 'Main' }).click()
+  await restored.locator('.tab.web-tab', { hasText: 'Home page' }).click()
+  const activeHomePane = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Home page' }) })
+  const activeCachedPane = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
+  const otherAddress = activeCachedPane.getByRole('combobox', { name: 'Address' })
+  const otherSite = `http://localhost:${port}/second`
+  await otherAddress.fill(otherSite)
+  await submitAddress(otherAddress)
+  if (!(await until(restored, async () => (await guests()).some((g) => g.url === otherSite)))) {
+    throw new Error('Could not load the second local origin for the site data check')
+  }
+  const homeReady = await inPage(home, `(async () => {
+    localStorage.setItem('fixture', 'here')
+    document.cookie = 'fixture=here; path=/'
+    document.cookie = 'otherPath=here; path=/private'
+    await caches.open('fixture')
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('fixture')
+      request.onsuccess = () => { request.result.close(); resolve() }
+      request.onerror = reject
+    })
+    return localStorage.getItem('fixture') === 'here' && document.cookie.includes('fixture=here')
+  })()`)
+  const otherReady = await inPage(otherSite, `(() => {
+    localStorage.setItem('fixture', 'there')
+    document.cookie = 'fixture=there; path=/'
+    return localStorage.getItem('fixture') === 'there' && document.cookie.includes('fixture=there')
+  })()`)
+  if (!homeReady || !otherReady) throw new Error('Could not prepare site data on both local origins')
+  check('both local origins are open with site data', true)
+  await app.evaluate(({ session }, url) => session.defaultSession.cookies.set({ url, name: 'fixture', value: 'separate-partition' }), home)
+  const siteDialog = restored.getByRole('dialog', { name: 'Clear site data' })
+  const openSiteDialog = async () => {
+    await activeHomePane.getByRole('button', { name: 'Browser options' }).click()
+    await activeHomePane.getByRole('menuitem', { name: 'Clear site data…' }).click()
+    await siteDialog.waitFor()
+  }
+  const cookies = siteDialog.getByRole('checkbox', { name: 'Also clear cookies' })
+  const clear = siteDialog.getByRole('button', { name: 'Clear site data', exact: true })
+  await openSiteDialog()
+  check('confirmation shows the address origin and starts with cookies unchecked', await siteDialog.getByText(new URL(home).origin, { exact: true }).isVisible() && !(await cookies.isChecked()))
+  await siteDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  check('cancelling preserves site data', (await inPage(home, "localStorage.getItem('fixture')")) === 'here')
+  await openSiteDialog()
+  await clear.click()
+  await siteDialog.getByText('Site data cleared.', { exact: true }).waitFor()
+  check('default clearing removes local storage, IndexedDB and Cache Storage', (await inPage(home, `(async () =>
+    localStorage.getItem('fixture') === null && !(await caches.keys()).includes('fixture') &&
+    !(await indexedDB.databases()).some((db) => db.name === 'fixture'))()`)) === true)
+  check('default clearing preserves same-site cookies and the storage of another origin', (await inPage(home, 'document.cookie'))?.includes('fixture=here') &&
+    (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there')
+  await siteDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await openSiteDialog()
+  await cookies.check()
+  check('choosing cookies warns about being signed out', await siteDialog.getByText(/may sign you out/).isVisible())
+  await shot('browser-7-site-data.png')
+  await clear.click()
+  await siteDialog.getByText('Site data cleared.', { exact: true }).waitFor()
+  const cookieValues = await app.evaluate(({ session }, url) => Promise.all([
+    session.fromPartition('persist:oyakata-browser').cookies.get({ url: url + 'private' }),
+    session.defaultSession.cookies.get({ url }),
+  ]), home)
+  check('optional clearing removes cookies at all paths of that host', !cookieValues[0].some((c) => c.name === 'fixture' || c.name === 'otherPath'))
+  check('another site and another partition keep their cookies', (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there') &&
+    cookieValues[1].some((c) => c.name === 'fixture' && c.value === 'separate-partition'))
+  await siteDialog.getByRole('button', { name: 'Close', exact: true }).click()
+
+  await openSiteDialog()
+  await app.evaluate(async ({ webContents }, [from, to]) => {
+    await webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === from).loadURL(to)
+  }, [home, otherSite])
+  await clear.click()
+  check('a changed origin requires a new confirmation and is left intact', await until(restored, async () =>
+    await siteDialog.getByText(/has moved to a different site/).isVisible() &&
+    (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there'))
 } finally {
   await app.close()
   server.close()
