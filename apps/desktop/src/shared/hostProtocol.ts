@@ -1,5 +1,5 @@
 import type { CliReply, SessionStatus } from '@oyakata/core'
-import type { AgentEvent, StatusSource } from './api'
+import type { AgentEvent, StatusSource, TerminalSize } from './api'
 
 // What the app and its session host say to each other.
 //
@@ -126,7 +126,7 @@ export type FromHost =
   /** `error`: for a pipe that failed, the end of what it wrote to its error output. */
   | { t: 'exit'; id: string; pid: number; exitCode: number; error?: string; tail?: string }
   /** What a terminal printed lately, for a client that takes it up (see `attach`). */
-  | { t: 'replay'; id: string; pid: number; data: string }
+  | { t: 'replay'; id: string; pid: number; data: string; size?: TerminalSize }
   // What the agents report to the host's endpoint (see hookServer.ts), passed on as it comes. The
   // last of each session's is passed on again to a client that takes its terminal up.
   | { t: 'hook-event'; event: AgentEvent }

@@ -23,16 +23,23 @@ export const webTabPage = (id: string): string => id.slice(WEB_TAB.length)
 export const BROWSER_PAGES_MAX = 100
 const RECENT_LOCAL_PAGES_MAX = 20
 
-/** A history address contains only a loopback web origin and its path. */
-function localHistoryAddress(raw: string): string | null {
+/** Parses an HTTP address on this computer. */
+export function loopbackHttpUrl(raw: string): URL | null {
   try {
     const url = new URL(raw)
     if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return null
-    const address = url.origin + url.pathname
-    return address.length <= 2048 ? address : null
+    return url
   } catch {
     return null
   }
+}
+
+/** A history address contains only a loopback web origin and its path. */
+function localHistoryAddress(raw: string): string | null {
+  const url = loopbackHttpUrl(raw)
+  if (!url) return null
+  const address = url.origin + url.pathname
+  return address.length <= 2048 ? address : null
 }
 
 /** Cleans a workbench's saved history and keeps its most recent distinct addresses. */
