@@ -1,0 +1,164 @@
+// End-to-end check of what the guide to a first session stands on, before it has a screen:
+// whether the app is on its first run (kept apart from the state, never for someone who has used
+// it), and whether each agent is ready, needs signing in, is not here, or cannot be told, as its
+// own CLI says (stand-ins here: a test never runs an agent's real CLI). Drives a build of the app
+// with Playwright.
+//
+//   pnpm build && node e2e/first-run.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const root = tempFolder()
+const fresh = join(root, 'fresh')
+const used = join(root, 'used')
+mkdirSync(fresh)
+mkdirSync(used)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const launch = (userData) =>
+  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+
+// Stand-ins for agents' CLIs, answering their sign-in checks as the real ones do.
+const standIn = (name, body) => {
+  const file = join(root, `${name}.mjs`)
+  writeFileSync(file, body)
+  return `node "${file}"`
+}
+const signedIn = standIn('claude-signed-in', `if (process.argv.slice(2).join(' ') === 'auth status') console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }))\n`)
+const signedOut = standIn('claude-signed-out', `if (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\n`)
+const codexSignedOut = standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)
+// A sign-in check answering in a form not known (changed, or failing).
+const unreadable = standIn('claude-unreadable', `if (process.argv.slice(2).join(' ') === 'auth status') console.log('something went wrong')\n`)
+const hangs = standIn('codex-hangs', `setInterval(() => {}, 1000)\n`)
+// Gives no answer until it is ready (a file says so), then answers as a signed-in Grok does.
+const grokReady = join(root, 'grok-ready')
+const grokLater = standIn(
+  'grok-later',
+  `import { existsSync } from 'node:fs'\nif (!existsSync(${JSON.stringify(grokReady)})) setInterval(() => {}, 1000)\nelse if (process.argv[2] === 'models') console.log('You are logged in with test@example.com')\nelse console.log('1.0.0')\n`,
+)
+const missing = 'oyakata-no-such-agent-cli'
+
+let app = await launch(fresh)
+try {
+  // A data folder never used: the first run.
+  let page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  check('a data folder never used is the first run', (await page.evaluate(() => window.oyakata.firstRun())) === true)
+
+  // Each agent as its own CLI says.
+  const readiness = (vendor, command) => page.evaluate(([v, c]) => window.oyakata.checkAgent(v, c, true).then((r) => r.readiness), [vendor, command])
+  check('an agent whose CLI says it is signed in is ready', (await readiness('claude', signedIn)) === 'ready')
+  check('one whose CLI says it is signed out needs signing in', (await readiness('claude', signedOut)) === 'needs-sign-in')
+  check('so does a Codex whose CLI says it is not logged in', (await readiness('codex', codexSignedOut)) === 'needs-sign-in')
+  check('one whose sign-in check answers in a form not known cannot be told, and is not taken as ready', (await readiness('claude', unreadable)) === 'unknown')
+  check('one whose CLI is not here is not installed', (await readiness('codex', missing)) === 'not-installed')
+  const started = Date.now()
+  const timedOut = await page.evaluate(([c]) => window.oyakata.checkAgent('codex', c, true), [hangs])
+  check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null, `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
+
+  // Seen (or put off), it is not the first run any more, there or after a restart.
+  await page.evaluate(() => window.oyakata.firstRunSeen())
+  check('once the guide is seen, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
+  await app.close()
+  // Even with the state gone, the mark stands.
+  rmSync(join(fresh, 'state.json'), { force: true })
+  app = await launch(fresh)
+  page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  check('started again, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  await app.close()
+
+  // Someone who has used the app (a state is there, written before the mark existed): never the first run.
+  writeFileSync(
+    join(used, 'state.json'),
+    JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb' }),
+  )
+  app = await launch(used)
+  page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  check('someone who has used the app is not on the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+  await app.close()
+
+  // The New session page says it beside each agent.
+  const listed = join(root, 'listed')
+  const work = join(root, 'work')
+  mkdirSync(listed)
+  mkdirSync(work)
+  writeFileSync(
+    join(listed, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
+      workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
+      activeWorkbenchId: 'wb',
+      settings: { commands: { claude: signedIn, codex: codexSignedOut, grok: grokLater, antigravity: missing } },
+    }),
+  )
+  app = await launch(listed)
+  page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm')
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
+  const hint = (name) => agents.getByRole('radio', { name: new RegExp(name) }).locator('.pi-hint').allTextContents()
+  // The one that gives no answer is told last (its check waits for it).
+  await agents.getByRole('radio', { name: /Grok/ }).filter({ hasText: 'Could not check' }).waitFor({ timeout: 40000 }).catch(() => {})
+  check('one ready says nothing more', !(await hint('Claude')).some((h) => /sign|install|check/i.test(h)), (await hint('Claude')).join(','))
+  check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
+  check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
+  check('one not here says it is not installed', (await hint('Antigravity')).includes('Not installed'))
+  // Chosen, one that cannot start yet says what to do next, with the vendor's own page; the app runs none of it.
+  const next = page.locator('.new-page .agent-next')
+  check('one ready needs no next step', (await next.count()) === 0)
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
+  check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://developers.openai.com/codex/cli/')
+  await agents.getByRole('radio', { name: /Antigravity/ }).click()
+  check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/cli/install')
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  check('one that could not be checked can be checked again', (await next.getByRole('button', { name: 'Check again' }).count()) === 1, await next.innerText())
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+  mkdirSync(shots, { recursive: true })
+  writeFileSync(join(shots, 'first-run-agents.png'), Buffer.from(png, 'base64'))
+
+  // Checked again, with another agent chosen before the answer comes: the answer still reaches its
+  // row, and its next step when chosen again.
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  writeFileSync(grokReady, '')
+  await next.getByRole('button', { name: 'Check again' }).click()
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  const grokTold = await agents.getByRole('radio', { name: /Grok/ }).filter({ hasNotText: 'Could not check' }).waitFor({ timeout: 30000 }).then(() => true, () => false)
+  check('an answer that comes with another agent chosen reaches its row', grokTold, (await hint('Grok')).join(','))
+  check('and its next step is the chosen agent\'s still', (await next.innerText()).includes('codex login'), await next.innerText())
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  const left = await next.count()
+  check('chosen again, its next step reads the new answer', left === 0, left ? await next.innerText() : '')
+} finally {
+  await app.close().catch(() => {})
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
