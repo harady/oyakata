@@ -111,6 +111,21 @@ try {
   assert(await until(() => existsSync(inserted) && readFileSync(inserted, 'utf8').trim() === project), 'the inserted command runs in the existing terminal after Enter')
   console.log('PASS the terminal menu edits and inserts a command without submitting it')
 
+  const sample = process.platform === 'win32'
+    ? '1..225 | ForEach-Object { "sample line $_" }'
+    : 'for i in $(seq 1 225); do echo "sample line $i"; done'
+  await page.keyboard.insertText(sample)
+  await page.keyboard.press('Enter')
+  await page.locator('.pane .xterm-rows:visible').getByText('sample line 225', { exact: true }).waitFor()
+  await throughTerminal()
+  await menu().getByRole('button', { name: 'Copy recent output' }).click()
+  const readClipboard = () => app.evaluate(() => globalThis.oyakataTestClipboard)
+  assert(await until(async () => (await readClipboard())?.includes('sample line 225')), 'the latest output was copied')
+  const copied = await readClipboard()
+  assert(!copied.split('\n').includes('sample line 1'), 'the oldest lines were left out')
+  assert(copied.length <= 16_000, 'the output fits the clipboard limit for this action')
+  console.log('PASS the terminal menu copies a bounded amount of the terminal’s recent output')
+
   await app.close()
   app = await launch()
   page = await app.firstWindow()

@@ -394,7 +394,7 @@ export function App() {
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
   // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
-  // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
+  // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
@@ -1589,6 +1589,9 @@ export function App() {
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
+    newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
+      ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
+      : undefined,
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
@@ -1632,7 +1635,7 @@ export function App() {
       }
     },
     findInTerminal:
-      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)
+      shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
     modelMenu: openChip('model'),
@@ -1701,7 +1704,7 @@ export function App() {
           notes={sideNotes}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
         />}
-        <BrowserLayer pages={shownPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
@@ -1736,6 +1739,7 @@ export function App() {
             update((s) => existingId && !s.settings?.quickCommands?.[id] ? s : setQuickCommand(s, id, command))
           }}
           onDelete={(id) => update((s) => setQuickCommand(s, id))}
+          onCopyOutput={quickCommandsTarget.mode === 'insert' ? () => terminals.copyRecentOutput(quickCommandsSession.id) : undefined}
           onClose={closeQuickCommands}
         />
       )}
@@ -3753,7 +3757,16 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div className="pane-main">
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} onRewind={(req) => props.onRewind(session, req)} />}            </div>
+              {chat && <ChatView
+                key={session.id}
+                session={session}
+                status={props.status}
+                searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
+                onCloseSearch={props.onCloseSearch}
+                onShowTerminal={() => props.onSetView(session, 'terminal')}
+                onRewind={(req) => props.onRewind(session, req)}
+              />}
+            </div>
           )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">

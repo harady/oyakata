@@ -209,6 +209,28 @@ try {
   await reload.click()
   check('a short click still reloads the page', await until(win, async () => (await inPage(cached, 'typeof window.reloadMark')) === 'undefined'))
 
+  // The actual guest viewport follows its preset. Other tabs keep their own widths.
+  const paneWidth = await inPage(cached, 'window.innerWidth')
+  const otherWidth = await inPage(home, 'window.innerWidth')
+  const widthButton = cachedPane.getByRole('button', { name: 'Page width', exact: true })
+  const widthMenu = cachedPane.getByRole('menu', { name: 'Page width' })
+  await widthButton.click()
+  check('the viewport starts at the width of the pane', (await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).getAttribute('aria-checked')) === 'true')
+  await widthMenu.getByRole('menuitemradio', { name: /Mobile S/ }).click()
+  const resetWidth = cachedPane.getByRole('button', { name: 'Reset page width (320 px)' })
+  check('phone width changes window.innerWidth and the CSS breakpoint', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth === 320 && matchMedia("(max-width: 420px)").matches')) === true), String(await inPage(cached, 'window.innerWidth')))
+  check('the address field shows its width and the other tab is unaffected', await resetWidth.isVisible() && (await inPage(home, 'window.innerWidth')) === otherWidth)
+  await shot('browser-4-width.png')
+  await resetWidth.click()
+  check('resetting from the address field fits the pane again', await until(win, async () => !await resetWidth.isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  await widthButton.click()
+  await widthMenu.getByRole('menuitemradio', { name: /Desktop/ }).click()
+  check('a preset wider than the pane gets its full width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === 1920))
+  await widthButton.click()
+  await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
+  check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
+
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
   await fileMenu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
