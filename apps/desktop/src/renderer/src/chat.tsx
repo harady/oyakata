@@ -1908,7 +1908,15 @@ export function ChatView(props: {
       },
     }
   })
-  useEffect(() => () => watched.current?.stop(), [])
+  // Let go of when taken off the page; put on it again (as React's strict mode does in development),
+  // the effect above makes a new one.
+  useEffect(
+    () => () => {
+      watched.current?.stop()
+      watched.current = null
+    },
+    [],
+  )
   // Where it was, for the next time it is shown.
   const rememberView = (index: number) => {
     const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
