@@ -205,6 +205,19 @@ try {
   await sessionName.press('Escape')
   check('Escape closes the editor and keeps the saved name', (await sessionName.count()) === 0 &&
     (await sessionRow('Renamed Beta').count()) === 1 && (await activeTabTitle()) === 'Renamed Beta')
+
+  const projectHead = (name) => sessionsSection.getByRole('region', { name, exact: true }).locator('.project-head')
+  await projectHead('desktop').dragTo(projectHead('oyakata'), { targetPosition: { x: 15, y: 2 } })
+  const projectNames = () => sessionsSection.locator('.project-head .project-name').allTextContents()
+  check('dragging a project header above another moves the whole group', (await projectNames()).join(',') === 'desktop,oyakata')
+  await page.reload()
+  await projectHead('desktop').waitFor()
+  check('the manual project order survives a reload', (await projectNames()).join(',') === 'desktop,oyakata')
+  await projectHead('desktop').locator('.project-toggle').press('Alt+ArrowDown')
+  check('the keyboard moves a focused project header down', (await projectNames()).join(',') === 'oyakata,desktop')
+  menu = await openMenu()
+  await menu.getByRole('menuitem', { name: 'Reset to default' }).click()
+  check('reset clears the manual project order', await page.evaluate(() => localStorage.getItem('oyakata.projectOrder') === '[]'))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
