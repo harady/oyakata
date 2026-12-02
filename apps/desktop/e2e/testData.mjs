@@ -253,7 +253,11 @@ function cleanUp() {
     console.log('Could not list the processes, so this check\'s folders are left for a later check to remove.')
     return
   }
-  for (const folder of mine) removeFolder(folder)
+  // Nor is one removed under a process still running in it after being ended.
+  for (const folder of mine) {
+    if (left.some((p) => within(p.cmd, folder))) continue
+    removeFolder(folder)
+  }
 }
 
 let watching = false
