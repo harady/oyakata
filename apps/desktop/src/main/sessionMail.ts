@@ -28,8 +28,11 @@ import {
   keptMailFile,
   MAIL_NOT_NOW,
   promptsAreTold,
+  appStatusText,
+  sessionListJson,
   readKeptFiles,
   sessionListText,
+  workbenchListText,
   sessionMailBatch,
   sessionMailBundleText,
   sessionMailDeliveredText,
@@ -85,6 +88,8 @@ export interface MailParts {
    * neither for a while ('unknown'); what it says after that, or its stopping first, goes to `later`.
    */
   steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown'>
+  /** The workbenches the open windows show now (none when every window is closed). */
+  shownWorkbenches?(): string[]
   /** Types one of the agent's own commands (its /compact) and sends it, if it is at rest at its prompt now. */
   command?(sessionId: string, text: string): Promise<boolean>
 }
@@ -233,10 +238,14 @@ export function startSessionMail(p: MailParts, file: string): void {
 }
 
 /** `oyakata session list`, run in `callerId`. */
-function listSessions(callerId: string): CliReply {
+function listSessions(callerId: string, request: SessionListRequest): CliReply {
   const state = parts?.state()
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
-  return { ok: true, message: sessionListText(state, callerId, (id) => parts?.status(id)) }
+  const status = (id: string) => parts?.status(id)
+  const json = request.json === true
+  if (request.what === 'workbenches') return { ok: true, message: workbenchListText(state, json, parts?.shownWorkbenches?.()) }
+  if (request.what === 'status') return { ok: true, message: appStatusText(state, status, json) }
+  return { ok: true, message: json ? sessionListJson(state, callerId, status) : sessionListText(state, callerId, status) }
 }
 
 /** Answers `oyakata session list`, `send` (with its message read already) and `read`. */
@@ -323,7 +332,7 @@ function compactionLost(sessionId: string): void {
 }
 
 export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
-  if (request.kind === 'session-list') return listSessions(callerId)
+  if (request.kind === 'session-list') return listSessions(callerId, request)
   const p = parts
   const state = p?.state()
   if (!p || !state) return { ok: false, message: 'oyakata: the app is still loading' }
