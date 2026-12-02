@@ -114,6 +114,21 @@ try {
   await add(2).click()
   const box = row.getByRole('textbox', { name: 'Note' })
   await box.fill('Use a named constant')
+  await box.evaluate((input) => { input.dataset.beforeRefresh = 'true' })
+  writeFileSync(join(repo, 'unrelated.txt'), 'Another file changed\n')
+  const refreshed = await until(page, async () => {
+    // Simulate returning to the window without moving the real focus. Recent reads are throttled.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return side.getByText('unrelated.txt', { exact: true }).isVisible()
+  })
+  check('the changes list picks up the unrelated file', refreshed)
+  const editorAfterRefresh = await box.evaluate((input) => ({
+    same: input.dataset.beforeRefresh === 'true',
+    focused: document.activeElement === input,
+    text: input.value,
+  }))
+  check('refreshing the changes list keeps the unsaved note and its focus',
+    editorAfterRefresh.same && editorAfterRefresh.focused && editorAfterRefresh.text === 'Use a named constant', JSON.stringify(editorAfterRefresh))
   await box.press('Control+Enter')
   check('the note shows under its line', await until(page, async () => (await diff.locator('.diff-line', { hasText: 'const limit = 10' }).locator('.diff-note-body').innerText().catch(() => '')) === 'Use a named constant'))
   // Esc leaves a note unwritten, and reaches nothing else.
