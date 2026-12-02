@@ -706,6 +706,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Site data cleared.': 'サイトデータを消去しました。',
   'The tab has moved to a different site. Open the menu again to clear its data.': 'タブが別のサイトに移動しました。消去するにはメニューを開き直してください。',
   'Could not finish clearing the selected site data.': '選択したサイトデータをすべて消去できませんでした。',
+  'Find in page': 'ページ内を検索',
   'Fit to pane': 'ペインに合わせる',
   'Recent local pages': '最近開いたローカルページ',
   Downloads: 'ダウンロード',

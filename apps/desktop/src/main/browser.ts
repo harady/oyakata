@@ -59,11 +59,17 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
     registerBrowserDownloadPage(guest, page)
     guest.on('before-input-event', (event, input) => {
       const primary = process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
-      if (input.type !== 'keyDown' || input.isComposing || !primary || !input.shift || input.alt || input.key.toLowerCase() !== 'c') return
-      const url = guest.getURL()
-      if (!url || url === 'about:blank' || !loadable(url)) return
-      event.preventDefault()
-      if (!input.isAutoRepeat) onCopy(url)
+      if (input.type !== 'keyDown' || input.isComposing || !primary || input.alt) return
+      const key = input.key.toLowerCase()
+      if (input.shift && key === 'c') {
+        const url = guest.getURL()
+        if (!url || url === 'about:blank' || !loadable(url)) return
+        event.preventDefault()
+        if (!input.isAutoRepeat) onCopy(url)
+      } else if (!input.shift && key === 'f') {
+        event.preventDefault()
+        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:find', guest.id)
+      }
     })
     guest.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) onOpen(url)

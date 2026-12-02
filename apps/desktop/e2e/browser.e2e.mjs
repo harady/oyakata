@@ -48,7 +48,7 @@ const server = createServer((req, res) => {
     return
   }
   const pages = {
-    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a> <a id="save-runnable" href="/save-runnable" download>Save sample</a>'),
+    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a> <a id="save-runnable" href="/save-runnable" download>Save sample</a><p>Page-search needle one</p><p>Page-search needle two</p>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
@@ -171,9 +171,45 @@ try {
   check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
   await shot('browser-1-page.png')
 
+  await win.getByRole('button', { name: 'Browser options' }).click()
+  await win.getByRole('menuitem', { name: 'Find in page' }).click()
+  const search = win.getByRole('textbox', { name: 'Find in page' })
+  const count = win.locator('.web-find .ts-count')
+  await search.fill('Page-search needle')
+  check('find counts both matches in the current browser page', await until(win, async () => (await count.textContent()) === '1 / 2'))
+  await search.press('Enter')
+  check('Enter advances to the next match', await until(win, async () => (await count.textContent()) === '2 / 2'))
+  await win.getByRole('button', { name: 'Previous match' }).click()
+  check('Previous match goes back to the first hit', await until(win, async () => (await count.textContent()) === '1 / 2'))
+  await shot('browser-find.png')
+  await search.fill('no matching text')
+  check('find reports no matches and disables stepping', await until(win, async () => (await count.textContent()) === 'No results') &&
+    await win.getByRole('button', { name: 'Next match' }).isDisabled())
+  await search.dispatchEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  check('Escape closes find', await until(win, async () => (await search.count()) === 0))
+  await app.evaluate(({ webContents }, [url, modifier]) => {
+    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    page?.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: [modifier] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode: 'F', modifiers: [modifier] })
+  }, [home, process.platform === 'darwin' ? 'meta' : 'control'])
+  check('the find shortcut reaches the app from the browser page', await until(win, async () => (await search.count()) === 1))
+  await search.fill('Page-search needle')
+  check('the search has matches before a same-document navigation', await until(win, async () => (await count.textContent()) === '1 / 2'))
+  await inPage(home, "history.replaceState(null, '', '#section')")
+  check('a fragment change keeps the search open', await until(win, async () => (await address.inputValue()) === home + '#section') &&
+    (await count.textContent()) === '1 / 2')
+  await inPage(home + '#section', "history.replaceState(null, '', '/client-route'); document.querySelectorAll('p').forEach((node) => node.remove())")
+  check('a client-side route closes the search and discards its count', await until(win, async () =>
+    (await address.inputValue()) === home + 'client-route' && (await search.count()) === 0))
+  await inPage(home + 'client-route', "history.replaceState(null, '', '/')")
+  await win.getByRole('button', { name: 'Browser options' }).click()
+  await win.getByRole('menuitem', { name: 'Find in page' }).click()
+  await search.waitFor()
+
   // Going somewhere, and back.
   await inPage(home, `document.getElementById('next').click()`)
   check('a link followed: the tab and the bar follow', await until(win, async () => (await webTab.innerText()).includes('Second page') && (await address.inputValue()) === `${home}second`))
+  check('navigation closes the old page search', await until(win, async () => (await search.count()) === 0))
   const copyFromPage = (url, shift) => app.evaluate(({ webContents }, { url, shift }) => {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
     const mac = process.platform === 'darwin'
