@@ -1044,7 +1044,9 @@ try {
   const toolFile = join(userData, 'tool.cmd')
   writeFileSync(notes, '# Notes\n')
   writeFileSync(toolFile, 'echo hi\r\n')
-  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md) and [a share](//host/share/a.md)`)
+  // A loopback URL on a browser-blocked port lets the check open the tab without contacting a site.
+  const previewUrl = 'http://127.0.0.1:1/guide.md'
+  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md), [the guide](${previewUrl}) and [a share](//host/share/a.md)`)
   await box.press('Enter')
   const linksReply = chat.locator('.md', { hasText: 'Echo: Links' }).last()
   await linksReply.waitFor({ timeout: 10_000 })
@@ -1059,6 +1061,23 @@ try {
   await linksReply.locator('.file-link').nth(1).click()
   const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
+
+  const guide = linksReply.getByRole('link', { name: 'the guide', exact: true })
+  await guide.click({ button: 'right' })
+  await pathMenu.waitFor({ timeout: 4000 })
+  const webActions = await pathMenu.locator('.mi-label').allInnerTexts()
+  check('a web link offers the system browser, the built-in browser, and Copy link', webActions.join(',') === 'Open link,Open in Oyakata,Copy link', webActions.join(','))
+  await shot('chat-25c-web-link-menu.png')
+  await pathMenu.getByText('Copy link', { exact: true }).click()
+  check('Copy link copies the chat link address', await app.evaluate(() => globalThis.oyakataTestClipboard) === previewUrl)
+  await guide.click({ button: 'right' })
+  await pathMenu.getByText('Open in Oyakata', { exact: true }).click()
+  const browserTab = page.locator('.pane .web-tab.on')
+  await browserTab.waitFor({ timeout: 5000 })
+  const address = page.getByRole('combobox', { name: 'Address' })
+  check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
+  await browserTab.getByRole('button', { name: /^Close tab/ }).click()
+  await guide.waitFor({ timeout: 5000 })
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
   // One too large to show opens in the program the system picks, as any other file.

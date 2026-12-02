@@ -449,9 +449,12 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
  * it, open it in the editor, show it in its folder, or copy its path, as for a path in a terminal.
  */
 function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
+  showLinkMenu(e, { kind: 'file', target: path, sessionId: '', cwd: folder || undefined })
+}
+
+function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
   e.preventDefault()
   e.stopPropagation()
-  const link: TerminalLink = { kind: 'file', target: path, sessionId: '', cwd: folder || undefined }
   window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
 }
 
@@ -474,8 +477,16 @@ const MARKDOWN: Components = {
   a: ({ href, children }) => {
     const file = fileLinkTarget(href)
     if (file) return <FilePath path={file}>{children}</FilePath>
+    const webAddress = href && /^https?:\/\//i.test(href) ? href : null
     return (
-      <a href={href} target="_blank" rel="noreferrer">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        onContextMenu={webAddress ? (e) => {
+          if (!chatTerminal().remote) showLinkMenu(e, { kind: 'url', target: webAddress, sessionId: '' })
+        } : undefined}
+      >
         {children}
       </a>
     )
