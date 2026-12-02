@@ -40,6 +40,8 @@ const standIn = (name, body) => {
 const signedIn = standIn('claude-signed-in', `if (process.argv.slice(2).join(' ') === 'auth status') console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }))\n`)
 const signedOut = standIn('claude-signed-out', `if (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\n`)
 const codexSignedOut = standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)
+// A sign-in check answering in a form not known (changed, or failing).
+const unreadable = standIn('claude-unreadable', `if (process.argv.slice(2).join(' ') === 'auth status') console.log('something went wrong')\n`)
 const hangs = standIn('codex-hangs', `setInterval(() => {}, 1000)\n`)
 const missing = 'oyakata-no-such-agent-cli'
 
@@ -55,6 +57,7 @@ try {
   check('an agent whose CLI says it is signed in is ready', (await readiness('claude', signedIn)) === 'ready')
   check('one whose CLI says it is signed out needs signing in', (await readiness('claude', signedOut)) === 'needs-sign-in')
   check('so does a Codex whose CLI says it is not logged in', (await readiness('codex', codexSignedOut)) === 'needs-sign-in')
+  check('one whose sign-in check answers in a form not known cannot be told, and is not taken as ready', (await readiness('claude', unreadable)) === 'unknown')
   check('one whose CLI is not here is not installed', (await readiness('codex', missing)) === 'not-installed')
   const started = Date.now()
   const timedOut = await page.evaluate(([c]) => window.oyakata.checkAgent('codex', c, true), [hangs])

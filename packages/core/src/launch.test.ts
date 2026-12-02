@@ -295,12 +295,17 @@ test('effort choices follow the model when the vendor lists them', () => {
 })
 
 test('an agent is ready, needs signing in, is not here, or cannot be told; a check that timed out is never taken as not here', () => {
-  assert.equal(agentReadiness(undefined), 'checking')
-  assert.equal(agentReadiness({ installed: true, signIn: 'signed-in' }), 'ready')
-  assert.equal(agentReadiness({ installed: true, signIn: 'unknown' }), 'ready')
-  assert.equal(agentReadiness({ installed: true, signIn: 'signed-out' }), 'needs-sign-in')
-  assert.equal(agentReadiness({ installed: false, signIn: 'unknown' }), 'not-installed')
-  assert.equal(agentReadiness({ installed: null, signIn: 'unknown' }), 'unknown')
+  assert.equal(agentReadiness('claude', undefined), 'checking')
+  assert.equal(agentReadiness('claude', { installed: true, signIn: 'signed-in' }), 'ready')
+  assert.equal(agentReadiness('claude', { installed: true, signIn: 'signed-out' }), 'needs-sign-in')
+  assert.equal(agentReadiness('codex', { installed: false, signIn: 'unknown' }), 'not-installed')
+  assert.equal(agentReadiness('codex', { installed: null, signIn: 'unknown' }), 'unknown')
+  // A sign-in check whose answer could not be read is not taken as signed in (Claude and Codex
+  // have one); an agent with no such check (GitHub Copilot here) is ready: starting it shows.
+  assert.equal(agentReadiness('claude', { installed: true, signIn: 'unknown' }), 'unknown')
+  assert.equal(agentReadiness('codex', { installed: true, signIn: 'unknown' }), 'unknown')
+  assert.equal(signInCheckArgs('copilot'), null)
+  assert.equal(agentReadiness('copilot', { installed: true, signIn: 'unknown' }), 'ready')
   const order = (['not-installed', 'unknown', 'needs-sign-in', 'ready', 'checking'] as const).slice().sort((a, b) => readinessRank(a) - readinessRank(b))
   assert.deepEqual(order, ['ready', 'needs-sign-in', 'unknown', 'checking', 'not-installed'])
 })
