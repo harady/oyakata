@@ -1,0 +1,98 @@
+// End-to-end check of the Markdown preview of a file opened in a pane: the front matter at the top
+// of a file is shown apart from the text, and folds away at a click.
+//
+//   pnpm build && node e2e/markdown-preview.e2e.mjs
+//
+// Runs hidden like the other checks. The session is a plain shell, so no agent is started.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+const work = join(userData, 'work')
+mkdirSync(work, { recursive: true })
+writeFileSync(join(work, 'with-front.md'), '---\ntitle: Release notes\ntags: [a, b]\n---\n# Heading\n\nBody text.\n')
+const filler = Array.from({ length: 60 }, (_, i) => `Line ${i} of the text.\n`).join('\n')
+writeFileSync(join(work, 'long.md'), `# Guide\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nThe end.\n`)
+writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n')
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [{ id: 's_work', vendor: 'shell', cwd: work, title: 'Work', createdAt: 1 }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_work' } }],
+    activeWorkbenchId: 'wb',
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (page, fn, timeout = 10000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(150)) if (await fn().catch(() => false)) return true
+  return false
+}
+
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '250' } })
+const page = await app.firstWindow()
+try {
+  await page.waitForSelector('.pane .xterm')
+  await page.locator('.pane').click({ position: { x: 40, y: 80 } })
+  await page.keyboard.press('Control+Shift+L')
+  const side = page.locator('.right-side')
+  await side.waitFor()
+  const row = (path) => side.locator(`.file-row[data-path="${path}"]`)
+  const preview = page.locator('.pane .file-preview')
+
+  await row('with-front.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  check('a file with front matter shows it apart, open', await until(page, async () => (await preview.locator('details.front-matter[open]').count()) === 1 && (await preview.locator('details.front-matter pre').innerText()).includes('title: Release notes')))
+  check('the text after it is the page', await until(page, async () => (await preview.locator('h1').innerText()) === 'Heading' && !(await preview.innerText()).includes('---')))
+  await preview.locator('details.front-matter summary').click()
+  check('pressed, it folds away', await until(page, async () => (await preview.locator('details.front-matter[open]').count()) === 0))
+
+  // The headings, listed down the left; pressing one goes to it.
+  await row('long.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  const outline = preview.locator('nav.md-outline')
+  check('a page with several headings lists them down the left', await until(page, async () => (await outline.locator('button').count()) === 4 && (await outline.locator('button').nth(1).innerText()) === 'Second part'))
+  check('a lower heading is indented under the higher one', await until(page, async () => {
+    const pad = (i) => outline.locator('button').nth(i).evaluate((b) => parseInt(getComputedStyle(b).paddingLeft, 10))
+    return (await pad(2)) > (await pad(1))
+  }))
+  await outline.locator('button', { hasText: 'Second part' }).click()
+  check('pressing one goes to that heading', await until(page, async () => preview.evaluate((p) => p.scrollTop > 200)))
+  // In a pane too narrow for both, the contents go above the text and the text keeps its width.
+  await preview.evaluate((p) => { p.style.width = '420px' })
+  check('in a narrow pane the text keeps its width', await until(page, async () => (await preview.locator('.md-body').evaluate((b) => b.getBoundingClientRect().width)) > 300))
+  check('and the contents are above it', await until(page, async () => (await outline.evaluate((n) => n.offsetTop + n.offsetHeight)) <= (await preview.locator('.md-body').evaluate((b) => b.offsetTop))))
+  await preview.evaluate((p) => { p.style.width = '' })
+  // With OYAKATA_SHOT set, a picture of the page is saved there (for a pull request).
+  if (process.env.OYAKATA_SHOT) {
+    const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(process.env.OYAKATA_SHOT, Buffer.from(b64, 'base64'))
+  }
+
+  await row('plain.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  check('a rule that does not begin the file is left in the text', await until(page, async () => (await preview.locator('h1').innerText()) === 'Only a heading' && (await preview.locator('details.front-matter').count()) === 0 && (await preview.locator('hr').count()) === 1))
+} finally {
+  await app.close().catch(() => {})
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

@@ -18,14 +18,24 @@ interface Saved {
   runs: Record<string, ScheduledRun[]>
   /** When each task was last looked at: what was due since then is what is due now. */
   checkedAt: Record<string, number>
+  /** Runs due that wait for one at work to end (the time each was due): kept, so a restart does not lose them. */
+  waiting: Record<string, number>
+  /** Sessions of removed tasks' scheduled runs (when each started), counted while they are at work. */
+  orphans?: Record<string, number>
 }
 
 /** How long a task's check may take: it is meant to be a cheap look, not work. */
 const PRECHECK_MS = 30_000
+/** How many scheduled runs may be at work at once: the rest wait, and start in turn as these end. */
+export const MAX_RUNNING = 2
+/** A run just started counts as at work for this long, before its agent says it is (its prompt is given a moment after). */
+const SETTLE_MS = 10_000
+/** How often the waiting runs are looked at while some wait (a run ending is not told to this file). */
+const WAITING_LOOK_MS = 30_000
 /** The longest the timer is set for: a clock changed meanwhile is caught up with by then. */
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
-let saved: Saved = { tasks: [], runs: {}, checkedAt: {} }
+let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
 let changed: () => void = () => {}
@@ -42,9 +52,9 @@ function load(): Saved {
     const ids = new Set(tasks.map((t) => t.id))
     const keep = <T>(map: unknown): Record<string, T> =>
       Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
-    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt) }
+    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting), orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
   } catch {
-    return { tasks: [], runs: {}, checkedAt: {} }
+    return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   }
 }
 
@@ -89,7 +99,7 @@ function save(): void {
  */
 export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void): void {
   file = join(dataDir, 'scheduled-tasks.json')
-  saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {} }
+  saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   startRun = start
   isWorking = working
   changed = onChange
@@ -110,6 +120,8 @@ function setTimer(now = Date.now()): void {
   timer = null
   if (!file) return
   let next = Infinity
+  const someWait = Object.keys(saved.waiting).length > 0
+  if (someWait) next = now + WAITING_LOOK_MS
   for (const task of saved.tasks) {
     if (!task.enabled) continue
     const due = nextDue(task.schedule, Math.max(saved.checkedAt[task.id] ?? task.createdAt, now - 60_000))
@@ -117,7 +129,7 @@ function setTimer(now = Date.now()): void {
   }
   if (next === Infinity) return
   // A few seconds into the minute it is due, so the minute has begun by the clock read then.
-  timer = setTimeout(() => void lookNow(), Math.min(Math.max(next - now + 2_000, 1_000), LONGEST_WAIT_MS))
+  timer = setTimeout(() => void lookNow(), Math.min(Math.max(someWait && next === now + WAITING_LOOK_MS ? WAITING_LOOK_MS : next - now + 2_000, 1_000), LONGEST_WAIT_MS))
   timer.unref()
 }
 
@@ -133,12 +145,39 @@ export async function lookNow(now = Date.now()): Promise<void> {
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
-      if (decision.run !== null) await run(task, decision.run, true)
+      // Its latest due time replaces an older one still waiting.
+      if (decision.run !== null) saved.waiting[task.id] = decision.run
     }
+    await startWaiting()
     // With no task, nothing is written (nor is any timer set).
     if (saved.tasks.length) save()
   } finally {
     looking = false
+  }
+}
+
+/** How many tasks have a run still at work. */
+function runningCount(): number {
+  const orphans = Object.entries(saved.orphans ?? {}).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)).length
+  return orphans + saved.tasks.filter((t) => {
+    // The latest run the schedule started: one started by hand is not counted.
+    const last = saved.runs[t.id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
+    return !!last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))
+  }).length
+}
+
+/** Starts the waiting runs, oldest first, while fewer than MAX_RUNNING are at work. */
+async function startWaiting(): Promise<void> {
+  // Those of removed tasks that have ended are no longer kept.
+  if (saved.orphans) saved.orphans = Object.fromEntries(Object.entries(saved.orphans).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)))
+  while (runningCount() < MAX_RUNNING) {
+    // The one that was due first, not the first one listed.
+    const next = Object.entries(saved.waiting).sort((a, b) => a[1] - b[1])[0]
+    if (!next) return
+    delete saved.waiting[next[0]]
+    // Removed or paused while it waited.
+    const task = saved.tasks.find((t) => t.id === next[0])
+    if (task?.enabled) await run(task, next[1], true)
   }
 }
 
@@ -183,8 +222,14 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
   const record: ScheduledRun = started.ok
-    ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId }
+    ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId, ...(check ? {} : { manual: true }) }
     : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: started.error }
+  // Removed while it was being started: its record has nowhere to go, but the session it started
+  // still works, so it keeps its place until it ends.
+  if (!saved.tasks.some((x) => x.id === task.id)) {
+    if (started.ok && check) saved.orphans = { ...saved.orphans, [started.sessionId]: record.at }
+    return record
+  }
   saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
   return record
 }
@@ -193,9 +238,10 @@ export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string,
   return { tasks: saved.tasks, runs: saved.runs }
 }
 
-/** Adds a task, or replaces the one with its ID. It is looked at from now: nothing before it runs. */
 /**
- * Saves a task. An edit of the form (`editing`) keeps whether the task is paused as it is now, and
+ * Adds a task, or replaces the one with its ID. It is looked at from now: nothing before it runs.
+ * Pausing a task drops its place in the queue: resuming it does not start the run it was waiting for.
+ * An edit of the form (`editing`) keeps whether the task is paused as it is now, and
  * does not bring back a task removed meanwhile: Pause, Resume and Remove may have happened while the
  * form was being saved.
  */
@@ -204,16 +250,23 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   if (!parsed) return null
   const at = saved.tasks.findIndex((t) => t.id === parsed.id)
   if (editing && at < 0) return null
-  const task = editing ? { ...parsed, enabled: saved.tasks[at]!.enabled } : parsed
+  const before = at < 0 ? undefined : saved.tasks[at]
+  const task = editing ? { ...parsed, enabled: before!.enabled } : parsed
   saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
   saved.checkedAt[task.id] = Date.now()
+  // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
+  if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete saved.waiting[task.id]
   save()
   return task
 }
 
 export function removeScheduledTask(id: unknown): void {
   if (typeof id !== 'string') return
+  // Its run may still be at work: it keeps its place until it ends, though the task is gone.
+  const last = saved.runs[id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
+  if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }
   saved.tasks = saved.tasks.filter((t) => t.id !== id)
+  delete saved.waiting[id]
   delete saved.runs[id]
   delete saved.checkedAt[id]
   save()

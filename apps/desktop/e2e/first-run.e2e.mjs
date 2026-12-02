@@ -53,10 +53,15 @@ const missing = 'oyakata-no-such-agent-cli'
 
 let app = await launch(fresh)
 try {
-  // A data folder never used: the first run.
+  // A data folder never used: the first run, which opens the New session page by itself, once.
   let page = await app.firstWindow()
   await page.waitForSelector('.sidebar')
-  check('a data folder never used is the first run', (await page.evaluate(() => window.oyakata.firstRun())) === true)
+  const opened = await page.locator('.new-page').waitFor({ timeout: 15000 }).then(() => true, () => false)
+  check('a data folder never used opens the New session page by itself', opened)
+  check('one page, not one per pane', (await page.locator('.new-page').count()) === 1, String(await page.locator('.new-page').count()))
+  const marked = await page.waitForFunction(() => window.oyakata.firstRun().then((first) => !first), null, { timeout: 5000 }).then(() => true, () => false)
+  check('opened, it is not the first run any more', marked)
+  check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
 
   // Each agent as its own CLI says.
   const readiness = (vendor, command) => page.evaluate(([v, c]) => window.oyakata.checkAgent(v, c, true).then((r) => r.readiness), [vendor, command])
@@ -69,17 +74,15 @@ try {
   const timedOut = await page.evaluate(([c]) => window.oyakata.checkAgent('codex', c, true), [hangs])
   check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null, `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
 
-  // Seen (or put off), it is not the first run any more, there or after a restart.
-  await page.evaluate(() => window.oyakata.firstRunSeen())
-  check('once the guide is seen, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
-  check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
+  // Not again after a restart, even with the state gone: the mark stands.
   await app.close()
-  // Even with the state gone, the mark stands.
   rmSync(join(fresh, 'state.json'), { force: true })
   app = await launch(fresh)
   page = await app.firstWindow()
   await page.waitForSelector('.sidebar')
   check('started again, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  await page.waitForTimeout(1500)
+  check('and the New session page is not opened by itself', (await page.locator('.new-page').count()) === 0)
   await app.close()
 
   // Someone who has used the app (a state is there, written before the mark existed): never the first run.
@@ -91,6 +94,8 @@ try {
   page = await app.firstWindow()
   await page.waitForSelector('.sidebar')
   check('someone who has used the app is not on the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  await page.waitForTimeout(1500)
+  check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
   await app.close()
 
