@@ -314,6 +314,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Inside the repository (.claude/worktrees)': 'リポジトリの中（.claude/worktrees）',
   'Inside the repository': 'リポジトリの中に戻す',
   'Branch prefix': 'ブランチの接頭辞',
+  'Filter folders': 'フォルダーを絞り込む',
+  'No matching folders': '一致するフォルダーはありません',
   name: '名前',
   'A new worktree’s branch is named {example}. Worktrees already made stay where they are.': '新しい作業ブランチは {example} という名前になります。作ってあるものはそのままです。',
   'VS Code could not be opened': 'VS Code を開けませんでした',
