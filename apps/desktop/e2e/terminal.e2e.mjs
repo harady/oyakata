@@ -363,6 +363,7 @@ try {
   const recent = recentMenu.getByRole('group', { name: 'Recent models' })
   await recent.getByRole('menuitemradio').first().waitFor({ timeout: 10_000 })
   const recentLabels = await recent.locator('.mi-label').allInnerTexts()
+  await shot('terminal-recent-models.png')
   check('Alt+M opens the model chip menu with available recent models first',
     recentLabels.length === 2 && /Opus/.test(recentLabels[0]) && /Sonnet/.test(recentLabels[1]), recentLabels.join(', '))
   await recent.getByRole('menuitemradio').nth(1).click()
