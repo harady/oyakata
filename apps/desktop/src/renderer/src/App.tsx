@@ -249,6 +249,15 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const scrollback = terminalScrollback(settings)
   const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
   const appFont = cleanFontFamily(settings?.appFontFamily)
+  const accent = settings?.accentColor
+  const density = settings?.interfaceDensity
+  useEffect(() => {
+    const root = document.documentElement
+    if (accent) root.dataset.accent = accent
+    else delete root.dataset.accent
+    if (density) root.dataset.density = density
+    else delete root.dataset.density
+  }, [accent, density])
   useEffect(() => {
     const root = document.documentElement.style
     if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)
