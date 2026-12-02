@@ -147,7 +147,14 @@ export function QuickOpen(props: { folder: string; onOpen: (path: string) => voi
 const GROUPS: readonly ShortcutGroup[] = ['Sessions and tabs', 'Panes', 'Chat', 'Window']
 
 /** Every keyboard shortcut, by what it is for. */
-export function ShortcutSheet(props: { onClose: () => void }) {
+export function ShortcutSheet(props: { onClearUnread: () => void; onClose: () => void }) {
+  const [query, setQuery] = useState('')
+  const search = query.normalize('NFKC').toLowerCase().trim()
+  const matches = SHORTCUTS.map((shortcut) => ({ ...shortcut, label: t(shortcut.label) }))
+    .filter((shortcut) => shortcut.label.normalize('NFKC').toLowerCase().includes(search))
+  const groups = GROUPS.map((group) => ({ group, rows: matches.filter((shortcut) => shortcut.group === group) }))
+    .filter(({ rows }) => rows.length > 0)
+  const searchLabel = t('Search keyboard shortcuts')
   return (
     <Overlay label={t('Keyboard shortcuts')} className="shortcut-sheet" onClose={props.onClose}>
       <div className="palette-head">
@@ -156,14 +163,26 @@ export function ShortcutSheet(props: { onClose: () => void }) {
           ×
         </button>
       </div>
+      <input
+        type="search"
+        className="palette-input"
+        autoFocus
+        value={query}
+        aria-label={searchLabel}
+        placeholder={searchLabel}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {matches.length === 0 && <div className="palette-empty" role="status">{t('No keyboard shortcuts found')}</div>}
       <div className="shortcut-groups">
-        {GROUPS.map((group) => (
+        {groups.map(({ group, rows }) => (
           <section key={group}>
             <h2>{t(group)}</h2>
             <dl>
-              {SHORTCUTS.filter((s) => s.group === group).map((s) => (
+              {rows.map((s) => (
                 <div key={s.keys} className="shortcut-row">
-                  <dt>{t(s.label)}</dt>
+                  <dt>
+                    {s.id === 'clearUnread' ? <button type="button" className="shortcut-action" onClick={props.onClearUnread}>{s.label}</button> : s.label}
+                  </dt>
                   <dd>
                     <kbd>{s.keys}</kbd>
                   </dd>

@@ -60,7 +60,7 @@ import {
   type ApprovalAnswer,
 } from '@oyakata/core'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
-import type { CodexFollowUpEdit } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
@@ -119,6 +119,9 @@ const KEEP_WHOLE = 300
  * they were): done for each line added, that doubled the page's work while an agent wrote.
  */
 const SHORT_BATCH = 500
+
+/** Long clipboard text is kept as a file rather than added to the prompt. */
+const LARGE_PASTE_BYTES = 32 * 1024
 
 /** Keeps the calls that have become old short, once enough have; only what has become old since the last time is looked at. */
 function keepShort(c: Conversation, items: ChatItem[]): void {
@@ -321,18 +324,20 @@ function CheckIcon() {
   )
 }
 
-/** Copies a code block's contents, and says Copied for a moment. */
-function CopyCodeButton(props: { code: string }) {
+/** Copies text on explicit request and shows brief confirmation. */
+function CopyTextButton(props: { label: string; read: () => string }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const copy = () => {
-    window.oyakata.copyText(clipboardCode(props.code))
+    const text = props.read()
+    if (!text) return
+    window.oyakata.copyText(text)
     setCopied(true)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopied(false), 1500)
   }
-  const label = copied ? t('Copied') : t('Copy code')
+  const label = t(copied ? 'Copied' : props.label)
   return (
     <button type="button" className={`code-copy${copied ? ' copied' : ''}`} onClick={copy} aria-label={label} title={label}>
       {copied ? <CheckIcon /> : <CopyIcon />}
@@ -350,12 +355,12 @@ function CodeBlock(props: { children?: ReactNode }) {
       {language ? (
         <div className="code-head">
           <span className="code-lang">{language}</span>
-          {text && <CopyCodeButton code={text} />}
+          {text && <CopyTextButton label="Copy code" read={() => clipboardCode(text)} />}
         </div>
       ) : (
         text && (
           <div className="code-float">
-            <CopyCodeButton code={text} />
+            <CopyTextButton label="Copy code" read={() => clipboardCode(text)} />
           </div>
         )
       )}
@@ -495,11 +500,27 @@ const MARKDOWN: Components = {
     )
   },
   img: ({ src, alt }) => (typeof src === 'string' && SAFE_IMAGE.test(src) ? <img src={src} alt={alt ?? ''} /> : null),
-  table: ({ children }) => (
+  table: ({ children }) => <MessageTable>{children}</MessageTable>,
+}
+
+function MessageTable({ children }: { children: ReactNode }) {
+  const table = useRef<HTMLTableElement>(null)
+  const csv = () => {
+    if (!table.current) return ''
+    return Array.from(table.current.rows, (row) =>
+      Array.from(row.cells, (cell) => {
+        const value = cell.innerText
+        return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+      }).join(',')).join('\r\n')
+  }
+  return (
     <div className="md-table">
-      <table>{children}</table>
+      <table ref={table}>{children}</table>
+      {!chatTerminal().remote && <div className="md-table-actions">
+        <CopyTextButton label="Copy table as CSV" read={csv} />
+      </div>}
     </div>
-  ),
+  )
 }
 
 const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
@@ -508,12 +529,15 @@ const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
  * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
-const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean }) {
+const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean; copy?: boolean }) {
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
       <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
         {props.text}
       </Markdown>
+      {props.copy && <div className="chat-reply-actions">
+        <CopyTextButton label="Copy message" read={() => props.text} />
+      </div>}
     </div>
   )
 })
@@ -1411,11 +1435,14 @@ function ChatMessage(props: { item: ChatItem }) {
           {item.parts
             ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text">{part.text}</div>))
             : item.text && <div className="chat-user-text">{item.text}</div>}
-          <RewindOffer item={item} />
+          {item.text && !chatTerminal().remote ? <div className="chat-user-actions">
+            <CopyTextButton label="Copy message" read={() => item.text} />
+            <RewindOffer item={item} />
+          </div> : <RewindOffer item={item} />}
         </div>
       )
     case 'text':
-      return <MessageText text={item.text} quotable findCurrent={findCurrent} />
+      return <MessageText text={item.text} quotable findCurrent={findCurrent} copy={!chatTerminal().remote && !!item.text} />
     case 'thinking':
       return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':
@@ -1636,6 +1663,7 @@ export function ChatView(props: {
   workbenchId?: string
   paneId?: string
   status: SessionStatus
+  commandPreviews?: ReactNode
   onShowTerminal: () => void
   searchRequest?: number
   onCloseSearch?: () => void
@@ -2100,6 +2128,7 @@ export function ChatView(props: {
         </div>
       )}
       {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
+      {props.commandPreviews}
       <Composer
         session={session}
         status={status}
@@ -2220,6 +2249,7 @@ function Composer(props: {
   }
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
@@ -2398,9 +2428,21 @@ function Composer(props: {
     setFailed(true)
     return false
   }
-  // A screenshot or a copied file pasted into the box is attached, not pasted as text.
+  // The composer keeps files and long clipboard text with the draft until the user sends it.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (keepPasteInline.current) {
+      keepPasteInline.current = false
+      return
+    }
     const files = Array.from(e.clipboardData.files)
+    if (!files.length && !chatTerminal().remote) {
+      const pasted = e.clipboardData.getData('text/plain')
+      // A UTF-16 code unit encodes to at most three UTF-8 bytes.
+      if (pasted.length >= Math.ceil(LARGE_PASTE_BYTES / 3) && pasted.length <= DRAFT_ATTACHMENT_MAX_BYTES) {
+        const file = new File([pasted], 'pasted.txt', { type: 'text/plain' })
+        if (file.size >= LARGE_PASTE_BYTES && file.size <= DRAFT_ATTACHMENT_MAX_BYTES) files.push(file)
+      }
+    }
     if (!files.length) return
     e.preventDefault()
     props.onAddFiles(files)
@@ -2433,6 +2475,7 @@ function Composer(props: {
     if (picker.onKeyDown(e)) return
     // Leave conversion keys with the input method, including Enter and the arrow keys.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
     if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
@@ -2596,6 +2639,8 @@ function Composer(props: {
           }}
           onSelect={picker.onCaret}
           onKeyDown={onKeyDown}
+          onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') keepPasteInline.current = false }}
+          onBlur={() => { keepPasteInline.current = false }}
           onPaste={onPaste}
         />
         {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
