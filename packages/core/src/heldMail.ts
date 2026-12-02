@@ -1,7 +1,7 @@
 // The messages `oyakata session send` holds for a session at work, kept in a file in the app's data
 // folder as they change, so that a restart (an update, say) does not lose them: read back when the
-// app starts again, and typed in, in order, once their sessions are at rest. One held so long it
-// may no longer be wanted is dropped instead, and its sender told. Several waiting for one session
+// app starts again, and typed in, in order, once their sessions are at rest. One kept while the
+// app was gone so long it may no longer be wanted is dropped instead, and its sender told. Several waiting for one session
 // go in together, as one message; a sender told its message was held is told once it goes in.
 // This file decides what the file holds, what is read back from it and what is typed in; the app
 // does the rest (see sessionMail.ts in the app).
@@ -32,8 +32,10 @@ export interface KeptMail {
 }
 
 /**
- * How long after it was sent a message held across a restart may still be typed in: one older when
- * the app starts again, or still waiting then for its session to run again, is dropped.
+ * How long the app may have been gone (from its quit to its start again) for what it held to be
+ * typed in still: gone longer, it is dropped. And how long after it was sent one read back may wait
+ * for its session to run again. (A file written before the app said when it went: how long after
+ * it was sent one read back may be typed in.)
  */
 export const KEPT_MAIL_MAX_AGE_MS = 60 * 60_000
 
@@ -45,9 +47,10 @@ export const KEPT_MAIL_MAX = 200
 /**
  * What the file holds: of the messages held (each session's in its own order, one session's after
  * another's), the newest KEPT_MAIL_MAX by when they were sent, in that order. Each session's stay
- * in their own order: a clock put back never turns one ahead of another it came after.
+ * in their own order: a clock put back never turns one ahead of another it came after. `savedAt`:
+ * when it is written; written as the app goes, when the app went.
  */
-export function keptMailFile(messages: readonly KeptMail[]): string {
+export function keptMailFile(messages: readonly KeptMail[], savedAt?: number): string {
   const latest = new Map<string, number>()
   const timed = messages.map((m, i) => {
     const at = Math.max(m.at, latest.get(m.to) ?? -Infinity)
@@ -55,30 +58,45 @@ export function keptMailFile(messages: readonly KeptMail[]): string {
     return { m, at, i }
   })
   timed.sort((a, b) => a.at - b.at || a.i - b.i)
-  return JSON.stringify({ messages: timed.slice(-KEPT_MAIL_MAX).map((t) => t.m) })
+  return JSON.stringify({ messages: timed.slice(-KEPT_MAIL_MAX).map((t) => t.m), ...(savedAt === undefined ? {} : { savedAt }) })
+}
+
+/** The messages read back from their file, in the order they were held (see readKeptFiles). */
+export function readKeptMail(data: unknown, now: number): { kept: KeptMail[]; tooOld: KeptMail[] } {
+  return readKeptFiles([data], now)
 }
 
 /**
- * The messages read back from their file, in the order they were held: those that may still be
- * typed in, and those too old (each sender is told). Anything not in the form written is passed over.
+ * The messages read back from their files (as each was read, the first first), in the order they
+ * were held: those that may still be typed in, and those too old (each sender is told). Too old:
+ * in a file the app wrote over an hour before it started again (`startedAt`: it was gone that
+ * long), however long they waited while it ran (they would have waited as long had it not gone),
+ * and however long the file took to be read since it started (held open by another program, say);
+ * in a file that does not say when it was written, sent over an hour before. Anything not in the
+ * form written is passed over.
  */
-export function readKeptMail(data: unknown, now: number): { kept: KeptMail[]; tooOld: KeptMail[] } {
+export function readKeptFiles(files: readonly unknown[], now: number, startedAt = now): { kept: KeptMail[]; tooOld: KeptMail[] } {
   const kept: KeptMail[] = []
   const tooOld: KeptMail[] = []
-  const messages = data && typeof data === 'object' ? (data as { messages?: unknown }).messages : undefined
   // Each one once, by its name (read twice, from the file and a file beside it); one with no name stays.
   const names = new Set<string>()
-  const read: KeptMail[] = []
-  for (const m of Array.isArray(messages) ? messages : []) {
-    const one = keptMailOf(m)
-    if (!one || (one.id && names.has(one.id))) continue
-    if (one.id) names.add(one.id)
-    read.push(one)
+  const read: { one: KeptMail; gone: number | null }[] = []
+  for (const data of files) {
+    const fields = data && typeof data === 'object' ? (data as { messages?: unknown; savedAt?: unknown }) : {}
+    // How long the app was gone: from when the file was written to when it started again (a clock
+    // put back since: none).
+    const gone = typeof fields.savedAt === 'number' && Number.isFinite(fields.savedAt) ? Math.max(0, startedAt - fields.savedAt) : null
+    for (const m of Array.isArray(fields.messages) ? fields.messages : []) {
+      const one = keptMailOf(m)
+      if (!one || (one.id && names.has(one.id))) continue
+      if (one.id) names.add(one.id)
+      read.push({ one, gone })
+    }
   }
-  for (const one of read.slice(-KEPT_MAIL_MAX)) {
+  for (const { one, gone } of read.slice(-KEPT_MAIL_MAX)) {
     // A clock put back since: counted from now.
     if (one.at > now) one.at = now
-    ;(now - one.at > KEPT_MAIL_MAX_AGE_MS ? tooOld : kept).push(one)
+    ;((gone ?? now - one.at) > KEPT_MAIL_MAX_AGE_MS ? tooOld : kept).push(one)
   }
   return { kept, tooOld }
 }

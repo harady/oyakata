@@ -12,7 +12,7 @@ import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, 
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
-import { canStartAsChat, newSessionViewFields } from './settings.ts'
+import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
@@ -86,10 +86,21 @@ export type CliRequest =
   | SessionReadRequest
   | SessionWatchRequest
   | SessionCompactRequest
+  | DebugProfileRequest
   | OpenFileRequest
 
+/** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
+export interface DebugProfileRequest {
+  kind: 'debug-profile'
+  seconds: number
+}
+
+/** How long `oyakata debug profile` measures, by default and at most. */
+export const DEBUG_PROFILE_SECONDS = 60
+export const DEBUG_PROFILE_MAX_SECONDS = 300
+
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest
+export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -126,7 +137,11 @@ export const CLI_HELP = [
   '                            answer) or waits for a person',
   ...SESSION_SEND_HELP,
   ...ASK_HELP,
-  '  open <file>               Open a file in the app, as a tab beside this session (what is shown',
+  '  debug profile [--seconds <n>]',
+  '                            Measure where the app\'s time goes for a while (default',
+  `                            ${DEBUG_PROFILE_SECONDS} s, at most ${DEBUG_PROFILE_MAX_SECONDS}): CPU by function, file reads and`,
+  '                            messages, kept in its logs folder (no conversation text)',
+  '  open <file>             Open a file in the app, as a tab beside this session (what is shown',
   '                            does not change, and the window is not brought forward)',
   '  guide                     How to work with the other sessions, with examples',
   '  help                      Show this help',
@@ -149,13 +164,16 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'open') return parseOpen(words.slice(1))
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
-  if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
+  if (target === 'session' && action === 'list') return parseListing('session list', rest, undefined)
+  if (target === 'workbench' && action === 'list') return parseListing('workbench list', rest, 'workbenches')
+  if (target === 'status') return parseListing('status', action === undefined ? [] : [action, ...rest], 'status')
   if (target === 'session' && action === 'send') return parseSessionSend(rest)
   if (target === 'session' && action === 'read') return parseSessionRead(rest)
   if (target === 'session' && action === 'watch') return parseSessionWatch(rest)
   if (target === 'session' && action === 'compact') return parseSessionCompact(rest)
   if (target === 'session' && action === 'note') return parseSessionNote(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
+  if (target === 'debug' && action === 'profile') return parseDebugProfile(rest)
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
   }
@@ -166,6 +184,23 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   const name = cleanName(raw)
   if (!name) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
+}
+
+/** `oyakata session list`, `workbench list` and `status`: nothing but `--json` may follow. */
+function parseListing(command: string, rest: readonly string[], what: SessionListRequest['what']): SessionListRequest | CliReply {
+  if (rest.some((w) => w !== '--json')) return { ok: false, message: `oyakata: ${command} takes only --json` }
+  if (rest.length > 1) return { ok: false, message: 'oyakata: give --json once' }
+  return { kind: 'session-list', ...(what ? { what } : {}), ...(rest.length ? { json: true as const } : {}) }
+}
+
+/** `oyakata debug profile [--seconds <n>]`. */
+function parseDebugProfile(rest: readonly string[]): DebugProfileRequest | CliReply {
+  if (!rest.length) return { kind: 'debug-profile', seconds: DEBUG_PROFILE_SECONDS }
+  const seconds = rest.length === 2 && rest[0] === '--seconds' && /^\d+$/.test(rest[1]!) ? Number(rest[1]) : NaN
+  if (!(seconds >= 5 && seconds <= DEBUG_PROFILE_MAX_SECONDS)) {
+    return { ok: false, message: `oyakata: give the time as --seconds <n>, from 5 to ${DEBUG_PROFILE_MAX_SECONDS}, as in: oyakata debug profile --seconds 60` }
+  }
+  return { kind: 'debug-profile', seconds }
 }
 
 /** `oyakata open <file>`: one path (after `--`, a name that starts with dashes is a path too). */
@@ -319,11 +354,13 @@ export function sessionNewPermission(
   request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
   defaults: LaunchOptions,
   agentDefaults: { caller?: DefaultPermission; started?: DefaultPermission } = {},
+  /** Off: nothing that never asks may be started (see AppSettings.allowSkippingPermissions). */
+  allowSkipping = true,
 ): { permission?: string; note?: string } | { error: string } {
   // Where the agent has ended, its shell runs the command: no more than asking first, and no
   // more than the agent might (a plan mode's stays changing nothing).
   const level = sessionPermissionLevel(caller, agentDefaults.caller)
-  const limit = request.callerEnded ? Math.min(level, 1) : level
+  const limit = Math.min(request.callerEnded ? Math.min(level, 1) : level, allowSkipping ? 4 : 3)
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
@@ -406,7 +443,7 @@ export function addStartedSession(
   input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
-  const launch = input.vendor !== 'shell' ? input.launch : undefined
+  const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
   const session: Session = {
     id: input.id,
     vendor: input.vendor,

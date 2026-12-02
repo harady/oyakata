@@ -7,9 +7,15 @@
 import { vendorById, type AppState, type Session } from './index.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import type { PastTurn } from './history.ts'
+import { sessionsInLayout } from './layout.ts'
 
+/** What `oyakata session list`, `workbench list` and `status` ask for: a listing of the app's state. */
 export interface SessionListRequest {
   kind: 'session-list'
+  /** Default: the sessions. */
+  what?: 'workbenches' | 'status'
+  /** Print JSON instead of text, for a script to read. */
+  json?: true
 }
 
 export interface SessionSendRequest {
@@ -72,8 +78,11 @@ export interface SessionWatchRequest {
 export const SESSION_WATCH_LIMITS = { perSession: 5, overall: 20 } as const
 
 export const SESSION_SEND_HELP = [
-  '  session list              List the sessions, with their names, statuses and IDs.',
+  '  session list [--json]     List the sessions, with their names, statuses and IDs',
+  '                            (--json: as JSON, for a script).',
   '                            Where one is named below, its name or its ID will do',
+  '  workbench list [--json]   List the workbenches and the sessions each one shows',
+  '  status [--json]           Check the app answers; say how many sessions are in what state',
   '  session send --to <name> <message>',
   '                            Send a message to another session\'s agent: typed into it',
   '                            once its turn is over, saying it came from this session',
@@ -348,6 +357,56 @@ export function sessionWatchStoppedText(session: Pick<Session, 'title' | 'vendor
 export function lastAnswerOf(turns: readonly PastTurn[]): string | undefined {
   const last = turns.at(-1)
   return last?.who === 'agent' ? last.text : undefined
+}
+
+/** `oyakata session list --json`: the same sessions as an array, for a script. */
+export function sessionListJson(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined): string {
+  return JSON.stringify(
+    listed(state).map((s) => ({
+      id: s.id,
+      name: s.title,
+      agent: s.vendor,
+      status: statusOf(s.id) ?? 'not-started',
+      folder: s.cwd,
+      ...(s.note ? { note: s.note } : {}),
+      self: s.id === callerId,
+      canReceive: s.vendor !== 'shell',
+    })),
+    null,
+    2,
+  )
+}
+/**
+ * `oyakata workbench list [--json]`: each workbench with the sessions it shows, and which are on screen:
+ * those open windows show (`shown`); with none given, the one the state keeps as active.
+ */
+/** `oyakata workbench list [--json]`: each workbench with the sessions it shows, and which is on screen. */
+export function workbenchListText(state: AppState, json: boolean, shown?: readonly string[]): string {
+  const rows = state.workbenches.map((w) => {
+    const ids = new Set(sessionsInLayout(w.layout))
+    const sessions = listed(state).filter((s) => ids.has(s.id))
+    return { id: w.id, name: w.name, active: shown ? shown.includes(w.id) : w.id === state.activeWorkbenchId, asleep: w.asleep === true, sessions }
+  })
+  if (json) return JSON.stringify(rows.map((r) => ({ ...r, sessions: r.sessions.map((s) => ({ id: s.id, name: s.title, agent: s.vendor })) })), null, 2)
+  const lines = rows.map((r) => {
+    const marks = [r.active ? 'on screen' : '', r.asleep ? 'asleep' : ''].filter(Boolean)
+    const head = `${r.active ? '*' : ' '} ${JSON.stringify(r.name)}  ${r.sessions.length} session${r.sessions.length === 1 ? '' : 's'}  ${r.id}${marks.length ? `  (${marks.join('; ')})` : ''}`
+    return [head, ...r.sessions.map((s) => `      ${JSON.stringify(s.title)}  ${vendorById(s.vendor).label}`)].join('\n')
+  })
+  return [`${rows.length} workbench${rows.length === 1 ? '' : 'es'}`, ...lines].join('\n')
+}
+
+/** `oyakata status [--json]`: that the app is there and answering, and what it holds. */
+export function appStatusText(state: AppState, statusOf: (sessionId: string) => SessionStatus | undefined, json: boolean): string {
+  const sessions = listed(state)
+  const count: Record<string, number> = {}
+  for (const s of sessions) {
+    const status = statusOf(s.id) ?? 'not-started'
+    count[status] = (count[status] ?? 0) + 1
+  }
+  if (json) return JSON.stringify({ running: true, sessions: sessions.length, workbenches: state.workbenches.length, status: count }, null, 2)
+  const by = Object.entries(count).map(([status, n]) => `${n} ${STATUS_LABEL[status as SessionStatus].toLowerCase()}`)
+  return `Oyakata is running: ${sessions.length} session${sessions.length === 1 ? '' : 's'}${by.length ? ` (${by.join(', ')})` : ''} in ${state.workbenches.length} workbench${state.workbenches.length === 1 ? '' : 'es'}`
 }
 
 /** `oyakata session list`: each session to send to, by name, with its agent, status and folder. */

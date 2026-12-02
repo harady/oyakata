@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -18,6 +19,10 @@ const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work)
+// A folder in a git repository, to see the worktree choice offered only there.
+const gitWork = join(userData, 'git-work')
+mkdirSync(gitWork)
+execFileSync('git', ['init', '-q', gitWork], { stdio: 'ignore' })
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -39,10 +44,13 @@ const ranFile = join(work, 'ran.txt')
 const command = `node -e "require('fs').appendFileSync('ran.txt','run\\n')"`
 const fakeClaude = join(userData, 'fake-claude.mjs')
 const chatPrompt = join(userData, 'chat-prompt.txt')
+const chatArgs = join(userData, 'chat-args.txt')
 writeFileSync(fakeClaude, `import { writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
 const session_id = args[args.indexOf('--session-id') + 1]
+// Only a session's start is written down, not a check of what the agent offers.
+if (args.includes('--session-id')) writeFileSync(${JSON.stringify(chatArgs)}, JSON.stringify(args))
 console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id }))
 createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line).message
@@ -57,10 +65,13 @@ writeFileSync(
   JSON.stringify({
     tasks: [
       { id: 'sched-1', name: 'Hourly check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, createdAt: created },
-      { id: 'sched-chat', name: 'Chat check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Check the summary', createdAt: created },
+      { id: 'sched-chat', name: 'Chat check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Check the summary', launch: { model: 'opus', effort: 'high' }, createdAt: created },
+      { id: 'sched-gate', name: 'Gated check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, precheck: 'node -e "process.exit(3)"', createdAt: created },
+      { id: 'sched-git', name: 'Git check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'shell', cwd: gitWork, prompt: command, createdAt: created },
+      { id: 'sched-wt', name: 'Tree check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'shell', cwd: work, prompt: command, worktree: true, createdAt: created },
     ],
     runs: {},
-    checkedAt: { 'sched-1': created },
+    checkedAt: { 'sched-1': created, 'sched-gate': created },
   }),
 )
 writeFileSync(
@@ -99,6 +110,9 @@ try {
   check('before it is due, nothing runs', runs().length === 0, JSON.stringify(runs()))
   await lookAt(new Date(2026, 11, 7, 10, 0, 20).getTime())
   check('due, it starts a session', await until(() => runs().length === 1 && runs()[0].status === 'started'), JSON.stringify(runs()))
+  const gated = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-gate'] ?? []
+  check('a task whose check fails is skipped, not started', await until(() => gated().length === 1 && gated()[0].status === 'skipped-check'), JSON.stringify(gated()))
+  check('and says how the check ended', /3/.test(gated()[0]?.detail ?? ''), JSON.stringify(gated()))
   const first = () => sessions().find((s) => s.id === runs()[0]?.sessionId)
   check('named after the task, in its folder, unread', await until(() => first()?.title === 'Hourly check' && first()?.cwd === work && first()?.unread === true), JSON.stringify(first()))
   check('and given its prompt', await until(() => ran() === 1), String(ran()))
@@ -125,26 +139,74 @@ try {
   check('with the task still chosen', await until(async () => (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1))
 
   await page.locator('.scheduled-item', { hasText: 'Chat check' }).click()
+  const field = (name) => page.locator('.scheduled-edit .launch-options label', { hasText: new RegExp(`^${name}`) })
+  check('a task shows the model and effort it starts with', await until(async () => (await field('Model').locator('input').inputValue()) === 'opus' && (await field('Effort').locator('select').inputValue()) === 'high'))
   await page.getByRole('button', { name: 'Run now' }).click()
   check('an agent task starts a chat and gets its prompt', await until(() =>
     sessions().some((s) => s.title === 'Chat check' && s.chatOnly === true) &&
     existsSync(chatPrompt) && readFileSync(chatPrompt, 'utf8').includes('Check the summary')))
+  check('and is started with that model and effort', await until(() => {
+    const args = existsSync(chatArgs) ? JSON.parse(readFileSync(chatArgs, 'utf8')) : []
+    return args[args.indexOf('--model') + 1] === 'opus' && args.includes('high')
+  }), existsSync(chatArgs) ? readFileSync(chatArgs, 'utf8') : 'no start')
+
+  // The choice of a new worktree for each run is offered in a git folder only.
+  await page.locator('.scheduled-item', { hasText: 'Git check' }).click()
+  check('in a git folder, each run can be in a new worktree', await until(async () => (await page.locator('.scheduled-edit .check', { hasText: 'new worktree' }).count()) === 1))
+  // A task set to use worktrees in a folder that is not in a repository: saving drops the setting.
+  await page.locator('.scheduled-item', { hasText: 'Tree check' }).click()
+  await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Tree check')
+  await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+  check('saved outside git, the worktree setting is dropped', await until(() => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks.find((x) => x.id === 'sched-wt')?.worktree === undefined), '')
+  await page.locator('.scheduled-item', { hasText: 'Hourly check' }).click()
+  check('in a folder that is not, it is not offered', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check' && (await page.locator('.scheduled-edit .check', { hasText: 'new worktree' }).count()) === 0))
+
+  // A new task can be made paused from the start: it is never on, even for a moment.
+  await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
+  await page.locator('.scheduled-edit input').first().fill('Paused note')
+  await page.locator('.scheduled-edit textarea').fill('echo paused')
+  await page.locator('.scheduled-edit .check', { hasText: 'Create it paused' }).locator('input').check()
+  await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+  const pausedNote = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks.find((x) => x.name === 'Paused note')
+  check('a new task made paused is saved paused', await until(() => pausedNote()?.enabled === false), JSON.stringify(pausedNote()))
+  page.once('dialog', (d) => void d.accept())
+  await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
+  check('and removed again', await until(() => !pausedNote()))
 
   // A task made on the page is saved (paused, so it does not run below), then removed.
   await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
   await page.locator('.scheduled-edit input').first().fill('Daily note')
   await page.locator('.scheduled-edit textarea').fill('echo hi')
+  await field('Model').locator('input').fill('sonnet')
   await page.locator('.scheduled-edit select[aria-label="How often"]').selectOption('daily')
   await page.locator('.scheduled-edit input[type="time"]').fill('08:15')
-  await page.locator('.scheduled-edit label.check', { hasText: /^On$/ }).locator('input').uncheck()
   await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
   const tasks = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks
   const made = () => tasks().find((x) => x.name === 'Daily note')
-  check('a task made on the page is saved', await until(() => made()?.prompt === 'echo hi' && made()?.cwd === work && made()?.enabled === false && JSON.stringify(made()?.schedule) === JSON.stringify({ kind: 'daily', hour: 8, minute: 15 })), JSON.stringify(made()))
-  check('and listed, paused', await until(async () => (await page.locator('.scheduled-item.paused', { hasText: 'Daily note' }).count()) === 1))
+  check('a task made on the page is saved, on', await until(() => made()?.prompt === 'echo hi' && made()?.cwd === work && made()?.enabled === true && JSON.stringify(made()?.schedule) === JSON.stringify({ kind: 'daily', hour: 8, minute: 15 })), JSON.stringify(made()))
+  check('with the model typed, and nothing else chosen', JSON.stringify(made()?.launch) === JSON.stringify({ model: 'sonnet' }), JSON.stringify(made()?.launch))
+  // Paused at once, with nothing to save; the rest of the form is not saved by it.
+  await page.locator('.scheduled-edit textarea').fill('echo unsaved')
+  await page.locator('.scheduled-actions button', { hasText: /^Pause task$/ }).click()
+  check('Pause pauses the saved task at once', await until(() => made()?.enabled === false && made()?.prompt === 'echo hi'), JSON.stringify(made()))
+  check('and it is listed, paused', await until(async () => (await page.locator('.scheduled-item.paused', { hasText: 'Daily note' }).count()) === 1))
+  check('the form keeps what was typed, and offers Resume', (await page.locator('.scheduled-edit textarea').inputValue()) === 'echo unsaved' && (await page.locator('.scheduled-actions button', { hasText: /^Resume task$/ }).count()) === 1)
+  await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+  check('saving the form leaves it paused', await until(() => made()?.prompt === 'echo unsaved' && made()?.enabled === false), JSON.stringify(made()))
+  await page.locator('.scheduled-actions button', { hasText: /^Resume task$/ }).click()
+  check('Resume runs it again', await until(() => made()?.enabled === true), JSON.stringify(made()))
+  await page.locator('.scheduled-actions button', { hasText: /^Pause task$/ }).click()
+  await until(() => made()?.enabled === false)
+  // A manual task has no time: it says so, and runs when asked.
+  await page.locator('.scheduled-edit select[aria-label="How often"]').selectOption('manual')
+  check('a manual task shows no time', (await page.locator('.scheduled-edit input[type="time"]').count()) === 0)
+  await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+  check('and is saved as manual', await until(() => JSON.stringify(made()?.schedule) === JSON.stringify({ kind: 'manual' })), JSON.stringify(made()))
+  await page.locator('.scheduled-actions button', { hasText: /^Resume task$/ }).click()
+  check('listed as manual, not given a next time', await until(async () => (await page.locator('.scheduled-item', { hasText: 'Daily note' }).innerText()).includes('Runs when you press Run now')), await page.locator('.scheduled-item', { hasText: 'Daily note' }).innerText())
   page.once('dialog', (d) => void d.accept())
   await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
-  check('removed, it is gone', await until(() => !made() && tasks().length === 2), JSON.stringify(tasks()))
+  check('removed, it is gone', await until(() => !made() && tasks().length === 5), JSON.stringify(tasks()))
   // The tab closes like any other.
   await page.locator('.scheduled-tab .tab-x').click()
   check('its tab closes', await until(async () => (await page.locator('.scheduled-tab').count()) === 0))
