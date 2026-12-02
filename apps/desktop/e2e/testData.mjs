@@ -8,21 +8,38 @@
 // - when that check ends, however it ends (passing, failing, Ctrl+C, an uncaught error), every
 //   process that runs from or for one of its folders is ended, with all it started, by its ID,
 //   and the check fails: the app and its host should have ended them already;
-// - when a check starts (and after each in `run-all.mjs`), hosts in such folders whose check has
-//   gone (killed outright, so it could not clean up) are ended too. A check still running, as one
-//   in another working copy, is left alone: its folders' owner is alive.
+// - before and after checks in `run-all.mjs` (or at startup for a standalone check), hosts in
+//   folders whose check was killed outright and could not clean up are ended too. A check still running, as one
+//   in another working copy, is left alone: its folders' owner is alive;
+// - a check's folders are removed when it ends, and folders left by checks that have gone (with
+//   nothing running in them) when the next one starts: each holds a whole data folder and a copy of
+//   the session host, a few hundred megabytes and hundreds of files the computer goes on scanning;
+// - on Windows, a check's own temporary files (the empty `playwright-artifacts-*` folder each
+//   launch makes, those of the app it starts) go inside its first folder, and so go with it.
 
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { takeTurn } from './turn.mjs'
 
 const OWNER_FILE = '.e2e-owner'
 const PREFIX = 'oyakata-e2e-'
+/** The computer's temporary folder, where checks make theirs (taken before a check moves its own). */
+const BASE = tmpdir()
 const mine = []
+export const SWEEP_PARENT = 'OYAKATA_E2E_SWEEP_PARENT'
 /** How long something in a folder with no owner written down runs before it is taken as left over. */
 const UNOWNED_AGE_S = 20 * 60
+
+/** Removes a folder, as far as it can (a file still held is left, and taken up next time). */
+const removeFolder = (folder) => {
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch {
+    // Something in it is still held.
+  }
+}
 
 const alive = (pid) => {
   try {
@@ -42,7 +59,10 @@ const alive = (pid) => {
   return true
 }
 
-/** Every process with its parent and command line (those it may not read, without one). */
+/**
+ * Every process with its parent and command line (those it may not read, without one); null when
+ * the list could not be had (timed out, failed), so nothing is taken as no longer running.
+ */
 function processes() {
   if (process.platform === 'win32') {
     const out = spawnSync(
@@ -50,14 +70,16 @@ function processes() {
       ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress'],
       { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 },
     )
+    if (out.error || out.status !== 0) return null
     try {
-      return JSON.parse(out.stdout).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine ?? '', age: p.Age ?? 0 }))
+      return [JSON.parse(out.stdout)].flat().map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine ?? '', age: p.Age ?? 0 }))
     } catch {
-      return []
+      return null
     }
   }
   // Those that have ended (zombies, Z) are left out: they run nothing (see alive).
   const out = spawnSync('ps', ['-eo', 'pid=,ppid=,etimes=,stat=,args='], { encoding: 'utf8', timeout: 30_000 })
+  if (out.error || out.status !== 0) return null
   return (out.stdout ?? '')
     .split('\n')
     .map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l))
@@ -81,7 +103,7 @@ function endTrees(pids) {
   }
   // Every process under them too (as taskkill /T does): the session host is started in a group of
   // its own, and the app's helpers do not always end with it.
-  const all = processes()
+  const all = processes() ?? []
   const under = new Set(pids)
   for (let grew = true; grew; ) {
     grew = false
@@ -104,7 +126,7 @@ function endTrees(pids) {
 }
 
 /** Processes running from or for these folders, the topmost of each tree (not this one). */
-function runningIn(folders, all = processes()) {
+function runningIn(folders, all = processes() ?? []) {
   const inside = all.filter((p) => p.pid !== process.pid && folders.some((f) => within(p.cmd, f)))
   const ids = new Set(inside.map((p) => p.pid))
   return inside.filter((p) => !ids.has(p.ppid))
@@ -113,7 +135,10 @@ function runningIn(folders, all = processes()) {
 /** Ends what runs in these folders; returns what was found and what is still there after. */
 function endIn(folders) {
   if (!folders.length) return { found: [], left: [] }
-  const found = runningIn(folders)
+  const all = processes()
+  // What runs could not be told: say so, so the folders are not removed under it.
+  if (!all) return { found: [], left: [], unknown: true }
+  const found = runningIn(folders, all)
   if (!found.length) return { found, left: [] }
   endTrees(found.map((p) => p.pid))
   const deadline = Date.now() + 10_000
@@ -131,14 +156,16 @@ const describe = (ps) => ps.map((p) => `${p.pid} ${p.cmd.slice(0, 160)}`).join('
 /**
  * Ends the session hosts (and what they run) of checks that have gone: in a folder of ours whose
  * owner is no longer running, or, for folders made before owners were written down, whose app (the
- * host's parent) is gone. Returns how many it ended.
+ * host's parent) is gone. Returns how many it ended, or null when the process list was unavailable.
  */
 export function endLeftovers() {
   const all = processes()
+  // Not knowing what runs, nothing is taken as left over: the next check tries again.
+  if (!all) return null
   const byPid = new Map(all.map((p) => [p.pid, p]))
   // The folders of ours that something runs for, found from the processes: a check removes its
   // folders as it ends, and what it left must be found even then.
-  const base = tmpdir()
+  const base = BASE
   const pattern = new RegExp(`${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\\\/](${PREFIX}[^\\\\/"\\s]*)`, process.platform === 'win32' ? 'i' : '')
   const folders = new Set()
   for (const p of all) {
@@ -162,17 +189,55 @@ export function endLeftovers() {
     const gone = owner ? found : found.filter((p) => !byPid.has(p.ppid) && p.age > UNOWNED_AGE_S)
     if (gone.length) orphaned.push(...gone)
   }
-  if (!orphaned.length) return 0
-  console.log(`Ending ${orphaned.length} process(es) left by checks that have gone:\n  ${describe(orphaned)}`)
-  endTrees(orphaned.map((p) => p.pid))
+  if (orphaned.length) {
+    console.log(`Ending ${orphaned.length} process(es) left by checks that have gone:\n  ${describe(orphaned)}`)
+    endTrees(orphaned.map((p) => p.pid))
+  }
+  removeLeftFolders(all)
   return orphaned.length
+}
+
+/**
+ * Removes the folders of checks that have gone (the owner written in them is no longer running) and
+ * that nothing runs in. One with no owner written is left. One that something ran in a moment ago is
+ * left for the next time, when it has ended.
+ */
+function removeLeftFolders(all) {
+  let names
+  try {
+    names = readdirSync(BASE).filter((name) => name.startsWith(PREFIX) && name !== `${PREFIX}turns`)
+  } catch {
+    return
+  }
+  let removed = 0
+  for (const name of names) {
+    const folder = join(BASE, name)
+    if (mine.some((f) => same(f, folder))) continue
+    let owner = 0
+    try {
+      owner = Number(readFileSync(join(folder, OWNER_FILE), 'utf8').trim()) || 0
+    } catch {
+      // Made before owners were written down, just now by a check yet to write it, or not a
+      // check's at all: the temporary folder is shared, so only one known to be a check's is removed.
+    }
+    if (!owner) continue
+    try {
+      if (!statSync(folder).isDirectory() || alive(owner)) continue
+    } catch {
+      continue
+    }
+    if (runningIn([folder], all).length) continue
+    removeFolder(folder)
+    removed++
+  }
+  if (removed) console.log(`Removed ${removed} folder(s) left by checks that have gone.`)
 }
 
 let cleaned = false
 function cleanUp() {
   if (cleaned) return
   cleaned = true
-  const { found, left } = endIn(mine)
+  const { found, left, unknown } = endIn(mine)
   // The app ends its host when it goes, and the host ends itself when the app is gone: one still
   // running when the check ends means that failed (or the check did not close its app).
   if (found.length) {
@@ -182,6 +247,23 @@ function cleanUp() {
   if (left.length) {
     console.log(`FAIL processes this check started are still running after being ended:\n  ${describe(left)}`)
     process.exitCode = 1
+  }
+  // Also when the check removed them itself (then there is nothing to do) or ended before it could.
+  // Not knowing what runs in them, they are left: a later check removes them once nothing does.
+  if (unknown) {
+    console.log('Could not list the processes, so this check\'s folders are left for a later check to remove.')
+    return
+  }
+  // Nor is one removed under any process still running in it after being ended (a child whose
+  // parent ended first among them): looked at again, all of them, not only the topmost.
+  const now = left.length || found.length ? processes() : []
+  if (!now) {
+    console.log('Could not list the processes, so this check\'s folders are left for a later check to remove.')
+    return
+  }
+  for (const folder of mine) {
+    if (now.some((p) => p.pid !== process.pid && within(p.cmd, folder))) continue
+    removeFolder(folder)
   }
 }
 
@@ -200,7 +282,9 @@ function watch() {
       // Not a signal on this system.
     }
   }
-  endLeftovers()
+  // A clean sweep by the runner also serves as the next child's startup sweep.
+  // A standalone check or one after an incomplete sweep checks again before starting.
+  if (process.env[SWEEP_PARENT] !== String(process.ppid)) endLeftovers()
 }
 
 /**
@@ -218,8 +302,16 @@ export function tempFolder(label = '') {
   // A check run on its own waits for its turn here (see turn.mjs); within run-all it has one.
   takeTurn(basename(process.argv[1] ?? 'check'))
   watch()
-  const folder = mkdtempSync(join(tmpdir(), PREFIX + label))
+  const folder = mkdtempSync(join(BASE, PREFIX + label))
   writeFileSync(join(folder, OWNER_FILE), String(process.pid))
   mine.push(folder)
+  if (mine.length === 1 && process.platform === 'win32') {
+    // This check's temporary files, and those of the app it starts with its environment, go with
+    // its folder. Playwright leaves an empty folder in the temporary folder at each launch.
+    const own = join(folder, 'tmp')
+    mkdirSync(own)
+    process.env.TEMP = own
+    process.env.TMP = own
+  }
   return folder
 }

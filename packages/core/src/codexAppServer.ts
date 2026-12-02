@@ -36,6 +36,8 @@ export function isCodexPlanCommand(text: string, attachmentCount: number): boole
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
   | { kind: 'turn-start'; threadId: string; turnId: string }
+  | { kind: 'line-too-large' }
+  | { kind: 'turn-diff'; threadId: string; turnId: string; diff: string | null }
   | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true }
   | { kind: 'text-delta'; itemId: string; text: string }
   /** A command or a file change to allow. */
@@ -61,6 +63,10 @@ export interface CodexQuestion {
 }
 
 const MAX_LINE = 4_000_000
+/** A marker from the bounded JSON-line reader, never a line from the JSON-RPC stream. */
+export const CODEX_OVERLONG_LINE = '\u0000codex-overlong-line'
+// Keep at most one small snapshot of the turn, even when a large rewrite is reported.
+const MAX_TURN_DIFF = 512 * 1024
 const DETAIL_LIMIT = 4000
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
@@ -72,7 +78,8 @@ const PERMISSIONS_APPROVAL = 'item/permissions/requestApproval'
 
 /** Reads one line from `codex app-server`. Lines the app has no use for give nothing. */
 export function parseCodexServerLine(line: string): CodexServerEvent[] {
-  if (!line || line.length > MAX_LINE) return []
+  if (!line) return []
+  if (line === CODEX_OVERLONG_LINE || line.length > MAX_LINE) return [{ kind: 'line-too-large' }]
   let o: unknown
   try {
     o = JSON.parse(line)
@@ -113,6 +120,13 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const turnId = isRecord(p.turn) ? str(p.turn.id) : undefined
       const threadId = str(p.threadId)
       return turnId && threadId ? [{ kind: 'turn-start', threadId, turnId }] : []
+    }
+    case 'turn/diff/updated': {
+      const threadId = str(p.threadId)
+      const turnId = str(p.turnId)
+      const diff = str(p.diff)
+      if (!threadId || !turnId || diff === undefined) return []
+      return [{ kind: 'turn-diff', threadId, turnId, diff: diff.length <= MAX_TURN_DIFF ? diff : null }]
     }
     case 'turn/completed': {
       const turn = isRecord(p.turn) ? p.turn : null
