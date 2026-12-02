@@ -20,6 +20,7 @@ const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 writeFileSync(join(work, 'plainfile.txt'), 'x\n')
 writeFileSync(join(work, 'spaced name.txt'), 'x\n')
+writeFileSync(join(work, 'budget$month.txt'), 'x\n')
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -51,6 +52,9 @@ try {
   await side.waitFor()
   // The screen's text without its breaks and spaces: a long path wraps over several lines.
   const compact = (text) => text.replace(/\s+/g, '')
+  // The rows are drawn and the shell is ready for input before the first drag.
+  await side.locator('.file-row[data-path="budget$month.txt"]').waitFor()
+  await page.waitForTimeout(1500)
   const screen = async () => compact(await page.locator('.pane .xterm-rows').innerText())
 
   // A drag is made from the page: the row's own dragstart fills the data, the pane takes the drop.
@@ -67,7 +71,9 @@ try {
   await drag('plainfile.txt')
   check('a file dropped on the terminal has its path written in', await until(page, async () => (await screen()).includes(compact(join(work, 'plainfile.txt')))), (await screen()).slice(-200))
   await drag('spaced name.txt')
-  check('a path with a space is in double quotes', await until(page, async () => (await screen()).includes(compact(`"${join(work, 'spaced name.txt')}"`))))
+  check('a path with a space is in single quotes', await until(page, async () => (await screen()).includes(compact(`'${join(work, 'spaced name.txt')}'`))))
+  await drag('budget$month.txt')
+  check('a name with a dollar sign is in single quotes, so no shell makes a variable of it', await until(page, async () => (await screen()).includes(compact(`'${join(work, 'budget$month.txt')}'`))))
   check('nothing was run: the line is still being typed', !(await screen()).includes('is not recognized') && !(await screen()).includes('command not found'))
 } finally {
   await app.close().catch(() => {})

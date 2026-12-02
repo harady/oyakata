@@ -4336,7 +4336,10 @@ function Pane(props: {
                     // A file from the file tree: its path is written where the cursor is, as typed.
                     e.preventDefault()
                     e.stopPropagation()
-                    terminals.pasteWithoutSending(session.id, pathForTerminal(dropped, window.oyakata.platform))
+                    // A path that would press Enter when pasted (a line break in its name) is not written.
+                    const typed = pathForTerminal(dropped, window.oyakata.platform)
+                    if (typed === null) return
+                    terminals.pasteWithoutSending(session.id, typed)
                     terminals.focusSession(session.id)
                   }}
                 />

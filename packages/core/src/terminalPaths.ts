@@ -6,11 +6,14 @@ import { quoteShellArg } from './claudeHooks.ts'
 export const FILE_PATH_DRAG = 'application/x-oyakata-file-path'
 
 /**
- * A path as typed into a terminal: as it is, or in double quotes when it has spaces (which every
- * shell reads as one word); one with a double quote in it is quoted for the shell of the platform.
- * A space follows, so what is typed or dropped next stands apart.
+ * A path as typed into a terminal: as it is when nothing in it means something to a shell, and
+ * otherwise in single quotes (which neither PowerShell nor a POSIX shell expands, unlike double
+ * quotes, where `$name` would become a variable's value). A space follows, so what is typed or
+ * dropped next stands apart. A path with a line break or another control character in it gives
+ * null: pasted, it would press Enter, and the drop must not run anything.
  */
-export function pathForTerminal(path: string, platform: string): string {
-  if (path.includes('"')) return `${quoteShellArg(path, platform)} `
-  return /[\s'&()[\]{}^=;!,`~$#|<>*?]/.test(path) ? `"${path}" ` : `${path} `
+export function pathForTerminal(path: string, platform: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(path)) return null
+  return /[\s"'&()[\]{}^=;!,`~$#|<>*?%@]/.test(path) ? `${quoteShellArg(path, platform)} ` : `${path} `
 }
