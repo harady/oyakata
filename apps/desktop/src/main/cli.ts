@@ -93,6 +93,8 @@ export function handleCli(
   sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** A session `oyakata session new` started, with what was asked of it (see sessionMail.ts). */
   started: (startedId: string, callerId: string, request: SessionNewRequest) => void = () => {},
+  /** `oyakata debug profile`: starts measuring, answering at once (see debugProfile.ts). */
+  profile: (seconds: number) => CliReply = () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -116,6 +118,7 @@ export function handleCli(
           : { ok: false, message: `oyakata: ask only in this session's folder (${home}) or a folder inside it` },
     )
   }
+  if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'session-list' || read.kind === 'session-read' || read.kind === 'session-watch' || read.kind === 'session-compact') return sessions(sessionId, read)
   if (read.kind === 'session-send') {
     if (read.message !== undefined) return sessions(sessionId, { ...read, message: read.message })
@@ -134,6 +137,14 @@ export function handleCli(
       if (request.kind === 'session-new' && reply.ok && reply.started) started(reply.started, sessionId, request)
       return { ok: reply.ok, message: reply.message }
     })
+  if (parsed.kind === 'open') {
+    // A file named as it is typed in a shell: from where the command runs. It must be a file that is there.
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    if (!isAbsolute(parsed.file) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give the file as a full path' })
+    const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
+    if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
+    return isFile(file).then((there) => (there ? fromWindow({ ...parsed, file }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+  }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
@@ -170,6 +181,15 @@ async function readMessageFile(file: string): Promise<string | CliReply> {
     return checkedMessage(await readFile(file, 'utf8'))
   } catch {
     return { ok: false, message: `oyakata: the file cannot be read: ${file}` }
+  }
+}
+
+/** Whether a path is a file that is there. */
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile()
+  } catch {
+    return false
   }
 }
 

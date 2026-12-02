@@ -12,6 +12,8 @@ import {
   codexUserInput,
   nextStatus,
   parseCodexServerLine,
+  CODEX_OVERLONG_LINE,
+  JsonLineSplitter,
   type CodexServerEvent,
 } from './index.ts'
 
@@ -34,6 +36,16 @@ const LIMITS = '{"method":"account/rateLimits/updated","params":{"rateLimits":{"
 const TURN_DONE = '{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"u-1","status":"completed","error":null}}}'
 const TURN_FAILED = '{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"u-2","status":"failed","error":{"message":"The model is not supported"}}}}'
 const TURN_STOPPED = '{"method":"turn/completed","params":{"threadId":"t-1","turn":{"id":"u-3","status":"interrupted","error":null}}}'
+test('an oversized JSON line is reported once and the following frame is kept', () => {
+  const splitter = new JsonLineSplitter(CODEX_OVERLONG_LINE)
+  const notification = '{"method":"turn/diff/updated","params":{"diff":"' + 'x'.repeat(4_000_000)
+  assert.deepEqual(splitter.push(notification), [CODEX_OVERLONG_LINE])
+  assert.deepEqual(splitter.push('tail'), [])
+  assert.deepEqual(splitter.push('"}}\n{"id":2,"result":{}}\n'), ['{"id":2,"result":{}}'])
+  assert.deepEqual(parseCodexServerLine(notification + '"}}'), [{ kind: 'line-too-large' }])
+  assert.deepEqual(parseCodexServerLine(CODEX_OVERLONG_LINE), [{ kind: 'line-too-large' }])
+})
+
 const NOISE = '{"method":"mcpServer/startupStatus/updated","params":{"threadId":"t-1","name":"x","status":"ready"}}'
 
 const one = (line: string): CodexServerEvent => {
@@ -58,6 +70,15 @@ test('reads a turn, the reply as it is written, the context and the limits', () 
 
 test('skips what it cannot read, and what the app has no use for', () => {
   for (const line of ['', 'nope', '[]', '{"method":7}', '{"id":{}}', NOISE]) assert.deepEqual(parseCodexServerLine(line), [])
+})
+
+test('reads a bounded turn diff only with both conversation and turn IDs', () => {
+  const note = (params: unknown) => JSON.stringify({ method: 'turn/diff/updated', params })
+  const ids = { threadId: 't-1', turnId: 'u-1' }
+  assert.deepEqual(one(note({ ...ids, diff: '' })), { kind: 'turn-diff', ...ids, diff: '' })
+  assert.deepEqual(one(note({ ...ids, diff: 'x'.repeat(512 * 1024 + 1) })), { kind: 'turn-diff', ...ids, diff: null })
+  assert.deepEqual(parseCodexServerLine(note({ threadId: 't-1', diff: '' })), [])
+  assert.deepEqual(parseCodexServerLine(note({ ...ids, diff: {} })), [])
 })
 
 test('the turn tells the status, as the hooks would', () => {

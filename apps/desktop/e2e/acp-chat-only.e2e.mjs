@@ -16,12 +16,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder()
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')

@@ -4,11 +4,11 @@
 //
 //   pnpm build && node e2e/editor.e2e.mjs
 //
-// Runs hidden like the other checks. The session is a plain shell, so no agent is started.
+// Runs hidden like the other checks, with a shell and a stand-in for the reference checks.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -25,9 +25,17 @@ mkdirSync(join(work, 'src'), { recursive: true })
 const main = join(work, 'src', 'main.ts')
 const notes = join(work, 'notes.md')
 const other = join(work, 'other.txt')
+const standIn = join(userData, 'waiting-agent.mjs')
+writeFileSync(standIn, "process.stdout.write('stand-in agent ready\\r\\n'); process.stdin.resume()\n")
 writeFileSync(main, 'export const a = 1\n')
 writeFileSync(notes, '# Notes\n\nFirst line.\n')
 writeFileSync(other, 'other\n')
+const unicodeFile = 'cafe\u0301.txt'
+writeFileSync(join(work, unicodeFile), 'Original path.\n')
+writeFileSync(join(work, 'Dockerfile.dev'), 'FROM scratch\nRUN echo hello\n')
+writeFileSync(join(work, 'Dockerfile.dev.dockerignore'), 'node_modules\n')
+writeFileSync(join(work, 'Dockerfile.md'), '# Deployment\n')
+writeFileSync(join(work, 'Dockerfile.txt'), 'Deployment notes\n')
 writeFileSync(join(work, 'table.csv'), 'Name,Value\r\n"two, parts","one\nline"\r\n' + Array.from({ length: 100 }, (_, i) => 'row,' + i).join('\r\n'))
 writeFileSync(join(work, 'table.tsv'), 'Name\tValue\nexample\t"say ""yes"""\n')
 writeFileSync(join(work, 'report.ipynb'), JSON.stringify({ nbformat: 4, cells: [
@@ -42,9 +50,17 @@ writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_work', vendor: 'shell', cwd: work, title: 'Work', createdAt: 1 }],
-    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_work' } }],
+    sessions: [
+      { id: 's_work', vendor: 'shell', cwd: work, title: 'Work', createdAt: 1 },
+      { id: 's_first', vendor: 'claude', view: 'chat', cwd: work, title: 'First chat', createdAt: 2 },
+      { id: 's_recent', vendor: 'claude', view: 'chat', cwd: work, title: 'Recent chat', createdAt: 3 },
+    ],
+    workbenches: [
+      { id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_work' } },
+      { id: 'wb_ref', name: 'Reference', layout: { kind: 'pane', id: 'p_ref', sessionId: 's_first', tabs: ['s_first', 's_recent'] } },
+    ],
     activeWorkbenchId: 'wb',
+    settings: { commands: { claude: `node '${standIn}'` } },
   }),
 )
 
@@ -59,7 +75,7 @@ const until = async (page, fn, timeout = 10000) => {
 }
 const disk = (path) => readFileSync(path, 'utf8')
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '250' } })
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude'), OYAKATA_FOLD_AFTER_MS: '250' } })
 const page = await app.firstWindow()
 const consoleLines = []
 page.on('console', (m) => consoleLines.push(m.text()))
@@ -94,6 +110,39 @@ try {
   check('the sidebar stays on the session’s folder', (await side.locator('.right-side-folder').textContent()) === 'work')
   check('the session’s tab stays beside it', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
   await shot('editor-1-open.png')
+  await page.locator('.pane .file-editor .view-line').first().click()
+  const goToLine = process.platform === 'darwin' ? 'Meta+KeyL' : 'Control+KeyL'
+  await page.keyboard.press(goToLine)
+  const lineInput = page.locator('.quick-input-widget input')
+  await lineInput.waitFor({ timeout: 5000 })
+  await lineInput.fill(':3')
+  await lineInput.press('Enter')
+  await lineInput.waitFor({ state: 'hidden', timeout: 5000 })
+  const caretOnThirdLine = () => page.evaluate(() => {
+    const editor = document.querySelector('.pane .file-editor .monaco-editor')
+    const line = editor?.querySelectorAll('.view-line')[2]
+    const caret = editor?.querySelector('.cursors-layer .cursor')
+    return !!line && !!caret && Math.abs(line.getBoundingClientRect().top - caret.getBoundingClientRect().top) <= 2
+  })
+  check('the editor shortcut goes to the requested line', await until(page, caretOnThirdLine))
+  check('going to a line leaves the file unchanged', disk(notes) === '# Notes\n\nFirst line.\n')
+
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.locator('.modal.settings')
+  const changeFont = async (name, font) => {
+    const input = settings.getByRole('textbox', { name, exact: true })
+    await input.fill(font)
+    await input.press('Enter')
+  }
+  const drawing = page.locator('.pane .file-editor .view-lines')
+  const editorUses = (font) => until(page, () => drawing.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await changeFont('Terminal font', 'Consolas')
+  check('an unset editor font follows the terminal font', await editorUses('Consolas'))
+  await changeFont('Editor font', 'Courier New')
+  check('an open editor applies its own font immediately', await editorUses('Courier New'))
+  await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()
+  check('reset makes the open editor follow the terminal font again', await editorUses('Consolas'))
+  await page.keyboard.press('Escape')
 
   // The next one takes its place; a double press keeps one.
   await row('other.txt').click()
@@ -242,6 +291,23 @@ try {
   await page.keyboard.press('Escape')
   check('Esc closes it', await palette.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 
+  await page.keyboard.press('Control+P')
+  await palette.locator('input').fill('café')
+  check('Quick Open matches decomposed file names', await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === unicodeFile))
+  await page.keyboard.press('Enter')
+  check('the match opens the original path', await until(page, async () => (await editorText()).includes('Original path.')))
+
+  await row('Dockerfile.dev').click()
+  const editorLanguage = () => page.locator('.file-editor-box').getAttribute('data-mode-id')
+  check('a Dockerfile variant uses Dockerfile syntax', await until(page, async () => await editorLanguage() === 'dockerfile'))
+  await row('Dockerfile.dev.dockerignore').click()
+  check('a Dockerfile ignore list stays plain text', await until(page, async () => await editorLanguage() === 'plaintext'))
+  await row('Dockerfile.txt').click()
+  check('a registered plain text suffix remains plain text', await until(page, async () =>
+    (await editorText()).includes('Deployment notes') && await editorLanguage() === 'plaintext'))
+  await row('Dockerfile.md').click()
+  check('a recognized suffix keeps its language', await until(page, async () => await editorLanguage() === 'markdown'))
+
   await row('table.csv').click()
   const table = page.locator('.document-table')
   await table.waitFor()
@@ -312,6 +378,75 @@ try {
   check('a save over a file changed since the editor knew it is refused, the file left as it is', 'error' in stale && stale.error === 'changed' && disk(other) === 'the agent wrote this\n', JSON.stringify(stale))
   const current = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'mine\n', 'the agent wrote this\n', false), other)
   check('and written when the file is as the editor knew it', !('error' in current) && disk(other) === 'mine\n', JSON.stringify(current))
+  // A saved selection puts a path and line range into the last-used chat's existing draft.
+  const reference = join(work, 'src', 'reference.ts')
+  writeFileSync(reference, 'const first = 10\nconst second = 20\nconst third = 30\n')
+  await page.locator('.workbench', { hasText: 'Reference' }).click()
+  const firstBox = page.locator('.chat[data-session-id="s_first"] .composer-box textarea')
+  await firstBox.fill('Keep this first draft')
+  await page.locator('.pane .tab', { hasText: 'Recent chat' }).click()
+  const recentBox = page.locator('.chat[data-session-id="s_recent"] .composer-box textarea')
+  await recentBox.fill('Review the output')
+  await recentBox.press('Home')
+  for (let i = 0; i < 7; i++) await recentBox.press('ArrowRight')
+  await page.keyboard.press('Control+P')
+  await palette.locator('input').fill('reference.ts')
+  await palette.getByRole('option').filter({ hasText: 'reference.ts' }).waitFor({ timeout: 8_000 })
+  await palette.locator('input').press('Enter')
+  const line = page.locator('.file-editor .view-line').first()
+  await line.click()
+  const startOfEditor = process.platform === 'darwin' ? 'Meta+Home' : 'Control+Home'
+  await page.keyboard.press(startOfEditor)
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  await line.click({ button: 'right', position: { x: 12, y: 8 } })
+  const referenceAction = page.getByRole('menuitem', { name: /Reference selection in chat/ })
+  await referenceAction.waitFor({ timeout: 5000 })
+  await shot('editor-reference-menu.png')
+  await referenceAction.click({ timeout: 5000 })
+  const inserted = await until(page, async () => await recentBox.inputValue({ timeout: 500 }) === 'Review @src/reference.ts#L1-2 the output')
+  check('the right-click action inserts the saved range at the caret in the most recent chat', inserted,
+    await recentBox.inputValue({ timeout: 500 }).catch(() => 'Editor still shown'))
+  check('inserting the reference leaves the conversation unsent', (await page.locator('.chat-sent-card').count()) === 0)
+  await shot('editor-reference-draft.png')
+  const sourceTab = page.locator('.pane .tab.file-tab', { hasText: 'reference.ts' })
+  await sourceTab.click()
+  await line.click()
+  await page.keyboard.press(startOfEditor)
+  await page.keyboard.press('Shift+End')
+  await page.keyboard.press('Alt+KeyK')
+  check('Alt+K inserts a single-line reference and keeps the draft', await until(page, async () =>
+    (await recentBox.inputValue({ timeout: 500 })).includes('@src/reference.ts#L1 ')))
+  await page.locator('.pane .tab', { hasText: 'First chat' }).click()
+  check('another chat retains its own draft', (await firstBox.inputValue()) === 'Keep this first draft')
+  await sourceTab.click()
+  await line.click()
+  await page.keyboard.press(startOfEditor)
+  await page.keyboard.type('Unsaved ')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Shift+End')
+  await line.click({ button: 'right', position: { x: 12, y: 8 } })
+  check('the context action is hidden for unsaved edits', (await referenceAction.count()) === 0)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Alt+KeyK')
+  check('the shortcut leaves an unsaved selection in the editor', (await sourceTab.getAttribute('class')).includes('on') &&
+    !disk(reference).includes('Unsaved '))
+  await page.locator('.file-editor-bar').getByRole('button', { name: 'Discard changes' }).click()
+  await until(page, async () => !(await editorText()).includes('Unsaved '))
+  await line.click()
+  await page.keyboard.press(startOfEditor)
+  await page.keyboard.press('Shift+End')
+  renameSync(reference, join(work, 'src', 'renamed.ts'))
+  check('the old file path is unreadable after an external rename',
+    await page.evaluate(async (path) => (await window.oyakata.readTextFile(path)).error === 'unreadable', reference))
+  await page.keyboard.press('Alt+KeyK')
+  check('a missing file leaves the editor open',
+    !(await firstBox.waitFor({ state: 'visible', timeout: 400 }).then(() => true, () => false)) &&
+    (await sourceTab.getAttribute('class')).includes('on'))
+  await page.locator('.pane .tab', { hasText: 'First chat' }).click()
+  check('the old file path is not added to the chat draft', (await firstBox.inputValue()) === 'Keep this first draft')
+  await page.locator('.workbench', { hasText: 'Main' }).click()
+
   // Hold one save after it starts, then undo the edit and try to close and quit.
   await row('notes.md').dblclick()
   await page.locator('.pane .file-editor .view-lines').waitFor()

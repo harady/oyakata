@@ -15,6 +15,7 @@ import { parentPort } from 'node:worker_threads'
 import {
   antigravityListed,
   codexThreadNames,
+  HISTORY_VENDORS,
   pastAntigravityConversation,
   pastGrokConversation,
   type AntigravityListed,
@@ -105,21 +106,29 @@ async function inTurns<T, R>(items: readonly T[], n: number, fn: (item: T) => Pr
 }
 
 /** Every conversation file there is (named and timed only). */
-async function findAll(): Promise<Found[]> {
-  // Claude Code: one folder per working folder, a file per conversation (a subagent's are in a folder of their own, left out).
-  const claudeFiles = (await inTurns(await dirs(join(claudeHome(), 'projects')), 16, (d) => files(d, (n) => UUID_FILE.test(n)))).flat()
-  // Codex: by the day it was begun.
-  const days = (await inTurns(await dirs(join(codexHome(), 'sessions')), 8, dirs)).flat()
-  const codexFiles = (await inTurns((await inTurns(days, 8, dirs)).flat(), 16, (d) => files(d, (n) => n.startsWith('rollout-') && n.endsWith('.jsonl')))).flat()
-  // Grok Build: one folder per working folder, a folder per conversation, what was said in it.
-  const grokFiles = (await inTurns(await dirs(join(grokHome(), 'sessions')), 16, dirs)).flat().map((d) => join(d, 'chat_history.jsonl'))
-  const all: { vendor: HistoryVendor; file: string; listed?: AntigravityListed }[] = [
-    ...claudeFiles.map((file) => ({ vendor: 'claude' as const, file })),
-    ...codexFiles.map((file) => ({ vendor: 'codex' as const, file })),
-    ...grokFiles.map((file) => ({ vendor: 'grok' as const, file })),
-    // Antigravity: those its CLI lists, each with what was said in it.
-    ...(await antigravityList()).map((listed) => ({ vendor: 'antigravity' as const, file: join(antigravityHome(), 'brain', listed.id, '.system_generated', 'logs', 'transcript.jsonl'), listed })),
-  ]
+async function findAll(vendors: readonly HistoryVendor[]): Promise<Found[]> {
+  const all: { vendor: HistoryVendor; file: string; listed?: AntigravityListed }[] = []
+  if (vendors.includes('claude')) {
+    // One folder per working folder; reading top-level files skips subagents' conversations.
+    const paths = await inTurns(await dirs(join(claudeHome(), 'projects')), 16, (d) => files(d, (n) => UUID_FILE.test(n)))
+    for (const file of paths.flat()) all.push({ vendor: 'claude', file })
+  }
+  if (vendors.includes('codex')) {
+    const years = await dirs(join(codexHome(), 'sessions'))
+    const months = (await inTurns(years, 8, dirs)).flat()
+    const days = (await inTurns(months, 8, dirs)).flat()
+    const paths = await inTurns(days, 16, (d) => files(d, (n) => n.startsWith('rollout-') && n.endsWith('.jsonl')))
+    for (const file of paths.flat()) all.push({ vendor: 'codex', file })
+  }
+  if (vendors.includes('grok')) {
+    const paths = await inTurns(await dirs(join(grokHome(), 'sessions')), 16, dirs)
+    for (const dir of paths.flat()) all.push({ vendor: 'grok', file: join(dir, 'chat_history.jsonl') })
+  }
+  if (vendors.includes('antigravity')) {
+    for (const listed of await antigravityList()) {
+      all.push({ vendor: 'antigravity', file: join(antigravityHome(), 'brain', listed.id, '.system_generated', 'logs', 'transcript.jsonl'), listed })
+    }
+  }
   const found = await inTurns(all, 32, async (f) => {
     try {
       const st = await stat(f.file)
@@ -175,7 +184,7 @@ const read = new Map<string, Kept>()
 /** Grok Build's and Antigravity's conversations as last read, while their files stay the same. */
 const readOther = new Map<string, { revision: string; conversation: PastConversation | null }>()
 const listedFiles = new Map<string, Pick<PastConversation, 'vendor' | 'cwd'>>()
-let last: { at: number; limit: number; list: PastConversationList } | null = null
+let last: { at: number; limit: number; key: string; list: PastConversationList } | null = null
 
 function remember<T>(entries: Map<string, T>, file: string, value: T, max: number): T {
   entries.delete(file)
@@ -256,12 +265,15 @@ async function readOne(f: Found, names: ReadonlyMap<string, string>): Promise<Pa
  * not read yet. Files that hold no conversation (a run no one talked with) are passed over, but no
  * more than four times the limit are read.
  */
-async function listPastConversations(limit: unknown, fresh: unknown): Promise<PastConversationList> {
+async function listPastConversations(limit: unknown, fresh: unknown, selection: unknown): Promise<PastConversationList> {
   const n = typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? Math.min(limit, HISTORY_MAX) : DEFAULT_LIMIT
-  if (fresh !== true && last && last.limit >= n && Date.now() - last.at < FRESH_MS) {
+  const vendors = Array.isArray(selection) ? HISTORY_VENDORS.filter((vendor) => selection.includes(vendor)) : HISTORY_VENDORS
+  if (!vendors.length) return { conversations: [], more: false }
+  const key = vendors.join(',')
+  if (fresh !== true && last && key === last.key && last.limit >= n && Date.now() - last.at < FRESH_MS) {
     return { conversations: last.list.conversations.slice(0, n), more: last.list.more || last.list.conversations.length > n }
   }
-  const [all, names] = await Promise.all([findAll(), codexNames()])
+  const [all, names] = await Promise.all([findAll(vendors), vendors.includes('codex') ? codexNames() : new Map<string, string>()])
   const newest = all.sort((a, b) => b.mtimeMs - a.mtimeMs)
   const conversations: PastConversation[] = []
   const end = Math.min(newest.length, n * 4)
@@ -273,7 +285,7 @@ async function listPastConversations(limit: unknown, fresh: unknown): Promise<Pa
     for (const c of await inTurns(some, AT_ONCE, (f) => readOne(f, names))) if (c) conversations.push(c)
   }
   const list = { conversations, more: at < newest.length && n < HISTORY_MAX }
-  last = { at: Date.now(), limit: n, list }
+  last = { at: Date.now(), limit: n, key, list }
   return list
 }
 
@@ -310,7 +322,7 @@ port.on('message', ({ id, request }: { id: number; request: HistoryRequest }) =>
     return
   }
   listQueue = listQueue.then(async () => {
-    const list = await listPastConversations(request.limit, request.fresh)
+    const list = await listPastConversations(request.limit, request.fresh, request.vendors)
     for (const { file, vendor, cwd } of list.conversations) remember(listedFiles, file, { vendor, cwd }, HISTORY_MAX)
     respond(list)
   }).catch(fail)

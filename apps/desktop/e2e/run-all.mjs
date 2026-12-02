@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
-import { endLeftovers } from './testData.mjs'
+import { endLeftovers, SWEEP_PARENT } from './testData.mjs'
 import { takeTurn } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -48,15 +48,20 @@ takeTurn(asked.length ? `run-all ${asked.join(' ')}` : 'run-all', asked.length ?
 const failed = []
 const windows = await watchConsoleWindows()
 const started = Date.now()
+let swept = endLeftovers() === 0
 for (const [i, name] of chosen.entries()) {
   console.log(`\n=== ${name} (${i + 1} of ${chosen.length})`)
   const t0 = Date.now()
   const uncaughtFile = join(tmpdir(), `oyakata-e2e-uncaught-${process.pid}-${i}.log`)
   rmSync(uncaughtFile, { force: true })
-  const run = spawnSync(process.execPath, [join(here, name)], { stdio: 'inherit', cwd: join(here, '..'), env: { ...process.env, OYAKATA_E2E_UNCAUGHT: uncaughtFile } })
+  const run = spawnSync(process.execPath, [join(here, name)], {
+    stdio: 'inherit',
+    cwd: join(here, '..'),
+    env: { ...process.env, OYAKATA_E2E_UNCAUGHT: uncaughtFile, [SWEEP_PARENT]: swept ? String(process.pid) : '' },
+  })
   const seconds = Math.round((Date.now() - t0) / 1000)
   // A check ended by a signal (as by a timeout) could not end what it started.
-  endLeftovers()
+  swept = endLeftovers() === 0
   // What showed up to a moment after it ended (a window it caused as it closed).
   if (windows) await new Promise((r) => setTimeout(r, 300))
   const shown = windows?.take() ?? []

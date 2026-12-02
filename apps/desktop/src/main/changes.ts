@@ -1,17 +1,16 @@
 // What a session's folder has changed, read from git (see branchChanges in @oyakata/core):
 // the changes not committed yet, and what its branch has committed since it left its base.
-// Only read: nothing here changes the repository, and nothing is fetched. A folder may be one
-// the person received from anyone, so git runs no command its configuration names (see `git`),
-// a file is read only inside the folder and never through a link, and only folders of the
-// app's own sessions are looked at.
+// Reading changes leaves the repository alone. Explicit stage and unstage actions update its
+// index. Only folders of the app's own sessions are looked at.
 
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
+import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
+import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
-import type { ImageChange } from '../shared/api'
+import type { ChangePatch, ComparisonCommit, ImageChange, StageChangeResult, StageHunkResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -43,16 +42,16 @@ export async function repoOf(folder: string): Promise<Repo | null> {
 }
 
 /**
- * Runs a read in a repository with git working from outside it: a process working in a folder
- * keeps it from being deleted on Windows, and the worktree may be taken away at any moment. A
- * read is left out while the app takes the worktree away (see removeWorktree).
+ * Runs git from outside the repository: a process working in a folder keeps it from being
+ * deleted on Windows. Do not start while the app takes the worktree away (see removeWorktree).
  */
-export function gitIn(repo: Repo, args: string[], timeout?: number) {
-  return git(tmpdir(), [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, undefined, { about: repo.top, optional: true })
+export function gitIn(repo: Repo, args: string[], timeout?: number, input?: string) {
+  return git(tmpdir(), [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input,
+    { about: repo.top, optional: true, localObjectsOnly: true })
 }
 
 /** A path as git takes it from outside the folder: from its top, and as it is (no patterns). */
-const pathspec = (p: string) => `:(top,literal)${toSlash(p)}`
+const pathspec = (p: string) => `:(top,literal)${p}`
 
 /** A new file larger than this is counted and shown as one that cannot be read line by line. */
 const NEW_FILE_MAX = 1024 * 1024
@@ -86,6 +85,86 @@ export function folderOk(folder: unknown): folder is string {
   return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
 }
 
+function indexPath(path: unknown): path is string {
+  return typeof path === 'string' && insidePath(path) && (process.platform !== 'win32' || !/[\\:]/.test(path)) &&
+    path.split('/').every((part) => part && part !== '.' && part.toLowerCase() !== '.git')
+}
+
+// Escape the last character as well as any metacharacters. A literal pathspec can match
+// descendants after a file becomes a directory, whereas this matches only the file itself.
+const exactIndexPathspec = (file: string) => `:(top,glob)${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
+const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
+
+async function indexFilterOptions(repo: Repo, paths: string[]): Promise<string[] | 'filtered' | 'failed'> {
+  const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
+  if (!attrs.ok) return 'failed'
+  if (attrs.out.split('\0').some((value, i) => i % 3 === 2 && value !== 'unspecified' && value !== 'unset')) return 'filtered'
+  // Disable configured drivers if attributes change after checking them. A newly selected
+  // driver fails conversion rather than quietly omitting a required filter.
+  const config = await gitIn(repo, ['config', '--null', '--list', '--name-only'])
+  if (!config.ok) return 'failed'
+  const drivers = new Set(config.out.split('\0').flatMap((key) => {
+    const driver = /^(filter\..+)\.(?:clean|process)$/s.exec(key)?.[1]
+    return driver ? [driver] : []
+  }))
+  return [...drivers].flatMap((driver) => ['-c', `${driver}.clean=`, '-c', `${driver}.process=`, '-c', `${driver}.required=true`])
+}
+
+/** Update just the named file in the index, with both sides in the same operation for a rename. */
+export async function stageChangeFile(folder: unknown, stage: unknown, path: unknown, oldPath: unknown): Promise<StageChangeResult> {
+  if (!folderOk(folder) || typeof stage !== 'boolean' || !indexPath(path)) return 'failed'
+  if (oldPath !== undefined && (!indexPath(oldPath) || oldPath === path)) return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  const paths = oldPath ? [oldPath, path] : [path]
+  const filters = stage ? await indexFilterOptions(repo, paths) : []
+  if (typeof filters === 'string') return filters
+  const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']),
+    '--', ...paths.map(exactIndexPathspec)])
+  return outcome.ok ? 'ok' : 'failed'
+}
+
+type IndexDiffScope = 'staged' | 'unstaged'
+
+function indexDiffArgs(scope: IndexDiffScope, path: string): string[] {
+  return ['diff', '--full-index', '--no-renames', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/',
+    '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', exactIndexPathspec(path)]
+}
+
+/** Use the same immutable index preimage for eligibility and for the actual update. */
+async function hunkPreimage(repo: Repo, scope: IndexDiffScope, diff: { before: string; after: string }): Promise<string | 'too-large' | null> {
+  const blob = scope === 'staged' ? diff.after : diff.before
+  const size = await gitIn(repo, ['cat-file', '-s', blob])
+  if (!size.ok || !/^\d+$/.test(size.out.trim())) return null
+  return Number(size.out.trim()) > HUNK_TEXT_MAX ? 'too-large' : blob
+}
+
+export async function stageDiffHunk(folder: unknown, scope: unknown, path: unknown, revision: unknown, hunk: unknown): Promise<StageHunkResult> {
+  if (!folderOk(folder) || (scope !== 'staged' && scope !== 'unstaged') || !indexPath(path) ||
+    typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) || typeof hunk !== 'number' || !Number.isSafeInteger(hunk) || hunk < 0) return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  const filters = scope === 'unstaged' ? await indexFilterOptions(repo, [path]) : []
+  if (typeof filters === 'string') return filters
+  const args = [...filters, ...indexDiffArgs(scope, path)]
+  const raw = await gitIn(repo, args)
+  const diff = raw.ok ? indexedDiff(raw.out) : null
+  if (!diff || diff.revision !== revision || hunk >= diff.hunks.length) return 'stale'
+  const blob = await hunkPreimage(repo, scope, diff)
+  if (blob === 'too-large') return blob
+  if (!blob) return 'failed'
+  const indexText = await gitIn(repo, ['cat-file', 'blob', blob])
+  const patch = indexText.ok ? indexedHunkPatch(diff, indexText.out, hunk, scope === 'staged') : null
+  if (!patch) return 'failed'
+  // Check the working side again after forming the patch. Git then locks the index and
+  // requires the entire index preimage, so it cannot apply a hunk shifted by another writer.
+  const current = await gitIn(repo, args)
+  if (!current.ok || current.out !== raw.out) return 'stale'
+  const applied = await gitIn(repo, [...NO_INDEX_HOOKS, '-c', 'apply.ignoreWhitespace=no',
+    'apply', '--cached', '--whitespace=nowarn', '-'], undefined, patch)
+  return applied.ok ? 'ok' : 'stale'
+}
+
 /** Only local references can be chosen as an alternate base. List them independently of remotes. */
 export async function comparisonBranches(folder: unknown): Promise<string[]> {
   if (!folderOk(folder)) return []
@@ -93,6 +172,25 @@ export async function comparisonBranches(folder: unknown): Promise<string[]> {
   if (!repo) return []
   const found = await gitIn(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:strip=2)', 'refs/heads'], 10_000)
   return found.ok ? found.out.split(/\r?\n/).filter(Boolean) : []
+}
+
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const RECENT_COMMITS_MAX = 50
+
+export async function comparisonCommits(folder: unknown): Promise<ComparisonCommit[]> {
+  if (!folderOk(folder)) return []
+  const repo = await repoOf(folder)
+  if (!repo) return []
+  const found = await gitIn(repo, ['log', `--max-count=${RECENT_COMMITS_MAX}`, '--format=%H%x00%<(96,trunc)%s',
+    '--no-show-signature', '--no-notes', '--encoding=UTF-8', '-z', 'HEAD', '--'], 10_000)
+  if (!found.ok) return []
+  const fields = found.out.split('\0')
+  const commits: ComparisonCommit[] = []
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [id, subject] = [fields[i]!, fields[i + 1]!]
+    if (OBJECT_ID.test(id)) commits.push({ id, subject: subject.trim() })
+  }
+  return commits
 }
 
 /**
@@ -113,29 +211,50 @@ async function baseOf(repo: Repo): Promise<string | null> {
 async function mergeBaseOf(repo: Repo, base: string): Promise<string | null> {
   const found = await gitIn(repo, ['merge-base', base, 'HEAD'], 10_000)
   const sha = found.out.trim()
-  return found.ok && /^[0-9a-f]{40,64}$/.test(sha) ? sha : null
+  return found.ok && OBJECT_ID.test(sha) ? sha : null
 }
 
+interface CommittedRange { label: string; before: string | null; after: string }
+
 /** A named comparison uses an exact local branch, resolved to an object ID before comparing. */
-async function comparisonBase(repo: Repo, branch?: unknown): Promise<{ label: string; ancestor: string } | null> {
+async function comparisonBase(repo: Repo, branch?: unknown): Promise<CommittedRange | null> {
   if (branch === undefined) {
     const base = await baseOf(repo)
     const ancestor = base && await mergeBaseOf(repo, base)
-    return base && ancestor ? { label: base, ancestor } : null
+    return base && ancestor ? { label: base, before: ancestor, after: 'HEAD' } : null
   }
   if (typeof branch !== 'string' || !branch || branch.length > 1024 || branch.includes('\0')) return null
   const ref = await gitIn(repo, ['show-ref', '--verify', '--hash', '--', `refs/heads/${branch}`], 10_000)
   const id = ref.out.trim()
-  if (!ref.ok || !/^[0-9a-f]{40,64}$/.test(id)) return null
+  if (!ref.ok || !OBJECT_ID.test(id)) return null
   const ancestor = await mergeBaseOf(repo, id)
-  return ancestor ? { label: branch, ancestor } : null
+  return ancestor ? { label: branch, before: ancestor, after: 'HEAD' } : null
 }
 
-async function committedChanges(repo: Repo, branch?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base'>> {
-  const base = await comparisonBase(repo, branch)
-  if (!base) return { committed: [], base: null }
-  const out = await gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', base.ancestor, 'HEAD', '--'])
-  return out.ok ? { committed: parseNumstat(out.out), base: base.label } : { committed: [], base: null }
+async function committedRange(repo: Repo, comparison: unknown): Promise<CommittedRange | null> {
+  if (!comparison || typeof comparison !== 'object' || !('commit' in comparison)) return comparisonBase(repo, comparison)
+  const { commit } = comparison
+  if (typeof commit !== 'string' || !OBJECT_ID.test(commit)) return null
+  // The raw header retains the first parent even in a shallow clone, so a missing parent
+  // cannot be mistaken for a root commit.
+  const object = await gitIn(repo, ['cat-file', '--batch'], 10_000, `${commit}\n`)
+  const header = object.out.split('\n\n', 1)[0]
+  if (!object.ok || !header?.startsWith(`${commit} commit `)) return null
+  const firstParent = /^parent ([0-9a-f]{40}|[0-9a-f]{64})$/m.exec(header)?.[1] ?? null
+  return { label: commit, before: firstParent, after: commit }
+}
+
+function committedDiff(range: CommittedRange, options: string[], paths: string[] = []): string[] {
+  const diff = range.before === null ? ['diff-tree', '--root', '-r', '--no-commit-id'] : ['diff']
+  const refs = range.before === null ? [range.after] : [range.before, range.after]
+  return [...diff, ...options, '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...refs, '--', ...paths]
+}
+
+async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base'>> {
+  const range = await committedRange(repo, comparison)
+  if (!range) return { committed: [], base: null }
+  const out = await gitIn(repo, committedDiff(range, ['--numstat', '-z']))
+  return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null }
 }
 
 /**
@@ -171,13 +290,13 @@ function uncommittedArgs(scope: unknown): string[] {
 }
 
 /** The changes of a session's folder. None outside git, or when git cannot tell. */
-export async function branchChanges(folder: unknown, scope?: unknown, branch?: unknown): Promise<BranchChanges> {
+export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
   if (!folderOk(folder)) return NONE
   const repo = await repoOf(folder)
   if (!repo) return NONE
+  if (comparison !== undefined) return { uncommitted: [], ...await committedChanges(repo, comparison) }
   // A repository with no commit yet has nothing to count against.
   if (!(await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)).ok) return NONE
-  if (branch !== undefined) return { uncommitted: [], ...await committedChanges(repo, branch) }
   const [tracked, untracked, committed] = await Promise.all([
     gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...uncommittedArgs(scope), '--']),
     scope === 'staged' ? null : newFiles(repo),
@@ -187,7 +306,7 @@ export async function branchChanges(folder: unknown, scope?: unknown, branch?: u
   let read = 0
   for (const path of (untracked ?? []).slice(0, NEW_FILES_MAX)) {
     const text = read < NEW_FILES_READ_MAX ? await newFileText(repo.top, path) : null
-    const file: BranchFile = { path: toSlash(path), added: 0, removed: 0, untracked: true }
+    const file: BranchFile = { path, added: 0, removed: 0, untracked: true }
     if (text === 'binary') file.binary = true
     else if (text === null) file.uncounted = true
     else {
@@ -200,27 +319,37 @@ export async function branchChanges(folder: unknown, scope?: unknown, branch?: u
 }
 
 /** One file's change in one of the groups, as lines; null when it cannot be shown line by line. */
-export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, branch?: unknown): Promise<RecordedPatch | null> {
+export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, comparison?: unknown): Promise<ChangePatch | null> {
   if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || typeof path !== 'string' || !insidePath(path)) return null
   if (oldPath !== undefined && (typeof oldPath !== 'string' || !insidePath(oldPath))) return null
   const repo = await repoOf(folder)
   if (!repo) return null
-  const paths = oldPath ? [oldPath, path] : [path]
-  let range = uncommittedArgs(scope)
+  const paths = (oldPath ? [oldPath, path] : [path]).map(pathspec)
   if ((group as ChangeGroup) === 'committed') {
-    const base = await comparisonBase(repo, branch)
-    if (!base) return null
-    range = [base.ancestor, 'HEAD']
-  } else if (scope !== 'staged') {
+    const range = await committedRange(repo, comparison)
+    if (!range) return null
+    const out = await gitIn(repo, committedDiff(range, ['-U3', '-p'], paths))
+    return out.ok ? parseUnifiedDiff(out.out) : null
+  }
+  if (scope !== 'staged') {
     // A new file git does not know yet: read only one git lists as such (not an ignored one).
     const known = await newFiles(repo)
-    if (known?.some((p) => toSlash(p) === toSlash(path))) {
+    if (known?.includes(path)) {
       const text = await newFileText(repo.top, path)
       return text === null || text === 'binary' ? null : addedFile(text)
     }
   }
-  const out = await gitIn(repo, ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...range, '--', ...paths.map(pathspec)])
-  return out.ok ? parseUnifiedDiff(out.out) : null
+  const indexScope = oldPath === undefined && indexPath(path) && (scope === 'staged' || scope === 'unstaged') ? scope : null
+  const out = await gitIn(repo, indexScope ? indexDiffArgs(indexScope, path)
+    : ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', ...paths])
+  if (!out.ok) return null
+  const patch = parseUnifiedDiff(out.out)
+  if (!patch || !indexScope) return patch
+  const diff = indexedDiff(out.out)
+  if (!diff) return patch
+  const preimage = await hunkPreimage(repo, indexScope, diff)
+  return preimage === 'too-large' ? { ...patch, hunkTooLarge: true }
+    : preimage ? { ...patch, hunkRevision: diff.revision } : patch
 }
 
 const IMAGE_MAX = 4 * 1024 * 1024
@@ -254,7 +383,7 @@ async function indexImage(repo: Repo, path: string): Promise<string | null> {
 async function blobImage(repo: Repo, id: string, size: number): Promise<string> {
   if (size > IMAGE_MAX) return 'unavailable'
   const data = await git(tmpdir(), ['--git-dir=' + repo.gitDir, 'cat-file', 'blob', id], 10_000, undefined,
-    { about: repo.top, optional: true, base64Limit: IMAGE_MAX * 2 })
+    { about: repo.top, optional: true, base64Limit: IMAGE_MAX * 2, localObjectsOnly: true })
   return data.ok ? imageData(data.out) : 'unavailable'
 }
 
@@ -275,23 +404,20 @@ async function workingImage(repo: Repo, folder: string, path: string): Promise<s
   }
 }
 
-export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown, branch?: unknown): Promise<ImageChange | null> {
+export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown, comparison?: unknown): Promise<ImageChange | null> {
   if (!folderOk(folder) || !imagePath(path) || (oldPath !== undefined && !imagePath(oldPath))) return null
   if (group !== 'committed' && group !== 'uncommitted') return null
   const repo = await repoOf(folder)
   const fromPath = typeof oldPath === 'string' ? oldPath : path
   if (!repo || ![fromPath, path].every((p) => insidePath(toSlash(relative(folder, join(repo.top, p)))))) return null
-  let from = 'HEAD'
-  if (group === 'committed') {
-    const base = await comparisonBase(repo, branch)
-    if (!base) return null
-    from = base.ancestor
-  }
+  const range = group === 'committed' ? await committedRange(repo, comparison) : null
+  if (group === 'committed' && !range) return null
+  const from = range ? range.before : 'HEAD'
   const staged = group === 'uncommitted' && scope === 'staged'
   const unstaged = group === 'uncommitted' && scope === 'unstaged'
   const [before, after] = await Promise.all([
-    unstaged ? indexImage(repo, fromPath) : revisionImage(repo, from, fromPath),
-    group === 'committed' ? revisionImage(repo, 'HEAD', path)
+    unstaged ? indexImage(repo, fromPath) : from === null ? null : revisionImage(repo, from, fromPath),
+    range ? revisionImage(repo, range.after, path)
       : staged ? indexImage(repo, path)
       : workingImage(repo, folder, path),
   ])

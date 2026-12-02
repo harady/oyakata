@@ -2,7 +2,9 @@
 // skills found on disk (the built-in commands come from core), and the files
 // of a session's folder. Only read; nothing here is ever written.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { readBoundedFile } from './readBoundedFile'
 import { homedir } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
 import { readFrontMatter, type CommandItem } from '@oyakata/core'
@@ -103,7 +105,7 @@ export async function folderFiles(cwd: string): Promise<string[]> {
 }
 
 /** A small picture of an image file for the message box, as a data URL; null when it is not one or too large. */
-export function imagePreview(path: string): string | null {
+export async function imagePreview(path: string): Promise<string | null> {
   // SVG too: it is shown in an <img>, where its scripts do not run.
   const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
   const type = types[basename(path).split('.').pop()?.toLowerCase() ?? '']
@@ -111,9 +113,9 @@ export function imagePreview(path: string): string | null {
   try {
     // Looked at before it is read: a huge file, or a pipe or device named like an image,
     // would otherwise hold up the app while it is read.
-    const found = statSync(path)
-    if (!found.isFile() || found.size > IMAGE_PREVIEW_MAX) return null
-    return `data:${type};base64,${readFileSync(path).toString('base64')}`
+    if (!(await stat(path)).isFile()) return null
+    const bytes = await readBoundedFile(path, IMAGE_PREVIEW_MAX)
+    return bytes ? `data:${type};base64,${bytes.toString('base64')}` : null
   } catch {
     return null
   }

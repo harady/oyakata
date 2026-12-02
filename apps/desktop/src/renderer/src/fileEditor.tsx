@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
 import { isProtectedFile } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
@@ -21,6 +22,8 @@ function loadMonaco(): Promise<MonacoApi> {
     // language are read when a file of it is opened.
     ;(self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = { getWorker: () => new worker.default() }
     await import('monaco-editor/basic-languages/monaco.contribution')
+    await import('monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess')
+    await import('monaco-editor/editor/contrib/contextmenu/browser/contextmenu')
     return api
   })()
   return monaco
@@ -49,15 +52,55 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
   for (const e of open) e.updateOptions(optionsOf(look))
 }
 
-export function FileEditor(props: { path: string; folder: string | null; tools: HTMLElement | null; onEdited: () => void }) {
+export interface EditorJump {
+  path: string
+  position: FileLinkPosition
+  workbenchId: string
+  paneId: string
+}
+
+export const EditorJumpContext = createContext<{ request: EditorJump | null; complete: (request: EditorJump) => void }>({
+  request: null,
+  complete: () => {},
+})
+
+export function FileEditor(props: {
+  path: string
+  folder: string | null
+  workbenchId: string
+  paneId: string
+  tools: HTMLElement | null
+  onEdited: () => void
+  onReference?: (firstLine: number, lastLine: number) => void
+}) {
   const { path, folder } = props
   // Settings that change how an agent runs are shown to read, not to change.
   const protectedFile = isProtectedFile(path)
+  const { request, complete } = useContext(EditorJumpContext)
+  const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
+  const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb)$/i.test(path))
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
+  useLayoutEffect(() => {
+    if (!jump || state === 'loading') return
+    const editor = activeEditor.current
+    const model = editor?.getModel()
+    if (!editor || !model) return complete(jump)
+    setPreview(false)
+    // A document preview must be replaced before the editor can measure and focus its text.
+    const frame = requestAnimationFrame(() => {
+      const at = model.validatePosition({ lineNumber: jump.position.line, column: jump.position.column })
+      editor.layout()
+      editor.focus()
+      editor.setPosition(at)
+      editor.revealPositionInCenterIfOutsideViewport(at)
+      complete(jump)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [jump, complete, state])
   const [dirty, setDirty] = useState(false)
   // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
   const [crlf, setCrlf] = useState(false)
@@ -65,6 +108,11 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
   const [automatic, setAutomatic] = useState(autoSave)
   const onEdited = useRef(props.onEdited)
   onEdited.current = props.onEdited
+  const onReference = useRef(props.onReference)
+  onReference.current = props.onReference
+  const syncReference = useRef<(() => void) | null>(null)
+  const canReference = !!props.onReference
+  useEffect(() => { syncReference.current?.() }, [canReference])
 
   useEffect(() => {
     let live = true
@@ -88,16 +136,42 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
         readOnly: protectedFile,
         ...optionsOf(look),
       })
+      activeEditor.current = editor
       open.add(editor)
       cleanups.push(() => {
+        activeEditor.current = null
         open.delete(editor)
         editor.dispose()
       })
+      const referenceKey = editor.createContextKey<boolean>('canReferenceSavedSelection', false)
+      const enabled = () => !!onReference.current && !file.dirty && !file.saving && !file.problem
+      syncReference.current = () => referenceKey.set(enabled())
+      cleanups.push(() => { syncReference.current = null })
+      const referenceAction = editor.addAction({
+        id: 'reference-selection-in-chat',
+        label: t('Reference selection in chat'),
+        precondition: 'editorHasSelection && canReferenceSavedSelection',
+        keybindingContext: 'editorTextFocus',
+        keybindings: [api.KeyMod.Alt | api.KeyCode.KeyK],
+        contextMenuGroupId: 'navigation',
+        run: async (source) => {
+          const range = source.getSelection()
+          if (!range || range.isEmpty() || !enabled()) return
+          const version = file.model.getVersionId()
+          if (!await file.matchesSavedFile() || !live || !enabled() || version !== file.model.getVersionId()) return
+          if (!range.equalsRange(source.getSelection())) return
+          const first = range.startLineNumber
+          const last = range.endLineNumber > first && range.endColumn === 1 ? range.endLineNumber - 1 : range.endLineNumber
+          onReference.current?.(first, last)
+        },
+      })
+      cleanups.push(() => referenceAction.dispose())
       let wasDirty = false
       const sync = () => {
         setDirty(file.dirty)
         setProblem(file.problem)
         setAutomatic(autoSave())
+        syncReference.current?.()
         if (file.dirty && !wasDirty) onEdited.current()
         wasDirty = file.dirty
       }
@@ -111,6 +185,9 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
       setState('ready')
       editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.save())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
+      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyL, () => {
+        void editor.getAction('editor.action.gotoLine')?.run()
+      }, 'editorTextFocus')
       editor.onDidBlurEditorText(() => {
         if (autoSave() && !file.problem) file.save()
       })

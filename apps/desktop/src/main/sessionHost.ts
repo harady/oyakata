@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
-import type { AgentEvent, StatusSource } from '../shared/api'
+import type { AgentEvent, StatusSource, TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
@@ -61,7 +61,7 @@ export interface Terminal {
   resize(cols: number, rows: number): void
   kill(): void
   /** What it prints; `again`: what it printed lately, given again for a page that draws it anew (see replay). */
-  onData(listener: (data: string, again: boolean) => void): void
+  onData(listener: (data: string, again: boolean, size?: TerminalSize) => void): void
   /** `error`: why a pipe failed. `tail`: the last terminal output, for a released view. */
   onExit(listener: (e: TerminalExit) => void): void
   /** Its session's status as it changes (see statusTracker.ts), the current one first. */
@@ -137,7 +137,7 @@ class Listeners<T> {
  * through: its output, what is written to it, and the hooks' events the host passes on.
  */
 class HostedTerminal implements Terminal {
-  readonly data = new Listeners<{ data: string; again: boolean }>()
+  readonly data = new Listeners<{ data: string; again: boolean; size?: TerminalSize }>()
   readonly exit = new Listeners<TerminalExit>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
@@ -153,9 +153,9 @@ class HostedTerminal implements Terminal {
     this.local?.started()
   }
   /** What it printed (`again`: what it printed lately, when taken up or drawn anew). */
-  received(data: string, again: boolean): void {
+  received(data: string, again: boolean, size?: TerminalSize): void {
     if (!again) this.local?.output(data)
-    this.data.emit({ data, again })
+    this.data.emit({ data, again, size })
   }
   replay(viewOnly = false): boolean {
     if (this.ended) return false
@@ -190,8 +190,8 @@ class HostedTerminal implements Terminal {
   kill(): void {
     if (!this.ended) this.host.send({ t: 'kill', id: this.id })
   }
-  onData(listener: (data: string, again: boolean) => void): void {
-    this.data.add(({ data, again }) => listener(data, again))
+  onData(listener: (data: string, again: boolean, size?: TerminalSize) => void): void {
+    this.data.add(({ data, again, size }) => listener(data, again, size))
   }
   onExit(listener: (e: TerminalExit) => void): void {
     this.exit.add(listener)
@@ -351,7 +351,7 @@ class HostConnection {
       }
       case 'data':
       case 'replay':
-        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data, m.t === 'replay')
+        this.running.get(`${m.id}\n${m.pid}`)?.received(m.data, m.t === 'replay', m.t === 'replay' ? m.size : undefined)
         return
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
@@ -462,7 +462,7 @@ function inProcess(spawn: HostSpawn): Terminal {
   let cursorAsked = false
   let ended = false
   const kept = new OutputTail()
-  const output = new Listeners<{ data: string; again: boolean }>()
+  const output = new Listeners<{ data: string; again: boolean; size?: TerminalSize }>()
   const exit = new Listeners<TerminalExit>()
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
@@ -517,7 +517,7 @@ function inProcess(spawn: HostSpawn): Terminal {
       killed = true
       p.kill()
     },
-    onData: (listener) => output.add(({ data, again }) => listener(data, again)),
+    onData: (listener) => output.add(({ data, again, size }) => listener(data, again, size)),
     onExit: (listener) => exit.add(listener),
     onStatus: (listener) => {
       statuses.add(listener)
@@ -528,7 +528,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     replay: () => {
       if (ended) return false
       queueMicrotask(() => {
-        if (!ended) output.emit({ data: kept.text(), again: true })
+        if (!ended) output.emit({ data: kept.text(), again: true, size })
       })
       return true
     },
