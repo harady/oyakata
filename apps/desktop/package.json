@@ -15,6 +15,7 @@
     "dist": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish always",
     "dist:mac": "electron-vite build && electron-builder --mac --publish never",
+    "dist:mac:signed": "node scripts/notary-check.cjs && electron-vite build && electron-builder --mac --publish never -c.forceCodeSigning=true",
     "release:mac": "electron-vite build && electron-builder --mac --publish always",
     "dist:linux": "electron-vite build && electron-builder --linux --publish never",
     "release:linux": "electron-vite build && electron-builder --linux --publish always",

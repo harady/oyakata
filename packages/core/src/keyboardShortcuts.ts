@@ -46,6 +46,7 @@ export type ShortcutId =
   | 'jump'
   | 'quickOpen'
   | 'copyTreeRelativePath'
+  | 'copyChatWorkingDirectory'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -87,8 +88,11 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
   { id: 'copyTreeRelativePath', keys: 'Ctrl+Alt+Shift+C', label: 'Copy relative path from the file tree', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session', group: 'Panes' },
+  { keys: 'Ctrl+Shift+A', label: 'Add a note on the change shown (with the diff in focus)', group: 'Panes' },
+  { keys: 'Ctrl+Enter', label: 'Send the notes to the agent working in the folder (with the changes in focus)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
+  { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working directory (Codex chat)', group: 'Chat' },
   { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
@@ -161,6 +165,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (shift && letter(e, 'e')) return 'effortMenu'
   if (shift && letter(e, 'm')) return 'permissionMenu'
   if (shift && letter(e, 'd')) return 'changes'
+  if (shift && letter(e, 'c')) return 'copyChatWorkingDirectory'
   if (shift && letter(e, 'l')) return 'sideBar'
   if (shift && letter(e, 'b')) return 'evenPanes'
   if (!shift && e.key === ',') return 'settings'
