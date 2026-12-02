@@ -13,6 +13,7 @@
     "dist": "pnpm --filter @oyakata/desktop dist",
     "dist:mac": "pnpm --filter @oyakata/desktop dist:mac",
     "dist:linux": "pnpm --filter @oyakata/desktop dist:linux",
-    "e2e": "pnpm --filter @oyakata/desktop e2e"
+    "e2e": "pnpm --filter @oyakata/desktop e2e",
+    "perf:compare": "node apps/desktop/e2e/perf-compare.mjs"
   }
 }
