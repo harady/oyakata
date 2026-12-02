@@ -378,9 +378,11 @@ try {
   const otherAddress = activeCachedPane.getByRole('combobox', { name: 'Address' })
   const otherSite = `http://localhost:${port}/second`
   await otherAddress.fill(otherSite)
-  await otherAddress.press('Enter')
-  check('a second local origin is open', await until(restored, async () => (await guests()).some((g) => g.url === otherSite)))
-  await inPage(home, `(async () => {
+  await restored.keyboard.press('Enter')
+  if (!(await until(restored, async () => (await guests()).some((g) => g.url === otherSite)))) {
+    throw new Error('Could not load the second local origin for the site data check')
+  }
+  const homeReady = await inPage(home, `(async () => {
     localStorage.setItem('fixture', 'here')
     document.cookie = 'fixture=here; path=/'
     document.cookie = 'otherPath=here; path=/private'
@@ -390,8 +392,15 @@ try {
       request.onsuccess = () => { request.result.close(); resolve() }
       request.onerror = reject
     })
+    return localStorage.getItem('fixture') === 'here' && document.cookie.includes('fixture=here')
   })()`)
-  await inPage(otherSite, "localStorage.setItem('fixture', 'there'); document.cookie = 'fixture=there; path=/'")
+  const otherReady = await inPage(otherSite, `(() => {
+    localStorage.setItem('fixture', 'there')
+    document.cookie = 'fixture=there; path=/'
+    return localStorage.getItem('fixture') === 'there' && document.cookie.includes('fixture=there')
+  })()`)
+  if (!homeReady || !otherReady) throw new Error('Could not prepare site data on both local origins')
+  check('both local origins are open with site data', true)
   await app.evaluate(({ session }, url) => session.defaultSession.cookies.set({ url, name: 'fixture', value: 'separate-partition' }), home)
   const siteDialog = restored.getByRole('dialog', { name: 'Clear site data' })
   const openSiteDialog = async () => {
@@ -411,7 +420,7 @@ try {
   check('default clearing removes local storage, IndexedDB and Cache Storage', (await inPage(home, `(async () =>
     localStorage.getItem('fixture') === null && !(await caches.keys()).includes('fixture') &&
     !(await indexedDB.databases()).some((db) => db.name === 'fixture'))()`)) === true)
-  check('default clearing preserves same-site cookies and the storage of another origin', (await inPage(home, 'document.cookie')).includes('fixture=here') &&
+  check('default clearing preserves same-site cookies and the storage of another origin', (await inPage(home, 'document.cookie'))?.includes('fixture=here') &&
     (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there')
   await siteDialog.getByRole('button', { name: 'Close', exact: true }).click()
   await openSiteDialog()
@@ -425,7 +434,7 @@ try {
     session.defaultSession.cookies.get({ url }),
   ]), home)
   check('optional clearing removes cookies at all paths of that host', !cookieValues[0].some((c) => c.name === 'fixture' || c.name === 'otherPath'))
-  check('another site and another partition keep their cookies', (await inPage(otherSite, 'document.cookie')).includes('fixture=there') &&
+  check('another site and another partition keep their cookies', (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there') &&
     cookieValues[1].some((c) => c.name === 'fixture' && c.value === 'separate-partition'))
   await siteDialog.getByRole('button', { name: 'Close', exact: true }).click()
 
