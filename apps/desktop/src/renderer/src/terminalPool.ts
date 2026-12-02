@@ -18,6 +18,7 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  pathForTerminal,
   isTerminalYenKey,
   osc52Text,
   terminalClipboardWrites,
@@ -1013,6 +1014,11 @@ const inputFreeAt = new Map<string, number>()
  * Puts text in a session's terminal as a paste, without pressing Enter: a person reads it over and
  * sends it. False when its terminal is not running here.
  */
+/** A file's path as it is typed into this session's terminal (quoted for the shell a Shell session runs), or null if it cannot be written safely. */
+export function typedPath(session: Session, path: string): string | null {
+  return pathForTerminal(path, window.oyakata.platform, session.vendor === 'shell' ? shellLaunch(settingsSource())?.file : undefined)
+}
+
 export function pasteWithoutSending(sessionId: string, text: string): boolean {
   const e = entries.get(sessionId)
   const d = e?.drawing

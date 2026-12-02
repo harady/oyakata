@@ -25,6 +25,17 @@ test('a backslash in a name is quoted for a POSIX shell, but is a folder separat
   assert.equal(pathForTerminal('C:\\work\\notes.txt', 'win32'), 'C:\\work\\notes.txt ')
 })
 
+test('in Command Prompt a path with spaces is in double quotes, as single quotes protect nothing there', () => {
+  assert.equal(pathForTerminal('C:\\work\\spaced name.txt', 'win32', 'cmd.exe'), '"C:\\work\\spaced name.txt" ')
+  assert.equal(pathForTerminal('C:\\work\\plain.txt', 'win32', 'C:\\Windows\\System32\\cmd.exe'), 'C:\\work\\plain.txt ')
+  assert.equal(pathForTerminal('C:\\work\\a&b.txt', 'win32', 'cmd.exe'), '"C:\\work\\a&b.txt" ')
+})
+
+test('in WSL or Bash the quoting is the POSIX one even on Windows', () => {
+  assert.equal(pathForTerminal('/mnt/c/work/it\'s.txt', 'win32', 'wsl.exe'), "'/mnt/c/work/it'\\''s.txt' ")
+  assert.equal(pathForTerminal('/work/a\\b.txt', 'win32', 'wsl.exe'), "'/work/a\\b.txt' ")
+})
+
 test('a path with a line break or a control character is refused: pasted, it would press Enter', () => {
   assert.equal(pathForTerminal('/work/a\nb', 'linux'), null)
   assert.equal(pathForTerminal('/work/a\rb', 'linux'), null)

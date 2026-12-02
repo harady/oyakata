@@ -100,7 +100,6 @@ import {
   hasLaunchOptions,
   newSessionDefaults,
   FILE_PATH_DRAG,
-  pathForTerminal,
   resolvedTheme,
   resolvedLanguage,
   setLaunchOptions,
@@ -4337,7 +4336,7 @@ function Pane(props: {
                     e.preventDefault()
                     e.stopPropagation()
                     // A path that would press Enter when pasted (a line break in its name) is not written.
-                    const typed = pathForTerminal(dropped, window.oyakata.platform)
+                    const typed = terminals.typedPath(session, dropped)
                     if (typed === null) return
                     terminals.pasteWithoutSending(session.id, typed)
                     terminals.focusSession(session.id)
