@@ -221,6 +221,13 @@ export type UpdateStatus =
 
 export type StageChangeResult = 'ok' | 'filtered' | 'failed'
 
+/** Where the committed list and its file diffs are read from. A string is a local branch name. */
+export type ChangesComparison = string | { commit: string }
+export interface ComparisonCommit {
+  id: string
+  subject: string
+}
+
 export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
@@ -347,10 +354,12 @@ export interface OyakataApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
-  /** Working changes and commits since the usual base, or only commits when a local comparison branch is given. */
-  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<BranchChanges>
+  /** Working changes and commits since the usual base, or just the chosen committed comparison. */
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
   comparisonBranches(folder: string): Promise<string[]>
+  /** The recent commits reachable from the checked-out commit. */
+  comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** Stage or unstage a file listed under uncommitted changes. */
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
@@ -371,9 +380,9 @@ export interface OyakataApi {
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
-  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<ImageChange | null>
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */

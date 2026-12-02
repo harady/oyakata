@@ -108,7 +108,7 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, changeImages, comparisonBranches, setSessionFolders, stageChangeFile } from './changes'
+import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -1127,11 +1127,12 @@ function registerIpc(): void {
     return full ? imagePreview(full) : null
   })
   // What a session's folder has changed (see changes.ts). Only read.
-  ipcMain.handle('changes:list', (_e, folder, scope, branch) => branchChanges(folder, scope, branch))
+  ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
+  ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
   ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
-  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, branch) => changeImages(folder, group, path, oldPath, scope, branch))
-  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, branch) => changeDiff(folder, group, path, oldPath ?? undefined, scope, branch))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
+  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
