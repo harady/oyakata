@@ -135,7 +135,9 @@ export function ScheduledPage(props: {
     if (!draft.cwd) return setProblem(t('Choose a folder.'))
     if (draft.schedule.kind === 'cron' && !parseCron(draft.schedule.expression)) return setProblem(t('That is not a cron line of five fields.'))
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
-    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: inGit === false ? undefined : draft.worktree, enabled: saved ? saved.enabled : draft.enabled })
+    // Looked at again now: the earlier look may not have ended (or was for another folder).
+    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
+    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined, enabled: saved ? saved.enabled : draft.enabled })
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)

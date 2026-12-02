@@ -68,6 +68,7 @@ writeFileSync(
       { id: 'sched-chat', name: 'Chat check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Check the summary', launch: { model: 'opus', effort: 'high' }, createdAt: created },
       { id: 'sched-gate', name: 'Gated check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, precheck: 'node -e "process.exit(3)"', createdAt: created },
       { id: 'sched-git', name: 'Git check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'shell', cwd: gitWork, prompt: command, createdAt: created },
+      { id: 'sched-wt', name: 'Tree check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'shell', cwd: work, prompt: command, worktree: true, createdAt: created },
     ],
     runs: {},
     checkedAt: { 'sched-1': created, 'sched-gate': created },
@@ -152,6 +153,11 @@ try {
   // The choice of a new worktree for each run is offered in a git folder only.
   await page.locator('.scheduled-item', { hasText: 'Git check' }).click()
   check('in a git folder, each run can be in a new worktree', await until(async () => (await page.locator('.scheduled-edit .check', { hasText: 'new worktree' }).count()) === 1))
+  // A task set to use worktrees in a folder that is not in a repository: saving drops the setting.
+  await page.locator('.scheduled-item', { hasText: 'Tree check' }).click()
+  await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Tree check')
+  await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+  check('saved outside git, the worktree setting is dropped', await until(() => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks.find((x) => x.id === 'sched-wt')?.worktree === undefined), '')
   await page.locator('.scheduled-item', { hasText: 'Hourly check' }).click()
   check('in a folder that is not, it is not offered', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check' && (await page.locator('.scheduled-edit .check', { hasText: 'new worktree' }).count()) === 0))
 
@@ -200,7 +206,7 @@ try {
   check('listed as manual, not given a next time', await until(async () => (await page.locator('.scheduled-item', { hasText: 'Daily note' }).innerText()).includes('Runs when you press Run now')), await page.locator('.scheduled-item', { hasText: 'Daily note' }).innerText())
   page.once('dialog', (d) => void d.accept())
   await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
-  check('removed, it is gone', await until(() => !made() && tasks().length === 4), JSON.stringify(tasks()))
+  check('removed, it is gone', await until(() => !made() && tasks().length === 5), JSON.stringify(tasks()))
   // The tab closes like any other.
   await page.locator('.scheduled-tab .tab-x').click()
   check('its tab closes', await until(async () => (await page.locator('.scheduled-tab').count()) === 0))
