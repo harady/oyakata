@@ -10,6 +10,7 @@ import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
+  rememberModel,
   isStatePatch,
   type StatePatch,
   type WindowPlace,
@@ -922,6 +923,19 @@ function registerIpc(): void {
   ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
     const w = windowOf(e.sender)
     if (w && typeof n === 'number' && isStatePatch(patch)) takePatch(w, n, patch)
+  })
+
+  ipcMain.on('settings:remember-model', (e, vendor: unknown, model: unknown) => {
+    if (!windowOf(e.sender) || typeof model !== 'string') return
+    const agent = VENDORS.find((v) => v.id === vendor)
+    const before = appState() as AppState | null
+    if (!agent || !before) return
+    const current = { ...before, settings: { ...before.settings, recentModels: savedSettings().recentModels } }
+    const next = rememberModel(current, agent.id, model)
+    if (next === current) return
+    keepState(next)
+    const patch: StatePatch = { set: { settings: next.settings } }
+    for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
   })
 
   ipcMain.handle('dialog:pickFolder', async (e) => {
@@ -2459,10 +2473,18 @@ function settleWindows(): void {
 function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   const now = appState()
   const { activeWorkbenchId: own, ...set } = patch.set ?? {}
+  // Only the main process records model choices. A pending settings edit from another window
+  // can still carry an older copy of that history.
+  const incoming = set.settings as AppSettings | undefined
+  const recentModels = (now as AppState | null)?.settings?.recentModels
+  const oldHistory = incoming && typeof incoming === 'object' &&
+    JSON.stringify(incoming.recentModels) !== JSON.stringify(recentModels)
+  if (oldHistory) set.settings = { ...incoming, recentModels }
   // Switching to a workbench another window shows: that window comes to the front, and this one
   // stays as it was (whatever the change did to the workbench itself stands).
   const showing = typeof own === 'string' ? openWindows().find((w) => w !== from && w.workbenchId === own) : undefined
-  const applied: StatePatch = showing ? { ...patch, set } : patch
+  const applied: StatePatch = showing ? { ...patch, set } :
+    oldHistory ? { ...patch, set: { ...patch.set, settings: set.settings } } : patch
   keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, applied))
   for (const id of applied.sessions?.remove ?? []) {
     if (hasDraftSession(id)) continue
@@ -2472,6 +2494,7 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   from.applied = n
   if (typeof own === 'string' && !showing) from.workbenchId = own
   from.win.webContents.send('state:applied', n)
+  if (oldHistory) from.win.webContents.send('state:patched', { set: { settings: set.settings } }, n)
   if (showing && from.workbenchId) showWorkbenchIn(from, from.workbenchId)
   if (showing) showWindow(showing.win)
   const passed: StatePatch = { ...patch }
