@@ -26,6 +26,7 @@ nsis:
   # Installs for the current user only, so updates never ask for administrator rights.
   oneClick: true
   perMachine: false
+  include: scripts/installer.nsh
 mac:
   # The zip is what the updater downloads; the dmg is for a first install.
   target:
