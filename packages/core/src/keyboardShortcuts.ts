@@ -43,7 +43,6 @@ export type ShortcutId =
   | 'effortMenu'
   | 'permissionMenu'
   | 'jump'
-  | 'nextAttentionSession'
   | 'quickOpen'
   | 'copyTreeRelativePath'
   | 'shortcuts'
@@ -69,8 +68,7 @@ export interface Shortcut {
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
   { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
-  { id: 'jump', keys: 'Ctrl+Shift+J', label: 'Jump to a session', group: 'Sessions and tabs' },
-  { id: 'nextAttentionSession', keys: 'Ctrl+Alt+A', label: 'Next session needing attention', group: 'Sessions and tabs' },
+  { id: 'jump', keys: 'Ctrl+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
   { id: 'closeEditorTabs', keys: 'Ctrl+Alt+W', label: 'Close all editor tabs', group: 'Sessions and tabs' },
@@ -131,7 +129,6 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (e.metaKey || e.isComposing || e.keyCode === 229) return null
   if (e.ctrlKey && e.altKey && e.shiftKey && letter(e, 'c') && !e.getModifierState?.('AltGraph')) return 'copyTreeRelativePath'
   const ctrl = e.ctrlKey
-  if (ctrl && e.altKey && !e.shiftKey && letter(e, 'a') && !e.getModifierState?.('AltGraph')) return 'nextAttentionSession'
   const shift = e.shiftKey
   if (e.altKey) {
     if (!ctrl || shift || e.getModifierState?.('AltGraph')) return null
@@ -155,7 +152,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (letter(e, 't') && !shift) return 'newTerminalTab'
   if (letter(e, 'f') && !shift) return 'findInTerminal'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
-  if (shift && letter(e, 'j')) return 'jump'
+  if (letter(e, 'j')) return 'jump'
   if (!shift && letter(e, 'p')) return 'quickOpen'
   if (shift && letter(e, 'i')) return 'modelMenu'
   if (shift && letter(e, 'e')) return 'effortMenu'

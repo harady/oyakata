@@ -85,8 +85,6 @@ import {
   paneHolding,
   tabsOf,
   type JumpItem,
-  jumpItems,
-  needsAttention,
   type SessionWorktree,
   type ShortcutId,
   groupSessions,
@@ -158,7 +156,7 @@ import {
   startDraft,
   updateDraft,
   STATUS_LABEL,
-  STATUS_GROUPS,
+  STATUS_FILTERS,
   STATUS_SHORT_LABEL,
   pullRequestAsked,
   vendorById,
@@ -1613,13 +1611,6 @@ export function App() {
       ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
       : undefined,
     jump: () => setOverlay('jump'),
-    nextAttentionSession: () => {
-      const items = jumpItems(state, paneProps.statusOf, '', shownHere).filter((item) => needsAttention(item.status))
-      if (!items.length) return
-      const current = items.findIndex((item) => item.session.id === shownHere)
-      const next = items[(current + 1) % items.length]!
-      if (next.session.id !== shownHere) jumpTo(next)
-    },
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
       if (sideFolder) setOverlay('files')
@@ -2947,7 +2938,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
   }, [at])
   const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
   const byName = view.sortBy === 'name'
-  const filter = STATUS_GROUPS.find((g) => g.key === view.statusFilter)
+  const filter = STATUS_FILTERS.find((g) => g.key === view.statusFilter)
   return (
     <div className="list-view-tools" ref={ref}>
       {filter && (
@@ -2995,7 +2986,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
           <MenuList>
             <p className="menu-heading">{t('Filter by status')}</p>
             <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
-            {STATUS_GROUPS.map((g) => (
+            {STATUS_FILTERS.map((g) => (
               <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
             ))}
             <hr />
