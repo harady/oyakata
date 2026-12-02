@@ -44,6 +44,14 @@ test('workbench list says which is on screen and what each one shows', () => {
   assert.equal(lines[3], '  "Docs"  1 session  w2  (asleep)')
   const rows = JSON.parse(workbenchListText(s, true))
   assert.deepEqual(rows[1], { id: 'w2', name: 'Docs', active: false, asleep: true, sessions: [{ id: 's_b', name: 'B', agent: 'claude' }] })
+  // What open windows show decides it, not the kept active one: two windows, then none.
+  const two = JSON.parse(workbenchListText(s, true, ['w1', 'w2']))
+  assert.deepEqual(two.map((r: { active: boolean }) => r.active), [true, true])
+  const none = JSON.parse(workbenchListText(s, true, []))
+  assert.deepEqual(none.map((r: { active: boolean }) => r.active), [false, false])
+  const other = workbenchListText(s, false, ['w2']).split('\n')
+  assert.equal(other[1], '  "Main"  1 session  w1')
+  assert.match(other[3]!, /^\* "Docs"  1 session  w2  \(on screen; asleep\)$/)
 })
 
 test('status says the app answers, and counts the sessions by state', () => {

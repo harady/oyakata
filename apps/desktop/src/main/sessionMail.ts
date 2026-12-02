@@ -87,6 +87,8 @@ export interface MailParts {
    * neither for a while ('unknown'); what it says after that, or its stopping first, goes to `later`.
    */
   steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown'>
+  /** The workbenches the open windows show now (none when every window is closed). */
+  shownWorkbenches?(): string[]
   /** Types one of the agent's own commands (its /compact) and sends it, if it is at rest at its prompt now. */
   command?(sessionId: string, text: string): Promise<boolean>
 }
@@ -240,7 +242,7 @@ function listSessions(callerId: string, request: SessionListRequest): CliReply {
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
   const status = (id: string) => parts?.status(id)
   const json = request.json === true
-  if (request.what === 'workbenches') return { ok: true, message: workbenchListText(state, json) }
+  if (request.what === 'workbenches') return { ok: true, message: workbenchListText(state, json, parts?.shownWorkbenches?.()) }
   if (request.what === 'status') return { ok: true, message: appStatusText(state, status, json) }
   return { ok: true, message: json ? sessionListJson(state, callerId, status) : sessionListText(state, callerId, status) }
 }

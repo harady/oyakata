@@ -370,13 +370,16 @@ export function sessionListJson(state: AppState, callerId: string, statusOf: (se
     2,
   )
 }
-
+/**
+ * `oyakata workbench list [--json]`: each workbench with the sessions it shows, and which are on screen:
+ * those open windows show (`shown`); with none given, the one the state keeps as active.
+ */
 /** `oyakata workbench list [--json]`: each workbench with the sessions it shows, and which is on screen. */
-export function workbenchListText(state: AppState, json: boolean): string {
+export function workbenchListText(state: AppState, json: boolean, shown?: readonly string[]): string {
   const rows = state.workbenches.map((w) => {
     const ids = new Set(sessionsInLayout(w.layout))
     const sessions = listed(state).filter((s) => ids.has(s.id))
-    return { id: w.id, name: w.name, active: w.id === state.activeWorkbenchId, asleep: w.asleep === true, sessions }
+    return { id: w.id, name: w.name, active: shown ? shown.includes(w.id) : w.id === state.activeWorkbenchId, asleep: w.asleep === true, sessions }
   })
   if (json) return JSON.stringify(rows.map((r) => ({ ...r, sessions: r.sessions.map((s) => ({ id: s.id, name: s.title, agent: s.vendor })) })), null, 2)
   const lines = rows.map((r) => {

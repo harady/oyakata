@@ -2715,6 +2715,7 @@ app.whenReady().then(async () => {
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
       midTurn: codexServerTurnUnderWay,
       steer: codexServerSteer,
+      shownWorkbenches: () => openWindows().flatMap((w) => (w.workbenchId ? [w.workbenchId] : [])),
     },
     join(app.getPath('userData'), 'held-messages.json'),
   )
