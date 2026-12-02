@@ -90,7 +90,7 @@ The agent CLIs are not bundled. Install and sign in to the ones you want (`claud
 
 `pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories.
 
-The comparison drives both builds through the same hidden fixtures, alternating previous and candidate samples. The test gate waits for 30 seconds below 35% CPU with at least 8 GiB of free memory before each sample. The table shows the medians and percentage changes and marks changes over 20%. It leaves the saved performance baselines in place.
+The comparison drives both builds through the same hidden fixtures, alternating previous and candidate samples. Before each sample, the test gate waits for 30 seconds below 35% CPU with enough free memory (8 GiB by default, or a quarter of memory on smaller machines). The table shows the medians and percentage changes and marks changes over 20%. It leaves the saved performance baselines in place.
 
 Environment variables for development and testing:
 

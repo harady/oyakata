@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, rmdirSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -11,7 +11,6 @@ const project = resolve(here, '../../..')
 const inTurn = join(project, 'scripts', 'in-turn.mjs')
 const QUIET_MS = 30_000
 const MAX_CPU = 35
-const MIN_FREE_GB = 8
 const CHANGE_THRESHOLD = 20
 const MAIN_SAMPLE = 'PERF-SAMPLE\t'
 const LOAD_SAMPLE = 'PERF-LOAD-SAMPLE\t'
@@ -38,7 +37,7 @@ const usage = `Compare two Oyakata builds using the same performance fixtures.
 Git refs are built with their locked dependencies in temporary working trees; the candidate
 defaults to HEAD. The executable form uses two unpacked Windows distributions.
 The default is two runs per build, alternating previous and candidate. Before each run
-the turn gate waits for at least 30 seconds below 35% CPU with 8 GiB free.
+the turn gate waits for at least 30 seconds below 35% CPU with enough free memory.
 Changes of more than 20% are marked in the table. Baseline files are left as they are.`
 
 function run(command, args, cwd, capture = false) {
@@ -75,11 +74,14 @@ function buildTargets(previous, candidate) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-perf-compare-')))
   const worktrees = []
   process.on('exit', () => {
-    for (const folder of worktrees) {
-      if (!existsSync(folder)) continue
+    for (const { folder, registered } of worktrees) {
       try {
-        if (realpathSync(folder) !== folder) throw new Error(`The temporary working tree moved: ${folder}`)
-        git(['worktree', 'remove', '--force', '--', folder])
+        if (existsSync(folder)) {
+          if (realpathSync(folder) !== folder) throw new Error(`The temporary working tree moved: ${folder}`)
+          // On Windows Git can leave pnpm's deeply nested dependency directories behind.
+          rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+        }
+        if (registered) git(['worktree', 'remove', '--force', '--', folder])
       } catch (error) {
         console.error(error.message)
         process.exitCode ||= 1
@@ -96,9 +98,11 @@ function buildTargets(previous, candidate) {
   return refs.map(({ ref, commit }, idx) => {
     const folder = join(scratch, idx === 0 ? 'previous' : 'candidate')
     const checkout = join(folder, prefix)
-    worktrees.push(folder)
+    const worktree = { folder, registered: false }
+    worktrees.push(worktree)
     console.log(`Preparing ${ref} (${commit.slice(0, 8)})`)
     git(['worktree', 'add', '--detach', '--', folder, commit])
+    worktree.registered = true
     for (const [label, ...args] of [['install', 'install', '--frozen-lockfile'], ['build', 'build']]) {
       run(process.execPath, [inTurn, label, 'pnpm', ...args], checkout)
     }
@@ -106,22 +110,16 @@ function buildTargets(previous, candidate) {
   })
 }
 
-function positiveEnv(name, fallback) {
-  const value = Number(process.env[name])
-  return Number.isFinite(value) && value > 0 ? value : fallback
-}
-
 async function measure(target) {
-  const configuredCpu = positiveEnv('OYAKATA_CPU_MAX', MAX_CPU)
-  const configuredMemory = positiveEnv('OYAKATA_E2E_MIN_FREE_GB', MIN_FREE_GB)
+  const configuredCpu = Number(process.env.OYAKATA_CPU_MAX)
+  const cpuLimit = configuredCpu > 0 && configuredCpu < MAX_CPU ? configuredCpu : MAX_CPU
   const child = spawn(process.execPath, [join(here, 'perf.mjs'), '--sample'], {
     env: {
       ...process.env,
       OYAKATA_PERF_APP_DIR: '',
       OYAKATA_PERF_UNPACKED_EXE: '',
       ...target.env,
-      OYAKATA_CPU_MAX: String(Math.min(MAX_CPU, configuredCpu)),
-      OYAKATA_E2E_MIN_FREE_GB: String(Math.max(MIN_FREE_GB, configuredMemory)),
+      OYAKATA_CPU_MAX: String(cpuLimit),
       OYAKATA_TURN_QUIET_MS: String(QUIET_MS),
     },
     stdio: ['ignore', 'pipe', 'inherit'],
