@@ -51,6 +51,18 @@ const check = (name, ok, detail = '') => {
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 const settle = (page) => page.waitForTimeout(500)
+const waitForSave = async (matches) => {
+  for (const end = Date.now() + 10_000; Date.now() < end;) {
+    try {
+      if (matches(saved())) return true
+    } catch (error) {
+      // Replacing the saved file on Windows can briefly leave no file to read.
+      if (error?.code !== 'ENOENT') throw error
+    }
+    await page.waitForTimeout(100)
+  }
+  return false
+}
 
 const app = await electron.launch({
   executablePath: electronPath,
@@ -111,15 +123,13 @@ try {
   await workbenchSection.locator('.workbench', { hasText: 'Review' }).dblclick()
   await workbenchSection.locator('.wb-edit').fill('Code review')
   await workbenchSection.locator('.wb-edit').press('Enter')
-  await settle(page)
-  check('double-click renames a workbench', saved().workbenches[1].name === 'Code review')
+  check('double-click renames a workbench', await waitForSave((state) => state.workbenches[1].name === 'Code review'))
   await workbenchSection.getByRole('button', { name: 'New workbench' }).click()
   await settle(page)
   check('＋ adds a workbench and switches to it', saved().workbenches.length === 3 && saved().activeWorkbenchId === saved().workbenches[2].id)
   await workbenchSection.locator('li', { hasText: 'Workbench 3' }).hover()
   await workbenchSection.getByRole('button', { name: 'Remove workbench Workbench 3' }).click()
-  await settle(page)
-  check('× removes a workbench', saved().workbenches.length === 2)
+  check('× removes a workbench', await waitForSave((state) => state.workbenches.length === 2))
   const asked = await questions.asked()
   check('it asked first, in the page, with no window of the system’s', asked.some((m) => m.includes('Workbench 3')) && systemWindows === 0, `${JSON.stringify(asked)} system windows: ${systemWindows}`)
 
@@ -177,6 +187,19 @@ try {
   await clearFilter.click()
   check('clearing the status filter restores sessions with the previous sort', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
 
+  menu = await openMenu()
+  await menu.getByRole('menuitem', { name: 'Filter by project' }).click()
+  const projects = page.getByRole('menu', { name: 'Filter by project' })
+  await projects.getByRole('menuitemradio', { name: /^oyakata/ }).click()
+  const clearProject = sessionsSection.getByRole('button', { name: 'Clear project filter (oyakata)' })
+  check('the sidebar can show just one project', (await groupView()) === 'oyakata:Beta,Alpha' && await clearProject.isVisible())
+  await shot('sidebar-7-project-filter.png')
+  await page.reload()
+  await clearProject.waitFor()
+  check('the project filter survives a reload', (await groupView()) === 'oyakata:Beta,Alpha')
+  await clearProject.click()
+  check('clearing the project restores the other project', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu')
+
   const sessionRow = (title) => sessionsSection.getByRole('button', { name: new RegExp(`^${title}\\b`) })
   const sessionName = sessionsSection.getByRole('textbox', { name: 'Session name' })
   const activeTabTitle = () => page.locator('.pane .tab.on .tab-title').innerText()
@@ -196,9 +219,9 @@ try {
   await shot('sidebar-4-session-rename.png')
   await sessionName.fill('Renamed Beta')
   await sessionName.press('Enter')
-  await settle(page)
-  check('Enter saves the name on the row, the tab and disk', (await sessionRow('Renamed Beta').count()) === 1 &&
-    (await activeTabTitle()) === 'Renamed Beta' && saved().sessions.find((s) => s.id === 's_beta')?.title === 'Renamed Beta')
+  const renamed = await waitForSave((state) => state.sessions.find((s) => s.id === 's_beta')?.title === 'Renamed Beta')
+  check('Enter saves the name on the row, the tab and disk', renamed && (await sessionRow('Renamed Beta').count()) === 1 &&
+    (await activeTabTitle()) === 'Renamed Beta')
 
   await sessionRow('Renamed Beta').dblclick()
   await sessionName.fill('Discard this name')
@@ -234,14 +257,14 @@ try {
     await focusedTab() === 'Alpha')
   await sessionName.fill('Via keyboard')
   await sessionName.press('Enter')
-  const renamed = sessionRow('Via keyboard')
-  check('finishing the keyboard rename puts focus back on its row', await renamed.evaluate((el) => document.activeElement === el))
-  await renamed.press('F2')
+  const keyboardRenamed = sessionRow('Via keyboard')
+  check('finishing the keyboard rename puts focus back on its row', await keyboardRenamed.evaluate((el) => document.activeElement === el))
+  await keyboardRenamed.press('F2')
   await sessionName.fill('Not saved')
   await sessionName.press('Escape')
-  check('canceling the keyboard rename keeps the name and row focus', await renamed.evaluate((el) => document.activeElement === el))
+  check('canceling the keyboard rename keeps the name and row focus', await keyboardRenamed.evaluate((el) => document.activeElement === el))
   for (const chord of ['Shift+F10', 'ContextMenu']) {
-    await renamed.press(chord)
+    await keyboardRenamed.press(chord)
     const rowMenu = page.getByRole('menu', { name: 'Session', exact: true })
     await rowMenu.waitFor()
     check(chord + ' opens the focused session menu', await rowMenu.getByRole('menuitemradio', { name: 'Rename…' }).evaluate(
@@ -253,7 +276,7 @@ try {
     check('ArrowUp goes back to the first item', await rowMenu.getByRole('menuitemradio', { name: 'Rename…' }).evaluate(
       (item) => document.activeElement === item))
     await page.keyboard.press('Escape')
-    check('closing the keyboard menu returns focus', await renamed.evaluate((el) => document.activeElement === el))
+    check('closing the keyboard menu returns focus', await keyboardRenamed.evaluate((el) => document.activeElement === el))
   }
   await shot('sidebar-7-split.png')
 } finally {
