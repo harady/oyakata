@@ -345,6 +345,9 @@ export const ja: Readonly<Record<string, string>> = {
   Notifications: '通知',
   'When an agent finishes': 'エージェントが終わったとき',
   'When an agent needs you': 'エージェントが返事を待っているとき',
+  'System notification': 'システム通知',
+  'Sound only': '音だけ',
+  'Unread mark only': '未読の印だけ',
   'Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.':
     '親方を前に出して見ているセッションは通知しません。未読のセッションは太字になり、タスクバーにその数が出ます。',
   'Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the Dock.':

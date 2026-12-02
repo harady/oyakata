@@ -156,17 +156,18 @@ export interface AppSettings {
   installUpdatesOnQuit?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
-  /** A notification when an agent finishes its turn. Missing means yes; only `false` is stored. */
-  notifyFinished?: false
-  /** A notification when an agent needs the user (an approval, a question). Missing means yes; only `false` is stored. */
-  notifyNeedsYou?: false
+  /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
+  notifyFinished?: false | 'sound'
+  /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
+  notifyNeedsYou?: false | 'sound'
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
   mobile?: true
 }
 
-/** Whether the computer's notification is shown for this reason (on unless turned off). */
-export function notifies(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): boolean {
-  return reason === 'finished' ? settings?.notifyFinished !== false : settings?.notifyNeedsYou !== false
+/** What to deliver in addition to the session's unread mark. */
+export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
+  const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
+  return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -311,9 +312,9 @@ export function updateSettings(
     terminalCursorBlink?: boolean
     editorWordWrap?: boolean
     installUpdatesOnQuit?: boolean
-    notifyFinished?: boolean
+    notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
-    notifyNeedsYou?: boolean
+    notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
@@ -385,10 +386,15 @@ export function updateSettings(
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
     else delete next.keepAwake
   }
-  for (const key of ['notifyFinished', 'notifyNeedsYou', 'terminalClipboardWrites'] as const) {
+  for (const key of ['notifyFinished', 'notifyNeedsYou'] as const) {
     if (!(key in patch)) continue
-    if (patch[key] === false) next[key] = false
+    const choice = patch[key]
+    if (choice === false || choice === 'sound') next[key] = choice
     else delete next[key]
+  }
+  if ('terminalClipboardWrites' in patch) {
+    if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
+    else delete next.terminalClipboardWrites
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -598,9 +604,9 @@ export function parseSettings(raw: unknown): AppSettings {
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
-  if (r.notifyFinished === false) settings.notifyFinished = false
+  if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
-  if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false
+  if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {

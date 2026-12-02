@@ -78,12 +78,13 @@ test('the flags are kept across a restart, and only as true', () => {
 })
 
 test('both notifications are on until turned off, and only off is stored', async () => {
-  const { notifies, parseSettings, updateSettings, createInitialState } = await import('./index.ts')
-  assert.equal(notifies(undefined, 'finished'), true)
+  const { notificationDelivery, parseSettings, updateSettings, createInitialState } = await import('./index.ts')
+  assert.equal(notificationDelivery(undefined, 'finished'), 'system')
   const off = updateSettings(createInitialState(), { notifyFinished: false })
-  assert.deepEqual([notifies(off.settings, 'finished'), notifies(off.settings, 'needs-you')], [false, true])
-  assert.equal(parseSettings(JSON.parse(JSON.stringify(off.settings))).notifyFinished, false)
-  assert.equal('notifyFinished' in updateSettings(off, { notifyFinished: true }).settings!, false)
+  const both = updateSettings(off, { notifyNeedsYou: 'sound' })
+  const loaded = parseSettings(JSON.parse(JSON.stringify(both.settings)))
+  assert.deepEqual([notificationDelivery(loaded, 'finished'), notificationDelivery(loaded, 'needs-you')], ['unread', 'sound'])
+  assert.deepEqual(updateSettings(both, { notifyFinished: true, notifyNeedsYou: true }).settings, {})
 })
 
 test('finishing a turn and asking for the user call for the user; other changes do not', () => {

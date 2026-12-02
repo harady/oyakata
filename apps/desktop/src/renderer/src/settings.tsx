@@ -8,7 +8,7 @@ import {
   defaultSessionView,
   hasLaunchOptions,
   installsUpdatesOnQuit,
-  notifies,
+  notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
@@ -60,6 +60,11 @@ import { PhoneGroup } from './mobileSettings'
 import * as terminals from './terminalPool'
 
 type Update = (fn: (s: AppState) => AppState) => void
+
+const NOTIFICATION_EVENTS = [
+  { key: 'notifyFinished', reason: 'finished', label: 'When an agent finishes' },
+  { key: 'notifyNeedsYou', reason: 'needs-you', label: 'When an agent needs you' },
+] as const
 
 const GROUPS = [
   { id: 'general', label: 'General' },
@@ -339,22 +344,23 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
       <div className="setting" {...settingTarget('notifications')}>
         <span className="setting-name">{t('Notifications')}</span>
         <div className="checks">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={notifies(props.settings, 'finished')}
-              onChange={(e) => props.update((s) => updateSettings(s, { notifyFinished: e.target.checked }))}
-            />
-            {t('When an agent finishes')}
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={notifies(props.settings, 'needs-you')}
-              onChange={(e) => props.update((s) => updateSettings(s, { notifyNeedsYou: e.target.checked }))}
-            />
-            {t('When an agent needs you')}
-          </label>
+          {NOTIFICATION_EVENTS.map(({ key, reason, label }) => (
+            <label key={key} className="check">
+              {t(label)}
+              <select
+                aria-label={t(label)}
+                value={notificationDelivery(props.settings, reason)}
+                onChange={(e) => {
+                  const value = e.target.value
+                  props.update((s) => updateSettings(s, { [key]: value === 'sound' ? 'sound' : value === 'system' }))
+                }}
+              >
+                <option value="system">{t('System notification')}</option>
+                <option value="sound">{t('Sound only')}</option>
+                <option value="unread">{t('Unread mark only')}</option>
+              </select>
+            </label>
+          ))}
         </div>
       </div>
       <p className="hint setting-note">

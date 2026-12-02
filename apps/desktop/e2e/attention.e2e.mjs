@@ -147,6 +147,7 @@ const shot = async (name) => {
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 const notifications = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
+const sounds = () => app.evaluate(() => globalThis.oyakataTestNotificationSounds ?? 0)
 const badge = () => app.evaluate(() => globalThis.oyakataTestBadge ?? 0)
 const row = (title) => page.locator('.sidebar .session', { hasText: title })
 const tab = (title) => page.locator('.pane .tab', { hasText: title })
@@ -188,12 +189,29 @@ try {
 
   // Turned off in the settings, finishing only makes it unread.
   await tab('Main work').click()
-  await page.getByRole('button', { name: 'Settings' }).click()
-  await page.locator('.setting .check', { hasText: 'When an agent finishes' }).locator('input').uncheck()
+  const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const finishDelivery = () => page.getByRole('combobox', { name: 'When an agent finishes', exact: true })
+  const needsDelivery = () => page.getByRole('combobox', { name: 'When an agent needs you', exact: true })
+  await openSettings()
+  await finishDelivery().selectOption('unread')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(5200)
   cue('s_other', 'turn')
   check('with its notification off, it is only made unread', (await until(page, async () => sessionOf('s_other')?.unread === true)) && (await notifications()).length === 2)
+  check('Unread mark only plays no sound', (await sounds()) === 0)
+
+  await tab('Other work').click()
+  check('visiting clears the mark again', await until(page, async () => !sessionOf('s_other')?.unread))
+  await tab('Main work').click()
+  await openSettings()
+  await finishDelivery().selectOption('sound')
+  check('completion and requests have separate delivery choices', (await needsDelivery().inputValue()) === 'system')
+  await shot('attention-4-delivery.png')
+  await page.keyboard.press('Escape')
+  check('the Sound only choice is saved', await until(page, async () => saved().settings.notifyFinished === 'sound'))
+  cue('s_other', 'turn')
+  check('Sound only plays without showing a system notification', (await until(page, async () => (await sounds()) === 1)) && (await notifications()).length === 2)
+  check('Sound only also marks the session unread', await until(page, async () => sessionOf('s_other')?.unread === true && (await badge()) === 1))
 
   // Clicking a notification shows its session.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 's_other'))
@@ -369,6 +387,9 @@ try {
   app = await launch()
   page = await app.firstWindow()
   await page.waitForSelector('.pane')
+  await openSettings()
+  check('Sound only is still selected after restart', (await finishDelivery().inputValue()) === 'sound' && (await needsDelivery().inputValue()) === 'system')
+  await page.keyboard.press('Escape')
   // The archive group remembers whether it was open.
   await page.locator('.project.archived').waitFor({ timeout: 5000 })
   if ((await page.locator('.project.archived .session').count()) === 0) await page.locator('.project.archived .project-toggle').click()
