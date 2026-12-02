@@ -1084,6 +1084,13 @@ try {
   await pathMenu.locator('.menu-item', { hasText: 'Attach to chat' }).click()
   const attachedName = named.split('/').pop()
   check('Attach to chat puts the file in the message box', await chat.locator('.attachment-name', { hasText: attachedName }).waitFor({ timeout: 4000 }).then(() => true, () => false))
+  const sideDraft = '/btw explain the file'
+  await box.fill(sideDraft)
+  await box.press('Enter')
+  check('a Claude side question with an attachment stays in the composer',
+    await chat.getByRole('alert').getByText('Send a side question without attachments.').waitFor({ timeout: 4000 }).then(() => true, () => false) &&
+    await box.inputValue() === sideDraft && (await chat.locator('.attachment-name', { hasText: attachedName }).count()) === 1)
+  await box.fill('')
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
   // Links the agent writes: to a file by its drive path (opened), a program (only shown in its

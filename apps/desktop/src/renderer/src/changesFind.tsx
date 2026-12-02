@@ -1,0 +1,121 @@
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEventHandler, type ReactNode } from 'react'
+import type { DiffLine } from '@oyakata/core'
+import { t } from './i18n'
+
+const FIND_EVENT = 'oyakata:find-in-changes'
+const MATCH_LIMIT = 1000
+
+export interface DiffHit {
+  line: number
+  start: number
+  end: number
+}
+
+interface LoadedDiff {
+  row: HTMLElement
+  lines: readonly DiffLine[]
+}
+
+export const ChangesFindContext = createContext<{
+  register: (diff: LoadedDiff) => () => void
+  match?: DiffHit & { diff: LoadedDiff }
+} | null>(null)
+
+/** Search the side panel only when the find shortcut was pressed inside it. */
+export function requestChangesFind(target: EventTarget | null): boolean {
+  const scope = target instanceof Element ? target.closest('.changes-find-scope') : null
+  if (!scope) return false
+  scope.dispatchEvent(new Event(FIND_EVENT))
+  return true
+}
+
+function matchesIn(diffs: ReadonlySet<LoadedDiff>, query: string) {
+  const matches: (DiffHit & { diff: LoadedDiff })[] = []
+  if (!query) return matches
+  const ordered = [...diffs].sort((a, b) => a.row.compareDocumentPosition(b.row) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+  const term = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+  for (const diff of ordered) {
+    for (const [line, row] of diff.lines.entries()) {
+      if (row.kind === 'gap') continue
+      for (const hit of row.text.matchAll(term)) {
+        matches.push({ diff, line, start: hit.index, end: hit.index + hit[0].length })
+        if (matches.length === MATCH_LIMIT) return matches
+      }
+    }
+  }
+  return matches
+}
+
+export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode; onKeyDown: KeyboardEventHandler<HTMLDivElement> }) {
+  const [diffs, setDiffs] = useState<ReadonlySet<LoadedDiff>>(() => new Set())
+  const [request, setRequest] = useState(0)
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const scope = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const register = useCallback((diff: LoadedDiff) => {
+    setDiffs((current) => new Set(current).add(diff))
+    return () => setDiffs((current) => {
+      const next = new Set(current)
+      next.delete(diff)
+      return next
+    })
+  }, [])
+  const matches = useMemo(() => matchesIn(diffs, query), [diffs, query])
+  const selected = Math.min(index, matches.length - 1)
+  const match = request ? matches[selected] : undefined
+  const context = useMemo(() => ({ register, match }), [register, match])
+  useEffect(() => {
+    const el = scope.current
+    const open = () => {
+      const focused = document.activeElement
+      if (focused instanceof HTMLElement && focused !== search.current) opener.current = focused
+      setRequest((current) => current + 1)
+    }
+    el?.addEventListener(FIND_EVENT, open)
+    return () => el?.removeEventListener(FIND_EVENT, open)
+  }, [])
+  useLayoutEffect(() => {
+    if (!request) return
+    search.current?.focus()
+    search.current?.select()
+  }, [request])
+  const step = (direction: 1 | -1) => {
+    if (matches.length) setIndex((selected + direction + matches.length) % matches.length)
+  }
+  const close = () => {
+    setRequest(0)
+    setQuery('')
+    setIndex(0)
+    opener.current?.focus({ preventScroll: true })
+  }
+  const count = !query ? '' : !match ? t('No results') : `${selected + 1} / ${matches.length}${matches.length === MATCH_LIMIT ? '+' : ''}`
+  return (
+    <ChangesFindContext.Provider value={context}>
+      <div className="changes-view changes-find-scope" ref={scope} onKeyDown={onKeyDown}>
+        {request > 0 && (
+          <div className="terminal-search changes-find" role="search" onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              close()
+            } else if (event.key === 'Enter' && event.target === search.current) {
+              event.preventDefault()
+              step(event.shiftKey ? -1 : 1)
+            }
+          }}>
+            <input ref={search} aria-label={t('Find in loaded diffs')} placeholder={t('Find in loaded diffs')} maxLength={200}
+              value={query} spellCheck={false} onChange={(event) => { setQuery(event.currentTarget.value); setIndex(0) }} />
+            <span className="ts-count" aria-live="polite">{count}</span>
+            <button className="mini" aria-label={t('Previous match')} disabled={!match} onClick={() => step(-1)}>↑</button>
+            <button className="mini" aria-label={t('Next match')} disabled={!match} onClick={() => step(1)}>↓</button>
+            <button className="mini" aria-label={t('Close')} title={t('Close (Esc)')} onClick={close}>×</button>
+          </div>
+        )}
+        {children}
+      </div>
+    </ChangesFindContext.Provider>
+  )
+}
