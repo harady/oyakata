@@ -173,6 +173,19 @@ try {
   // Going somewhere, and back.
   await inPage(home, `document.getElementById('next').click()`)
   check('a link followed: the tab and the bar follow', await until(win, async () => (await webTab.innerText()).includes('Second page') && (await address.inputValue()) === `${home}second`))
+  const copyFromPage = (url, shift) => app.evaluate(({ webContents }, { url, shift }) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    const mac = process.platform === 'darwin'
+    let taken = false
+    guest?.emit('before-input-event', { preventDefault: () => { taken = true } }, {
+      type: 'keyDown', key: 'C', code: 'KeyC', control: !mac, meta: mac, shift, alt: false,
+    })
+    return { taken, copied: globalThis.oyakataTestClipboard }
+  }, { url, shift })
+  const canCopyUrl = await copyFromPage(`${home}second`, true)
+  check('the browser keyboard shortcut copies the current URL after navigation',
+    canCopyUrl.taken && canCopyUrl.copied === `${home}second`, JSON.stringify(canCopyUrl))
+  check('the browser leaves the standard copy key for page text', !(await copyFromPage(`${home}second`, false)).taken)
   await win.getByRole('button', { name: 'Back' }).click()
   check('Back goes back', await until(win, async () => (await webTab.innerText()).includes('Home page')))
   // Kept as it is: switching tabs and splitting the pane do not load it again.

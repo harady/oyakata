@@ -842,6 +842,12 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
   return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: cliBinDir, delimiter })
 }
 
+function copyToClipboard(text: string): void {
+  // A test run must not replace what the user has on the clipboard (text, an image, files).
+  if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
+  else clipboard.writeText(text)
+}
+
 function registerIpc(): void {
   registerFileIpc(ipcMain)
   registerHtmlPreview(ipcMain)
@@ -1067,10 +1073,7 @@ function registerIpc(): void {
     } else app.setBadgeCount(n)
   })
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
-    if (typeof text !== 'string') return
-    // A test run must not replace what the user has on the clipboard (text, an image, files).
-    if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
-    else clipboard.writeText(text)
+    if (typeof text === 'string') copyToClipboard(text)
   })
   // A file itself, to paste in the file manager (a test run leaves the clipboard as it is).
   ipcMain.handle('clipboard:file', async (_e, path: unknown) => {
@@ -2177,7 +2180,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   page.on('did-start-loading', pageGone)
 
   // A page of the app's browser that opens a window opens a tab of it instead.
-  guardWebviews(page, (url) => page.send('browser:open', url))
+  guardWebviews(page, (url) => page.send('browser:open', url), copyToClipboard)
 
   // Open links from terminals in the user's browser, never inside the app.
   page.setWindowOpenHandler(({ url }) => {
