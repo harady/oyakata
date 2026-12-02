@@ -543,6 +543,7 @@ try {
   const planShot = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
     contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
     return (await contents.capturePage()).toPNG().toString('base64')
   })
   writeFileSync(join(shotsDir, 'chat-latest-plan.png'), Buffer.from(planShot, 'base64'))
