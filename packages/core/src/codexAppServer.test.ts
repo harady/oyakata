@@ -60,6 +60,15 @@ test('skips what it cannot read, and what the app has no use for', () => {
   for (const line of ['', 'nope', '[]', '{"method":7}', '{"id":{}}', NOISE]) assert.deepEqual(parseCodexServerLine(line), [])
 })
 
+test('reads a bounded turn diff only with both conversation and turn IDs', () => {
+  const note = (params: unknown) => JSON.stringify({ method: 'turn/diff/updated', params })
+  const ids = { threadId: 't-1', turnId: 'u-1' }
+  assert.deepEqual(one(note({ ...ids, diff: '' })), { kind: 'turn-diff', ...ids, diff: '' })
+  assert.deepEqual(one(note({ ...ids, diff: 'x'.repeat(512 * 1024 + 1) })), { kind: 'turn-diff', ...ids, diff: null })
+  assert.deepEqual(parseCodexServerLine(note({ threadId: 't-1', diff: '' })), [])
+  assert.deepEqual(parseCodexServerLine(note({ ...ids, diff: {} })), [])
+})
+
 test('the turn tells the status, as the hooks would', () => {
   const status = (line: string) => codexServerStatusEvent(one(line))
   assert.deepEqual(status(TURN_STARTED), { name: 'UserPromptSubmit' })

@@ -236,6 +236,10 @@ export interface ImageChange {
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
+export type CodexTurnDiff =
+  | { turnId: string; status: 'working' | 'unavailable' | 'too-large' }
+  | { turnId: string; status: 'ready'; diff: string }
+
 export interface OyakataApi {
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -534,6 +538,8 @@ export interface OyakataApi {
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
+  codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
+  onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
   /** The local CLI's background tasks, by owning session. */

@@ -194,6 +194,16 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
+      } else if (text === 'Show recorded changes') {
+        const note = (diff, thread = threadId) => out({ method: 'turn/diff/updated', params: { threadId: thread, turnId: turn, diff } })
+        const added = (path, value) => [
+          'diff --git a/' + path + ' b/' + path, 'new file mode 100644',
+          '--- /dev/null', '+++ b/' + path, '@@ -0,0 +1 @@', '+' + value, '',
+        ].join('\\n')
+        note(added('outdated.txt', 'Earlier part of the turn'))
+        note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file'))
+        note(added('other thread.txt', 'From another conversation'), 'different-thread')
+        await reply('Here are the changes I recorded for this turn.')
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -803,6 +813,31 @@ try {
   await rewindSourceTab.click()
   check('rewind keeps the original history and its draft', await until(async () =>
     (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
+  await page.keyboard.press('Control+Shift+D')
+  const right = page.locator('.right-side')
+  const comparison = right.getByRole('combobox', { name: 'Compare changes with' })
+  await comparison.selectOption({ label: 'Last turn' })
+  check('a turn whose diff was never recorded has an empty record', await until(() => right.getByText('No recorded diff for this turn.').isVisible()))
+  await box.fill('Show recorded changes')
+  await box.press('Enter')
+  check('last turn waits while the current turn is still working', await until(() => right.getByText('Wait for the current turn to finish.').isVisible()))
+  const recorded = right.getByRole('region', { name: 'Last turn', exact: true })
+  await recorded.waitFor()
+  check('last turn uses the latest diff for this conversation, replacing any earlier update', await until(async () =>
+    (await recorded.locator('.changes-name').allTextContents()).join(',') === 'recorded notes.txt,recorded second.txt'))
+  await recorded.getByRole('button', { name: /recorded notes.txt/ }).click()
+  check('the recorded lines open in the existing diff view', await recorded.getByText('A recorded change', { exact: false }).isVisible())
+  await capture('codex-chat-last-turn.png')
+  await originalTab.click()
+  await comparison.selectOption({ label: 'Last turn' })
+  check('a different conversation in the same folder does not inherit the diff', await until(() => right.getByText('No recorded diff for this turn.').isVisible()))
+  await rewindSourceTab.click()
+  await comparison.selectOption({ label: 'Last turn' })
+  await recorded.waitFor()
+  await box.fill('No files need changing')
+  await box.press('Enter')
+  check('the next turn without a diff clears the old recorded files', await until(async () =>
+    (await right.getByText('No recorded diff for this turn.').isVisible()) && (await recorded.count()) === 0))
   await app.close()
   await checkAdoptedHandoff()
 } finally {

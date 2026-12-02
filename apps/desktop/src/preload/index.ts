@@ -256,6 +256,12 @@ const api: OyakataApi = {
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
+  onCodexTurnDiff: (listener) => {
+    const receive = (_e: IpcRendererEvent, sessionId: string) => listener(sessionId)
+    ipcRenderer.on('codex:turn-diff-changed', receive)
+    return () => ipcRenderer.removeListener('codex:turn-diff-changed', receive)
+  },
   editCodexFollowUp: (sessionId, edit) => ipcRenderer.invoke('codex:follow-up-edit', sessionId, edit),
   onCodexFollowUps: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)

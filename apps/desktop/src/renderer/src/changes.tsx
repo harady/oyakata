@@ -3,12 +3,13 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
-import type { ChangesComparison, CodexReviewResult, ComparisonCommit, ImageChange } from '../../shared/api'
+import { turnDiffFiles } from './turnDiffFiles'
+import type { ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -22,6 +23,7 @@ const lookedAt = new Map<string, number>()
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
 const COMMIT_OPTION = 'commit:'
+const LAST_TURN_OPTION = ':last-turn'
 
 /**
  * Looks again at a folder's changes, one look at a time per folder. `unlessWithin` skips it when
@@ -119,12 +121,14 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const [indexPending, setIndexPending] = useState(false)
   const [indexError, setIndexError] = useState<{ folder: string; scope: UncommittedScope; message: string }>()
   const [choice, setChoice] = useState<{ folder: string; comparison: ChangesComparison }>()
+  const [turnScope, setTurnScope] = useState<string>()
   const [localBranches, setLocalBranches] = useState<{ folder: string; branches: string[] }>()
   const [recentCommits, setRecentCommits] = useState<{ folder: string; commits: ComparisonCommit[] }>()
   const [optionsRequest, setOptionsRequest] = useState(0)
   const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
-  const { folder } = props
+  const { folder, reviewSessionId } = props
+  const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
   const comparisonValue = commit ? COMMIT_OPTION + commit : typeof comparison === 'string' ? comparison : ''
@@ -181,7 +185,31 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   }
   const committed = !comparison ? changes : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
   const empty = !comparison && !changes.uncommitted.length && !changes.committed.length
-  const notes = props.notes
+  const notes = lastTurn ? undefined : props.notes
+  const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
+    <label className="changes-review">
+      {t(reviewSessionId ? 'Compare changes with' : 'Compare committed changes with')}
+      <select
+        value={lastTurn ? LAST_TURN_OPTION : comparisonValue}
+        onFocus={requestOptions}
+        onChange={(event) => {
+          const value = event.currentTarget.value
+          setCompared(undefined)
+          setTurnScope(value === LAST_TURN_OPTION ? reviewSessionId : undefined)
+          setChoice(value && value !== LAST_TURN_OPTION ? { folder, comparison: value.startsWith(COMMIT_OPTION) ? { commit: value.slice(COMMIT_OPTION.length) } : value } : undefined)
+        }}
+      >
+        <option value="">{t('Default comparison')}</option>
+        {reviewSessionId && <option value={LAST_TURN_OPTION}>{t('Last turn')}</option>}
+        {branches.length > 0 && <optgroup label={t('Local branches')}>
+          {branches.map((name) => <option key={name} value={name}>{name}</option>)}
+        </optgroup>}
+        {commits.length > 0 && <optgroup label={t('Recent commits')}>
+          {commits.map(({ id, subject }) => <option key={id} value={COMMIT_OPTION + id}>{[id.slice(0, 8), subject].filter(Boolean).join(' ')}</option>)}
+        </optgroup>}
+      </select>
+    </label>
+  )
   return (
     <div
       className="changes-view"
@@ -208,6 +236,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       {props.reviewSessionId && (
         <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} />
       )}
+      {reviewSessionId ? comparePicker : null}
+      {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
       {props.notes && <NotesBar notes={props.notes} />}
       <label className="changes-review">
         {t('Show uncommitted changes')}
@@ -222,28 +252,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
         notes={scope === 'all' ? props.notes : undefined}
         indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
-      {(branches.length > 0 || commits.length > 0) && (
-        <label className="changes-review">
-          {t('Compare committed changes with')}
-          <select
-            value={comparisonValue}
-            onFocus={requestOptions}
-            onChange={(event) => {
-              const value = event.currentTarget.value
-              setCompared(undefined)
-              setChoice(value ? { folder, comparison: value.startsWith(COMMIT_OPTION) ? { commit: value.slice(COMMIT_OPTION.length) } : value } : undefined)
-            }}
-          >
-            <option value="">{t('Default comparison')}</option>
-            {branches.length > 0 && <optgroup label={t('Local branches')}>
-              {branches.map((name) => <option key={name} value={name}>{name}</option>)}
-            </optgroup>}
-            {commits.length > 0 && <optgroup label={t('Recent commits')}>
-              {commits.map(({ id, subject }) => <option key={id} value={COMMIT_OPTION + id}>{[id.slice(0, 8), subject].filter(Boolean).join(' ')}</option>)}
-            </optgroup>}
-          </select>
-        </label>
-      )}
+      {!reviewSessionId && comparePicker}
       {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
       {comparison && committed && !committed.base && <p className="changes-note">{t(commit ? 'Could not show this commit.' : 'Could not compare with this branch.')}</p>}
       {comparison && committed?.base && !committed.committed.length && <p className="changes-note">{t('No committed changes for this comparison.')}</p>}
@@ -262,8 +271,39 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       />}
       {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
       {!comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+      </>}
     </div>
   )
+}
+
+function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folder: string; busy: boolean }) {
+  const [turn, setTurn] = useState<CodexTurnDiff | null>()
+  useEffect(() => {
+    let live = true
+    let generation = 0
+    const load = () => {
+      const requested = ++generation
+      setTurn(undefined)
+      const settle = (value: CodexTurnDiff | null) => {
+        if (live && requested === generation) setTurn(value)
+      }
+      void window.oyakata.codexTurnDiff(sessionId).then(settle, () => settle(null))
+    }
+    const off = window.oyakata.onCodexTurnDiff((id) => { if (id === sessionId) load() })
+    load()
+    return () => { live = false; off() }
+  }, [sessionId])
+  const diff = turn?.status === 'ready' ? turn.diff : null
+  const parsed = useMemo(() => diff ? turnDiffFiles(diff) : null, [diff])
+  if (busy || turn?.status === 'working') return <p className="changes-note" role="status">{t('Wait for the current turn to finish.')}</p>
+  if (turn === undefined) return <p className="changes-note" role="status">{t('Loading…')}</p>
+  if (!turn || turn.status === 'unavailable') return <p className="changes-note">{t('No recorded diff for this turn.')}</p>
+  if (turn.status === 'too-large') return <p className="changes-note">{t('The recorded turn diff is too large to show.')}</p>
+  if (!diff) return <p className="changes-none">{t('No changes')}</p>
+  return <>
+    {parsed && <ChangeGroupList key={turn.turnId} folder={folder} group="committed" title={t('Last turn')} files={parsed.files} patches={parsed.patches} />}
+    {parsed?.more && <p className="changes-note">{t('Some changes in this turn cannot be shown.')}</p>}
+  </>
 }
 
 const REVIEW_ERROR: Record<Exclude<CodexReviewResult, 'started'>, string> = {
@@ -338,7 +378,7 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
 
 type IndexAction = { stage: boolean; pending: boolean; run: (file: BranchFile) => void }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null> }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -347,7 +387,8 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction} />
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
+            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} />
         ))}
       </ul>
     </section>
@@ -374,25 +415,26 @@ function ImageComparison({ folder, group, scope, comparison, file }: { folder: s
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction }) {
-  const { file, notes, indexAction } = props
-  const image = /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null }) {
+  const { file, notes, indexAction, recorded } = props
+  const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const [shown, setShown] = useState(false)
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
-  const [diff, setDiff] = useState<RecordedPatch | null | undefined>(undefined)
+  const [liveDiff, setDiff] = useState<RecordedPatch | null | undefined>(undefined)
+  const diff = recorded === undefined ? liveDiff : recorded
   // In an alternate comparison the base or HEAD can move without changing the counts.
   const observed = props.comparison || indexAction ? file : `${file.added}/${file.removed}`
   useEffect(() => {
-    if (!shown || image) return
+    if (!shown || image || recorded !== undefined) return
     let live = true
     setDiff(undefined)
     void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then((d) => live && setDiff(d))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image])
+  }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image, recorded])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   const actionLabel = indexAction && t(indexAction.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
