@@ -75,7 +75,6 @@ import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftA
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
-import { askCodexSideQuestion } from './terminalPool'
 import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 
@@ -2230,7 +2229,8 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
-  const localSide = session.vendor === 'codex' && !chatTerminal().remote
+  const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
+  const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
   const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && /^\/btw(?:\s|$)/.test(text.trim())
   const [sideOpen, setSideOpen] = useState(false)
@@ -2240,7 +2240,7 @@ function Composer(props: {
   const [sidePending, setSidePending] = useState(false)
   const sideRequest = useRef<string | null>(null)
   const cancelSide = useCallback(() => {
-    if (sideRequest.current) window.oyakata.cancelCodexSideQuestion(session.id, sideRequest.current)
+    if (sideRequest.current) chatTerminal().cancelCodexSideQuestion?.(session.id, sideRequest.current)
     sideRequest.current = null
   }, [session.id])
   useEffect(() => {
@@ -2252,7 +2252,7 @@ function Composer(props: {
   }, [session.vendorSessionId, cancelSide])
 
   const askSide = async (question: string) => {
-    if (!question.trim() || sideRequest.current) return
+    if (!askCodexSideQuestion || !question.trim() || sideRequest.current) return
     const id = crypto.randomUUID()
     sideRequest.current = id
     setSideReply(undefined)
@@ -2401,11 +2401,11 @@ function Composer(props: {
     // Looked at again now: a screen may have opened since the last look.
     if (sending.current || queueingDrafts.has(session.id) || !hasMessage) return false
     setSideError(undefined)
+    if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
+      setSideError('Send a side question without attachments.')
+      return false
+    }
     if (codexSideDraft) {
-      if (attachments.length || props.attachmentsLoading) {
-        setSideError('Send a side question without attachments.')
-        return false
-      }
       if (sideRequest.current) return false
       const question = codexSideDraft[1]?.trim() ?? ''
       setSideOpen(true)
@@ -2697,6 +2697,7 @@ function Composer(props: {
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
             setText(e.target.value)
+            setSideError(undefined)
             picker.onCaret()
           }}
           onSelect={picker.onCaret}

@@ -639,6 +639,10 @@ export function askCodexSideQuestion(session: Session, id: string, question: str
   })
 }
 
+export function cancelCodexSideQuestion(sessionId: string, id: string): void {
+  window.oyakata.cancelCodexSideQuestion(sessionId, id)
+}
+
 /**
  * Starts a chat-only session: Claude Code in its stream mode, its conversation continued or given
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
