@@ -1126,13 +1126,19 @@ button.p-branch:hover { text-decoration: underline; }
 .web-frame { position: fixed; display: flex; pointer-events: auto; background: #fff; }
 .web-frame.hidden { left: -10000px; top: 0; width: 1024px; height: 768px; visibility: hidden; pointer-events: none; }
 .web-view { flex: 1; width: 100%; height: 100%; border: 0; }
+.web-frame.sized { overflow-x: auto; background: var(--bg); }
+.web-frame.sized .web-view { flex: none; width: var(--web-viewport-width); margin-inline: auto; }
 .web-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .web-slot { flex: 1; min-height: 0; }
 .web-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--head); }
 .web-bar .mini { min-width: 24px; height: 22px; }
-.web-address { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; font-size: 12px; background: var(--field); color: inherit; }
-.web-address:focus { outline: none; border-color: var(--focus); }
+.web-address { display: flex; align-items: center; flex: 1; min-width: 0; height: 22px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
+.web-address input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0 8px; font-size: 12px; background: transparent; color: inherit; outline: none; }
+.web-address:focus-within { border-color: var(--focus); }
 .web-address.refused { border-color: var(--ask); }
+.web-viewport-chip { flex: none; margin: 0 2px; padding: 0 4px; height: 16px; border: 0; border-radius: 4px; font-size: 10px; color: var(--ink); background: var(--off-soft); }
+.web-viewport-chip:hover { background: var(--accent-soft); }
+.web-bar .web-width-menu-button { min-width: 24px; height: 22px; padding: 0 4px; }
 
 /* A pull request's checks (CI), beside its number in the sidebar, and their list */
 .s-checks { flex-shrink: 0; margin-left: 2px; padding: 0 3px; border: 0; border-radius: 4px; background: none; font-size: 10.5px; font-weight: 700; line-height: 1.4; cursor: pointer; }
