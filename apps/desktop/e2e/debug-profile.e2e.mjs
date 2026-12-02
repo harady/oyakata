@@ -95,6 +95,17 @@ try {
     marked,
   )
   check('a stream read late still has all of its file while measuring', streamed === 5000, String(streamed))
+  // Read through an opened file (as conversations are read), counted too.
+  const handled = join(userData, 'read-by-handle.txt')
+  writeFileSync(handled, 'y'.repeat(8192))
+  await app.evaluate(async (_, file) => {
+    const handle = await process.getBuiltinModule('node:fs').promises.open(file, 'r')
+    try {
+      await handle.read(Buffer.alloc(8192), 0, 8192, 0)
+    } finally {
+      await handle.close()
+    }
+  }, handled)
 
   const logs = join(userData, 'logs')
   const folder = () => readdirSync(logs).find((name) => name.startsWith('profile-'))
@@ -108,7 +119,9 @@ try {
   check('and the window\'s', /\d+\.\d\d s/.test(section('Window 1 CPU')), summary.slice(0, 600))
   const readLine = section('Main process file reads').split('\n').find((l) => l.includes('readFile') && l.includes('read-me.txt')) ?? ''
   check('the files the main process read, by path, how often and how much', /^\s*2\.\d KB\/s\s+0\.\d \/s  readFile /.test(readLine), section('Main process file reads').slice(0, 400))
-  check('and nothing more of them', !summary.includes('xxxxx'))
+  const handleLine = section('Main process file reads').split('\n').find((l) => / read .*read-by-handle\.txt$/.test(l)) ?? ''
+  check('and what is read through an opened file', /^\s*1\.\d KB\/s\s+0\.\d \/s  read /.test(handleLine), section('Main process file reads').slice(0, 400))
+  check('and nothing more of them', !summary.includes('xxxxx') && !summary.includes('yyyyy'))
   check('the messages from the window, by kind', /to main/.test(section('Messages')), section('Messages').slice(0, 300))
   check('with the CPU profiles beside it', existsSync(join(logs, folder(), 'main.cpuprofile')) && existsSync(join(logs, folder(), 'window-1.cpuprofile')))
 

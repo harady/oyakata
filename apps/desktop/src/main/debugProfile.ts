@@ -115,7 +115,21 @@ function countReads(r: Run): () => void {
   })
   wrap(fs.promises, 'open', (o) => async function (this: unknown, p: unknown, ...rest: unknown[]) {
     add(r.reads, `open ${pathOf(p)}`, 0)
-    return o.call(this, p, ...rest)
+    const handle = await o.call(this, p, ...rest)
+    // What is read through the opened file, counted on this handle only (made during the run).
+    const read = handle.read
+    handle.read = async function (this: unknown, ...args: unknown[]) {
+      const result = await read.apply(this, args)
+      if (run === r) add(r.reads, `read ${pathOf(p)}`, Number(result?.bytesRead) || 0)
+      return result
+    }
+    const readFile = handle.readFile
+    handle.readFile = async function (this: unknown, ...args: unknown[]) {
+      const data = await readFile.apply(this, args)
+      if (run === r) add(r.reads, `readFile ${pathOf(p)}`, bytesOf(data))
+      return data
+    }
+    return handle
   })
   wrap(fs, 'createReadStream', (o) => function (this: unknown, p: unknown, ...rest: unknown[]) {
     const stream = o.call(this, p, ...rest)
