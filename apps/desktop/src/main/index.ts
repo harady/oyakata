@@ -1,4 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell } from 'electron'
+// First of the app's own: it counts the window's calls to every handler set up after it.
+import { startProfile } from './debugProfile'
 import { editorById, editorUrl, installedEditors } from './editors'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
@@ -2746,6 +2748,7 @@ app.whenReady().then(async () => {
         (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
         sessionStarted,
+        (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
       ),
   }
   startSessionMail(
