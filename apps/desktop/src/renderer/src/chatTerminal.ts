@@ -19,6 +19,8 @@ export interface ChatTerminal {
   typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean
   /** The lines its screen shows now; none where the screen is not drawn here. */
   screenLines(sessionId: string): string[]
+  /** Changes to the local terminal's screen, if one can be drawn here. */
+  onScreenChange?(sessionId: string, listener: () => void): () => void
   /** A permission prompt of the session was answered from the chat. */
   approvalAnswered(sessionId: string): void
   /** Why a session with no terminal (a stream) ended, when it said. */

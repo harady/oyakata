@@ -2296,7 +2296,7 @@ function Composer(props: {
 
   // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
   // whatever is sent, so nothing is sent until it is answered there.
-  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
+  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !runsChatOnly(session) && !approval && status !== 'needs-approval')
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
@@ -2613,7 +2613,7 @@ function Composer(props: {
   )
 }
 
-/** How often the terminal's screen is looked at for a selector the agent is waiting on. */
+/** The minimum time between reads while terminal output keeps arriving. */
 const SELECTOR_LOOK_MS = 600
 
 /**
@@ -2623,19 +2623,31 @@ const SELECTOR_LOOK_MS = 600
  */
 function useTerminalSelector(sessionId: string, watching: boolean): [boolean, () => boolean] {
   const [open, setOpen] = useState(false)
+  const terminal = chatTerminal()
   useEffect(() => {
-    if (!watching) {
+    if (!watching || !terminal.onScreenChange) {
       setOpen(false)
       return
     }
-    const look = () => setOpen(selectorOpen(chatTerminal().screenLines(sessionId)))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastRead = 0
+    const look = () => {
+      timer = undefined
+      lastRead = performance.now()
+      setOpen(selectorOpen(terminal.screenLines(sessionId)))
+    }
+    const off = terminal.onScreenChange(sessionId, () => {
+      timer ??= setTimeout(look, Math.max(0, SELECTOR_LOOK_MS - (performance.now() - lastRead)))
+    })
     look()
-    const timer = setInterval(look, SELECTOR_LOOK_MS)
-    return () => clearInterval(timer)
-  }, [sessionId, watching])
+    return () => {
+      off()
+      clearTimeout(timer)
+    }
+  }, [sessionId, terminal, watching])
   const lookNow = () => {
-    if (!watching) return false
-    const now = selectorOpen(chatTerminal().screenLines(sessionId))
+    if (!watching || !terminal.onScreenChange) return false
+    const now = selectorOpen(terminal.screenLines(sessionId))
     setOpen(now)
     return now
   }

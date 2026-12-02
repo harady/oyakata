@@ -100,6 +100,23 @@ type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
 const statusListeners = new Set<StatusListener>()
+const screenListeners = new Map<string, Set<() => void>>()
+
+/** Tells a view when a session's parsed screen may have changed. */
+export function onScreenChange(id: string, listener: () => void): () => void {
+  const listeners = screenListeners.get(id) ?? new Set()
+  listeners.add(listener)
+  screenListeners.set(id, listeners)
+  return () => {
+    listeners.delete(listener)
+    if (!listeners.size) screenListeners.delete(id)
+  }
+}
+
+function screenChanged(id: string): void {
+  screenListeners.get(id)?.forEach((listener) => listener())
+}
+
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
 interface KnownVendorSession {
@@ -520,7 +537,11 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
   })
-  term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
+  term.onWriteParsed(() => screenChanged(session.id))
+  term.onResize(({ cols, rows }) => {
+    window.oyakata.resize(session.id, cols, rows)
+    screenChanged(session.id)
+  })
   // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the
   // clipboard is saved first), as terminals do; nothing is sent.
   const typeFiles = (files: File[]) => {
@@ -1359,6 +1380,7 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   const d = openHiddenDrawing(session, e)
   window.oyakata.kill(session.id)
   d.term.reset()
+  screenChanged(session.id)
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e, d)
 }
@@ -1372,6 +1394,7 @@ export async function continueInChat(session: Session): Promise<void> {
   await window.oyakata.stopProcess(session.id)
   const d = openHiddenDrawing(session, e)
   d.term.reset()
+  screenChanged(session.id)
   await start(session, e, d)
 }
 
@@ -1439,6 +1462,7 @@ function disposeDrawing(id: string, e: Entry): void {
   if (d.screenTimer) clearTimeout(d.screenTimer)
   d.term.dispose()
   d.host.remove()
+  screenChanged(id)
   if (hovered?.sessionId === id) hovered = null
 }
 
