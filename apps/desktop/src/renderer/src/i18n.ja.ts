@@ -970,6 +970,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Yes, and manually approve edits': 'はい、編集は毎回承認する',
   'Continue in terminal': 'ターミナルで続ける',
   'Open terminal here': 'ここでターミナルを開く',
+  'Reopen the last closed browser page': '閉じたブラウザーのページを開き直す',
   'Split terminal right': 'ターミナルを右に分割',
   'Split terminal down': 'ターミナルを下に分割',
   'A new terminal tab with a copy of this conversation. This chat stays.': 'この会話の写しを、新しいターミナルのタブで続けます。このチャットはそのまま残ります。',

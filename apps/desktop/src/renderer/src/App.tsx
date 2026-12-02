@@ -25,7 +25,9 @@ import {
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
+  closedBrowserPages,
   forgetClosedPages,
+  rememberClosedPages,
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
@@ -717,6 +719,15 @@ export function App() {
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
+  // The browser pages whose tab was closed, to open again (Ctrl+Shift+T). Kept in memory only: not saved.
+  const closedPages = useRef<{ seen: BrowserPage[] | undefined; list: string[] }>({ seen: undefined, list: [] })
+  const browserPagesNow = state?.browserPages
+  useEffect(() => {
+    const kept = closedPages.current
+    const closed = closedBrowserPages(kept.seen, browserPagesNow)
+    if (closed.length) kept.list = rememberClosedPages(kept.list, closed)
+    kept.seen = browserPagesNow
+  }, [browserPagesNow])
   useEffect(() => {
     setWorktreeAttempts((current) => {
       if (!current.size) return current
@@ -1837,6 +1848,11 @@ export function App() {
     newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
       ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
+    // The page closed last comes back as a tab of the pane in use (nothing happens when none was closed).
+    reopenClosedPage: () => {
+      const url = closedPages.current.list.pop()
+      if (url) openPage(url)
+    },
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {

@@ -121,6 +121,23 @@ export function forgetClosedPages(state: AppState): AppState {
   return { ...rest, ...(kept.length ? { browserPages: kept } : {}), ...(notes.length ? { pageNotes: notes } : {}) }
 }
 
+/** The most addresses kept of pages closed, to open again. */
+export const CLOSED_PAGES_MAX = 20
+
+/**
+ * The pages that were in `before` and are no longer in `after` (their tab was closed): the
+ * addresses to open again, oldest first. A page with nothing loaded is not worth opening again.
+ */
+export function closedBrowserPages(before: readonly BrowserPage[] | undefined, after: readonly BrowserPage[] | undefined): string[] {
+  const kept = new Set((after ?? []).map((p) => p.id))
+  return (before ?? []).filter((p) => !kept.has(p.id) && p.url && p.url !== 'about:blank').map((p) => p.url)
+}
+
+/** The addresses closed, with `closed` added at the end: none twice, at most CLOSED_PAGES_MAX. */
+export function rememberClosedPages(list: readonly string[], closed: readonly string[]): string[] {
+  return [...list.filter((url) => !closed.includes(url)), ...closed].slice(-CLOSED_PAGES_MAX)
+}
+
 /** Pages as saved state has them, cleaned: what cannot be loaded is left out. */
 export function parseBrowserPages(raw: unknown): BrowserPage[] {
   if (!Array.isArray(raw)) return []
