@@ -65,7 +65,7 @@ export function BrowserDownloads(props: { guestId: number }) {
               <>
                 {row.status === 'completed' && row.path && (
                   <>
-                    <button type="button" onClick={() => void act(row.id, 'open')}>{t('Open')}</button>
+                    {row.mayOpen && <button type="button" onClick={() => void act(row.id, 'open')}>{t('Open')}</button>}
                     <button type="button" onClick={() => void act(row.id, 'reveal')}>{t('Show in folder')}</button>
                   </>
                 )}

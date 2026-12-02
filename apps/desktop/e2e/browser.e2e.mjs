@@ -34,7 +34,7 @@ const server = createServer((req, res) => {
     res.end(`h1 { color: ${stylesheetColor}; }`)
     return
   }
-  const name = req.url === '/save-report' ? 'report.txt' : req.url === '/cancel-report' ? 'cancel.txt' : null
+  const name = { '/save-report': 'report.txt', '/cancel-report': 'cancel.txt', '/save-runnable': 'sample.cmd' }[req.url]
   if (name) {
     res.writeHead(200, {
       'content-type': 'application/octet-stream',
@@ -47,7 +47,7 @@ const server = createServer((req, res) => {
     return
   }
   const pages = {
-    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a>'),
+    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a> <a id="save-runnable" href="/save-runnable" download>Save sample</a>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
@@ -189,17 +189,17 @@ try {
   // The pane split above shows a page too: the bar of the pane showing this one.
   const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('combobox', { name: 'Address' })
   await bar.fill('javascript:alert(1)')
-  await bar.press('Enter')
+  await win.keyboard.press('Enter')
   check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
   await bar.fill(`127.0.0.1:${port}/second`)
-  await bar.press('Enter')
+  await win.keyboard.press('Enter')
   check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
 
   // Reload only the current tab. A hard reload must request its long-lived asset again.
   const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
   const secondAddress = secondPane.getByRole('combobox', { name: 'Address' })
   await secondAddress.fill(`${home}cached`)
-  await secondAddress.press('Enter')
+  await win.keyboard.press('Enter')
   const cached = `${home}cached`
   const headingColor = () => inPage(cached, 'document.querySelector("h1") && getComputedStyle(document.querySelector("h1")).color')
   const cachedPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
@@ -255,6 +255,7 @@ try {
   const downloads = {
     'report.txt': join(userData, 'downloads', 'report.txt'),
     'cancel.txt': join(userData, 'downloads', 'cancel.txt'),
+    'sample.cmd': join(userData, 'downloads', 'sample.cmd'),
   }
   await app.evaluate(({ session, shell }, paths) => {
     session.fromPartition('persist:oyakata-browser').prependListener('will-download', (event, item) => {
@@ -293,6 +294,25 @@ try {
   await cancelled.getByRole('button', { name: 'Dismiss download' }).click()
   check('Dismiss hides the download row', await until(win, async () => (await cancelled.count()) === 0))
 
+  // An inert fixture wearing a runnable suffix can only be shown in its folder.
+  await inPage(home, 'document.getElementById("save-runnable").click()')
+  const runnable = shelf.getByRole('listitem').filter({ hasText: 'sample.cmd' })
+  await runnable.getByRole('progressbar').waitFor()
+  pendingDownloads.get('sample.cmd')()
+  await runnable.getByText('Completed', { exact: true }).waitFor()
+  check('a runnable download has only the folder action', !(await runnable.getByRole('button', { name: 'Open', exact: true }).isVisible()) &&
+    await runnable.getByRole('button', { name: 'Show in folder' }).isVisible())
+  const homeGuest = await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.id, home)
+  check('the main process also refuses to open a runnable download', await win.evaluate(async (guestId) => {
+    const row = (await window.oyakata.browserDownloads(guestId)).find((entry) => entry.name === 'sample.cmd')
+    return row && !await window.oyakata.actOnBrowserDownload(guestId, row.id, 'open')
+  }, homeGuest))
+  await runnable.getByRole('button', { name: 'Show in folder' }).click()
+  check('the runnable download is passed only to the folder action', await until(win, async () => {
+    const calls = (await app.evaluate(() => globalThis.fixtureShellCalls)).filter(([, path]) => path === downloads['sample.cmd'])
+    return JSON.stringify(calls) === JSON.stringify([['reveal', downloads['sample.cmd']]])
+  }))
+
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
   await fileMenu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
@@ -326,7 +346,7 @@ try {
   const localPage = `${home}recent-test`
   const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
   await newAddress.fill(`${localPage}?key=sample#section`)
-  await newAddress.press('Enter')
+  await win.keyboard.press('Enter')
   check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
     const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
     return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
@@ -342,9 +362,9 @@ try {
   await option.waitFor()
   check('a restart restores a clean, case-insensitive partial match', (await list.getByRole('option').count()) === 1)
   await shot('browser-5-history.png')
-  await restoredAddress.press('ArrowDown')
+  await restored.keyboard.press('ArrowDown')
   check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
-  await restoredAddress.press('Enter')
+  await restored.keyboard.press('Enter')
   check('Enter opens the chosen address without its former query or fragment', await until(restored, async () => (await restoredAddress.inputValue()) === localPage))
   await restored.getByRole('button', { name: 'Other', exact: true }).click()
   await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')

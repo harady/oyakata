@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { shell, webContents, type DownloadItem, type Session, type WebContents } from 'electron'
 import type { BrowserDownload } from '../shared/api'
+import { localFileRunsWhenOpened } from './files'
 
 const MAX_FINISHED = 10
 
@@ -28,6 +30,16 @@ function rowsOf(shelf: DownloadShelf): BrowserDownload[] {
 
 function sendShelf(guest: WebContents, shelf: DownloadShelf): void {
   if (!shelf.owner.isDestroyed() && !guest.isDestroyed()) shelf.owner.send('browser:downloads-changed', guest.id, rowsOf(shelf))
+}
+
+async function mayOpenDownload(path: string): Promise<boolean> {
+  if (!isAbsolute(path)) return false
+  try {
+    const file = await stat(path)
+    return file.isFile() && !localFileRunsWhenOpened(path, file.mode)
+  } catch {
+    return false
+  }
 }
 
 export function observeBrowserDownloads(browser: Session): void {
@@ -63,6 +75,13 @@ export function observeBrowserDownloads(browser: Session): void {
       const finished = rowsOf(shelf).filter((row) => row.status !== 'progressing')
       for (const row of finished.slice(MAX_FINISHED)) shelf.entries.delete(row.id)
       sendShelf(guest, shelf)
+      if (entry.row.status === 'completed') {
+        void mayOpenDownload(entry.row.path).then((mayOpen) => {
+          if (!mayOpen || shelf.entries.get(id) !== entry) return
+          entry.row = { ...entry.row, mayOpen }
+          sendShelf(guest, shelf)
+        })
+      }
     })
   })
 }
@@ -97,7 +116,14 @@ export async function actOnBrowserDownload(owner: WebContents, guestId: unknown,
     return true
   }
   if (entry.row.status !== 'completed' || !isAbsolute(entry.row.path)) return false
-  if (action === 'open') return await shell.openPath(entry.row.path) === ''
+  if (action === 'open') {
+    if (!(await mayOpenDownload(entry.row.path))) {
+      entry.row = { ...entry.row, mayOpen: false }
+      sendShelf(guest, shelf)
+      return false
+    }
+    return await shell.openPath(entry.row.path) === ''
+  }
   if (action === 'reveal') {
     shell.showItemInFolder(entry.row.path)
     return true
