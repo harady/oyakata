@@ -6,7 +6,7 @@ import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browser'
-import { fileAddress } from '@oyakata/core'
+import { fileAddress, folderName } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
 
@@ -187,6 +187,7 @@ export function TerminalLinkMenu(props: {
             <MenuItem label={t('Copy path')} onPick={pick(() => window.oyakata.copyText(paths.full))} />
             {/* From the session's folder (or where the terminal printed it); not for a file outside it. */}
             {paths.relative && <MenuItem label={t('Copy relative path')} detail={paths.relative} onPick={pick(() => window.oyakata.copyText(paths.relative!))} />}
+            <MenuItem label={t('Copy file name')} onPick={pick(() => window.oyakata.copyText(folderName(paths.full)))} />
           </>
         ) : (
           <MenuItem label={t('Copy link')} onPick={pick(() => window.oyakata.copyText(link.target))} />

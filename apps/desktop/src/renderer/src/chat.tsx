@@ -1647,6 +1647,12 @@ export function ChatView(props: {
     setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
   const waiting = unshownMessages(sent, items)
+  const previousPrompt = () => {
+    const pending = waiting.findLast((message) => !message.begun && !message.text.startsWith('[Oyakata:'))
+    if (pending) return pending.text
+    const last = items.findLast((item) => item.kind === 'user' && !item.text.startsWith('[Oyakata:'))
+    return last?.kind === 'user' ? last.text : ''
+  }
   useEffect(() => {
     if (waiting.length !== sent.length) setSent(waiting)
   }, [waiting, sent])
@@ -1958,6 +1964,7 @@ export function ChatView(props: {
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
+        previousPrompt={previousPrompt}
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         attachments={attachments}
@@ -2045,6 +2052,7 @@ function Composer(props: {
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
+  previousPrompt: () => string
   onSent: (text: string, files: number) => void
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
@@ -2267,8 +2275,19 @@ function Composer(props: {
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
-    // Enter while composing Japanese (or any IME) confirms the conversion; it must not send.
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
+    // Leave conversion keys with the input method, including Enter and the arrow keys.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
+        !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
+        e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
+      const prompt = props.previousPrompt()
+      if (prompt) {
+        e.preventDefault()
+        setText(prompt)
+      }
+      return
+    }
+    if (e.key !== 'Enter') return
     const chord = e.ctrlKey || e.metaKey
     if (chord && e.shiftKey) {
       // Ctrl+Shift+Enter: the queued messages go now, whatever the box holds.

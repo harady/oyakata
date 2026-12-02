@@ -1592,6 +1592,9 @@ export function App() {
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
+    newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
+      ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
+      : undefined,
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
@@ -1739,6 +1742,7 @@ export function App() {
             update((s) => existingId && !s.settings?.quickCommands?.[id] ? s : setQuickCommand(s, id, command))
           }}
           onDelete={(id) => update((s) => setQuickCommand(s, id))}
+          onCopyOutput={quickCommandsTarget.mode === 'insert' ? () => terminals.copyRecentOutput(quickCommandsSession.id) : undefined}
           onClose={closeQuickCommands}
         />
       )}

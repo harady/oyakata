@@ -10,6 +10,7 @@ import {
   jumpItems,
   pastConversationMatches,
   quickOpenFiles,
+  RECENT_JUMPS,
   SHORTCUTS,
   vendorById,
   type AppState,
@@ -194,11 +195,13 @@ export function JumpPalette(props: {
 }) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
+  const [showMore, setShowMore] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
   const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId), [])
-  const items = query.trim() ? jumpItems(props.state, props.statusOf, query, props.currentSessionId) : recent
   const typed = query.trim() !== ''
+  const items = typed ? jumpItems(props.state, props.statusOf, query, props.currentSessionId) : showMore ? recent : recent.slice(0, RECENT_JUMPS)
   const [conversations, setConversations] = useState<PastConversation[] | null>(null)
   useEffect(() => {
     if (!typed || conversations) return
@@ -234,7 +237,7 @@ export function JumpPalette(props: {
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault()
       choose(at)
-    } else if (e.ctrlKey && /^[1-6]$/.test(e.key)) {
+    } else if (!typed && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && /^[1-6]$/.test(e.key)) {
       e.preventDefault()
       jump(items[Number(e.key) - 1])
     }
@@ -243,6 +246,7 @@ export function JumpPalette(props: {
     <Overlay label={t('Jump to a session')} className="jump-palette" onClose={props.onClose}>
       <input
         className="palette-input"
+        ref={input}
         autoFocus
         value={query}
         placeholder={t('Search sessions by title, agent or folder')}
@@ -271,7 +275,7 @@ export function JumpPalette(props: {
             <span className="palette-meta">
               {[vendorById(item.session.vendor).label, folderName(item.session.cwd), item.workbenchName].filter(Boolean).join(' · ')}
             </span>
-            {!query.trim() && i < 6 && <kbd className="palette-digit">Ctrl+{i + 1}</kbd>}
+            {!typed && i < RECENT_JUMPS && <kbd className="palette-digit">Ctrl+{i + 1}</kbd>}
           </li>
         ))}
         {items.length === 0 && past.length === 0 && <li className="palette-empty">{t('No sessions found')}</li>}
@@ -303,6 +307,16 @@ export function JumpPalette(props: {
           )
         })}
       </ul>
+      {!typed && recent.length > RECENT_JUMPS && (
+        <button
+          type="button"
+          className="mini palette-more"
+          aria-expanded={showMore}
+          onClick={() => { setShowMore(!showMore); setIndex(0); input.current?.focus() }}
+        >
+          {t(showMore ? 'Show less' : 'Show more')}
+        </button>
+      )}
     </Overlay>
   )
 }
