@@ -107,14 +107,38 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
+  const [choice, setChoice] = useState<{ folder: string; branch: string }>()
+  const [options, setOptions] = useState<{ folder: string; branches: string[] }>()
+  const [optionsRequest, setOptionsRequest] = useState(0)
+  const [compared, setCompared] = useState<{ folder: string; branch: string; changes: BranchChanges }>()
+  const { folder } = props
+  const branch = choice?.folder === folder ? choice.branch : ''
+  const branches = options?.folder === folder ? options.branches : []
   const all = useChanges(props.folder)
   const changes = useChanges(props.folder, scope)
   useLookAgain(props.folder, props.busy)
   useEffect(() => {
     if (scope !== 'all') refreshChanges(props.folder, 0, scope)
   }, [props.folder, scope, all])
+  useEffect(() => {
+    let live = true
+    void window.oyakata.comparisonBranches(folder).then((branches) => {
+      if (!live) return
+      setOptions({ folder, branches })
+      setChoice((current) => current?.folder === folder && !branches.includes(current.branch) ? undefined : current)
+    }, () => {})
+    return () => { live = false }
+  }, [folder, all, optionsRequest])
+  useEffect(() => {
+    if (!branch) return
+    let live = true
+    const settle = (result: BranchChanges) => { if (live) setCompared({ folder, branch, changes: result }) }
+    void window.oyakata.branchChanges(folder, undefined, branch).then(settle, () => settle(NONE))
+    return () => { live = false }
+  }, [folder, branch, all])
   const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
-  const empty = !changes.uncommitted.length && !changes.committed.length
+  const committed = !branch ? changes : compared?.folder === folder && compared.branch === branch ? compared.changes : undefined
+  const empty = !branch && !changes.uncommitted.length && !changes.committed.length
   const notes = props.notes
   return (
     <div
@@ -153,15 +177,36 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       </label>
       {empty && <p className="changes-none">{t('No changes')}</p>}
       <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more} notes={scope === 'all' ? props.notes : undefined} />
-      <ChangeGroupList
+      {branches.length > 0 && (
+        <label className="changes-review">
+          {t('Compare committed changes with')}
+          <select
+            value={branch}
+            onFocus={() => setOptionsRequest((request) => request + 1)}
+            onChange={(event) => { setCompared(undefined); setChoice({ folder, branch: event.currentTarget.value }) }}
+          >
+            <option value="">{t('Default comparison')}</option>
+            {branches.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+      )}
+      {branch && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
+      {branch && committed && !committed.base && <p className="changes-note">{t('Could not compare with this branch.')}</p>}
+      {branch && committed?.base && !committed.committed.length && <p className="changes-note">{t('No committed changes for this comparison.')}</p>}
+      {branch && props.notes?.notes.some((note) => note.group === 'committed') && (
+        <p className="changes-note">{t('Review notes on committed changes are shown with the default comparison.')}</p>
+      )}
+      {committed && <ChangeGroupList
+        key={branch}
         folder={props.folder}
         group="committed"
-        title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')}
-        files={changes.committed}
-        notes={props.notes}
-      />
+        branch={branch || undefined}
+        title={committed.base ? t('Committed on this branch (since {base})', { base: committed.base }) : t('Committed on this branch')}
+        files={committed.committed}
+        notes={branch ? undefined : props.notes}
+      />}
       {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-      {!changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+      {!branch && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
     </div>
   )
 }
@@ -236,7 +281,7 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
   )
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; branch?: string; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -245,23 +290,23 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} file={f} notes={props.notes} />
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} branch={props.branch} file={f} notes={props.notes} />
         ))}
       </ul>
     </section>
   )
 }
 
-function ImageComparison({ folder, group, scope, file }: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile }) {
+function ImageComparison({ folder, group, scope, branch, file }: { folder: string; group: ChangeGroup; scope?: UncommittedScope; branch?: string; file: BranchFile }) {
   const [pair, setPair] = useState<ImageChange | null>()
   useEffect(() => {
     let live = true
-    void window.oyakata.changeImages(folder, group, file.path, file.oldPath, scope).then(
+    void window.oyakata.changeImages(folder, group, file.path, file.oldPath, scope, branch).then(
       (value) => { if (live) setPair(value) },
       () => { if (live) setPair(null) },
     )
     return () => { live = false }
-  }, [folder, group, scope, file])
+  }, [folder, group, scope, branch, file])
   if (!pair) return <p className="changes-note">{pair === undefined ? t('Loading…') : t('Image preview unavailable')}</p>
   return <div className="change-images">{(['before', 'after'] as const).map((side) => {
     const url = pair[side]
@@ -272,7 +317,7 @@ function ImageComparison({ folder, group, scope, file }: { folder: string; group
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile; notes?: ChangesNotes }) {
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; branch?: string; file: BranchFile; notes?: ChangesNotes }) {
   const { file, notes } = props
   const image = /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const [shown, setShown] = useState(false)
@@ -280,17 +325,17 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
   const [diff, setDiff] = useState<RecordedPatch | null | undefined>(undefined)
-  // Read again when the file's counts change (the agent edited it again).
-  const counts = `${file.added}/${file.removed}`
+  // In an alternate comparison the base or HEAD can move without changing the counts.
+  const observed = props.branch ? file : `${file.added}/${file.removed}`
   useEffect(() => {
     if (!shown || image) return
     let live = true
     setDiff(undefined)
-    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope).then((d) => live && setDiff(d))
+    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.branch).then((d) => live && setDiff(d))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, file.path, file.oldPath, counts, image])
+  }, [shown, props.folder, props.group, props.scope, props.branch, file.path, file.oldPath, observed, image])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   return (
@@ -313,7 +358,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           )}
         </span>
       </button>
-      {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} file={file} />}
+      {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} branch={props.branch} file={file} />}
       {shown && !image &&
         (diff === undefined ? (
           <p className="changes-note">{t('Loading…')}</p>
