@@ -221,6 +221,7 @@ try {
     await shell.fill('cmd.exe /Q')
     await shell.press('Enter')
     check('a shell with custom arguments stays editable', (await preset.inputValue()) === 'custom' && await kept('cmd.exe /Q'))
+    await shell.evaluate((element) => element.closest('.shell-row')?.scrollIntoView({ block: 'center' }))
     await shot('settings-windows-shell.png')
     await preset.selectOption('')
     check('restoring the system default clears the command', (await shell.inputValue()) === '' && await kept(undefined))
