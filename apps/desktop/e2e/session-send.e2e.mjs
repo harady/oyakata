@@ -311,6 +311,18 @@ try {
     fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
   const send = (...args) => command('session', 'send', ...args)
 
+  // `oyakata open`: a file named from where the command runs becomes a tab beside the session, and
+  // what is shown stays; one that is not there is refused.
+  writeFileSync(join(userData, 'opened-by-command.txt'), 'hello\n')
+  const consoleTabBefore = await page.locator('.pane .tab.on').first().textContent().catch(() => '')
+  const opened = await command('open', 'opened-by-command.txt')
+  check('open says it opened the file', opened.ok && /^Opened .*opened-by-command\.txt beside "Console"/.test(opened.message), JSON.stringify(opened))
+  check('the file is a tab beside the session', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'opened-by-command.txt' }).count()) === 1))
+  check('what is shown stays', ((await page.locator('.pane .tab.on').first().textContent().catch(() => '')) ?? '') === consoleTabBefore)
+  check('opening it again says it is open already', (await command('open', 'opened-by-command.txt')).message.startsWith('Already open'))
+  const missing = await command('open', 'nothing-here.txt')
+  check('a file that is not there is refused', missing.ok === false && /not a file that is there/.test(missing.message), JSON.stringify(missing))
+
   // What a session is doing now, as it says: a mark on its row, the words in the row's tooltip and the list.
   await run('oyakata session note "Reproducing the bug; trying a fix next"')
   check('session note says it noted', await waitForConsole(/Noted on "Console": Reproducing the bug; trying a fix next/), (await consoleText()).slice(-300))
