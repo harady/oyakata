@@ -706,8 +706,10 @@ function keptNow(): KeptMail[] {
   return [...kept(held, false), ...kept(unanswered, true)]
 }
 
+/** When this run of the app started: what the app held as it last went is too old by how long it was gone till then (see takeBack). */
+const startedAt = Date.now()
 /** This run of the app, as the names of its messages say it (see newMailId): never the same as another's, whatever the clock says. */
-const thisRun = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+const thisRun = `${startedAt.toString(36)}-${randomBytes(4).toString('hex')}`
 let mails = 0
 
 /** A name for a message held, its own among all runs of the app (see KeptMail.id). */
@@ -960,8 +962,9 @@ function readLater(file: string): void {
  */
 function takeBack(files: unknown[], sides: string[]): void {
   const sessions = parts?.state()?.sessions ?? []
-  // Each one once, by its name; too old by how long ago its file was written (see readKeptFiles).
-  const { kept, tooOld } = readKeptFiles(files, Date.now())
+  // Each one once, by its name; too old by how long the app was gone, from when its file was
+  // written to when the app started (not to now: the file may have been read only a while later).
+  const { kept, tooOld } = readKeptFiles(files, Date.now(), startedAt)
   const restoredFor = new Map<string, Held[]>()
   // Its sender was told it is held (or the app quit before it could answer): told once it goes in.
   // One given mid-turn and never said to be taken before the app went is never given again: its

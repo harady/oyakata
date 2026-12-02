@@ -59,6 +59,20 @@ test('written "later" than now (the clock put back): kept', () => {
   assert.equal(read.kept.length, 1)
 })
 
+test('how long the app was gone counts to when it started again, not to when the file could be read', () => {
+  const one = mail('s_a', 'held as the app went', 3 * KEPT_MAIL_MAX_AGE_MS)
+  const wentAt = NOW - KEPT_MAIL_MAX_AGE_MS - 1_000
+  const file = JSON.parse(keptMailFile([one], wentAt))
+  // Started again 59:59 after it went; the file read 2 seconds later, past the hour (held open by another program, say).
+  const startedAt = wentAt + KEPT_MAIL_MAX_AGE_MS - 1_000
+  assert.deepEqual(readKeptFiles([file], NOW, startedAt).kept, [one])
+  // Read at once as it started, the same.
+  assert.deepEqual(readKeptFiles([file], startedAt, startedAt).kept, [one])
+  // Started again just over an hour after it went: too old, however soon it was read.
+  const late = wentAt + KEPT_MAIL_MAX_AGE_MS + 1
+  assert.deepEqual(readKeptFiles([file], late, late).tooOld, [one])
+})
+
 test('several files: each by when it was written, each message once, in the order read', () => {
   const a = { ...mail('s_a', 'in the file', 3 * KEPT_MAIL_MAX_AGE_MS), id: 'm1' }
   const b = { ...mail('s_a', 'beside it, from long ago', 3 * KEPT_MAIL_MAX_AGE_MS), id: 'm2' }

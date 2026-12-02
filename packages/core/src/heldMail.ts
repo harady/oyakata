@@ -69,11 +69,13 @@ export function readKeptMail(data: unknown, now: number): { kept: KeptMail[]; to
 /**
  * The messages read back from their files (as each was read, the first first), in the order they
  * were held: those that may still be typed in, and those too old (each sender is told). Too old:
- * in a file the app wrote over an hour before (it was gone that long), however long they waited
- * while it ran (they would have waited as long had it not gone); in a file that does not say when
- * it was written, sent over an hour before. Anything not in the form written is passed over.
+ * in a file the app wrote over an hour before it started again (`startedAt`: it was gone that
+ * long), however long they waited while it ran (they would have waited as long had it not gone),
+ * and however long the file took to be read since it started (held open by another program, say);
+ * in a file that does not say when it was written, sent over an hour before. Anything not in the
+ * form written is passed over.
  */
-export function readKeptFiles(files: readonly unknown[], now: number): { kept: KeptMail[]; tooOld: KeptMail[] } {
+export function readKeptFiles(files: readonly unknown[], now: number, startedAt = now): { kept: KeptMail[]; tooOld: KeptMail[] } {
   const kept: KeptMail[] = []
   const tooOld: KeptMail[] = []
   // Each one once, by its name (read twice, from the file and a file beside it); one with no name stays.
@@ -81,8 +83,9 @@ export function readKeptFiles(files: readonly unknown[], now: number): { kept: K
   const read: { one: KeptMail; gone: number | null }[] = []
   for (const data of files) {
     const fields = data && typeof data === 'object' ? (data as { messages?: unknown; savedAt?: unknown }) : {}
-    // How long since the file was written (a clock put back since: none).
-    const gone = typeof fields.savedAt === 'number' && Number.isFinite(fields.savedAt) ? Math.max(0, now - fields.savedAt) : null
+    // How long the app was gone: from when the file was written to when it started again (a clock
+    // put back since: none).
+    const gone = typeof fields.savedAt === 'number' && Number.isFinite(fields.savedAt) ? Math.max(0, startedAt - fields.savedAt) : null
     for (const m of Array.isArray(fields.messages) ? fields.messages : []) {
       const one = keptMailOf(m)
       if (!one || (one.id && names.has(one.id))) continue

@@ -331,6 +331,32 @@ try {
     check('nothing is held any more, and the file beside it is gone', await until(() => heldNow()?.length === 0 && beside().length === 0), `${JSON.stringify(heldNow())} ${JSON.stringify(beside())}`)
     host = hostOf()
     await quit(run)
+
+    // 6. The app gone a little under an hour; the file held open as it starts, read only once the
+    // hour has passed: how long the app was gone counts to when it started, so it still goes in.
+    await until(() => !host || !alive(host), 15_000)
+    const toldTooOld = () => (read('codex', 'paste').match(/was not delivered: Oyakata restarted while it waited/g) ?? []).length
+    const toldBefore = toldTooOld()
+    const wroteAt = Date.now()
+    writeFileSync(heldFile, JSON.stringify({ messages: [kept('Read late, the app gone under an hour', 30_000, 'e2e-c')], savedAt: wroteAt - (60 * 60_000 - 45_000) }))
+    const holder = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [System.IO.File]::Open('${heldFile}', 'Open', 'ReadWrite', 'None'); Write-Output held; Start-Sleep -Seconds 600`], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const released = new Promise((r) => holder.once('exit', r))
+    let late = null
+    try {
+      await new Promise((r) => holder.stdout.once('data', r))
+      late = await launch(false)
+      check('with the file held open, Lead starts again', await until(async () => !['Not started', null].includes(await statusOf(late.page, 'Lead')), 40_000))
+      // Let go only once the hour since the app went has passed: it cannot be read before.
+      await sleep(Math.max(0, wroteAt + 60_000 - Date.now()))
+    } finally {
+      holder.kill()
+      await released
+    }
+    check('read past the hour, it goes in all the same', await until(() => typedInLead('Read late, the app gone under an hour') === 1, 60_000), read('claude', 'paste').slice(-400))
+    check('its sender is not told it was too old', toldTooOld() === toldBefore, String(toldTooOld()))
+    check('nothing is held any more after it', await until(() => heldNow()?.length === 0), JSON.stringify(heldNow()))
+    host = hostOf()
+    await quit(late)
   }
 } finally {
   await until(() => !host || !alive(host), 15_000)
