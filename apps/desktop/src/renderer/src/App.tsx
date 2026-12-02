@@ -1589,6 +1589,9 @@ export function App() {
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
+    newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
+      ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
+      : undefined,
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
