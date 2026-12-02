@@ -218,6 +218,30 @@ try {
   await editorFont.press('Enter')
   await shot('settings-5-fonts.png')
 
+  if (process.platform === 'win32') {
+    await modal.locator('.settings-nav').getByRole('button', { name: 'Agents', exact: true }).click()
+    const preset = modal.getByLabel('Shell preset')
+    const shell = modal.getByRole('textbox', { name: 'Shell and its arguments' })
+    const kept = async (command) => {
+      for (const end = Date.now() + 5_000; Date.now() < end; await page.waitForTimeout(100)) {
+        if (saved().settings?.shell === command) return true
+      }
+      return false
+    }
+    check('the shell preset starts at the system default', (await preset.inputValue()) === '')
+    await preset.selectOption('powershell.exe -NoLogo')
+    check('Windows PowerShell is a preset', (await shell.inputValue()) === 'powershell.exe -NoLogo' && await kept('powershell.exe -NoLogo'))
+    await preset.selectOption('cmd.exe')
+    check('Command Prompt is a preset', (await shell.inputValue()) === 'cmd.exe' && await kept('cmd.exe'))
+    await shell.fill('cmd.exe /Q')
+    await shell.press('Enter')
+    check('a shell with custom arguments stays editable', (await preset.inputValue()) === 'custom' && await kept('cmd.exe /Q'))
+    await shell.evaluate((element) => element.closest('.shell-row')?.scrollIntoView({ block: 'center' }))
+    await shot('settings-windows-shell.png')
+    await preset.selectOption('')
+    check('restoring the system default clears the command', (await shell.inputValue()) === '' && await kept(undefined))
+  }
+
   // New sessions: the agent the New session page starts with, and that agent's defaults.
   await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
   const startIn = modal.getByLabel('Start sessions in')

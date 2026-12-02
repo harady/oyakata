@@ -379,6 +379,20 @@ function shellFor(command: string, chosen?: { file: string; args: string[] }): {
   return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
 }
 
+/** Checks for an installed WSL distribution without starting a distribution. */
+function hasWindowsWslShell(): Promise<boolean> {
+  const root = process.platform === 'win32' ? process.env.SystemRoot : undefined
+  if (!root) return Promise.resolve(false)
+  return new Promise((done) => {
+    execFileHidden(join(root, 'System32', 'wsl.exe'), ['--list', '--quiet'], { timeout: 4_000, maxBuffer: 64 * 1024, encoding: 'base64' }, (error, out) => {
+      if (error) return done(false)
+      const bytes = Buffer.from(out, 'base64')
+      // Some Windows builds print the list as UTF-16 even when output is piped.
+      done(bytes.toString(bytes.includes(0) ? 'utf16le' : 'utf8').trim().length > 0)
+    })
+  })
+}
+
 /**
  * On Windows, an agent started with no PowerShell waiting behind it, and PowerShell started in its
  * terminal once it ends (see HostSpawn.then): the same shell left open as with shellFor, without
@@ -1269,6 +1283,7 @@ function registerIpc(): void {
 
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
+  ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
