@@ -142,6 +142,15 @@ export interface SpawnRequest {
   stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string }
 }
 
+export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
+
+export interface DraftAttachment extends ChatAttachment {
+  id: string
+  name: string
+}
+
+export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }
+
 export interface CodexFollowUp {
   id: number
   text: string
@@ -422,6 +431,11 @@ export interface OyakataApi {
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
   saveAttachment(data: Uint8Array, mime: string): Promise<string | null>
+  draftAttachments(sessionId: string): Promise<DraftAttachment[]>
+  addDraftAttachment(sessionId: string, source: DraftAttachmentSource): Promise<DraftAttachment | null>
+  removeDraftAttachments(sessionId: string, ids: string[]): Promise<boolean>
+  prepareDraftAttachment(sessionId: string, id: string): Promise<string | null>
+  onDraftAttachmentsChanged(listener: (sessionId: string, closed: boolean) => void): () => void
   /** A picture of a part of a page of the app's browser (its <webview>'s contents ID, where the part is in its view), saved: where, or null. */
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
   /** The name other Claude Code sessions send messages to for a conversation, or null when it is not running. */

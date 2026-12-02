@@ -6,7 +6,7 @@ import { isImageFile, isPdfFile, type ChatAttachment } from '@oyakata/core'
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
 
-const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+export const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 export interface DroppedFile extends ChatAttachment {
   name: string
