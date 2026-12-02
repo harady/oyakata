@@ -137,7 +137,7 @@ export function ScheduledPage(props: {
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
     // Looked at again now: the earlier look may not have ended (or was for another folder).
     const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
-    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined, enabled: saved ? saved.enabled : draft.enabled })
+    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)
