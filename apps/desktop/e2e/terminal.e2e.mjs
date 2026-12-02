@@ -268,6 +268,22 @@ try {
     check(`${name} is only shown in its folder too`, how?.how === 'shown in its folder' && how.path === file, JSON.stringify(how))
   }
 
+  await page.locator('.pane .xterm').first().click()
+  const shellKeys = await page.locator('.xterm-helper-textarea:focus').evaluateHandle((input) => {
+    const keys = []
+    input.addEventListener('keydown', (event) => {
+      if (event.altKey && (event.code === 'KeyB' || event.code === 'KeyM')) keys.push(event.code)
+    }, true)
+    return keys
+  })
+  await page.keyboard.press('Alt+KeyB')
+  await page.keyboard.press('Alt+KeyM')
+  const received = await shellKeys.jsonValue()
+  await shellKeys.dispose()
+  check('Alt+M reaches the plain shell without opening the model menu',
+    received.join(',') === 'KeyB,KeyM' && (await page.locator('.options-menu[aria-label="Model and effort"]').count()) === 0,
+    received.join(','))
+
   // The agent's chips follow what it reports about itself (its first report waits for it to start,
   // which can take a while when the computer is busy).
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
