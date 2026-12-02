@@ -320,6 +320,8 @@ export interface OyakataApi {
   missingFolders(folders: string[]): Promise<string[]>
   /** Working changes and commits since the usual base, or only commits when a local comparison branch is given. */
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<BranchChanges>
+  /** Local branches of the session's repository available for comparison. */
+  comparisonBranches(folder: string): Promise<string[]>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -356,7 +358,7 @@ export interface OyakataApi {
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
-  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; localBranches: string[]; inUse: string[] } | null>
+  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /**

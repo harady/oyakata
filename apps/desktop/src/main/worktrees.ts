@@ -305,17 +305,16 @@ async function chosenStartingPoint(root: string, ref: string): Promise<string | 
  * The branches a new worktree of the repository may start from, newest first (the local ones and
  * the remotes'), and the one it starts from unless another is picked. Nothing is fetched.
  */
-export async function startingPoints(folder: string): Promise<{ default: string | null; branches: string[]; localBranches: string[]; inUse: string[] } | null> {
+export async function startingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null> {
   const root = await repositoryRoot(folder)
   if (!root) return null
   const listed = await git(root, ['for-each-ref', '--sort=-committerdate', '--count=500', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 20_000)
-  const refs = listed.out
+  const branches = listed.out
     .split(/\r?\n/)
     .map((b) => b.trim())
     // A remote's HEAD only points at one of its branches.
-    .filter((b) => b && !(b.startsWith('refs/remotes/') && b.endsWith('/HEAD')))
-  const branches = refs.map((b) => b.replace(/^refs\/(heads|remotes)\//, ''))
-  const localBranches = refs.filter((b) => b.startsWith('refs/heads/')).map((b) => b.slice('refs/heads/'.length))
+    .filter((b) => b && !b.endsWith('/HEAD'))
+    .map((b) => b.replace(/^refs\/(heads|remotes)\//, ''))
   const head = await git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], 10_000)
   const noted = head.ok ? head.out.trim() : ''
   const fallback = ['origin/main', 'origin/master'].find((b) => branches.includes(b)) ?? null
@@ -324,7 +323,7 @@ export async function startingPoints(folder: string): Promise<{ default: string 
   const inUse = trees.out
     .split(/\r?\n/)
     .flatMap((line) => (line.startsWith('branch refs/heads/') ? [line.slice('branch refs/heads/'.length).trim()] : []))
-  return { default: noted.startsWith('origin/') ? noted : fallback, branches, localBranches, inUse }
+  return { default: noted.startsWith('origin/') ? noted : fallback, branches, inUse }
 }
 
 /** Keeps the worktrees out of the repository's own `git status`, in its local exclude file (never committed). */

@@ -108,6 +108,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [choice, setChoice] = useState<{ folder: string; branch: string }>()
   const [options, setOptions] = useState<{ folder: string; branches: string[] }>()
+  const [optionsRequest, setOptionsRequest] = useState(0)
   const [compared, setCompared] = useState<{ folder: string; branch: string; changes: BranchChanges }>()
   const { folder } = props
   const branch = choice?.folder === folder ? choice.branch : ''
@@ -120,11 +121,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   }, [props.folder, scope, all])
   useEffect(() => {
     let live = true
-    void window.oyakata.worktreeStartingPoints(folder).then((points) => {
-      if (live) setOptions({ folder, branches: points?.localBranches ?? [] })
+    void window.oyakata.comparisonBranches(folder).then((branches) => {
+      if (live) setOptions({ folder, branches })
     }, () => {})
     return () => { live = false }
-  }, [folder])
+  }, [folder, all, optionsRequest])
   useEffect(() => {
     if (!branch) return
     let live = true
@@ -154,7 +155,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       {branches.length > 0 && (
         <label className="changes-review">
           {t('Compare committed changes with')}
-          <select value={branch} onChange={(event) => { setCompared(undefined); setChoice({ folder, branch: event.currentTarget.value }) }}>
+          <select
+            value={branch}
+            onFocus={() => setOptionsRequest((request) => request + 1)}
+            onChange={(event) => { setCompared(undefined); setChoice({ folder, branch: event.currentTarget.value }) }}
+          >
             <option value="">{t('Default comparison')}</option>
             {branches.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>

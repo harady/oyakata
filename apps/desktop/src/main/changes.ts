@@ -86,6 +86,15 @@ export function folderOk(folder: unknown): folder is string {
   return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
 }
 
+/** Only local references can be chosen as an alternate base. List them independently of remotes. */
+export async function comparisonBranches(folder: unknown): Promise<string[]> {
+  if (!folderOk(folder)) return []
+  const repo = await repoOf(folder)
+  if (!repo) return []
+  const found = await gitIn(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:strip=2)', 'refs/heads'], 10_000)
+  return found.ok ? found.out.split(/\r?\n/).filter(Boolean) : []
+}
+
 /**
  * The branch the committed changes are counted from: the remote's default branch as already
  * known here (`origin/main`), else a local main or master (a repository with no remote).
