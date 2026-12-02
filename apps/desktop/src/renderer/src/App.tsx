@@ -98,6 +98,8 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  FILE_PATH_DRAG,
+  pathForTerminal,
   resolvedTheme,
   resolvedLanguage,
   setLaunchOptions,
@@ -3919,7 +3921,26 @@ function Pane(props: {
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
             <div className="pane-main">
-              {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
+              {!isDraft && (
+                <div
+                  className={`pane-body ${chat ? 'hidden' : ''}`}
+                  ref={bodyRef}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes(FILE_PATH_DRAG)) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'copy'
+                  }}
+                  onDrop={(e) => {
+                    const dropped = e.dataTransfer.getData(FILE_PATH_DRAG)
+                    if (!dropped || !session) return
+                    // A file from the file tree: its path is written where the cursor is, as typed.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    terminals.pasteWithoutSending(session.id, pathForTerminal(dropped, window.oyakata.platform))
+                    terminals.focusSession(session.id)
+                  }}
+                />
+              )}
               {chat && <ChatView
                 key={session.id}
                 session={session}
