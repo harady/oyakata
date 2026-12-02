@@ -212,6 +212,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Click to show it in this workbench': 'クリックで、このワークベンチの中で表示します',
   Sessions: 'セッション',
   Projects: 'プロジェクト',
+  'Remove {name} project filter': 'プロジェクトの絞り込みを解除（{name}）',
   'New session in a folder': 'フォルダを選んで新しいセッション',
   'No sessions yet.': 'まだセッションはありません。',
   'No sessions match this status.': 'この状態のセッションはありません。',

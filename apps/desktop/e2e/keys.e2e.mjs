@@ -32,7 +32,7 @@ writeFileSync(
       shell('alpha', 1),
       shell('beta', 2),
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 3, lastActiveAt: 103 },
-      shell('gamma', 4),
+      { ...shell('gamma', 4), cwd: appDir },
       ...Array.from({ length: 4 }, (_, i) => shell(`extra-${i}`, i + 5)),
     ],
     workbenches: [
@@ -71,7 +71,16 @@ const until = async (ok, ms = 10_000) => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+    CODEX_HOME: join(userData, 'codex-home'),
+    GROK_HOME: join(userData, 'grok-home'),
+    OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home'),
+  },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -228,6 +237,21 @@ try {
     (await recentRows.count()) > 6 && (await palette.locator('kbd.palette-digit').count()) === 6)
   await palette.getByRole('button', { name: 'Show less', exact: true }).click()
   check('show less restores six rows and focuses the search', (await recentRows.count()) === 6 && (await palette.locator('input:focus').count()) === 1)
+  await page.keyboard.press('Tab')
+  const projectMenu = palette.getByRole('menu', { name: 'Projects' })
+  check('Tab opens the project filter with the keyboard on its first choice', await projectMenu.getByRole('menuitemcheckbox', { name: /^desktop\b/ }).evaluate((row) => row === document.activeElement))
+  await page.keyboard.press('Enter')
+  const desktopFilter = palette.getByRole('button', { name: 'Remove desktop project filter' })
+  check('a project filter shows a removable chip and scopes the recent sessions', await desktopFilter.isVisible() &&
+    (await recentRows.count()) === 1 && (await recentRows.first().innerText()).includes('Shell gamma'))
+  await shot('keys-3-project-filter.png')
+  await palette.locator('input').fill('Shell alpha')
+  check('typing does not return a session from another project', (await recentRows.count()) === 0)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Escape')
+  check('Escape closes only the filter menu and returns focus to the search', (await projectMenu.count()) === 0 && (await palette.locator('input:focus').count()) === 1)
+  await desktopFilter.click()
+  check('removing the chip restores results from other projects', (await recentRows.count()) === 1 && (await recentRows.first().innerText()).includes('Shell alpha'))
   await palette.locator('input').fill('gamma')
   await page.keyboard.press('Control+1')
   check('digit shortcuts do not jump from search results', (await palette.count()) === 1)
