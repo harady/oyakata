@@ -486,6 +486,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Only leading or trailing whitespace changed.': '変更は行頭か行末の空白だけです。',
   'This diff is truncated. Hiding whitespace-only changes is unavailable.': '差分の一部が省略されています。空白だけの変更を隠すことはできません。',
   'Show all changes to stage or unstage hunks.': '変更のまとまりをステージ・解除するには、すべての変更を表示してください。',
+  'Show unchanged lines ({n} hidden)': '変更されていない行を表示（残り {n} 行）',
+  'Could not show unchanged lines. Try again.': '変更されていない行を表示できませんでした。再試行してください。',
   'Files, changes and history': 'ファイル・変更・履歴',
   'Open a file': 'ファイルを開く',
   'Open a file…': 'ファイルを開く…',

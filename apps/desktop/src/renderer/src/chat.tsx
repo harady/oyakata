@@ -1135,7 +1135,7 @@ export function DiffView(props: {
         {props.lines.map((l, i) =>
           l.kind === 'gap' ? (
             <span key={i} className="diff-line gap">
-              {'⋯\n'}
+              {props.lineControls?.get(i) ?? '⋯'}{'\n'}
             </span>
           ) : (
             <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>

@@ -446,8 +446,8 @@ try {
   git(tree, 'commit', '-qm', 'Tracked text for hunk staging', '--only', '--', `:(literal)${hunkFile}`)
   const toStage = contents('first edit', 'last edit')
   writeFileSync(hunkPath, toStage)
-  const rendered = (scope) => page.evaluate(([folder, file, scope]) =>
-    window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, scope), [tree, hunkFile, scope])
+  const rendered = (scope, context) => page.evaluate(([folder, file, scope, context]) =>
+    window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, scope, undefined, context), [tree, hunkFile, scope, context])
   const applyHunk = (scope, revision, hunk) => page.evaluate(([folder, scope, file, revision, hunk]) =>
     window.oyakata.stageDiffHunk(folder, scope, file, revision, hunk), [tree, scope, hunkFile, revision, hunk])
   const indexText = () => git(tree, 'show', `:${hunkFile}`)
@@ -455,6 +455,17 @@ try {
   writeFileSync(hunkPath, contents('first edit', 'last edit', 'another edit'))
   check('an old hunk revision is refused even when its own context has not changed',
     await applyHunk('unstaged', stale?.hunkRevision, 0) === 'stale' && indexText() === initial.trimEnd())
+  const hidden = stale?.unchanged?.gaps[0]
+  check('an old diff cannot reveal lines after the file has changed', !!hidden &&
+    await rendered('unstaged', { revision: stale.unchanged.revision, row: hidden.row, shown: 0 }) === null)
+  writeFileSync(hunkPath, contents(originalLines[0], originalLines[29], 'middle edit\nan added line'))
+  const middle = await rendered('unstaged')
+  const edges = middle?.unchanged?.gaps ?? []
+  const revealEdge = (gap) => rendered('unstaged', { revision: middle.unchanged.revision, row: gap.row, shown: 0 })
+  const top = edges.length === 2 ? (await revealEdge(edges[0]))?.revealed ?? [] : []
+  const tail = edges.length === 2 ? (await revealEdge(edges[1]))?.revealed ?? [] : []
+  check('a hunk in the middle has unchanged context at both ends', top[0]?.oldNo === 1 && top.at(-1)?.oldNo === 12 &&
+    tail[0]?.oldNo === 20 && tail[0]?.newNo === 21 && tail.at(-1)?.oldNo === 30 && tail.at(-1)?.newNo === 31)
   writeFileSync(hunkPath, toStage)
   await scope.selectOption('unstaged')
   const hunkRow = (section) => section.locator('.changes-file', { has: page.getByText(hunkFile, { exact: true }) })
@@ -462,6 +473,23 @@ try {
   const stageFirst = hunkRow(unstaged).getByRole('button', { name: 'Stage hunk from line 1' })
   await stageFirst.waitFor()
   await shot('changes-stage-hunk.png')
+  const hunkDiff = hunkRow(unstaged).locator('pre.diff')
+  const revealMiddle = hunkDiff.getByRole('button', { name: 'Show unchanged lines (22 hidden)' })
+  check('only the space between two hunks starts collapsed', await revealMiddle.count() === 1 &&
+    await hunkDiff.getByText('original line 16', { exact: true }).count() === 0)
+  await revealMiddle.click()
+  const contextLine = hunkDiff.locator('.diff-line.ctx').filter({ hasText: 'original line 16' })
+  await contextLine.waitFor()
+  check('revealed lines show the original text and both file line numbers',
+    JSON.stringify(await contextLine.locator('.diff-no').allTextContents()) === JSON.stringify(['16', '16']))
+  const secondHunk = hunkDiff.getByRole('button', { name: 'Stage hunk from line 27' })
+  check('the second hunk control still belongs to its original row', await secondHunk.evaluate((button) =>
+    button.closest('.diff-line').textContent.includes('original line 27')))
+  await hunkDiff.press('Control+f')
+  await find.fill('original line 16')
+  check('search includes revealed lines', await until(page, async () => (await hunkDiff.locator('mark').textContent()) === 'original line 16'))
+  await find.press('Escape')
+  await shot('changes-context-revealed.png', hunkRow(unstaged))
   await stageFirst.click()
   check('staging the first hunk leaves the rest of the file out of the index', await until(page, async () =>
     indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage))

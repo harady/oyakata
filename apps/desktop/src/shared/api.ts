@@ -235,6 +235,15 @@ export interface ChangePatch extends RecordedPatch {
   /** A revision for the exact uncommitted text diff, when individual hunks can be staged. */
   hunkRevision?: string
   hunkTooLarge?: true
+  /** Ranges between the displayed hunks, addressed by their original row indices. */
+  unchanged?: { revision: string; gaps: ReadonlyArray<{ row: number; count: number }> }
+  revealed?: RecordedPatch['lines']
+}
+
+export interface ChangeContextRequest {
+  revision: string
+  row: number
+  shown: number
 }
 
 /** Where the committed list and its file diffs are read from. A string is a local branch name. */
@@ -424,7 +433,7 @@ export interface OyakataApi {
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ChangePatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
