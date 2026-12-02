@@ -10,9 +10,15 @@ import { copyFile, cp, lstat, open, readdir, readFile, realpath, stat, writeFile
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
-import { copyName, insidePath, isNetworkPath, isPdfFile, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { copyName, insidePath, isNetworkPath, isPdfFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
 import { readBoundedFile } from './readBoundedFile'
+
+/** A local file that could execute when opened is only shown in its folder. */
+export function localFileRunsWhenOpened(path: string, mode: number): boolean {
+  const runnable = process.platform === 'win32' ? (process.env.PATHEXT ?? '').split(';').filter((ext) => /^\.?\w{1,12}$/.test(ext)) : []
+  return runsWhenOpened(path, runnable) || (process.platform !== 'win32' && (mode & 0o111) !== 0)
+}
 
 /** Most rows one folder shows; a bigger one says there are more. */
 const ENTRIES_MAX = 5000
@@ -151,10 +157,10 @@ const BOM = '﻿'
  * The real path of a file in a session's folder, the file itself a plain file there (through a
  * link too, as long as what it points to is inside the folder), or null.
  */
-async function fileInSession(path: unknown): Promise<string | null> {
+async function fileInSession(path: unknown, fromFolder?: string): Promise<string | null> {
   if (typeof path !== 'string') return null
-  const folder = sessionFolderHolding(path)
-  if (!folder) return null
+  const folder = fromFolder ?? sessionFolderHolding(path)
+  if (!folder || (fromFolder && (!folderOk(fromFolder) || !insidePath(relative(fromFolder, path))))) return null
   try {
     const [root, real] = await Promise.all([realpath(folder), realpath(path)])
     const inside = relative(root, real)
@@ -163,6 +169,15 @@ async function fileInSession(path: unknown): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+/** A diff names a file from the repository root; open only a live file in this session's folder. */
+async function changeFilePath(folder: unknown, path: unknown): Promise<string | null> {
+  if (!folderOk(folder) || typeof path !== 'string' || !insidePath(path)) return null
+  const repo = await repoOf(folder)
+  if (!repo) return null
+  const file = join(repo.top, path)
+  return await fileInSession(file, folder) ? file : null
 }
 
 /** A Markdown image relative to its document, read only inside the same session folder. */
@@ -206,8 +221,8 @@ export async function sessionPdfUrl(path: string | null): Promise<string | null>
  * was changed meanwhile) and whether it starts with a byte order mark (kept on saving). Not a
  * file that is not text, nor a very large one.
  */
-export async function readTextFile(path: unknown): Promise<TextFile> {
-  const real = await fileInSession(path)
+export async function readTextFile(path: unknown, fromFolder?: string): Promise<TextFile> {
+  const real = await fileInSession(path, fromFolder)
   if (!real) return { error: 'unreadable' }
   try {
     const found = await stat(real)
@@ -219,6 +234,13 @@ export async function readTextFile(path: unknown): Promise<TextFile> {
   } catch {
     return { error: 'unreadable' }
   }
+}
+
+/** A file the chat names and the editor can read within the chat's own session folder. */
+export async function chatEditorPath(path: string | null, folder: unknown): Promise<string | null> {
+  if (!path || typeof folder !== 'string' || !isAbsolute(path)) return null
+  const full = resolve(path)
+  return 'error' in await readTextFile(full, folder) ? null : full
 }
 
 /**
@@ -319,6 +341,7 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
+  ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
   ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))

@@ -32,6 +32,8 @@ export interface ChatUser {
    * unset when the file does not say (another agent's, a message queued during a turn).
    */
   after?: string | null
+  /** Codex's turn ID, on its first visible user message only. */
+  codexTurnId?: string
 }
 /** Typed or pasted text in a user's message. */
 export interface ChatUserPart {
@@ -159,7 +161,12 @@ export interface ChatRevision {
   item: ChatItem
 }
 
-export type ChatEntry = ChatItem | ChatToolResult | ChatRevision
+export type ChatEntry = ChatItem | ChatToolResult | ChatRevision | { kind: 'codex-turn'; id: string | null }
+
+/** A boundary read from a rollout, waiting for the first user message of its turn. */
+export interface CodexChatTurn {
+  firstUserIn: string | null
+}
 
 /** Longest tool result kept, in characters. The full output stays in the terminal. */
 export const TOOL_RESULT_LIMIT = 4000
@@ -685,11 +692,19 @@ export function shedToolDetail(tool: ChatTool): ChatTool {
 }
 
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */
-export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[]): ChatItem[] {
+export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[], codexTurn?: CodexChatTurn): ChatItem[] {
   if (!entries.length) return items as ChatItem[]
   const next = [...items]
   const { seen, tools } = indexOf(items)
-  for (const e of entries) {
+  for (let e of entries) {
+    if (e.kind === 'codex-turn') {
+      if (codexTurn) codexTurn.firstUserIn = e.id
+      continue
+    }
+    if (e.kind === 'user' && codexTurn?.firstUserIn) {
+      if (!e.text.trimStart().startsWith('[Oyakata:')) e = { ...e, codexTurnId: codexTurn.firstUserIn }
+      codexTurn.firstUserIn = null
+    }
     if (e.kind === 'revision') {
       const key = `${e.item.kind}:${e.item.id}`
       const at = next.findIndex((i) => `${i.kind}:${i.id}` === key)

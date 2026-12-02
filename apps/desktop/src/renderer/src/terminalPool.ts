@@ -18,6 +18,7 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  isTerminalYenKey,
   osc52Text,
   terminalClipboardWrites,
   terminalDropPastes,
@@ -47,12 +48,13 @@ import {
   type AppSettings,
   type Session,
   type SessionStatus,
+  type SessionWorktree,
   childrenAfter,
   describeChild,
   type AgentChild,
   type MailNotNow,
 } from '@oyakata/core'
-import type { StatusSource } from '../../shared/api'
+import type { StatusSource, TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
@@ -71,6 +73,7 @@ interface Drawing {
   opened: boolean
   awaitingReplay: boolean
   replaying: boolean
+  replayCompleted?: true
   linesBack: number
 }
 
@@ -94,6 +97,8 @@ interface Entry {
   stream: boolean
   /** Why its process failed, when it said (a stream-mode session's error output). */
   exitError?: string
+  /** A hidden screen was already replayed for held mail in this idle period. */
+  mailScreenReplayed?: true
 }
 
 type StatusListener = (sessionId: string, status: SessionStatus) => void
@@ -167,9 +172,9 @@ function poolElement(): HTMLDivElement {
 function wireIpc(): void {
   if (wired) return
   wired = true
-  window.oyakata.onData((id, data, again) => {
+  window.oyakata.onData((id, data, again, size) => {
     const e = entries.get(id)
-    if (e?.drawing) drawOutput(id, e, e.drawing, data, again)
+    if (e?.drawing) drawOutput(id, e, e.drawing, data, again, size)
   })
   window.oyakata.onExit((id, code, error, tail) => {
     noteCompacting(id, false)
@@ -250,10 +255,12 @@ function replaying(d: Drawing): boolean {
   return d.awaitingReplay || d.replaying
 }
 
-function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean): void {
+function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
   if (again) {
     d.awaitingReplay = false
     d.replaying = true
+    // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
+    if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.
     return
@@ -264,6 +271,7 @@ function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boole
     if (e.drawing !== d) return
     if (again) {
       d.replaying = false
+      d.replayCompleted = true
       safeFit(d)
       if (d.linesBack) d.term.scrollLines(-d.linesBack)
       d.linesBack = 0
@@ -423,6 +431,7 @@ function setStatusElsewhere(id: string, status: SessionStatus): void {
 function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
+  if (status !== e.status) e.mailScreenReplayed = undefined
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
   if (status !== 'not-started') e.starting = false
@@ -465,7 +474,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     allowProposedApi: true,
     // Links a program marks as such (OSC 8), as the web addresses below.
     linkHandler: {
-      activate: (e, uri) => openLink(e, url(uri)),
+      activate: (e, uri) => openLink(e, url(uri), term),
       hover: (e, uri) => pointAt(host, e, url(uri)),
       leave: () => pointAt(host, null, null),
     },
@@ -483,9 +492,9 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     linesBack: e.released?.linesBack ?? 0,
   }
   term.loadAddon(fit)
-  // Web addresses and file paths in the output: Ctrl+click opens them, right-click offers a copy.
+  // Web addresses and file paths in the output share the link action menu.
   term.loadAddon(
-    new WebLinksAddon((e, uri) => openLink(e, url(uri)), {
+    new WebLinksAddon((e, uri) => openLink(e, url(uri), term), {
       hover: (e, uri) => pointAt(host, e, url(uri)),
       leave: () => pointAt(host, null, null),
     }),
@@ -503,7 +512,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     ev.preventDefault()
     const at = { x: ev.clientX, y: ev.clientY }
     if (hovered?.sessionId === session.id) {
-      window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, ...at, terminalSessionId: session.id } }))
+      showLinkMenu(ev, hovered)
     } else {
       window.dispatchEvent(new CustomEvent(TERMINAL_MENU_EVENT, { detail: { sessionId: session.id, ...at } }))
     }
@@ -511,6 +520,14 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
+  if (window.oyakata.platform === 'darwin') {
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !settingsSource()?.terminalYenBackslash || composing.has(session.id) || !isTerminalYenKey(e)) return true
+      e.preventDefault()
+      term.input('\\', true)
+      return false
+    })
+  }
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
@@ -520,7 +537,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
   })
-  term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
+  term.onResize(({ cols, rows }) => { if (!replaying(d)) window.oyakata.resize(session.id, cols, rows) })
   // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the
   // clipboard is saved first), as terminals do; nothing is sent.
   const typeFiles = (files: File[]) => {
@@ -558,6 +575,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.released = undefined
   e.exit = undefined
   d.awaitingReplay = false
+  d.replayCompleted = undefined
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
@@ -604,6 +622,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   }
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
+  const setupShell = setupShells.get(session.id)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -618,7 +637,8 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? (commandShell ?? setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
+    shell: session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined,
+    worktreeSetup: setupShell?.worktree,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
@@ -642,9 +662,10 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   const named = codex || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   const fork = codex && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
+  const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)
   const plan = named
-    ? { start: { resume: conversation, fork, options }, resumed: !!conversation }
+    ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   const res = await window.oyakata.spawn({
@@ -719,6 +740,7 @@ function restoreDrawing(id: string, e: Entry, d: Drawing): void {
 /** Shows a session's terminal inside a pane container, starting it on first show. */
 export function attach(session: Session, container: HTMLElement): void {
   const e = ensure(session)
+  e.mailScreenReplayed = undefined
   const d = makeDrawing(session, e)
   container.appendChild(d.host)
   openTerminal(d)
@@ -779,7 +801,8 @@ export function startInTurn(sessions: readonly Session[]): void {
 /** Sessions that start once their new worktree's setup is done (see runSetup). */
 const held = new Set<string>()
 /** The shells that run a setup command in place of a shell. */
-const setupShells = new Map<string, { file: string; args: string[] }>()
+type SetupShell = { file: string; args: string[]; worktree: SessionWorktree }
+const setupShells = new Map<string, SetupShell>()
 const commandShells = new Map<string, { file: string; args: string[] }>()
 const setupDoneListeners = new Set<(shellId: string) => void>()
 
@@ -806,7 +829,7 @@ function release(sessionId: string): void {
  * Runs a new worktree's setup command in a shell session (listed a moment after this is called),
  * its session's agent starting once it succeeds when `waiting`, else at once.
  */
-export function runSetup(sessionId: string, shellId: string, launch: { file: string; args: string[] }, waiting: boolean): void {
+export function runSetup(sessionId: string, shellId: string, launch: SetupShell, waiting: boolean): void {
   if (waiting) held.add(sessionId)
   setupShells.set(shellId, launch)
   noteSetup(sessionId, { state: 'running', shellId, waiting })
@@ -923,6 +946,18 @@ export function fitSession(sessionId: string): void {
 
 export function focusSession(sessionId: string): void {
   entries.get(sessionId)?.drawing?.term.focus()
+}
+
+export function selectTerminalOutput(sessionId: string): void {
+  const term = entries.get(sessionId)?.drawing?.term
+  term?.selectAll()
+  term?.focus()
+}
+
+export function jumpToTerminalLatest(sessionId: string): void {
+  const term = entries.get(sessionId)?.drawing?.term
+  term?.scrollToBottom()
+  term?.focus()
 }
 
 /** Copies only a bounded amount of plain text from the terminal the user clicked. */
@@ -1202,10 +1237,34 @@ export function typeAgentCommand(sessionId: string, command: string, vendor: str
 
 /** Why the last message from another session was not typed into each session, and when (see typeMail). */
 const mailNotTyped = new Map<string, { why: MailNotNow; at: number }>()
-/** Why a message from another session was not typed in, if it was looked at since `since`. */
+/** Reports the failed attempt and, for a hidden Claude screen, prepares a fresh view for the retry. */
 export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | undefined {
   const last = mailNotTyped.get(sessionId)
-  return last && last.at >= since ? last.why : undefined
+  if (!last || last.at < since) return undefined
+  // A blank screen can still be waiting for its first output. Only retry if the replay finished.
+  if (last.why === 'no-input-box' || (last.why === 'drawing' && entries.get(sessionId)?.drawing?.replayCompleted)) {
+    replayHiddenMailScreen(sessionId)
+  }
+  return last.why
+}
+
+/**
+ * A partial replay can leave an idle terminal's input box missing from its hidden view.
+ * Ask for its output and a fresh draw once. The next delivery goes through the same checks.
+ */
+function replayHiddenMailScreen(id: string): void {
+  const e = entries.get(id)
+  const d = e?.drawing
+  if (!e || e.vendor !== 'claude' || e.status === 'working' || !d?.opened || replaying(d) || !looksAfter(id) || e.mailScreenReplayed) return
+  if (d.host.parentElement !== pool && d.host.offsetParent !== null) return
+  if (Date.now() - (outputAt.get(id) ?? 0) < READY_AFTER_QUIET_MS) return
+  e.mailScreenReplayed = true
+  const { baseY, viewportY } = d.term.buffer.active
+  d.linesBack = baseY - viewportY
+  d.awaitingReplay = true
+  d.term.reset()
+  window.oyakata.releaseTerminalView(id)
+  window.oyakata.restoreTerminalView(id)
 }
 
 /** Why the agent cannot take a message from another session now; null when it can (see typeMail). */
@@ -1217,10 +1276,10 @@ function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
   if (firstMessages.has(sessionId)) return 'first-message'
   if (e.stream) return null
   if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
-  const lines = screenLines(sessionId)
+  const lines = screenLines(sessionId, 40, { currentScreen: vendor === 'claude' })
   if (!lines.some((line) => line.trim())) return 'drawing'
   if (selectorOpen(lines)) return 'menu'
-  const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
+  const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })) : null
   if (vendor === 'claude' && empty !== true) return empty === false ? 'draft' : 'no-input-box'
   if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return 'changing'
   return null
@@ -1316,7 +1375,7 @@ export function typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean 
 }
 
 /** The last lines shown in a session's terminal, as text, to read the choices of a selector. */
-export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean } = {}): string[] {
+export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean; currentScreen?: boolean } = {}): string[] {
   const e = entries.get(sessionId)?.drawing
   if (!e?.opened || replaying(e)) return []
   const buffer = e.term.buffer.active
@@ -1335,7 +1394,8 @@ export function screenLines(sessionId: string, count = 40, options: { withoutDim
     return text.trimEnd()
   }
   // A screen the output has not filled yet ends in blank lines; those are left out.
-  for (let y = Math.max(0, end - count - e.term.rows); y < end; y++) {
+  // Sending to a terminal must never recognize a prompt that has scrolled off its live screen.
+  for (let y = Math.max(options.currentScreen ? buffer.baseY : 0, end - count - e.term.rows); y < end; y++) {
     const line = buffer.getLine(y)
     const text = read(line)
     // A line the terminal wrapped is joined back to the one it continues.
@@ -1627,10 +1687,20 @@ export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null
 
-/** Ctrl+click (Cmd+click on macOS) opens a link; a plain click is for selecting text, as in other terminals. */
-function openLink(e: MouseEvent, link: TerminalLink): void {
-  if (!(e.ctrlKey || e.metaKey)) return
-  openTerminalLink(link)
+/** The same actions are available from a web link's plain click and from a right-click. */
+function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
+  const detail = { link, x: e.clientX, y: e.clientY, terminalSessionId: link.sessionId }
+  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
+}
+
+/** Modifier-click opens directly. Plain clicks on web links offer the choice of browser or copy. */
+function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
+  if (e.button !== 0) return
+  if (e.ctrlKey || e.metaKey) {
+    openTerminalLink(link)
+  } else if (term && term.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey && /^https?:\/\//i.test(link.target)) {
+    showLinkMenu(e, link)
+  }
 }
 
 /** Opens a web address in the browser, or a file the way the app opens files. */
@@ -1646,7 +1716,7 @@ export function openTerminalLink(link: TerminalLink): void {
 /** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
 function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
   hovered = e ? link : null
-  host.title = e ? t('Ctrl+click to open') : ''
+  host.title = !e ? '' : link?.kind === 'url' && /^https?:\/\//i.test(link.target) ? t('Click for link actions') : t('Ctrl+click to open')
 }
 
 /** Files on disk this session's output names, checked once each. */

@@ -18,7 +18,7 @@ export type ChatBlock = ChatItem | ChatToolRun
  * The conversation as shown: two or more tool calls in a row become one run;
  * a lone call stays a call of its own.
  */
-export function groupToolRuns(items: readonly ChatItem[]): ChatBlock[] {
+export function groupToolRuns(items: readonly ChatItem[], hideThinking = false): ChatBlock[] {
   const out: ChatBlock[] = []
   let run: ChatTool[] = []
   const flush = () => {
@@ -27,6 +27,7 @@ export function groupToolRuns(items: readonly ChatItem[]): ChatBlock[] {
     run = []
   }
   for (const item of items) {
+    if (hideThinking && item.kind === 'thinking') continue
     if (item.kind === 'tool') run.push(item)
     else {
       flush()
@@ -44,32 +45,43 @@ export interface ChatTurnSteps {
   id: string
   blocks: ChatBlock[]
 }
+
+export type TranscriptView = 'normal' | 'thinking' | 'verbose'
+
+function presentTurns(items: readonly ChatItem[], active: boolean, keepOpen: boolean, view?: TranscriptView): ChatShown[] {
+  const blocks = view === 'verbose' ? items : groupToolRuns(items, view === 'normal')
+  return foldFinishedTurns(blocks, active, keepOpen, view)
+}
 /**
  * The conversation as shown (see foldFinishedTurns), worked out again only for its last turn
  * when the turns before it are as they were: a long conversation grows at its end, and folding
  * all of it on every line added would cost a pass over thousands of items each time. `cache`
  * holds the turns before the last, as last worked out; pass the same object each time.
  */
-export function shownConversation(items: readonly ChatItem[], lastTurnActive: boolean, cache: ShownCache, keepLastOpen = false): ChatShown[] {
+export function shownConversation(items: readonly ChatItem[], lastTurnActive: boolean, cache: ShownCache, keepLastOpen = false, view?: TranscriptView): ChatShown[] {
   let last = items.length
   while (last > 0 && !startsTurnItem(items[last - 1]!)) last--
   // The last turn starts at `last - 1` (its user message), or there is only one turn.
   const split = Math.max(0, last - 1)
   // The turns worked out last time, as they were: those finished since are worked out and added.
-  const kept = cache.items.length <= split && cache.items.every((item, i) => item === items[i])
+  const earlier = cache.items
+  let kept = cache.view === view && earlier.length <= split
+  for (let i = 0; kept && i < earlier.length; i++) kept = earlier[i] === items[i]
   if (!kept) {
+    cache.view = view
     cache.items = items.slice(0, split)
-    cache.shown = foldFinishedTurns(groupToolRuns(cache.items), false)
-  } else if (cache.items.length < split) {
-    const added = items.slice(cache.items.length, split)
-    cache.items = items.slice(0, split)
-    cache.shown = [...cache.shown, ...foldFinishedTurns(groupToolRuns(added), false)]
+    cache.shown = presentTurns(cache.items, false, false, view)
+  } else if (earlier.length < split) {
+    const added = items.slice(earlier.length, split)
+    for (const item of added) earlier.push(item)
+    for (const block of presentTurns(added, false, false, view)) cache.shown.push(block)
   }
-  return [...cache.shown, ...foldFinishedTurns(groupToolRuns(items.slice(split)), lastTurnActive, keepLastOpen)]
+  return cache.shown.concat(presentTurns(items.slice(split), lastTurnActive, keepLastOpen, view))
 }
 export interface ShownCache {
   items: ChatItem[]
   shown: ChatShown[]
+  view?: TranscriptView
 }
 
 function startsTurnItem(item: ChatItem): boolean {
@@ -100,7 +112,7 @@ export type ChatShown = ChatBlock | ChatTurnSteps | ChatTurnChanges
  * answer): it may be being read, and folding it then would take away what the
  * reader is on.
  */
-export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean, keepLastOpen = false): ChatShown[] {
+export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: boolean, keepLastOpen = false, view?: TranscriptView): ChatShown[] {
   const out: ChatShown[] = []
   // Turns start at each user message, or at a notification the agent answers (a background
   // task's report, a scheduled run); anything before the first one is a turn of its own.
@@ -116,8 +128,8 @@ export function foldFinishedTurns(blocks: readonly ChatBlock[], lastTurnActive: 
     const head = startsTurn(turn[0]) ? 1 : 0
     const last = turn[turn.length - 1]
     const work = turn.slice(head, -1)
-    if (active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
-    else out.push(...turn.slice(0, head), ...foldWork(work, last), last)
+    if (view === 'verbose' || active || (keepLastOpen && isLast) || last?.kind !== 'text' || !work.length || !work.some((b) => b.kind === 'tool' || b.kind === 'tool-run')) out.push(...turn)
+    else out.push(...turn.slice(0, head), ...foldWork(work, last, view === 'thinking'), last)
     // A finished turn that changed files says which, after its answer. Failed edits changed nothing.
     const editing = active ? [] : toolsIn(turn).filter((t) => t.edits && t.result !== undefined && !t.isError)
     const edits = editing.flatMap((t) => t.edits ?? [])
@@ -146,7 +158,7 @@ function staysInView(step: ChatItem, next: ChatItem): boolean {
 }
 
 /** A finished turn's work, the steps that stay in view among rows for the rest. */
-function foldWork(work: readonly ChatBlock[], answer: ChatItem): ChatShown[] {
+function foldWork(work: readonly ChatBlock[], answer: ChatItem, showThinking: boolean): ChatShown[] {
   const steps: ChatItem[] = work.flatMap((b) => (b.kind === 'tool-run' ? b.tools : [b]))
   const out: ChatShown[] = []
   let folded: ChatItem[] = []
@@ -155,7 +167,7 @@ function foldWork(work: readonly ChatBlock[], answer: ChatItem): ChatShown[] {
     folded = []
   }
   steps.forEach((step, i) => {
-    if (staysInView(step, steps[i + 1] ?? answer)) {
+    if ((showThinking && step.kind === 'thinking') || staysInView(step, steps[i + 1] ?? answer)) {
       flush()
       out.push(step)
     } else folded.push(step)

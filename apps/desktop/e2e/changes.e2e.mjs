@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -32,15 +32,30 @@ const afterImage = 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAIAAADZF8uwAAAAFUlEQVR4nGOY
 writeFileSync(join(repo, 'icon.png'), Buffer.from(beforeImage, 'base64'))
 git(repo, 'add', 'README.md', 'icon.png')
 git(repo, 'commit', '-q', '-m', 'first')
+const firstCommit = git(repo, 'rev-parse', 'HEAD')
 const remote = join(userData, 'origin.git')
 git(userData, 'init', '-q', '--bare', '-b', 'main', remote)
 git(repo, 'remote', 'add', 'origin', remote)
 git(repo, 'push', '-q', 'origin', 'main')
 const tree = join(repo, '.claude', 'worktrees', 'feature')
 git(repo, 'worktree', 'add', '-q', '-b', 'feature/changes', tree, 'main')
-writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\nexport const b = 2\nexport const c = 3\n')
+writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'feature')
+const featureCommit = git(tree, 'rev-parse', 'HEAD')
+git(tree, 'branch', 'review-base')
+appendFileSync(join(tree, 'feature.ts'), 'export const b = 2\nexport const c = 3\n')
+git(tree, 'add', 'feature.ts')
+git(tree, 'commit', '-q', '-m', 'finish feature')
+const finishCommit = git(tree, 'rev-parse', 'HEAD')
+const newer = execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', 'HEAD^{tree}', '-m', 'Fresher remote references'], {
+  cwd: tree, encoding: 'utf8', windowsHide: true,
+  env: { ...process.env, GIT_AUTHOR_DATE: '2099-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' },
+}).trim()
+execFileSync('git', ['update-ref', '--stdin'], {
+  cwd: repo, windowsHide: true,
+  input: Array.from({ length: 501 }, (_, i) => `create refs/remotes/origin/sample-${i} ${newer}\n`).join(''),
+})
 writeFileSync(join(tree, 'README.md'), '# app\n\nOne line, changed.\n')
 writeFileSync(join(tree, 'notes.md'), 'first note\nsecond note\n')
 // An ignored file, never to be read for the page.
@@ -138,6 +153,41 @@ try {
   check('a file opens its diff in place', await committedDiff.waitFor({ timeout: 5000 }).then(() => true, () => false))
   const added = await committedDiff.locator('.diff-line.add, .add').allTextContents()
   check('with the lines the branch added', added.join('|').includes('export const c = 3'), added.join('|'))
+  const comparison = frame.getByRole('combobox', { name: 'Compare committed changes with' })
+  await comparison.locator('option[value="review-base"]').waitFor({ state: 'attached' })
+  const options = await comparison.locator('option').allTextContents()
+  check('hundreds of newer remote references cannot hide local comparison branches', options.includes('main') &&
+    !options.some((name) => name.includes('sample-')))
+  await comparison.selectOption('review-base')
+  const compared = group('since review-base')
+  await compared.getByRole('button', { name: /feature\.ts/ }).click()
+  await compared.locator('.diff-box').waitFor()
+  const comparedAdds = await compared.locator('.diff-line.add').allTextContents()
+  check('the chosen branch is the base for both counts and file diffs',
+    (await compared.locator('.changes-nums').textContent()).replace(/\s+/g, '') === '+2−0' &&
+    comparedAdds.some((line) => line.includes('export const c = 3')) && !comparedAdds.some((line) => line.includes('export const a = 1')))
+  check('comparison leaves the checkout and working changes intact',
+    git(tree, 'branch', '--show-current') === 'feature/changes' && (await uncommitted.getByRole('button', { name: /README\.md/ }).count()) === 1)
+  const selectedCommit = (id) => group(`Changes in ${id.slice(0, 8)}`)
+  const chooseCommit = (id) => comparison.selectOption(`commit:${id}`)
+  check('recent commits appear in their own group with a short ID and subject',
+    (await comparison.locator('optgroup[label="Recent commits"] option').allTextContents()).includes(`${featureCommit.slice(0, 8)} feature`))
+  await chooseCommit(featureCommit)
+  await selectedCommit(featureCommit).locator('.changes-file-row').click()
+  await selectedCommit(featureCommit).locator('.diff-box').waitFor()
+  const featureAdds = await selectedCommit(featureCommit).locator('.diff-line.add').allTextContents()
+  check('the earlier commit has only its own line', featureAdds.length === 1 && featureAdds[0].includes('export const a = 1'))
+  await chooseCommit(finishCommit)
+  await selectedCommit(finishCommit).locator('.changes-file-row').click()
+  await selectedCommit(finishCommit).locator('.diff-box').waitFor()
+  const finishAdds = await selectedCommit(finishCommit).locator('.diff-line.add').allTextContents()
+  check('switching commits compares against each first parent', finishAdds.length === 2 &&
+    finishAdds.some((line) => line.includes('export const c = 3')) && !finishAdds.some((line) => line.includes('export const a = 1')))
+  check('selecting a commit keeps the current uncommitted list', await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).count() === 1)
+  await shot('changes-single-commit.png')
+  await comparison.selectOption('')
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  await committedDiff.waitFor()
   await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
   const newDiff = uncommitted.locator('.changes-file.open', { hasText: 'notes.md' }).locator('.diff-box')
   check('a new file shows all its lines as added', await newDiff.waitFor({ timeout: 5000 }).then(async () => (await newDiff.textContent()).includes('second note'), () => false))
@@ -146,18 +196,58 @@ try {
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
   await shot('changes-1-frame.png')
 
+  // Open diffs use the same font as the file editor and update in place.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.modal.settings')
+  const changeFont = async (name, font) => {
+    const input = settings.getByRole('textbox', { name, exact: true })
+    await input.fill(font)
+    await input.press('Enter')
+  }
+  const code = committedDiff.locator('.diff-line.add').first()
+  const diffUses = (font) => until(page, () => code.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await changeFont('Terminal font', 'Lucida Console')
+  check('an unset editor font follows the terminal font in diffs', await diffUses('Lucida Console'))
+  await changeFont('Editor font', 'Courier New')
+  check('an open diff applies the editor font immediately', await diffUses('Courier New'))
+  await page.keyboard.press('Escape')
+  await shot('changes-4-editor-font.png')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()
+  check('reset makes the open diff follow the terminal font again', await diffUses('Lucida Console'))
+  await page.keyboard.press('Escape')
+
   // Looked at again when the window comes back: a commit made meanwhile moves the file over.
   git(tree, 'add', 'notes.md')
   git(tree, 'commit', '-q', '-m', 'notes')
+  const notesCommit = git(tree, 'rev-parse', 'HEAD')
+  git(tree, 'branch', 'fresh-comparison', 'review-base')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
   // The window coming back looks again at most every few seconds.
   await page.waitForTimeout(5500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('a new local branch appears after refocusing without closing Changes',
+    await comparison.locator('option[value="fresh-comparison"]').waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false))
+  check('refocusing also updates the recent commit choices',
+    await comparison.locator(`option[value="commit:${notesCommit}"]`).waitFor({ state: 'attached', timeout: 10000 }).then(() => true, () => false))
   check(
     'looked at again when the window comes back',
     await until(page, async () => (await committed.locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md' && (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === (linked ? 'README.md,feature.ts,linked.txt' : 'README.md,feature.ts')),
     (await committed.locator('.changes-name').allTextContents()).join(',') + ' / ' + (await uncommitted.locator('.changes-name').allTextContents()).join(','),
   )
+
+  await comparison.selectOption('fresh-comparison')
+  await group('since fresh-comparison').waitFor()
+  git(tree, 'branch', '-D', 'fresh-comparison')
+  await page.waitForTimeout(5500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('after the selected branch is deleted, both the selector and the list return to the default', await until(page, async () =>
+    (await comparison.inputValue()) === '' &&
+    (await comparison.locator('option[value="fresh-comparison"]').count()) === 0 &&
+    (await group('since origin/main').locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md'))
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  check('opening a file again uses the default base', await until(page, async () =>
+    (await committedDiff.locator('.diff-line.add').allTextContents()).some((line) => line.includes('export const a = 1'))))
 
   // Ctrl+Shift+D hides and shows them. The tab menu does not repeat the command.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
@@ -188,25 +278,90 @@ try {
   const elsewhere = await page.evaluate((f) => window.oyakata.branchChanges(f), join(userData, 'other'))
   check('a folder that is no session’s is not looked at', elsewhere.uncommitted.length === 0 && elsewhere.committed.length === 0)
 
+  writeFileSync(join(tree, 'deleted.txt'), 'A file to delete.\n')
+  writeFileSync(join(tree, 'old-name.txt'), 'A file to move.\n')
+  git(tree, 'add', 'deleted.txt', 'old-name.txt')
+  git(tree, 'commit', '-qm', 'Files for staging')
+  rmSync(join(tree, 'deleted.txt'))
+  git(tree, 'mv', 'old-name.txt', 'new-name.txt')
   writeFileSync(join(tree, 'README.md'), '# app\n\nStaged line.\n')
   git(tree, 'add', 'README.md')
   writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
-  writeFileSync(join(tree, 'untracked-after-stage.txt'), 'A new file.\n')
+  writeFileSync(join(tree, 'untracked-after-stage[1].txt'), 'A new file.\n')
+  writeFileSync(join(tree, 'untracked-after-stage1.txt'), 'An unrelated new file.\n')
   const scope = frame.getByRole('combobox', { name: 'Show uncommitted changes' })
   await scope.selectOption('staged')
   const staged = group('Staged changes')
-  await staged.getByRole('button', { name: /README\.md/ }).click()
+  await staged.locator('.changes-file-row', { hasText: 'README.md' }).click()
   check('the staged view reads what is in the index and leaves out untracked files', await until(page, async () => {
     const text = await staged.innerText()
-    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage.txt')
+    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage[1].txt')
   }))
   await scope.selectOption('unstaged')
   const unstaged = group('Unstaged changes')
-  await unstaged.getByRole('button', { name: /README\.md/ }).click()
+  await unstaged.locator('.changes-file-row', { hasText: 'README.md' }).click()
   check('the unstaged view compares the same file with the index and includes untracked files', await until(page, async () => {
     const text = await unstaged.innerText()
-    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage.txt')
+    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage[1].txt')
   }))
+  await shot('changes-stage-file.png')
+
+  const stageFile = (name) => unstaged.getByRole('button', { name: `Stage ${name}`, exact: true })
+  const unstageFile = (name) => staged.getByRole('button', { name: `Unstage ${name}`, exact: true })
+  const indexOf = (name) => git(tree, 'show', `:${name}`)
+  const workOf = (name) => readFileSync(join(tree, name), 'utf8')
+  const hooks = join(userData, 'hooks')
+  mkdirSync(hooks)
+  const indexHook = join(hooks, 'post-index-change')
+  writeFileSync(indexHook, `#!/bin/sh\nnode '${slash(marker)}' '${slash(marks)}' index-hook\n`)
+  chmodSync(indexHook, 0o755)
+  git(repo, 'config', 'core.hooksPath', hooks)
+  await stageFile('README.md').click()
+  await stageFile('README.md').waitFor({ state: 'detached' })
+  check('staging a partially staged file replaces just its index version',
+    indexOf('README.md').includes('Working copy line.') && workOf('README.md').includes('Working copy line.') &&
+    git(tree, 'diff', '--cached', '--name-status', '-M').includes('old-name.txt\tnew-name.txt'))
+  await stageFile('untracked-after-stage[1].txt').click()
+  await stageFile('untracked-after-stage[1].txt').waitFor({ state: 'detached' })
+  check('staging a new file uses its literal name', indexOf('untracked-after-stage[1].txt') === 'A new file.' &&
+    (await stageFile('untracked-after-stage1.txt').count()) === 1)
+  await stageFile('deleted.txt').click()
+  await stageFile('deleted.txt').waitFor({ state: 'detached' })
+  check('staging a deletion records it without recreating the file', git(tree, 'diff', '--cached', '--name-status', '--', 'deleted.txt') === 'D\tdeleted.txt' &&
+    !existsSync(join(tree, 'deleted.txt')))
+
+  appendFileSync(join(repo, '.git', 'info', 'attributes'), '*.filtered filter=mark\n')
+  git(repo, 'config', 'filter.mark.clean', `node '${slash(marker)}' '${slash(marks)}' clean`)
+  writeFileSync(join(tree, 'new.filtered'), 'Use the filter in the terminal.\n')
+  const tryStage = (folder, file) => page.evaluate(([f, p]) => window.oyakata.stageChangeFile(f, true, p), [folder, file])
+  check('a folder outside the session and paths outside the repository are refused',
+    await tryStage(join(userData, 'other'), 'README.md') === 'failed' && await tryStage(tree, '../outside.txt') === 'failed')
+  check('the stage action leaves conversion filters for the terminal', await tryStage(tree, 'new.filtered') === 'filtered' &&
+    !git(tree, 'ls-files', '--', 'new.filtered'))
+  await scope.selectOption('staged')
+  await unstageFile('README.md').click()
+  await unstageFile('README.md').waitFor({ state: 'detached' })
+  check('unstaging restores the index to HEAD and keeps the working copy', indexOf('README.md').includes('One line.') &&
+    workOf('README.md').includes('Working copy line.'))
+  await unstageFile('untracked-after-stage[1].txt').click()
+  await unstageFile('untracked-after-stage[1].txt').waitFor({ state: 'detached' })
+  check('unstaging a new file leaves it in the working folder', !git(tree, 'ls-files', '--', ':(literal)untracked-after-stage[1].txt') &&
+    workOf('untracked-after-stage[1].txt') === 'A new file.\n')
+  await unstageFile('deleted.txt').click()
+  await unstageFile('deleted.txt').waitFor({ state: 'detached' })
+  check('unstaging a deletion restores only the index entry', indexOf('deleted.txt') === 'A file to delete.' && !existsSync(join(tree, 'deleted.txt')))
+  await unstageFile('new-name.txt').click()
+  await unstageFile('new-name.txt').waitFor({ state: 'detached' })
+  check('unstaging a rename resets both paths in the index together', indexOf('old-name.txt') === 'A file to move.' &&
+    !git(tree, 'ls-files', '--', 'new-name.txt') && workOf('new-name.txt') === 'A file to move.\n' && !existsSync(join(tree, 'old-name.txt')))
+  mkdirSync(join(tree, 'deleted.txt'))
+  writeFileSync(join(tree, 'deleted.txt', 'child.txt'), 'Leave this untracked.\n')
+  await scope.selectOption('unstaged')
+  await stageFile('deleted.txt').click()
+  await stageFile('deleted.txt').waitFor({ state: 'detached' })
+  check('a file replaced by a directory does not stage its children', git(tree, 'diff', '--cached', '--name-only') === 'deleted.txt')
+  check('index updates run neither the hook nor the filter named by the repository', readdirSync(marks).length === 0, readdirSync(marks).join(','))
+  git(repo, 'config', '--unset', 'core.hooksPath')
   await scope.selectOption('all')
 
   // A repository with no remote counts what its branch committed from its own main.
@@ -272,6 +427,26 @@ try {
   const removedImage = await pairFor('committed', 'icon.png')
   check('a committed deletion has only its original image', removedImage?.before.endsWith(beforeImage) && removedImage.after === null)
   check('a committed addition uses its blob', (await pairFor('committed', 'new.png'))?.after.endsWith(afterImage))
+  await chooseCommit(firstCommit)
+  const root = selectedCommit(firstCommit)
+  await root.locator('.changes-file-row', { hasText: 'README.md' }).click()
+  await root.locator('.diff-box').waitFor()
+  check('the first commit is compared with an empty tree', (await root.locator('.changes-name').allTextContents()).sort().join(',') === 'README.md,icon.png' &&
+    (await root.locator('.diff-line.add').allTextContents()).some((line) => line.includes('One line.')))
+  await root.locator('.changes-file-row', { hasText: 'icon.png' }).click()
+  const rootImage = root.getByRole('img', { name: 'After' })
+  await rootImage.waitFor()
+  check('a historical image comes from the chosen commit after its removal from HEAD',
+    (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
+  const changePath = (path) => page.evaluate(([folder, file]) => window.oyakata.changeFilePath(folder, file), [tree, path])
+  check('a deleted historical file has no working copy to open', await changePath('icon.png') === null)
+  check('a change path outside the session folder is refused', await changePath('../outside.txt') === null)
+  await comparison.selectOption('')
+  const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
+  await changedFile.locator('.changes-file-row').click()
+  await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()
+  check('the file action opens its working copy in the existing editor',
+    await page.locator('.pane .tab[aria-selected="true"]', { hasText: 'feature.ts' }).waitFor({ timeout: 8000 }).then(() => true, () => false))
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {

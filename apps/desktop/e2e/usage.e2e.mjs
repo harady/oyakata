@@ -70,11 +70,12 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
 })
+let app = await launch()
 const page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -131,6 +132,21 @@ try {
   await panel.getByRole('button', { name: 'Left' }).click()
   check('Left shows what remains', (await text(claudeCard.locator('.usage-row').nth(1).locator('.usage-pct'))) === '15% left')
   check('the bar follows', (await text(claudePart)) === 'Claude 5h 66% left Week 15% left', await text(claudePart))
+  await panel.getByRole('button', { name: 'Compact', exact: true }).click()
+  check('Compact shows just the tightest window for each provider in the bar',
+    (await text(claudePart)) === 'Claude Week 15% left' && (await codexPart.locator('.usage-win').count()) === 1)
+  check('Compact keeps the share and reset time in the popover',
+    (await claudeCard.locator('.usage-row').count()) === 1
+    && (await text(claudeCard.locator('.usage-row .usage-pct'))) === '15% left'
+    && (await text(claudeCard.locator('.usage-reset'))).startsWith('Resets '))
+  check('omitting a window in Compact does not make it look expired', (await claudeCard.locator('.usage-state').count()) === 0)
+  await shot('usage-7-compact.png')
+  await page.reload()
+  await bar.locator('.usage-summary .usage-win').first().waitFor()
+  check('Compact is remembered on reload', (await text(claudePart)) === 'Claude Week 15% left', await text(claudePart))
+  await bar.locator('.usage-summary').click()
+  await panel.getByRole('button', { name: 'Detailed', exact: true }).click()
+  check('Detailed restores both windows', (await claudePart.locator('.usage-win').count()) === 2 && (await claudeCard.locator('.usage-row').count()) === 2)
   await panel.getByRole('button', { name: 'Used' }).click()
 
   // Codex signs out: the refresh button reads again.
@@ -210,10 +226,28 @@ try {
   await page.reload()
   await page.waitForSelector('.pane .xterm-rows')
   check('hidden vendors stay hidden after reload', (await bar.locator('.usage-summary').count()) === 0)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const options = page.locator('.modal.settings').getByRole('group', { name: 'Subscription usage' })
+  check('settings reflects the choices made from the usage bar', !(await options.getByRole('checkbox', { name: 'Claude' }).isChecked()) &&
+    !(await options.getByRole('checkbox', { name: 'Codex' }).isChecked()) && !(await options.getByRole('checkbox', { name: 'Grok Build' }).isChecked()))
+  await options.getByRole('checkbox', { name: 'Codex' }).check()
+  check('settings immediately restores a hidden summary', await codexPart.count() === 1)
+  await shot('usage-6-settings.png')
+  await page.keyboard.press('Escape')
+  await bar.click({ button: 'right' })
+  check('the usage bar menu reflects the change from settings', await vendorChoice('Codex').getAttribute('aria-checked') === 'true')
+  await vendorChoice('Codex').click()
+  await page.keyboard.press('Escape')
   await bar.click({ button: 'right' })
   await vendorChoice('Claude').click()
   await page.keyboard.press('Escape')
   check('the empty bar can restore a hidden vendor', (await claudePart.count()) === 1 && (await codexPart.count()) === 0 && (await menu.count()) === 0)
+  await app.close()
+  app = await launch()
+  const reopened = await app.firstWindow()
+  const reopenedBar = reopened.getByRole('contentinfo', { name: 'Subscription usage' })
+  await reopenedBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
+  check('usage visibility is kept after restarting the app', (await reopenedBar.locator('.usage-vendor').count()) === 1)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
