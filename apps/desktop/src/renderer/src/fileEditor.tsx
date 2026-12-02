@@ -20,6 +20,7 @@ function loadMonaco(): Promise<MonacoApi> {
     // language are read when a file of it is opened.
     ;(self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = { getWorker: () => new worker.default() }
     await import('monaco-editor/basic-languages/monaco.contribution')
+    await import('monaco-editor/editor/contrib/contextmenu/browser/contextmenu')
     return api
   })()
   return monaco
@@ -48,7 +49,13 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
   for (const e of open) e.updateOptions(optionsOf(look))
 }
 
-export function FileEditor(props: { path: string; folder: string | null; tools: HTMLElement | null; onEdited: () => void }) {
+export function FileEditor(props: {
+  path: string
+  folder: string | null
+  tools: HTMLElement | null
+  onEdited: () => void
+  onReference?: (firstLine: number, lastLine: number) => void
+}) {
   const { path, folder } = props
   const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb)$/i.test(path))
@@ -60,6 +67,11 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
   const [automatic, setAutomatic] = useState(autoSave)
   const onEdited = useRef(props.onEdited)
   onEdited.current = props.onEdited
+  const onReference = useRef(props.onReference)
+  onReference.current = props.onReference
+  const syncReference = useRef<(() => void) | null>(null)
+  const canReference = !!props.onReference
+  useEffect(() => { syncReference.current?.() }, [canReference])
 
   useEffect(() => {
     let live = true
@@ -87,11 +99,35 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
         open.delete(editor)
         editor.dispose()
       })
+      const referenceKey = editor.createContextKey<boolean>('canReferenceSavedSelection', false)
+      const enabled = () => !!onReference.current && !file.dirty && !file.saving && !file.problem
+      syncReference.current = () => referenceKey.set(enabled())
+      cleanups.push(() => { syncReference.current = null })
+      const referenceAction = editor.addAction({
+        id: 'reference-selection-in-chat',
+        label: t('Reference selection in chat'),
+        precondition: 'editorHasSelection && canReferenceSavedSelection',
+        keybindingContext: 'editorTextFocus',
+        keybindings: [api.KeyMod.Alt | api.KeyCode.KeyK],
+        contextMenuGroupId: 'navigation',
+        run: async (source) => {
+          const range = source.getSelection()
+          if (!range || range.isEmpty() || !enabled()) return
+          const version = file.model.getVersionId()
+          if (!await file.matchesSavedFile() || !live || !enabled() || version !== file.model.getVersionId()) return
+          if (!range.equalsRange(source.getSelection())) return
+          const first = range.startLineNumber
+          const last = range.endLineNumber > first && range.endColumn === 1 ? range.endLineNumber - 1 : range.endLineNumber
+          onReference.current?.(first, last)
+        },
+      })
+      cleanups.push(() => referenceAction.dispose())
       let wasDirty = false
       const sync = () => {
         setDirty(file.dirty)
         setProblem(file.problem)
         setAutomatic(autoSave())
+        syncReference.current?.()
         if (file.dirty && !wasDirty) onEdited.current()
         wasDirty = file.dirty
       }
