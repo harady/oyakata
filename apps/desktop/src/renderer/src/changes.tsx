@@ -505,7 +505,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           <p className="changes-note">{t('Loading…')}</p>
         ) : diff ? (
           <>
-            {indexAction && diff.hunkTooLarge && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
+            {indexAction && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
             <DiffView
               lines={diff.lines}
               lineControls={indexAction && hunkControls(file, diff, indexAction)}
