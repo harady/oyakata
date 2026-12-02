@@ -1258,8 +1258,11 @@ export function App() {
         // On a branch that is there (worked on as it is), or on a new one.
         if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
         if (choice?.mode === 'pullRequest' && !pullRequestAsked(choice.pullRequest)) return t('Type a pull request’s number (#42) or its address.')
-        const chosen =
-          choice?.mode === 'branch' ? { branch: choice.branch } : choice?.mode === 'pullRequest' ? { pullRequest: choice.pullRequest } : { name: choice?.name, from: choice?.from }
+        const chosen = choice?.mode === 'branch'
+          ? { branch: choice.branch }
+          : choice?.mode === 'pullRequest'
+            ? { pullRequest: choice.pullRequest }
+            : { name: choice?.name, from: choice?.from, commit: choice?.commit }
         const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
         if (!made.ok) return t(made.error)
         // Closed while it was being made: nothing of it is left behind.
