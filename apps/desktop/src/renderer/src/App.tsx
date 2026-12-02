@@ -73,6 +73,7 @@ import {
   closeTabsBeside,
   listedSessions,
   setSessionPinned,
+  setSessionUnread,
   unarchiveSession,
   stampArchived,
   archivedWorktreesToRemove,
@@ -392,6 +393,15 @@ type CommandPreview = { sessionId: string; shellId: string; workbenchId: string;
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
+  const [archiveUndo, setArchiveUndo] = useState<{ session: Session; at: number } | null>(null)
+  useEffect(() => {
+    if (!archiveUndo) return
+    const timeout = window.setTimeout(() => setArchiveUndo(null), 5000)
+    return () => window.clearTimeout(timeout)
+  }, [archiveUndo])
+  const canUndoArchive = archiveUndo && state?.sessions.some((session) =>
+    session.id === archiveUndo.session.id && session.archived && session.archivedAt === archiveUndo.at,
+  )
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
   // Sessions a rewind is under way for (see onRewind): one at a time each.
@@ -1926,10 +1936,13 @@ export function App() {
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
-            const title = state.sessions.find((s) => s.id === id)?.title ?? ''
-            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title }))) return
+            const session = state.sessions.find((s) => s.id === id)
+            if (!session || session.archived) return
+            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title: session.title ?? '' }))) return
+            const at = Date.now()
             terminals.dispose(id)
-            update((s) => archiveSession(s, id))
+            update((s) => archiveSession(s, id, at))
+            setArchiveUndo({ session, at })
           }}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
@@ -2012,6 +2025,20 @@ export function App() {
         />
       )}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
+      {canUndoArchive && (
+        <div className="archive-undo">
+          <span role="status">{t('Archived "{title}"', { title: archiveUndo.session.title ?? '' })}</span>
+          <button type="button" className="mini" onClick={() => {
+            const { session: { id, pinned, unread }, at } = archiveUndo
+            setArchiveUndo(null)
+            update((s) => {
+              if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
+              const restored = unarchiveSession(s, id)
+              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread)
+            })
+          }}>{t('Undo')}</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -3211,6 +3238,7 @@ function SessionRowMenu(props: {
               onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
+            <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
           </>
         )}
         <MenuItem
