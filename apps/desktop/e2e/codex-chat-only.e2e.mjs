@@ -752,13 +752,19 @@ try {
   check('the original recalls its own last prompt', recalledOriginal === 'first follow-up', recalledOriginal)
   await box.fill('')
 
+  // Use the existing fork so the adopted-host check later can reopen the original as it was.
+  const rewindSourceTab = page.locator('.pane .tab').filter({
+    has: page.getByText('Codex chat only (fork)', { exact: true }),
+  })
+  await rewindSourceTab.click()
   for (const prompt of ['Keep this reply', 'Edit this prompt', 'Later prompt to leave behind']) {
     await box.fill(prompt)
     await box.press('Enter')
-    check('the original answers ' + prompt, await until(() => page.getByText('Got it: ' + prompt + '. This reply came in pieces.', { exact: true }).isVisible()))
+    check('the source chat answers ' + prompt, await until(() => page.getByText('Got it: ' + prompt + '. This reply came in pieces.', { exact: true }).isVisible()))
     await settled(page)
   }
   const currentFile = join(work, 'tracked.txt')
+  const initialContents = readFileSync(currentFile, 'utf8')
   const currentContents = 'The latest working file.\n'
   writeFileSync(currentFile, currentContents)
   const rewindMenu = page.locator('.chat-rewind-menu')
@@ -782,7 +788,8 @@ try {
   check('rewinding restores the chosen prompt as an unsent draft', (await box.inputValue()) === 'Edit this prompt' &&
     !sent().some((m) => m.method === 'turn/start' && m.params.threadId === REWOUND))
   check('rewind leaves the working file alone', readFileSync(currentFile, 'utf8') === currentContents)
-  await originalTab.click()
+  writeFileSync(currentFile, initialContents)
+  await rewindSourceTab.click()
   check('rewind keeps the original history and its draft', await until(async () =>
     (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
   await app.close()
