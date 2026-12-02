@@ -88,13 +88,19 @@ try {
   await lookAt(new Date(2026, 11, 7, 10, 0, 50).getTime())
   check('still waiting while they work', runsOf('t-c').length === 0 && started('t-a') === 1, JSON.stringify(runsOf('t-c')))
 
+  // One of the two at work is removed: its session still works, so it still holds its place.
+  await page.evaluate(() => window.oyakata.removeScheduledTask('t-a'))
+  await lookAt(new Date(2026, 11, 7, 10, 1, 0).getTime())
+  await sleep(1500)
+  check('a removed task at work still holds its place', runsOf('t-c').length === 0, JSON.stringify(runsOf('t-c')))
+
   writeFileSync(release, '')
   await lookAt(new Date(2026, 11, 7, 10, 1, 20).getTime())
   check('once they end, the third starts', await until(async () => {
     await lookAt(new Date(2026, 11, 7, 10, 1, 40).getTime())
     return started('t-c') === 1
   }, 60_000), JSON.stringify(runsOf('t-c')))
-  check('and the first two ran once each', started('t-a') === 1 && started('t-b') === 1, JSON.stringify([started('t-a'), started('t-b')]))
+  check('and the other ran once', started('t-b') === 1, JSON.stringify(started('t-b')))
 } finally {
   await app.close().catch(() => {})
 }

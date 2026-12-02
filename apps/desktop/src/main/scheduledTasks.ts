@@ -20,6 +20,8 @@ interface Saved {
   checkedAt: Record<string, number>
   /** Runs due that wait for one at work to end (the time each was due): kept, so a restart does not lose them. */
   waiting: Record<string, number>
+  /** Sessions of removed tasks' scheduled runs (when each started), counted while they are at work. */
+  orphans?: Record<string, number>
 }
 
 /** How long a task's check may take: it is meant to be a cheap look, not work. */
@@ -50,7 +52,7 @@ function load(): Saved {
     const ids = new Set(tasks.map((t) => t.id))
     const keep = <T>(map: unknown): Record<string, T> =>
       Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
-    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting) }
+    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting), orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
   } catch {
     return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   }
@@ -156,7 +158,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
 
 /** How many tasks have a run still at work. */
 function runningCount(): number {
-  return saved.tasks.filter((t) => {
+  const orphans = Object.entries(saved.orphans ?? {}).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)).length
+  return orphans + saved.tasks.filter((t) => {
     // The latest run the schedule started: one started by hand is not counted.
     const last = saved.runs[t.id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
     return !!last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))
@@ -165,6 +168,8 @@ function runningCount(): number {
 
 /** Starts the waiting runs, oldest first, while fewer than MAX_RUNNING are at work. */
 async function startWaiting(): Promise<void> {
+  // Those of removed tasks that have ended are no longer kept.
+  if (saved.orphans) saved.orphans = Object.fromEntries(Object.entries(saved.orphans).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)))
   while (runningCount() < MAX_RUNNING) {
     // The one that was due first, not the first one listed.
     const next = Object.entries(saved.waiting).sort((a, b) => a[1] - b[1])[0]
@@ -240,6 +245,9 @@ export function saveScheduledTask(value: unknown): ScheduledTask | null {
 
 export function removeScheduledTask(id: unknown): void {
   if (typeof id !== 'string') return
+  // Its run may still be at work: it keeps its place until it ends, though the task is gone.
+  const last = saved.runs[id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
+  if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }
   saved.tasks = saved.tasks.filter((t) => t.id !== id)
   delete saved.waiting[id]
   delete saved.runs[id]
