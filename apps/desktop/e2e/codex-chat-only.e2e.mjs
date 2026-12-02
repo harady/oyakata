@@ -757,7 +757,9 @@ try {
     has: page.getByText('Codex chat only (fork)', { exact: true }),
   })
   await rewindSourceTab.click()
-  for (const prompt of ['Keep this reply', 'Edit this prompt', 'Later prompt to leave behind']) {
+  await page.locator('.chat-list').getByText('Got it: only in the fork. This reply came in pieces.', { exact: true }).waitFor()
+  if (!(await settled(page))) throw new Error('The rewind source chat did not finish its previous turn')
+  for (const prompt of ['Edit this prompt', 'Later prompt to leave behind']) {
     await box.fill(prompt)
     await box.press('Enter')
     check('the source chat answers ' + prompt, await until(() => page.getByText('Got it: ' + prompt + '. This reply came in pieces.', { exact: true }).isVisible()))
@@ -783,7 +785,7 @@ try {
   check('rewind opens a separate chat in the same folder', await until(() => rewound()?.cwd === work && !rewound()?.forkOf && !rewound()?.forkAt))
   check('the rewound chat keeps earlier turns and omits the selected and later turns', await until(async () => {
     const text = await history.innerText()
-    return text.includes('Got it: Keep this reply') && !text.includes('Edit this prompt') && !text.includes('Later prompt to leave behind')
+    return text.includes('Got it: only in the fork') && !text.includes('Edit this prompt') && !text.includes('Later prompt to leave behind')
   }))
   check('rewinding restores the chosen prompt as an unsent draft', (await box.inputValue()) === 'Edit this prompt' &&
     !sent().some((m) => m.method === 'turn/start' && m.params.threadId === REWOUND))
