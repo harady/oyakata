@@ -41,6 +41,9 @@ const history = [
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
+const rtlMessage = 'هل نستخدم هذا الملف؟'
+const rtlReply = 'نعم، استخدم `src/main.ts`.'
+const questionText = 'Which color do you like?\n' + 'The color will be used in the preview. '.repeat(7) + 'Please pick one below.'
 const template = join(userData, 'history.jsonl')
 writeFileSync(template, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 
@@ -149,7 +152,9 @@ function openSelector(kind, text) {
   appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
   if (kind === 'ask') {
     process.stdout.write('Which color?\\r\\n❯ 1. Red\\r\\n  2. Blue\\r\\n  3. Type something.\\r\\n')
-    void post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which color do you like?', header: 'Color', options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cool' }], multiSelect: false }] } })
+    const input = { questions: [{ question: ${JSON.stringify(questionText)}, header: 'Color', options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cool' }], multiSelect: false }] }
+    appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'color-question', name: 'AskUserQuestion', input }] } }) + '\\n')
+    void post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: input })
   } else {
     process.stdout.write('Would you like to proceed?\\r\\n ❯ 1. ' + PLAN_CHOICES[0] + '\\r\\n   2. ' + PLAN_CHOICES[1] + '\\r\\n   3. ' + PLAN_CHOICES[2] + '\\r\\n')
     void post('PermissionRequest', { tool_name: 'ExitPlanMode', tool_input: { plan: '# Plan\\n\\n1. Add a greeting\\n2. Check it' } })
@@ -160,6 +165,9 @@ function closeSelector(words) {
   planWords = null
   // The selector's four lines are taken off the screen once answered, as Claude Code redraws it.
   process.stdout.write('\\x1b[4A\\r\\x1b[J')
+  if (words.startsWith('Answered:')) {
+    appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'color-question', content: words }] } }) + '\\n')
+  }
   say(words)
   void post('PostToolUse', { tool_name: 'AskUserQuestion' }).then(() => post('Stop', {}))
 }
@@ -362,6 +370,11 @@ process.stdin.on('data', (d) => {
         '\\n\\n\`\`\`mermaid\\nstateDiagram-v2\\n  [*] --> Working\\n  Working --> Done\\n\`\`\`' +
         '\\n\\n\`\`\`mermaid\\ngantt\\n  dateFormat YYYY-MM-DD\\n  section Work\\n  Build :a1, 2026-11-01, 3d\\n\`\`\`' +
         '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
+      continue
+    }
+    if (text === ${JSON.stringify(rtlMessage)}) {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say(${JSON.stringify(rtlReply)})
       continue
     }
     if (text === 'ask color' || text === 'make a plan') {
@@ -1394,10 +1407,21 @@ try {
   await question.waitFor({ timeout: 15_000 })
   check('a question shows as a card with its options', (await question.locator('.question-option-label').allInnerTexts()).join(',') === 'Red,Blue')
   check('with no header above it, and a × to set it aside', (await question.getByText('Color', { exact: true }).count()) === 0 && (await question.getByRole('button', { name: 'Dismiss' }).count()) === 1)
+  const fullQuestion = (locator) => locator.evaluate((el, text) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const top = new Set(Array.from(range.getClientRects(), (rect) => rect.top))
+    return el.textContent === text && top.size > 2 && el.scrollHeight <= el.clientHeight
+  }, questionText)
+  check('a long question wraps without clipping in the card', await fullQuestion(question.locator('.question-text')))
   await shot('chat-14-question.png')
   await question.locator('.question-option', { hasText: 'Blue' }).click()
   check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
+  await pastQuestion.waitFor({ timeout: 10_000 })
+  check('the question also wraps without clipping in the transcript', await fullQuestion(pastQuestion))
 
   // The agent's plan, approved in the chat: the choices are read off the terminal.
   await box.fill('make a plan')
@@ -1452,6 +1476,17 @@ try {
   check('and only the one left in the box', reachedImage && ((await got.innerText()).match(/pasted-/g) ?? []).length === 1, reachedImage ? await got.innerText() : '')
   check('the box is empty again', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
   check('and the queued card goes once the conversation shows the message', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  await box.fill(rtlMessage)
+  const direction = (element) => element.evaluate((el) => getComputedStyle(el).direction)
+  check('the composer follows the direction of the text', await direction(box) === 'rtl')
+  await box.press('Enter')
+  const rtlUser = chat.locator('.chat-user-text', { hasText: rtlMessage })
+  const rtlAnswer = chat.locator('.md p', { hasText: 'نعم، استخدم' })
+  await rtlAnswer.waitFor({ timeout: 10_000 })
+  check('sent text and reply prose are right to left', await direction(rtlUser) === 'rtl' && await direction(rtlAnswer) === 'rtl')
+  check('code inside right-to-left prose is left to right', await direction(rtlAnswer.locator('code')) === 'ltr')
+  await shot('chat-rtl.png')
 
   // The chat text size setting: standard, or large.
   const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
