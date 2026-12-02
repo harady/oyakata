@@ -206,7 +206,7 @@ try {
     return page.locator('.session-menu')
   }
   let menu = await openMenu('A shell')
-  check('a session’s menu offers rename, read, pin, open in, archive and remove', /^Rename…,Mark as unread,Pin to the top,VS Code,.*(File Explorer|Finder|File manager),Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
+  check('a session’s menu offers rename, read, pin, open in, archive and remove', /^Rename…,Mark as unread,Pin to the top,Open in split view,VS Code,.*(File Explorer|Finder|File manager),Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
   await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
   const order = async () => page.locator('.sidebar .sessions .s-title').allInnerTexts()
   check('a pinned session goes to the top of its group', await until(page, async () => (await order())[0] === 'A shell'), (await order()).join(','))

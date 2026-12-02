@@ -64,6 +64,11 @@ test('split and tab keys work on US and Japanese keyboards', () => {
   assert.equal(matchShortcut(press('|', 'IntlYen', { shiftKey: true })), 'splitDown')
   assert.equal(matchShortcut(press('}', 'Backslash', { shiftKey: true })), 'nextTab')
   assert.equal(matchShortcut(press('{', 'BracketRight', { shiftKey: true })), 'previousTab')
+  assert.equal(matchShortcut(press(']', 'BracketRight', { altKey: true })), 'nextSameKindTab')
+  assert.equal(matchShortcut(press(']', 'Backslash', { altKey: true })), 'nextSameKindTab')
+  assert.equal(matchShortcut(press('[', 'BracketLeft', { altKey: true })), 'previousSameKindTab')
+  assert.equal(matchShortcut(press('[', 'BracketRight', { altKey: true })), 'previousSameKindTab')
+  assert.equal(matchShortcut(press('[', 'BracketLeft', { altKey: true, getModifierState: (key) => key === 'AltGraph' })), null)
   // Ctrl+Shift+- on a US keyboard types _ too, and is not a split.
   assert.equal(matchShortcut(press('_', 'Minus', { shiftKey: true })), null)
 })

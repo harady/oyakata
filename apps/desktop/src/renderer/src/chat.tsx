@@ -20,6 +20,7 @@ import {
   askAnswerKeys,
   shownConversation,
   type ShownCache,
+  type TranscriptView,
   formatChatQuote,
   type ChangedFile,
   filesChangedSince,
@@ -73,6 +74,7 @@ import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type Pending
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
+import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -505,9 +507,9 @@ const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
  * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
-const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean }) {
+const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean }) {
   return (
-    <div className="md" data-quotable={props.quotable ? '' : undefined}>
+    <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
       <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
         {props.text}
       </Markdown>
@@ -840,6 +842,7 @@ const ChatFolder = createContext('')
 
 /** The user's messages Send now brought into a turn, marked as such. */
 const SentNow = createContext<ReadonlySet<string>>(new Set())
+const ChatFindTarget = createContext<string | undefined>(undefined)
 /**
  * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
  * that leaves the page as the person reads elsewhere comes back as it was.
@@ -887,13 +890,18 @@ function blockKey(block: { kind: string; id: string }): string {
 }
 
 export function keptChatViews(): unknown {
-  return { views: [...chatViews], open: [...openRows] }
+  return { views: [...chatViews], open: [...openRows], transcriptViews: [...transcriptViews] }
 }
 
 export function restoreChatViews(kept: unknown): void {
-  const k = kept as { views?: unknown; open?: unknown } | null
+  const k = kept as { views?: unknown; open?: unknown; transcriptViews?: unknown } | null
   if (!k || typeof k !== 'object') return
   if (Array.isArray(k.open)) for (const e of k.open) if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'boolean' && !openRows.has(e[0])) openRows.set(e[0], e[1])
+  if (Array.isArray(k.transcriptViews)) {
+    for (const entry of k.transcriptViews) {
+      if (Array.isArray(entry) && typeof entry[0] === 'string' && (entry[1] === 'thinking' || entry[1] === 'verbose')) transcriptViews.set(entry[0], entry[1])
+    }
+  }
   if (!Array.isArray(k.views)) return
   for (const entry of k.views) {
     if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue
@@ -1155,13 +1163,15 @@ function ShownBlock(props: { block: ChatShown }) {
  */
 function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const { blocks } = props.steps
+  const found = useContext(ChatFindTarget)
+  const showsMatch = !!found && blocks.some((block) => block.id === found)
   const tools = toolsIn(blocks)
   const { kinds, failed } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
   const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
   return (
     <>
-      <details className="turn-steps" {...remembered}>
+      <details className="turn-steps" {...remembered} open={remembered.open || showsMatch}>
         <summary>
           <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
           {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
@@ -1370,10 +1380,11 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   const sentNow = useContext(SentNow)
+  const findCurrent = useContext(ChatFindTarget) === item.id
   switch (item.kind) {
     case 'user':
       return (
-        <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`}>
+        <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`} data-chat-find-current={findCurrent ? '' : undefined}>
           {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
           {item.images.length > 0 && (
             <div className={`chat-images${item.images.length > 1 ? ' many' : ''}`}>
@@ -1389,7 +1400,7 @@ function ChatMessage(props: { item: ChatItem }) {
         </div>
       )
     case 'text':
-      return <MessageText text={item.text} quotable />
+      return <MessageText text={item.text} quotable findCurrent={findCurrent} />
     case 'thinking':
       return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':
@@ -1571,10 +1582,46 @@ const sentCards = new Map<string, SentMessage[]>()
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
+const transcriptViews = new Map<string, TranscriptView>()
+const TRANSCRIPT_VIEW_CHANGED = 'oyakata-transcript-view-changed'
+
+function onTranscriptViewChanged(onChange: () => void): () => void {
+  window.addEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
+  return () => window.removeEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
+}
+
+function useTranscriptView(sessionId: string): TranscriptView {
+  return useSyncExternalStore(onTranscriptViewChanged, () => transcriptViews.get(sessionId) ?? 'normal')
+}
+
+function setTranscriptView(sessionId: string, view: TranscriptView): void {
+  if (view === 'normal') transcriptViews.delete(sessionId)
+  else transcriptViews.set(sessionId, view)
+  window.dispatchEvent(new Event(TRANSCRIPT_VIEW_CHANGED))
+}
+
+function availableTranscriptViews(items: readonly ChatItem[]): readonly TranscriptView[] {
+  return items.some((item) => item.kind === 'thinking') ? ['normal', 'thinking', 'verbose'] : ['normal', 'verbose']
+}
+
+export function cycleTranscriptView(session: Session): void {
+  const choices = availableTranscriptViews(conversationFor(session).view.items)
+  const current = transcriptViews.get(session.id) ?? 'normal'
+  setTranscriptView(session.id, choices[(choices.indexOf(current) + 1) % choices.length]!)
+}
+
+export function useTranscriptViewOptions(session: Session) {
+  const { items } = useConversation(session)
+  const view = useTranscriptView(session.id)
+  return { view, choices: availableTranscriptViews(items), select: (choice: TranscriptView) => setTranscriptView(session.id, choice) }
+}
+
 export function ChatView(props: {
   session: Session
   status: SessionStatus
   onShowTerminal: () => void
+  searchRequest?: number
+  onCloseSearch?: () => void
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
 }) {
@@ -1583,6 +1630,8 @@ export function ChatView(props: {
   const compacting = useCompacting(session.id)
   const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
   const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background' || (codexRewind && compacting)
+  const transcriptView = useTranscriptView(session.id)
+  const view = session.vendor === 'claude' ? transcriptView : undefined
   const itemsNow = useRef(items)
   itemsNow.current = items
   const rewind = useMemo(
@@ -1607,6 +1656,8 @@ export function ChatView(props: {
   const beforeRef = useRef<HTMLDivElement>(null)
   const afterRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
+  const [found, setFound] = useState<ChatFindMatch | null>(null)
+  const searchMatch = props.searchRequest ? found : null
   // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
   // it is (see `reading`), and a button brings it back.
   const remembered = chatViews.get(session.id)
@@ -1735,8 +1786,15 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
+  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
   const todos = useMemo(() => latestTodos(items), [items])
+  const plan = useMemo(() => {
+    if (session.vendor !== 'claude') return
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]
+      if (item?.kind === 'tool' && item.plan) return item.plan
+    }
+  }, [items, session.vendor])
   const lastStart = Math.max(0, blocks.length - CHAT_WINDOW)
   const start = from === null ? lastStart : Math.min(from, lastStart)
   const end = Math.min(start + CHAT_WINDOW, blocks.length)
@@ -1883,12 +1941,35 @@ export function ChatView(props: {
     else if (from === null) setFrom(start)
   }
 
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!searchMatch || !list) return
+    const { blockIndex } = searchMatch
+    stick.current = false
+    setAtEnd(false)
+    if (blockIndex < start || blockIndex >= end) {
+      setFrom(windowStart(blockIndex))
+      return
+    }
+    const block = blockElement(blockIndex - start)
+    const message = block?.matches('[data-chat-find-current]') ? block : block?.querySelector<HTMLElement>('[data-chat-find-current]')
+    if (!message) return
+    const range = rangeOfChatMatch(message, searchMatch)
+    if (range && globalThis.CSS?.highlights) CSS.highlights.set('chat-find', new Highlight(range))
+    const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
+    list.scrollTop += target.top - list.getBoundingClientRect().top - 44
+    lastTop.current = list.scrollTop
+    rememberView(noteReading(list))
+    return () => { globalThis.CSS?.highlights?.delete('chat-find') }
+  }, [searchMatch, start, end])
+
   return (
     <ChatFolder.Provider value={session.cwd}>
     <ReadWhole.Provider value={readWholeHere}>
     <SentNow.Provider value={steered.messages}>
     <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
+    <ChatFindTarget.Provider value={searchMatch?.itemId}>
     <div
       ref={chatRef}
       className={`chat${dropping ? ' dropping' : ''}`}
@@ -1896,6 +1977,13 @@ export function ChatView(props: {
       data-session-id={session.id}
       {...dropHandlers}
     >
+      {props.searchRequest && props.onCloseSearch ? (
+        <ChatFind blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} onClose={() => {
+          setFound(null)
+          props.onCloseSearch?.()
+          chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
+        }} />
+      ) : null}
       <div
         className="chat-list"
         ref={listRef}
@@ -1985,6 +2073,7 @@ export function ChatView(props: {
         onAddFiles={addFiles}
         onAddPaths={addPaths}
         todos={todos}
+        plan={plan}
         onRemoveAttachment={remove}
         onClearAttachments={clear}
         attachmentsLoading={attachmentsLoading}
@@ -1992,6 +2081,7 @@ export function ChatView(props: {
         addQuote={addQuote}
       />
     </div>
+    </ChatFindTarget.Provider>
     </FollowLatest.Provider>
     </Rewind.Provider>
     </SentNow.Provider>
@@ -2073,8 +2163,9 @@ function Composer(props: {
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
-  /** The agent's latest task list, shown above the box while some of it is left. */
+  /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
+  plan?: string
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
   /** Files dropped or pasted that are still being read; sending waits for them. */
@@ -2095,6 +2186,9 @@ function Composer(props: {
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
+  const plan = approval?.plan === undefined ? props.plan : undefined
+  const checklist = props.todos ?? []
+  const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
@@ -2382,7 +2476,7 @@ function Composer(props: {
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
-      {props.todos && props.todos.some((t) => t.status !== 'completed') && <TaskPanel todos={props.todos} />}
+      {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {props.sent.length > 0 && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
           {props.sent.map((m) => (
@@ -2422,6 +2516,7 @@ function Composer(props: {
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
         {!chatTerminal().remote && (
         <PlusMenu
+          includeFolders={picker.includeFolders}
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
           onInsert={(sigil) => {
@@ -2502,30 +2597,35 @@ function useTerminalSelector(sessionId: string, watching: boolean): [boolean, ()
 const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
 
 /**
- * The agent's task list, above the message box while some of it is left: folded, it says
- * how far along it is and what is being done; open, it lists every item.
+ * The latest plan and the agent's task list, above the message box.
+ * Both use the same read-only disclosure.
  */
-function TaskPanel(props: { todos: readonly ChatTodo[] }) {
-  const { todos } = props
+function TaskPanel(props: { plan?: string; todos: readonly ChatTodo[]; latest: boolean }) {
+  const { plan, todos, latest } = props
   const done = todos.filter((t) => t.status === 'completed').length
   const now = todos.find((t) => t.status === 'in_progress')
   return (
     <details className="task-panel">
       <summary>
-        <span className="task-panel-title">{t('Tasks')}</span>
-        <span className="task-panel-count">{t('{done} of {all} done', { done, all: todos.length })}</span>
+        <span className="task-panel-title">{t(latest ? 'Latest plan' : 'Tasks')}</span>
+        {todos.length > 0 && <span className="task-panel-count">{t('{done} of {all} done', { done, all: todos.length })}</span>}
         {now && <span className="task-panel-now">◐ {now.text}</span>}
       </summary>
-      <ul className="task-list">
-        {todos.map((todo, i) => (
-          <li key={i} className={`task ${todo.status}`}>
-            <span className="task-mark" aria-hidden>
-              {TODO_MARK[todo.status]}
-            </span>
-            <span className="task-text">{todo.text}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="task-panel-body">
+        {plan && <MessageText text={plan} />}
+        {todos.length > 0 && (
+          <ul className="task-list">
+            {todos.map((todo, i) => (
+              <li key={i} className={`task ${todo.status}`}>
+                <span className="task-mark" aria-hidden>
+                  {TODO_MARK[todo.status]}
+                </span>
+                <span className="task-text">{todo.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </details>
   )
 }

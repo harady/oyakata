@@ -196,6 +196,19 @@ export function enterPicksCommand(name: string, typed: string): boolean {
   return n.startsWith(t) && n !== t
 }
 
+/** Adds the folders represented by the file list, marked with a trailing slash. */
+export function withFolderMentions(files: readonly string[]): string[] {
+  const folders = new Set<string>()
+  for (const file of files) {
+    for (let slash = file.lastIndexOf('/'); slash > 0; slash = file.lastIndexOf('/', slash - 1)) {
+      const folder = file.slice(0, slash + 1)
+      if (folders.has(folder)) break
+      folders.add(folder)
+    }
+  }
+  return [...files, ...folders]
+}
+
 /**
  * Files matching what was typed, as paths relative to the folder: the file's
  * own name starting with it first, then its name containing it, then any
@@ -206,7 +219,8 @@ export function rankFiles(paths: readonly string[], query: string, limit = 50): 
   const score = (path: string) => {
     if (!q) return 0
     const p = path.toLowerCase()
-    const base = p.slice(p.lastIndexOf('/') + 1)
+    const name = p.endsWith('/') ? p.slice(0, -1) : p
+    const base = name.slice(name.lastIndexOf('/') + 1)
     if (base.startsWith(q)) return 0
     if (base.includes(q)) return 1
     return p.includes(q) ? 2 : -1

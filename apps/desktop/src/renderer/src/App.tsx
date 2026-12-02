@@ -31,6 +31,7 @@ import {
   SCHEDULED_TAB,
   openBrowserPage,
   setBrowserPage,
+  rememberLocalBrowserPage,
   webTabId,
   webTabPage,
   webTabsIn,
@@ -193,7 +194,7 @@ import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu
 import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { addToChatDraft, ChatView, keptChatViews, restoreChatViews, type RewindRequest } from './chat'
+import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
@@ -395,7 +396,7 @@ export function App() {
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
   // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
-  // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
+  // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
@@ -1023,11 +1024,24 @@ export function App() {
       if (box && !box.disabled) box.focus()
       else terminals.focusSession(id)
     }, 0)
-  const cycle = (step: 1 | -1) => {
-    const next = cycleTab(wb.layout, focusedId, step)
+  const tabKind = (id: string) => {
+    if (isFileTab(id)) return 'file'
+    if (isHtmlPreviewTab(id)) return 'preview'
+    if (isWebTab(id)) return 'browser'
+    if (isScheduledTab(id)) return 'scheduled'
+    const session = sessionsById.get(id)
+    if (!session || session.draft) return 'draft'
+    return showsChat(session) ? 'chat' : 'terminal'
+  }
+  const cycle = (step: 1 | -1, sameKind = false) => {
+    const current = findPane(wb.layout, focusedId)?.sessionId
+    if (!current) return
+    const kind = tabKind(current)
+    const include = sameKind ? (id: string) => tabKind(id) === kind : undefined
+    const next = cycleTab(wb.layout, focusedId, step, include)
     const shown = findPane(next, focusedId)?.sessionId
     if (next === wb.layout || !shown) return
-    changeLayout((l) => cycleTab(l, focusedId, step))
+    changeLayout((l) => cycleTab(l, focusedId, step, include))
     focusView(shown)
   }
   // The focused pane's tabs, most recently shown first.
@@ -1199,8 +1213,10 @@ export function App() {
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
     defaultSessionView: defaultSessionView(state.settings),
+    defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+    onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
@@ -1434,6 +1450,8 @@ export function App() {
     onKeepFile: keepFile,
     folderOfFile,
     pagesById,
+    recentLocalPages: wb.recentLocalPages,
+    onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
     pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
@@ -1627,6 +1645,8 @@ export function App() {
     },
     nextTab: () => cycle(1),
     previousTab: () => cycle(-1),
+    nextSameKindTab: () => cycle(1, true),
+    previousSameKindTab: () => cycle(-1, true),
     recentTab: () => {
       // Back to the tab shown before; with none yet (just started), on to the next one.
       const tabs = focusedPane ? tabsOf(focusedPane) : []
@@ -1645,8 +1665,12 @@ export function App() {
         focusView(shownSession.id)
       }
     },
+    cycleTranscriptView: shownSession?.vendor === 'claude' && !shownSession.draft &&
+      (shownSession.view === 'chat' || runsChatOnly(shownSession)) && !folderGone(shownSession)
+      ? () => cycleTranscriptView(shownSession)
+      : undefined,
     findInTerminal:
-      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)
+      shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
     modelMenu: openChip('model'),
@@ -1675,15 +1699,27 @@ export function App() {
           onGoTo={goTo}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
-          onShow={(id) => {
+          onShow={(id, split) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
             const holder = paneHolding(wb.layout, id)
+            if (split && holder?.sessionId !== id && findPane(wb.layout, focusedId)?.sessionId) {
+              const splitBeside = (l: LayoutNode) => dropSession(l, id, focusedId, 'right', paneHolding(l, id)?.id)
+              const next = splitBeside(wb.layout)
+              const pane = paneHolding(next, id)
+              if (next !== wb.layout && pane) {
+                changeLayout((l) => l === wb.layout ? next : splitBeside(l))
+                setFocusedPaneId(pane.id)
+                focusView(id)
+                return
+              }
+            }
             if (holder) {
               changeLayout((l) => activateTab(l, holder.id, id))
               setFocusedPaneId(holder.id)
             } else {
               changeLayout((l) => setPaneSession(l, focusedId, id))
             }
+            if (split) focusView(id)
           }}
           onRemove={(id) => void removeWithWorktree(id)}
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
@@ -1780,7 +1816,9 @@ type PaneProps = {
   folders: string[]
   onNewHere: (paneId: string) => void
   defaultSessionView: SessionView
+  defaultSessionAgent: VendorId
   onDraftVendor: (session: Session, vendor: VendorId) => void
+  onSetDefaultAgent: (vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
@@ -1842,11 +1880,13 @@ type PaneProps = {
   folderOfFile: (path: string) => string | null
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
+  recentLocalPages?: readonly string[]
+  onVisitBrowserAddress: (address: string) => void
   pageNotes: PageNotesActions
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -1866,6 +1906,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
         scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession }}
         pagesById={props.pagesById}
+        recentLocalPages={props.recentLocalPages}
+        onVisitBrowserAddress={props.onVisitBrowserAddress}
         pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
@@ -2161,21 +2203,22 @@ function WindowButtons() {
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
+const PROJECT_ORDER_KEY = 'oyakata.projectOrder'
 
-function loadCollapsedProjects(): string[] {
+function loadSidebarKeys(key: string): string[] {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
   } catch {
     return []
   }
 }
 
-function saveCollapsedProjects(keys: string[]): void {
+function saveSidebarKeys(key: string, keys: string[]): void {
   try {
-    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(keys))
+    localStorage.setItem(key, JSON.stringify(keys))
   } catch {
-    // Folding is a convenience; it is fine to forget it.
+    // View preferences are conveniences; it is fine to forget them.
   }
 }
 
@@ -2222,7 +2265,7 @@ function Sidebar(props: {
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page. */
   onScheduled: () => void
-  onShow: (id: string) => void
+  onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
@@ -2244,12 +2287,12 @@ function Sidebar(props: {
   /** The ＋ on a project: the New session page, with that folder chosen. */
   const openIn = (folder: string) => props.onNew(folder)
   // Folded sections and groups, by key ('section:…', a folder key, 'status:…', 'date:…').
-  const [folded, setFolded] = useState<string[]>(loadCollapsedProjects)
+  const [folded, setFolded] = useState(() => loadSidebarKeys(COLLAPSED_KEY))
   const isFolded = (key: string) => folded.includes(key)
   const toggleFolded = (key: string) =>
     setFolded((prev) => {
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
-      saveCollapsedProjects(next)
+      saveSidebarKeys(COLLAPSED_KEY, next)
       return next
     })
   const [editingWb, setEditingWb] = useState<string | null>(null)
@@ -2260,6 +2303,9 @@ function Sidebar(props: {
     if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
   }
   const [listView, setListView] = useState<ListView>(loadListView)
+  const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
+  const draggedProject = useRef<string | null>(null)
+  const [projectDrop, setProjectDrop] = useState<string | null>(null)
   const changeListView = (view: ListView) => {
     setListView(view)
     saveListView(view)
@@ -2276,6 +2322,28 @@ function Sidebar(props: {
     statusOf,
     startOfToday: new Date().setHours(0, 0, 0, 0),
   })
+  if (listView.groupBy === 'folder' && projectOrder.length) {
+    const ranks = new Map(projectOrder.map((key, i) => [key, i]))
+    const rank = (key: string) => ranks.get(key) ?? ranks.size
+    groups.sort((a, b) => rank(a.key) - rank(b.key))
+  }
+  const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
+  const saveProjectOrder = (keys: string[]) => {
+    setProjectOrder(keys)
+    saveSidebarKeys(PROJECT_ORDER_KEY, keys)
+  }
+  const moveProject = (source: string, target: string, after: boolean) => {
+    if (source === target) return
+    const keys = [...new Set([...projectOrder, ...groups.map((group) => group.key)])].filter((key) => key !== source)
+    const at = keys.indexOf(target)
+    if (at < 0) return
+    keys.splice(at + Number(after), 0, source)
+    saveProjectOrder(keys)
+  }
+  const afterMiddle = (event: ReactDragEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    return event.clientY >= box.top + box.height / 2
+  }
 
   return (
     <aside className="sidebar">
@@ -2424,7 +2492,7 @@ function Sidebar(props: {
             </span>
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
-          <ListViewMenu view={listView} onChange={changeListView} />
+          <ListViewMenu view={listView} onChange={changeListView} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             ＋
           </button>
@@ -2433,15 +2501,57 @@ function Sidebar(props: {
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
             {listed.length > 0 && groups.length === 0 && listView.statusFilter && <p className="hint">{t('No sessions match this status.')}</p>}
-            {groups.map((g) => {
+            {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
               const heading = listView.groupBy === 'folder' ? g.label : t(g.label)
               return (
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
-                    <div className="project-head">
-                      <button className="project-toggle" aria-expanded={!folded} title={g.detail ?? heading} onClick={() => toggleFolded(g.key)}>
+                    <div
+                      className={`project-head${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
+                      draggable={canReorderProjects}
+                      onDragStart={(event) => {
+                        if (!canReorderProjects) return
+                        draggedProject.current = g.key
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('application/x-oyakata-project', g.key)
+                      }}
+                      onDragOver={(event) => {
+                        if (!canReorderProjects || !draggedProject.current || g.key === draggedProject.current) return
+                        event.preventDefault()
+                        event.dataTransfer.dropEffect = 'move'
+                        setProjectDrop((afterMiddle(event) ? 'after:' : 'before:') + g.key)
+                      }}
+                      onDragLeave={(event) => {
+                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setProjectDrop(null)
+                      }}
+                      onDrop={(event) => {
+                        if (!canReorderProjects || !draggedProject.current) return
+                        event.preventDefault()
+                        moveProject(draggedProject.current, g.key, afterMiddle(event))
+                        draggedProject.current = null
+                        setProjectDrop(null)
+                      }}
+                      onDragEnd={() => { draggedProject.current = null; setProjectDrop(null) }}
+                    >
+                      <button
+                        className="project-toggle"
+                        aria-expanded={!folded}
+                        aria-keyshortcuts={canReorderProjects ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+                        title={g.detail ?? heading}
+                        onClick={() => toggleFolded(g.key)}
+                        onKeyDown={(event) => {
+                          if (!canReorderProjects || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                            event.nativeEvent.isComposing || event.keyCode === 229 ||
+                            (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+                          const down = event.key === 'ArrowDown'
+                          const target = groups[index + (down ? 1 : -1)]
+                          if (!target) return
+                          event.preventDefault()
+                          moveProject(g.key, target.key, down)
+                        }}
+                      >
                         <span className="project-name">{heading}</span>
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
@@ -2500,9 +2610,9 @@ function Sidebar(props: {
                               data-vendor={s.vendor}
                               onClick={(e) => {
                                 // React also receives a click before the double-click event. Show the session only once.
-                                if (e.detail < 2) props.onShow(s.id)
+                                if (e.detail < 2) props.onShow(s.id, e.altKey)
                               }}
-                              onDoubleClick={() => setRenaming(s.id)}
+                              onDoubleClick={(e) => { if (!e.altKey) setRenaming(s.id) }}
                               onContextMenu={(e) => {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
@@ -2632,6 +2742,7 @@ function Sidebar(props: {
         <SessionRowMenu
           at={rowMenu}
           session={menuSession}
+          onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
@@ -2755,6 +2866,7 @@ function SessionRowMenu(props: {
   at: { x: number; y: number }
   session: Session
   pullRequest?: PullRequest
+  onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
   onTogglePin: () => void
@@ -2785,6 +2897,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {pullRequest && worktree && (
           <>
@@ -2817,7 +2930,7 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
 /** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
-function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void }) {
+function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; resetProjectOrder?: () => void }) {
   const { view } = props
   const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -2908,9 +3021,10 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
             <button
               className="menu-item"
               role="menuitem"
-              disabled={isDefaultListView(view)}
+              disabled={isDefaultListView(view) && !props.resetProjectOrder}
               onClick={() => {
                 props.onChange(DEFAULT_LIST_VIEW)
+                props.resetProjectOrder?.()
                 setAt(null)
                 trigger.current?.focus()
               }}
@@ -2931,6 +3045,24 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
  * or as its terminal (two views of the same running agent), and closing the tab.
  */
 type ContinueIn = 'chat' | 'terminal' | 'fork-chat' | 'change-worktree'
+
+const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
+
+function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
+  const { view, choices, select } = useTranscriptViewOptions(props.session)
+  return (
+    <>
+      <p className="menu-note">{t('Transcript view')} · Ctrl+O</p>
+      {choices.map((choice) => (
+        <MenuItem key={choice} label={t(TRANSCRIPT_VIEW_LABEL[choice])} checked={view === choice} onPick={() => {
+          select(choice)
+          props.onClose()
+        }} />
+      ))}
+      <hr />
+    </>
+  )
+}
 
 function TabMenu(props: {
   at: { x: number; y: number }
@@ -2973,6 +3105,7 @@ function TabMenu(props: {
     }
   }, [onClose])
   const view = props.session.view ?? 'terminal'
+  const top = Math.max(4, Math.min(props.at.y, window.innerHeight - 230))
   const pick = (fn: () => void) => () => {
     fn()
     onClose()
@@ -2994,7 +3127,7 @@ function TabMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 230) }}
+      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top, maxHeight: window.innerHeight - top - 4, overflowY: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -3005,6 +3138,9 @@ function TabMenu(props: {
             <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
             <hr />
           </>
+        )}
+        {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
+          <TranscriptViewItems session={props.session} onClose={onClose} />
         )}
         {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>
@@ -3145,6 +3281,10 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
 }
 
 /** The folder a session runs in: its worktree's, or the one it was started in. */
+function showsChat(session: Session | null | undefined): boolean {
+  return !!session && ((session.view === 'chat' && hasChatView(session.vendor)) || runsChatOnly(session))
+}
+
 function sessionFolder(session: Session): string {
   return session.worktree?.path ?? session.cwd
 }
@@ -3284,6 +3424,8 @@ function Pane(props: {
   shownScheduled: boolean
   scheduled: Parameters<typeof ScheduledPage>[0]
   pagesById: ReadonlyMap<string, BrowserPage>
+  recentLocalPages?: readonly string[]
+  onVisitBrowserAddress: (address: string) => void
   /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
   pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
@@ -3355,7 +3497,7 @@ function Pane(props: {
   // A pane with other tabs can take its own dragged tab on an edge (to split).
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
-  const chat = (session?.view === 'chat' && hasChatView(session.vendor)) || (!!session && runsChatOnly(session))
+  const chat = showsChat(session)
   // Back from the chat: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
     if (session && !session.draft && !chat) terminals.showSession(session.id)
@@ -3638,7 +3780,14 @@ function Pane(props: {
             <FileEditor key={shownFile} tools={fileTools} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
-              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />
+              <BrowserBar
+                key={shownPage}
+                pageId={webTabPage(shownPage)}
+                initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''}
+                recentLocalPages={props.recentLocalPages}
+                onVisitAddress={props.onVisitBrowserAddress}
+                tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
+              />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
@@ -3736,10 +3885,12 @@ function Pane(props: {
               key={session.id}
               session={session}
               defaultView={props.draft.defaultSessionView}
+              defaultAgent={props.draft.defaultSessionAgent}
               folders={props.draft.folders}
               commandFor={props.commandFor}
               shownFor={props.shownFor}
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
+              onSetDefaultAgent={props.draft.onSetDefaultAgent}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
               onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}
@@ -3768,7 +3919,16 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div className="pane-main">
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} onRewind={(req) => props.onRewind(session, req)} />}            </div>
+              {chat && <ChatView
+                key={session.id}
+                session={session}
+                status={props.status}
+                searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
+                onCloseSearch={props.onCloseSearch}
+                onShowTerminal={() => props.onSetView(session, 'terminal')}
+                onRewind={(req) => props.onRewind(session, req)}
+              />}
+            </div>
           )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">
