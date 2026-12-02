@@ -18,7 +18,7 @@ import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { cleanBranchPrefix, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 
@@ -68,6 +68,8 @@ export interface GitRun {
   optional?: boolean
   /** Read a bounded image blob without decoding its bytes as text. */
   base64Limit?: number
+  /** Use the object store on disk without fetching missing objects. */
+  localObjectsOnly?: boolean
 }
 
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
@@ -89,7 +91,8 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
         timeout,
         maxBuffer: run.base64Limit ?? 64 * 1024 * 1024,
         encoding: run.base64Limit ? 'base64' : 'utf8',
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
+          ...(run.localObjectsOnly ? { GIT_NO_LAZY_FETCH: '1' } : {}) },
       },
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
     )
@@ -301,6 +304,18 @@ async function chosenStartingPoint(root: string, ref: string): Promise<string | 
   return (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], 10_000)).ok ? ref : null
 }
 
+/** Resolve the object ID independently of any branch or tag with the same name. */
+async function chosenCommit(root: string, value: string): Promise<string | null> {
+  const id = cleanCommitId(value)
+  if (!id) return null
+  const match = await git(root, ['rev-parse', `--disambiguate=${id}`], 10_000)
+  const object = match.out.trim()
+  if (!match.ok || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(object)) return null
+  const type = await git(root, ['cat-file', '-t', object], 10_000)
+  // With a bare ID, worktree add can use a branch of that name instead of the resolved object.
+  return type.ok && type.out.trim() === 'commit' ? `${object}^{commit}` : null
+}
+
 /**
  * The branches a new worktree of the repository may start from, newest first (the local ones and
  * the remotes'), and the one it starts from unless another is picked. Nothing is fetched.
@@ -373,8 +388,10 @@ export interface WorktreeOptions {
   branchPrefix?: string
   /** Its name, as the user chose it (made plain); unset, one is chosen. */
   name?: string
-  /** The branch it starts from, as the user chose it; unset, the remote's default branch. */
+  /** The branch it starts from, as the user chose it. */
   from?: string
+  /** A commit ID to start from, in place of a branch. */
+  commit?: string
   /**
    * A branch that is there (a local one, or a remote's) to work on as it is, in place of a new
    * one: new commits go on it, and it is never deleted with the worktree.
@@ -464,6 +481,7 @@ export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   if (name) out.name = name
   const from = cleanStartingPoint(o.from)
   if (from) out.from = from
+  if (o.commit !== undefined) out.commit = cleanCommitId(o.commit) ?? ''
   const branch = cleanStartingPoint(o.branch)
   if (branch) out.branch = branch
   if (typeof o.pullRequest === 'string' && o.pullRequest.length <= 300) out.pullRequest = o.pullRequest
@@ -513,8 +531,15 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
   }
-  const base = options.from ? await chosenStartingPoint(root, options.from) : await startingPoint(root)
-  if (!base) return { ok: false, error: `There is no branch ${options.from} to start from.` }
+  const base = options.commit !== undefined
+    ? await chosenCommit(root, options.commit)
+    : options.from ? await chosenStartingPoint(root, options.from) : await startingPoint(root)
+  if (!base) {
+    const error = options.commit !== undefined
+      ? 'Enter a commit ID that uniquely identifies a commit in this repository.'
+      : `There is no branch ${options.from} to start from.`
+    return { ok: false, error }
+  }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   // What follows the options is never read as one: the starting point may be the user's choice.
   const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, '--end-of-options', path, base], 120_000)

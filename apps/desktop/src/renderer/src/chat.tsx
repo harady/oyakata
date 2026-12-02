@@ -60,17 +60,18 @@ import {
   type ApprovalAnswer,
 } from '@oyakata/core'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
-import type { CodexFollowUpEdit } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
-import { fileExists, openFile, showChatImage } from './files'
+import { fileExists, openFile, showChatImage, type ChatFileOrigin } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
-import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
+import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftAttachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
@@ -118,6 +119,9 @@ const KEEP_WHOLE = 300
  * they were): done for each line added, that doubled the page's work while an agent wrote.
  */
 const SHORT_BATCH = 500
+
+/** Long clipboard text is kept as a file rather than added to the prompt. */
+const LARGE_PASTE_BYTES = 32 * 1024
 
 /** Keeps the calls that have become old short, once enough have; only what has become old since the last time is looked at. */
 function keepShort(c: Conversation, items: ChatItem[]): void {
@@ -407,7 +411,7 @@ function remarkFilePaths() {
  * there, it stays plain text.
  */
 function FilePath(props: { path: string; children: ReactNode; code?: boolean }) {
-  const folder = useContext(ChatFolder)
+  const { folder, origin } = useContext(ChatLocation)
   const [there, setThere] = useState(false)
   const [problem, setProblem] = useState('')
   useEffect(() => {
@@ -432,7 +436,7 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
         onClick={(e) => {
           // A double click selects a word (to quote it); it opens nothing, and never twice.
           if (e.detail > 1) return
-          void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))
+          void openFile(props.path, folder, origin).then((why) => setProblem(why ? t(why) : ''))
         }}
         onContextMenu={(e) => showPathMenu(e, props.path, folder)}
       >
@@ -804,7 +808,7 @@ function ToolRow(props: { tool: ChatTool }) {
 
 function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
-  const folder = useContext(ChatFolder)
+  const { folder } = useContext(ChatLocation)
   const file = toolFile(tool)
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
@@ -837,11 +841,12 @@ function PlainToolRow(props: { tool: ChatTool }) {
   )
 }
 
-/** The session's folder, so the chat can show and open the files it names. */
-const ChatFolder = createContext('')
+/** Where the conversation and the files it names belong. */
+const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin }>({ folder: '' })
 
 /** The user's messages Send now brought into a turn, marked as such. */
-const SentNow = createContext<ReadonlySet<string>>(new Set())
+const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
+const SentNow = createContext(NO_STEERED_MESSAGES)
 const ChatFindTarget = createContext<string | undefined>(undefined)
 /**
  * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
@@ -1099,12 +1104,12 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
  * to list them; a file opens to its changes, and Open opens the file itself.
  */
 function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; toolIds: readonly string[]; cut?: boolean }) {
-  const folder = useContext(ChatFolder)
+  const { folder, origin } = useContext(ChatLocation)
   const [shown, setShown] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   const added = props.files.reduce((n, f) => n + f.added, 0)
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
-  const open = (path: string) => void openFile(path, folder).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  const open = (path: string) => void openFile(path, folder, origin).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
   const remembered = useRememberedOpen(`turn-changes:${props.id}`)
   useWholeWhenOpen(remembered.open, props.cut ? props.toolIds : null)
   return (
@@ -1160,13 +1165,14 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
  * still going while it works. It opens to list the calls.
  */
 /** One thing in the conversation as shown: a message, a tool call, a run of calls, or a folded turn's work. */
-function ShownBlock(props: { block: ChatShown }) {
+// Older blocks keep the same object as the conversation grows. The language can change independently.
+const ShownBlock = memo(function ShownBlock(props: { block: ChatShown; language: ReturnType<typeof currentLanguage> }) {
   const { block } = props
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
   if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} toolIds={block.toolIds} cut={block.cut} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />
   return <ChatMessage item={block} />
-}
+})
 
 /**
  * The work of a finished turn before its answer (the agent's notes and its tool calls), as
@@ -1191,7 +1197,7 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
         </summary>
         <div className="turn-steps-body">
           {blocks.map((block) => (
-            <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
+            <ShownBlock key={`${block.kind}:${block.id}`} block={block} language={currentLanguage()} />
           ))}
         </div>
       </details>
@@ -1629,6 +1635,8 @@ export function useTranscriptViewOptions(session: Session) {
 
 export function ChatView(props: {
   session: Session
+  workbenchId?: string
+  paneId?: string
   status: SessionStatus
   onShowTerminal: () => void
   searchRequest?: number
@@ -1636,7 +1644,11 @@ export function ChatView(props: {
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
 }) {
-  const { session, status, onRewind } = props
+  const { session, status, onRewind, workbenchId, paneId } = props
+  const location = useMemo(() => ({
+    folder: session.cwd,
+    origin: workbenchId && paneId ? { workbenchId, paneId, sessionId: session.id } : undefined,
+  }), [session.cwd, session.id, workbenchId, paneId])
   const { items, loaded } = useConversation(session)
   const compacting = useCompacting(session.id)
   const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
@@ -1762,7 +1774,7 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id)?.files ?? [])
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
@@ -1772,21 +1784,9 @@ export function ChatView(props: {
       addPaths(paths)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
-    const onDraftChange = (e: Event) => {
-      const update = (e as CustomEvent<ChatDraftUpdate>).detail
-      if (update.sessionId === session.id && update.clearAttachments) clear()
-    }
     window.addEventListener(ATTACH_EVENT, onAttach)
-    window.addEventListener(CHAT_DRAFT_EVENT, onDraftChange)
-    return () => {
-      window.removeEventListener(ATTACH_EVENT, onAttach)
-      window.removeEventListener(CHAT_DRAFT_EVENT, onDraftChange)
-    }
-  })
-  useLayoutEffect(() => {
-    if (attachments.length || attachmentsLoading) draftAttachments.set(session.id, { files: attachments, loading: attachmentsLoading })
-    else draftAttachments.delete(session.id)
-  }, [session.id, attachments, attachmentsLoading])
+    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+  }, [session.id, addPaths])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -1889,16 +1889,45 @@ export function ChatView(props: {
     rememberView(noteReading(el))
   }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
-  // where it was: at the end, or on the block being read.
+  // where it was: at the end, or on the block being read. One watcher for the list, following its
+  // blocks as they come and go: made anew on every render (each piece of a streamed reply), it
+  // measured every block again each time, and the view was laid out once more for it.
+  const keepViewNow = useRef(keepView)
+  keepViewNow.current = keepView
+  const watched = useRef<{ list: HTMLElement; stop: () => void } | null>(null)
   useEffect(() => {
     const el = listRef.current
+    if (watched.current?.list === el) return
+    watched.current?.stop()
+    watched.current = null
     if (!el || typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(() => keepView())
-    for (const child of el.children) {
-      if (child !== beforeRef.current && child !== afterRef.current) watch.observe(child, { box: 'border-box' })
+    const watch = new ResizeObserver(() => keepViewNow.current())
+    const blockOf = (node: Node): node is Element => node instanceof Element && node !== beforeRef.current && node !== afterRef.current
+    for (const child of el.children) if (blockOf(child)) watch.observe(child, { box: 'border-box' })
+    const changes = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const node of r.removedNodes) if (node instanceof Element) watch.unobserve(node)
+        for (const node of r.addedNodes) if (blockOf(node)) watch.observe(node, { box: 'border-box' })
+      }
+    })
+    changes.observe(el, { childList: true })
+    watched.current = {
+      list: el,
+      stop: () => {
+        changes.disconnect()
+        watch.disconnect()
+      },
     }
-    return () => watch.disconnect()
   })
+  // Let go of when taken off the page; put on it again (as React's strict mode does in development),
+  // the effect above makes a new one.
+  useEffect(
+    () => () => {
+      watched.current?.stop()
+      watched.current = null
+    },
+    [],
+  )
   // Where it was, for the next time it is shown.
   const rememberView = (index: number) => {
     const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
@@ -1975,9 +2004,9 @@ export function ChatView(props: {
   }, [searchMatch, start, end])
 
   return (
-    <ChatFolder.Provider value={session.cwd}>
+    <ChatLocation.Provider value={location}>
     <ReadWhole.Provider value={readWholeHere}>
-    <SentNow.Provider value={steered.messages}>
+    <SentNow.Provider value={steered.messages.size ? steered.messages : NO_STEERED_MESSAGES}>
     <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -2033,12 +2062,12 @@ export function ChatView(props: {
         ) : (
           <>
             {start > 0 && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start) }} />}
-            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)}
+            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} language={currentLanguage()} />)}
             {end < blocks.length && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end) }} />}
           </>
         )}
         {begun.map((m) => (
-          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
+          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
         ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
@@ -2086,8 +2115,9 @@ export function ChatView(props: {
         todos={todos}
         plan={plan}
         onRemoveAttachment={remove}
-        onClearAttachments={clear}
+        onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
+        attachmentsError={attachmentsError}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
       />
@@ -2097,15 +2127,12 @@ export function ChatView(props: {
     </Rewind.Provider>
     </SentNow.Provider>
     </ReadWhole.Provider>
-    </ChatFolder.Provider>
+    </ChatLocation.Provider>
   )
 }
 
-// Drafts: what was typed but not sent stays with its session, across switching tabs or views
-// and across restarts (kept in this window's storage, which only this app reads). Attached
-// files stay while the app runs.
+// Unsent text stays with its session across tabs, views and restarts in this app's local storage.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
-const draftAttachments = new Map<string, { files: PendingAttachment[]; loading: boolean }>()
 // A reservation can still be in flight when the session's composer is reopened.
 const queueingDrafts = new Set<string>()
 const queueingListeners = new Set<() => void>()
@@ -2178,7 +2205,8 @@ function Composer(props: {
   todos: readonly ChatTodo[] | null
   plan?: string
   onRemoveAttachment: (id: number) => void
-  onClearAttachments: () => void
+  onDiscardAttachments: (files: readonly PendingAttachment[]) => void
+  attachmentsError: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
   attachmentsLoading: boolean
   /** Unset for a session with no terminal (Claude Code's stream mode). */
@@ -2194,6 +2222,7 @@ function Composer(props: {
   }
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
@@ -2287,21 +2316,26 @@ function Composer(props: {
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
-  const latestAttachments = useRef(attachments)
-  latestAttachments.current = attachments
   const queueFollowUp = async () => {
     if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
     setDraftQueueing(session.id, true)
     setSendQueued(false)
     try {
-      if (!(await editFollowUp({ kind: 'add', text, attachments }))) return
+      const added = await sendWithAttachments(session.id, attachments, (prepared) =>
+        editFollowUp({ kind: 'add', text, attachments: prepared }))
+      if (!added) {
+        setFollowUpError(true)
+        return
+      }
       const currentText = ref.current?.value ?? draftText(session.id)
-      const currentFiles = draftAttachments.get(session.id)
-      if (currentText !== text || currentFiles?.loading || (currentFiles ? currentFiles.files !== attachments : attachments.length > 0)) return
+      const current = draftFiles(session.id)
+      props.onDiscardAttachments(attachments)
+      if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
       saveDraftText(session.id, '')
-      draftAttachments.delete(session.id)
       window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+    } catch {
+      setFollowUpError(true)
     } finally {
       setDraftQueueing(session.id, false)
     }
@@ -2343,9 +2377,15 @@ function Composer(props: {
       return false
     }
     sending.current = true
-    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
-    const accepted = typeof result === 'boolean' ? result : await result
-    sending.current = false
+    let accepted = false
+    try {
+      accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
+        chatTerminal().sendMessage(session.id, text, session.vendor, prepared))
+    } catch {
+      // A copy could not be opened or the session ended before the send arrived.
+    } finally {
+      sending.current = false
+    }
     if (accepted) {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
@@ -2354,16 +2394,28 @@ function Composer(props: {
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       if (draftText(session.id) === text) setText('')
-      if (latestAttachments.current === attachments) props.onClearAttachments()
+      props.onDiscardAttachments(attachments)
       setFailed(false)
       return true
     }
     setFailed(true)
     return false
   }
-  // A screenshot or a copied file pasted into the box is attached, not pasted as text.
+  // The composer keeps files and long clipboard text with the draft until the user sends it.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (keepPasteInline.current) {
+      keepPasteInline.current = false
+      return
+    }
     const files = Array.from(e.clipboardData.files)
+    if (!files.length && !chatTerminal().remote) {
+      const pasted = e.clipboardData.getData('text/plain')
+      // A UTF-16 code unit encodes to at most three UTF-8 bytes.
+      if (pasted.length >= Math.ceil(LARGE_PASTE_BYTES / 3) && pasted.length <= DRAFT_ATTACHMENT_MAX_BYTES) {
+        const file = new File([pasted], 'pasted.txt', { type: 'text/plain' })
+        if (file.size >= LARGE_PASTE_BYTES && file.size <= DRAFT_ATTACHMENT_MAX_BYTES) files.push(file)
+      }
+    }
     if (!files.length) return
     e.preventDefault()
     props.onAddFiles(files)
@@ -2396,6 +2448,7 @@ function Composer(props: {
     if (picker.onKeyDown(e)) return
     // Leave conversion keys with the input method, including Enter and the arrow keys.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
     if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
@@ -2522,6 +2575,7 @@ function Composer(props: {
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
+      {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
@@ -2558,6 +2612,8 @@ function Composer(props: {
           }}
           onSelect={picker.onCaret}
           onKeyDown={onKeyDown}
+          onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') keepPasteInline.current = false }}
+          onBlur={() => { keepPasteInline.current = false }}
           onPaste={onPaste}
         />
         {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}

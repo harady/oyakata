@@ -13,7 +13,8 @@
 // @oyakata/core), and left as it is when the app goes: a restart (an update, say) does not lose it.
 // Read back once the app knows which sessions the session host runs still, it is typed in as
 // before. One for a session not running again yet (the app quit, stopping it) waits for it to
-// start; one sent over an hour before is dropped, and its sender told.
+// start, up to an hour after it was sent; what the app held as it went over an hour before (it was
+// closed that long) is dropped, and its senders told.
 
 import { randomBytes } from 'node:crypto'
 import { readdirSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -27,7 +28,7 @@ import {
   keptMailFile,
   MAIL_NOT_NOW,
   promptsAreTold,
-  readKeptMail,
+  readKeptFiles,
   sessionListText,
   sessionMailBatch,
   sessionMailBundleText,
@@ -722,8 +723,10 @@ function keptNow(): KeptMail[] {
   return [...kept(held, false), ...kept(unanswered, true)]
 }
 
+/** When this run of the app started: what the app held as it last went is too old by how long it was gone till then (see takeBack). */
+const startedAt = Date.now()
 /** This run of the app, as the names of its messages say it (see newMailId): never the same as another's, whatever the clock says. */
-const thisRun = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+const thisRun = `${startedAt.toString(36)}-${randomBytes(4).toString('hex')}`
 let mails = 0
 
 /** A name for a message held, its own among all runs of the app (see KeptMail.id). */
@@ -781,7 +784,7 @@ async function writeKept(file: string): Promise<void> {
       const to = main ? file : sideFileOf(file)
       const part = `${to}.part`
       try {
-        await writeFile(part, keptMailFile(keptNow()), 'utf8')
+        await writeFile(part, keptMailFile(keptNow(), Date.now()), 'utf8')
         // The one written as the app goes is the last (see keepMailForNextStart).
         if (going) return void (await unlink(part).catch(() => {}))
         await renameInTime(part, to, () => !going)
@@ -824,7 +827,7 @@ function removeSidesNow(file: string): void {
 /** Writes messages to a file at once (as the app goes): under another name, then put in its place. */
 function writeNow(file: string, messages: readonly KeptMail[]): void {
   const part = `${file}.last`
-  writeFileSync(part, keptMailFile(messages), 'utf8')
+  writeFileSync(part, keptMailFile(messages, Date.now()), 'utf8')
   renameSyncInTime(part, file)
 }
 
@@ -879,27 +882,28 @@ async function sidesOf(file: string): Promise<string[]> {
 }
 
 /**
- * What was held when the app last went: the messages in the file, then those in the files beside it
- * (see sideFileOf), with the files they were in; or why one of them could not be read.
+ * What was held when the app last went: what the file holds, then what the files beside it hold
+ * (see sideFileOf), with the files beside it; or why one of them could not be read.
  */
-async function readAllKept(file: string): Promise<{ messages: unknown[]; sides: string[] } | { failed: unknown }> {
+async function readAllKept(file: string): Promise<{ files: unknown[]; sides: string[] } | { failed: unknown }> {
   const main = await readKept(file)
   if ('failed' in main) return main
-  const messages = messagesOf(main.data)
+  const files = [main.data]
   const sides: string[] = []
   for (const side of await sidesOf(file)) {
     const read = await readKept(side)
     if ('failed' in read) return read
-    messages.push(...messagesOf(read.data))
+    files.push(read.data)
     sides.push(side)
   }
-  return { messages, sides }
+  return { files, sides }
 }
 
 /**
- * The app is going (quitting, or restarting to update): what is held is left as it is in its
- * file, written now if a write is still on its way, for the next start to deliver. Nothing more is
- * typed in, dropped or told: the sessions stopping as the app goes do not lose what waits for them.
+ * The app is going (quitting, or restarting to update): what is held is left in its file for the
+ * next start to deliver, written now (so the file says when the app went: see readKeptFiles).
+ * Nothing more is typed in, dropped or told: the sessions stopping as the app goes do not lose
+ * what waits for them.
  */
 export function keepMailForNextStart(): void {
   if (going) return
@@ -908,7 +912,7 @@ export function keepMailForNextStart(): void {
   timers.clear()
   clearTimeout(expiry)
   clearTimeout(readAgain)
-  if (!keptIn || !(changed || writing)) return
+  if (!keptIn || !(changed || writing || keptNow().length)) return
   try {
     if (fileRead) {
       writeNow(keptIn, keptNow())
@@ -927,8 +931,9 @@ export function keepMailForNextStart(): void {
 /**
  * Reads back what was held when the app last went, once the app knows which sessions the session
  * host runs still (and their statuses): typed in as before, ahead of any sent since the app
- * started. One sent over an hour before is dropped, and its sender told; one for a session that
- * does not run now (stopped as the app quit) waits for it to start, for what is left of that hour.
+ * started. What the app held as it went over an hour before is dropped, and its senders told (see
+ * readKeptFiles); one for a session that does not run now (stopped as the app quit) waits for it to
+ * start, up to an hour after it was sent.
  */
 export async function restoreHeldMail(): Promise<void> {
   const file = keptIn
@@ -949,7 +954,7 @@ export async function restoreHeldMail(): Promise<void> {
     console.warn('Oyakata could not read the held messages; trying again later:', read.failed)
     readLater(file)
     if (changed) keep()
-  } else takeBack(read.messages, read.sides)
+  } else takeBack(read.files, read.sides)
   for (const to of [...held.keys()]) void deliver(to)
   expireLater()
 }
@@ -961,7 +966,7 @@ function readLater(file: string): void {
     void readAllKept(file).then((read) => {
       if (going || fileRead) return
       if ('failed' in read) return readLater(file)
-      takeBack(read.messages, read.sides)
+      takeBack(read.files, read.sides)
       for (const to of [...held.keys()]) void deliver(to)
       expireLater()
     })
@@ -972,10 +977,11 @@ function readLater(file: string): void {
  * What the file held (and the files beside it), taken back, ahead of what was sent since, each
  * message once; the file is written from now on, and the files beside it go once it is.
  */
-function takeBack(messages: unknown[], sides: string[]): void {
+function takeBack(files: unknown[], sides: string[]): void {
   const sessions = parts?.state()?.sessions ?? []
-  // Each one once, by its name (see readKeptMail).
-  const { kept, tooOld } = readKeptMail({ messages }, Date.now())
+  // Each one once, by its name; too old by how long the app was gone, from when its file was
+  // written to when the app started (not to now: the file may have been read only a while later).
+  const { kept, tooOld } = readKeptFiles(files, Date.now(), startedAt)
   const restoredFor = new Map<string, Held[]>()
   // Its sender was told it is held (or the app quit before it could answer): told once it goes in.
   // One given mid-turn and never said to be taken before the app went is never given again: its
@@ -997,7 +1003,7 @@ function takeBack(messages: unknown[], sides: string[]): void {
   // Read: the file is written from now on, with all that is held; the files beside it go then.
   takenSides.push(...sides)
   fileRead = true
-  if (changed || messages.length || sides.length || sideWritten) keep()
+  if (changed || files.some((f) => messagesOf(f).length) || sides.length || sideWritten) keep()
 }
 
 /** A session read back as one to deliver to, not running now: what is held for it waits for it to start (an agent in the app, not put away). */
