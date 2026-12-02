@@ -130,6 +130,8 @@ import {
   renameWorkbench,
   renameSession,
   cleanName,
+  allowsSkippingPermissions,
+  launchToStartAfterReading,
   addFileTab,
   applyCliRequest,
   addStartedSession,
@@ -184,11 +186,12 @@ import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
-import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
+import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
@@ -385,6 +388,8 @@ function closeFileTabs(
   close()
 }
 
+type CommandPreview = { sessionId: string; shellId: string; workbenchId: string; name: string; url: string }
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
@@ -405,12 +410,32 @@ export function App() {
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
-  // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
-  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
+  // The main process keeps these views in memory while the window is folded to its icon.
+  const [visits] = useState(() => new ConversationVisits())
+  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
+    chats: keptChatViews(),
+    visits: visits.snapshot(),
+    focusedPaneId,
+  })), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
+  // A preview belongs to the conversation that launched the shell, in this window only.
+  const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
+  const previewSessions = state?.sessions
+  useEffect(() => window.oyakata.onExit((id) => {
+    setCommandPreviews((was) => was.some((preview) => preview.shellId === id) ? was.filter((preview) => preview.shellId !== id) : was)
+  }), [])
+  useEffect(() => {
+    if (!previewSessions) return
+    setCommandPreviews((was) => {
+      if (!was.length) return was
+      const live = new Set(previewSessions.filter((session) => !session.archived).map((session) => session.id))
+      const kept = was.filter((preview) => live.has(preview.sessionId) && live.has(preview.shellId))
+      return kept.length === was.length ? was : kept
+    })
+  }, [previewSessions])
   useEffect(() => {
     const leaving = (event: BeforeUnloadEvent) => {
       if (hasFileEdits()) event.returnValue = false
@@ -459,16 +484,24 @@ export function App() {
     return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
   }, [])
   useEffect(() => {
-    const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
-    void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
+    const kept = window.oyakata.foldedView().catch(() => null)
+    void Promise.all([window.oyakata.loadState(), kept]).then(([raw, value]) => {
       const read = parseState(raw, { drafts: true })
+      const view = value as { chats?: unknown; visits?: unknown; focusedPaneId?: unknown } | null
+      if (view) {
+        restoreChatViews(view.chats)
+        visits.restore(view.visits)
+        const paneId = view.focusedPaneId
+        // Restore focus before recording what is shown, so the first pane does not make a new visit.
+        if (read && typeof paneId === 'string' && findPane(activeWorkbench(read).layout, paneId)) setFocusedPaneId(paneId)
+      }
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
       follower.current = new StateFollower<unknown>(read ? raw : null)
       setState(read ?? createInitialState())
     })
-  }, [])
+  }, [visits])
   useEffect(() => {
     const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
     const offPatched = window.oyakata.onStatePatched((patch, n) => {
@@ -509,13 +542,14 @@ export function App() {
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
   // A new worktree's setup command, when its project has one: run in a shell beside the session
   // that works there (see terminals.runSetup).
-  const setUpWorktree = (sessionId: string, folders: readonly string[], branch: string) => {
+  const setUpWorktree = (sessionId: string, tree: SessionWorktree, from?: string) => {
     const settings = stateRef.current?.settings
-    const setup = worktreeSetup(settings, folders, window.oyakata.platform)
+    const setup = worktreeSetup(settings, from ? [tree.root, from] : [tree.root], window.oyakata.platform)
     if (!setup) return
     const shellId = newId('s')
-    terminals.runSetup(sessionId, shellId, setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings)), setup.wait === true)
-    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch }), id: shellId })?.state ?? s)
+    const launch = setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings))
+    terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree }, setup.wait === true)
+    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch: tree.branch }), id: shellId })?.state ?? s)
   }
   // Succeeded: its shell has nothing more to show.
   useEffect(
@@ -800,13 +834,21 @@ export function App() {
     } else {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
-    const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
+    const wantedWith = (settings: AppState['settings']) => ({ ...newSessionDefaults(settings, task.vendor), ...task.launch })
+    const launch =
+      task.vendor === 'shell'
+        ? undefined
+        : await launchToStartAfterReading(
+            task.vendor,
+            () => window.oyakata.defaultPermission(task.vendor, cwd),
+            () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
+          )
     const view = newSessionView(current.settings, task.vendor)
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     window.oyakata.setUnread(session.id, true)
-    if (task.worktree && worktree) setUpWorktree(session.id, [worktree.root, task.cwd], worktree.branch)
+    if (task.worktree && worktree) setUpWorktree(session.id, worktree, task.cwd)
     terminals.startHidden(session)
     terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
     if (!document.hasFocus()) {
@@ -952,7 +994,7 @@ export function App() {
       window.oyakata.defaultPermission(caller.vendor, caller.cwd),
       window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
     ])
-    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault })
+    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
     if ('error' in permission) return { ok: false, message: permission.error }
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.
@@ -977,14 +1019,32 @@ export function App() {
       // A folder in a worktree there already: kept as such, never deleted with the session.
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
-    const launch = vendor === 'shell' ? undefined : { ...defaults, ...(permission.permission ? { permission: permission.permission } : {}) }
-    const view = newSessionView(current.settings, vendor, request.view)
+    // Decided again on the settings as they are now and the agent's own default where it runs: a worktree
+    // is another folder, and the settings may have changed while all this was read.
+    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd)
+    // Everything else is taken now, after the last wait, from one state.
+    const latest = stateRef.current ?? current
+    const latestDefaults = newSessionDefaults(latest.settings, vendor)
+    const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
+    if ('error' in finalPermission) {
+      // A worktree made for this request is not left behind. Taken away without discarding anything: work
+      // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
+      if (request.worktree === 'new' && worktree) {
+        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
+        if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
+        // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
+        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${finalPermission.error} (its branch ${worktree.branch} was kept: it is not merged)` }
+      }
+      return { ok: false, message: finalPermission.error }
+    }
+    const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
+    const view = newSessionView(latest.settings, vendor, request.view)
     const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     // Unread until it is looked at: the main process keeps the mark.
     window.oyakata.setUnread(session.id, true)
-    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, [worktree.root, request.cwd ?? caller.cwd], worktree.branch)
+    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, worktree, request.cwd ?? caller.cwd)
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
@@ -995,7 +1055,7 @@ export function App() {
     const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
     const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}${reports}`, started: session.id }
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
   }
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
   const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })
@@ -1029,12 +1089,20 @@ export function App() {
   }, [])
   // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
   const recentTabs = useRef(new Map<string, string[]>()).current
+  const active = state ? activeWorkbench(state) : null
+  const activePane = active ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || panesOf(active.layout)[0]! : null
+  const activeId = active?.id
+  const conversationId = state?.sessions.find((s) => s.id === activePane?.sessionId &&
+    s.vendor !== 'shell' && !s.draft && !s.archived)?.id
+  useLayoutEffect(() => {
+    if (activeId && conversationId) visits.record(activeId, conversationId)
+  }, [activeId, conversationId, visits])
 
-  if (!state) return <div className="loading">{t('Loading…')}</div>
+  if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
 
-  const wb = activeWorkbench(state)
+  const wb = active
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
   const quickCommandsSession = quickCommandsTarget && sessionsById.get(quickCommandsTarget.sessionId)
   const quickCommandsFolder = quickCommandsSession && !quickCommandsSession.draft && projectFolder(quickCommandsSession)
@@ -1042,7 +1110,7 @@ export function App() {
   // The app's browser: its pages, and those whose tab is in this window's workbench (the ones it shows).
   const pagesById = new Map((state.browserPages ?? []).map((p) => [p.id, p]))
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
-  const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
+  const focusedId = activePane.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
@@ -1078,7 +1146,7 @@ export function App() {
     focusView(shown)
   }
   // The focused pane's tabs, most recently shown first.
-  const focusedPane = findPane(wb.layout, focusedId)
+  const focusedPane = activePane
   const shownHere = focusedPane?.sessionId ?? null
   if (shownHere) {
     const order = recentTabs.get(focusedId) ?? []
@@ -1255,6 +1323,23 @@ export function App() {
   }
 
   const paneProps = {
+    commandPreviewsFor: (sessionId: string, paneId: string) => {
+      const previews = commandPreviews.filter((preview) => preview.sessionId === sessionId && preview.workbenchId === wb.id)
+      if (!previews.length) return null
+      return (
+        <div className="chat-command-previews" role="region" aria-label={t('Local previews')}>
+          {previews.map((preview) => (
+            <div className="chat-command-preview" key={preview.shellId}>
+              <span className="chat-command-preview-text">
+                <strong>{preview.name}</strong>
+                <span title={preview.url}>{preview.url}</span>
+              </span>
+              <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+            </div>
+          ))}
+        </div>
+      )
+    },
     workbenchId: wb.id,
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
@@ -1307,9 +1392,17 @@ export function App() {
         const found = await window.oyakata.worktreeOf(session.cwd)
         if (found) worktree = { ...found, cwd: session.cwd }
       }
+      // With running without asking forbidden, an agent that starts in that mode by itself is told one.
+
+      const pinned = await launchToStartAfterReading(
+        session.vendor,
+        () => window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd),
+        () => ({ settings: stateRef.current?.settings, launch: stateRef.current?.sessions.find((s) => s.id === session.id)?.launch }),
+      )
+      if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       // Before the pane draws the session, so one that waits for it does not start first.
-      if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)
+      if (useWorktree && worktree) setUpWorktree(session.id, worktree, session.cwd)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
       if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
@@ -1325,7 +1418,7 @@ export function App() {
       if (!tree) return null
       const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
       if (!made.ok) return made.error
-      setUpWorktree(session.id, [tree.root], tree.branch)
+      setUpWorktree(session.id, tree)
       // Its folder is back: the session starts again, as for any folder that comes back.
       setGoneFolders((before) => {
         const next = new Set(before)
@@ -1636,7 +1729,7 @@ export function App() {
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
-  const openPage = (url: string, reuse = false) => {
+  const openPage = (url: string, reuse = false, paneId = focusedId) => {
     const id = newId('w')
     // A PDF opened again from the chat or files keeps the viewer and its place in the document.
     const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
@@ -1655,9 +1748,9 @@ export function App() {
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
       const opened = openBrowserPage(s, url, id)
-      return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, focusedId, webTabId(opened.page.id)))
+      return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, paneId, webTabId(opened.page.id)))
     })
-    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? focusedId)
+    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? paneId)
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
@@ -1677,10 +1770,21 @@ export function App() {
     focusView(id)
   }
 
+  const moveConversation = (step: -1 | 1) => {
+    const visit = visits.move(step, ({ workbenchId, sessionId }) => {
+      const session = sessionsById.get(sessionId)
+      const workbench = state.workbenches.find((w) => w.id === workbenchId)
+      return !!session && !session.archived && !!workbench &&
+        !elsewhere.has(workbenchId) && !!paneHolding(workbench.layout, sessionId)
+    })
+    if (visit) goTo(visit.sessionId, visit.workbenchId)
+  }
+
   // What the keyboard shortcuts do here and now (see core's SHORTCUTS and useAppShortcuts).
   const openChip = (which: 'model' | 'effort' | 'permission') => () => {
     if (shownSession && !shownSession.draft) window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: shownSession.id, which } }))
   }
+  setSkippingAllowed(allowsSkippingPermissions(state.settings))
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
@@ -1694,6 +1798,7 @@ export function App() {
     },
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
+    clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
       if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
       if (!shownSession) return
@@ -1709,6 +1814,8 @@ export function App() {
     evenPanes: () => {
       if (paneProps.canClosePane) paneProps.onEvenPanes()
     },
+    conversationBack: () => moveConversation(-1),
+    conversationForward: () => moveConversation(1),
     nextTab: () => cycle(1),
     previousTab: () => cycle(-1),
     nextSameKindTab: () => cycle(1, true),
@@ -1829,7 +1936,7 @@ export function App() {
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
-      {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
+      {overlay === 'shortcuts' && <ShortcutSheet onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
@@ -1851,6 +1958,10 @@ export function App() {
             const id = newId('s')
             terminals.prepareCommandShell(id, setupLaunch(command.command, window.oyakata.platform, shellLaunch(state.settings)))
             update((s) => shellBeside(s, sessionId, { title: command.name, id, asTab: true })?.state ?? s)
+            if (command.previewUrl && showsChat(quickCommandsSession)) {
+              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl }
+              setCommandPreviews((was) => [...was, preview])
+            }
             setFocusedPaneId(pane.id)
             return true
           }}
@@ -1884,6 +1995,7 @@ export function App() {
 }
 
 type PaneProps = {
+  commandPreviewsFor: (sessionId: string, paneId: string) => ReactNode
   workbenchId: string
   sessionsById: Map<string, Session>
   /** The scheduled task chosen on its page ('new' for one being made), or none. */
@@ -1980,6 +2092,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         paneId={node.id}
         workbenchId={props.workbenchId}
         session={session}
+        commandPreviews={session && showsChat(session) ? props.commandPreviewsFor(session.id, node.id) : null}
         tabIds={tabIds}
         shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
@@ -3538,6 +3651,7 @@ function Pane(props: {
   paneId: string
   workbenchId: string
   session: Session | null
+  commandPreviews: ReactNode
   /** Every session the pane holds, in tab order. Two or more show as tabs. */
   tabs: Session[]
   statusOf: (sessionId: string) => SessionStatus
@@ -4130,6 +4244,7 @@ function Pane(props: {
                 paneId={props.paneId}
                 workbenchId={props.workbenchId}
                 status={props.status}
+                commandPreviews={props.commandPreviews}
                 searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}

@@ -147,7 +147,7 @@ export function QuickOpen(props: { folder: string; onOpen: (path: string) => voi
 const GROUPS: readonly ShortcutGroup[] = ['Sessions and tabs', 'Panes', 'Chat', 'Window']
 
 /** Every keyboard shortcut, by what it is for. */
-export function ShortcutSheet(props: { onClose: () => void }) {
+export function ShortcutSheet(props: { onClearUnread: () => void; onClose: () => void }) {
   const [query, setQuery] = useState('')
   const search = query.normalize('NFKC').toLowerCase().trim()
   const matches = SHORTCUTS.map((shortcut) => ({ ...shortcut, label: t(shortcut.label) }))
@@ -180,7 +180,9 @@ export function ShortcutSheet(props: { onClose: () => void }) {
             <dl>
               {rows.map((s) => (
                 <div key={s.keys} className="shortcut-row">
-                  <dt>{s.label}</dt>
+                  <dt>
+                    {s.id === 'clearUnread' ? <button type="button" className="shortcut-action" onClick={props.onClearUnread}>{s.label}</button> : s.label}
+                  </dt>
                   <dd>
                     <kbd>{s.keys}</kbd>
                   </dd>
