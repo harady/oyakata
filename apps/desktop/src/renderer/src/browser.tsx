@@ -479,8 +479,13 @@ export function BrowserBar(props: {
   useEffect(() => {
     const el = controls.current
     el?.addEventListener(FIND_EVENT, openFind)
-    const off = window.oyakata.onBrowserFind((guestId) => {
-      if (guestId === nav.guestId && !document.querySelector('.modal-backdrop, .palette-overlay')) openFind()
+    const off = window.oyakata.onBrowserShortcut((guestId, action) => {
+      if (guestId !== nav.guestId || document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (action === 'find') openFind()
+      else {
+        input.current?.focus()
+        input.current?.select()
+      }
     })
     return () => {
       el?.removeEventListener(FIND_EVENT, openFind)

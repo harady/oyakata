@@ -206,6 +206,16 @@ try {
   await win.getByRole('menuitem', { name: 'Find in page' }).click()
   await search.waitFor()
 
+  await app.evaluate(({ webContents }, [url, modifier]) => {
+    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    page?.sendInputEvent({ type: 'keyDown', keyCode: 'L', modifiers: [modifier] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode: 'L', modifiers: [modifier] })
+  }, [home, process.platform === 'darwin' ? 'meta' : 'control'])
+  check('the web page address shortcut focuses and selects its address', await until(win, () => address.evaluate((field) =>
+    document.activeElement === field && field.selectionStart === 0 && field.selectionEnd === field.value.length),
+  ))
+  await address.blur()
+
   // Going somewhere, and back.
   await inPage(home, `document.getElementById('next').click()`)
   check('a link followed: the tab and the bar follow', await until(win, async () => (await webTab.innerText()).includes('Second page') && (await address.inputValue()) === `${home}second`))
