@@ -181,19 +181,20 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
+import { isCompacting } from './compacting'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
-import { BrowserBar, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { addToChatDraft, ChatView, keptChatViews, restoreChatViews, type RewindRequest } from './chat'
+import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
@@ -1342,12 +1343,22 @@ export function App() {
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
     // that message back in its box to send again or change. Says why, when the files could not be.
     onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
-      const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
-      if (!moved || moved === session || !session.vendorSessionId) return null
       // As things are now, not as when the menu opened: a turn begun since is never stopped by a
       // rewind. And one rewind at a time for a session.
       const now = terminals.statusOf(session.id)
       if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
+        if (req.vendor === 'codex') {
+          if (isCompacting(session.id)) return t('Available when the chat is idle')
+          const current = stateRef.current
+          if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
+          const id = newId('s')
+          const title = t('{title} (fork)', { title: session.title })
+          if (req.text.trim()) addToChatDraft(id, req.text)
+          update((s) => forkCodexChat(s, session.id, title, id, req.beforeTurn)?.state ?? s)
+          return null
+        }
+        const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
+        if (!moved || moved === session || !session.vendorSessionId) return null
       const conversation = session.vendorSessionId
       rewinding.current.add(session.id)
       try {
@@ -1654,6 +1665,10 @@ export function App() {
         focusView(shownSession.id)
       }
     },
+    cycleTranscriptView: shownSession?.vendor === 'claude' && !shownSession.draft &&
+      (shownSession.view === 'chat' || runsChatOnly(shownSession)) && !folderGone(shownSession)
+      ? () => cycleTranscriptView(shownSession)
+      : undefined,
     findInTerminal:
       shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
@@ -3031,6 +3046,24 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
  */
 type ContinueIn = 'chat' | 'terminal' | 'fork-chat' | 'change-worktree'
 
+const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
+
+function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
+  const { view, choices, select } = useTranscriptViewOptions(props.session)
+  return (
+    <>
+      <p className="menu-note">{t('Transcript view')} · Ctrl+O</p>
+      {choices.map((choice) => (
+        <MenuItem key={choice} label={t(TRANSCRIPT_VIEW_LABEL[choice])} checked={view === choice} onPick={() => {
+          select(choice)
+          props.onClose()
+        }} />
+      ))}
+      <hr />
+    </>
+  )
+}
+
 function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
@@ -3072,6 +3105,7 @@ function TabMenu(props: {
     }
   }, [onClose])
   const view = props.session.view ?? 'terminal'
+  const top = Math.max(4, Math.min(props.at.y, window.innerHeight - 230))
   const pick = (fn: () => void) => () => {
     fn()
     onClose()
@@ -3093,7 +3127,7 @@ function TabMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 230) }}
+      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top, maxHeight: window.innerHeight - top - 4, overflowY: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -3104,6 +3138,9 @@ function TabMenu(props: {
             <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
             <hr />
           </>
+        )}
+        {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
+          <TranscriptViewItems session={props.session} onClose={onClose} />
         )}
         {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>
@@ -3751,6 +3788,7 @@ function Pane(props: {
                 onVisitAddress={props.onVisitBrowserAddress}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
+              <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>

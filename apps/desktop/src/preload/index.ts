@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -147,6 +147,14 @@ const api: OyakataApi = {
     ipcRenderer.on('browser:open', listener)
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
+  browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
+  onBrowserDownloads: (cb) => {
+    const listener = (_e: IpcRendererEvent, guestId: number, rows: BrowserDownload[]) => cb(guestId, rows)
+    ipcRenderer.on('browser:downloads-changed', listener)
+    return () => ipcRenderer.removeListener('browser:downloads-changed', listener)
+  },
+  actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
+  clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh) => ipcRenderer.invoke('history:list', limit, fresh),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),

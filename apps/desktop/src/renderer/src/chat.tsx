@@ -20,6 +20,7 @@ import {
   askAnswerKeys,
   shownConversation,
   type ShownCache,
+  type TranscriptView,
   formatChatQuote,
   type ChangedFile,
   filesChangedSince,
@@ -48,6 +49,7 @@ import {
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
+  type CodexChatTurn,
   type ChatAsk,
   type ChatTool,
   type SentMessage,
@@ -101,6 +103,7 @@ interface Conversation {
   shortUpTo: number
   /** Calls read again in full when opened, kept so from then on. */
   opened: Set<string>
+  codexTurn: CodexChatTurn
 }
 const conversations = new Map<string, Conversation>()
 /**
@@ -196,6 +199,7 @@ function conversationFor(session: Session): Conversation {
     stop: null,
     shortUpTo: 0,
     opened: new Set(),
+    codexTurn: { firstUserIn: null },
   }
   conversations.set(session.id, c)
   return c
@@ -207,8 +211,11 @@ function follow(c: Conversation): void {
   const off = window.oyakata.onChatEntries((id, entries, reset, at, caughtUp) => {
     if (id !== c.sessionId) return
     c.at = at
-    if (reset) c.shortUpTo = 0
-    const items = reduceChat(reset ? [] : c.view.items, entries)
+    if (reset) {
+      c.shortUpTo = 0
+      c.codexTurn.firstUserIn = null
+    }
+    const items = reduceChat(reset ? [] : c.view.items, entries, c.codexTurn)
     keepShort(c, items)
     // Loaded once read to the end: a long conversation read from its start comes oldest first, in
     // pieces, and is not shown (nor scrolled to where it was read) until it is all there.
@@ -883,13 +890,18 @@ function blockKey(block: { kind: string; id: string }): string {
 }
 
 export function keptChatViews(): unknown {
-  return { views: [...chatViews], open: [...openRows] }
+  return { views: [...chatViews], open: [...openRows], transcriptViews: [...transcriptViews] }
 }
 
 export function restoreChatViews(kept: unknown): void {
-  const k = kept as { views?: unknown; open?: unknown } | null
+  const k = kept as { views?: unknown; open?: unknown; transcriptViews?: unknown } | null
   if (!k || typeof k !== 'object') return
   if (Array.isArray(k.open)) for (const e of k.open) if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'boolean' && !openRows.has(e[0])) openRows.set(e[0], e[1])
+  if (Array.isArray(k.transcriptViews)) {
+    for (const entry of k.transcriptViews) {
+      if (Array.isArray(entry) && typeof entry[0] === 'string' && (entry[1] === 'thinking' || entry[1] === 'verbose')) transcriptViews.set(entry[0], entry[1])
+    }
+  }
   if (!Array.isArray(k.views)) return
   for (const entry of k.views) {
     if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue
@@ -1248,10 +1260,10 @@ function PastedText(props: { text: string }) {
 }
 
 /**
- * Taking the chat back to before one of its messages, where it can be (a chat-only Claude Code
- * session): `busy` while a turn goes on, when it waits.
+ * Taking a chat-only session back to before one of its messages, between turns.
  */
 const Rewind = createContext<{
+  vendor: 'claude' | 'codex'
   busy: boolean
   /** Resolves with why it could not, or null once done. */
   go: (req: RewindRequest) => Promise<string | null>
@@ -1264,12 +1276,11 @@ const Rewind = createContext<{
  * only the conversation, or only the files. `after`: where the conversation stood before the
  * message `messageId`; `text`: the message, put back in the box.
  */
-export interface RewindRequest {
-  mode: 'both' | 'conversation' | 'code'
-  after: string | null
-  messageId: string
-  text: string
-}
+export type RewindRequest = { text: string } & (
+  | { vendor: 'claude'; mode: 'both' | 'conversation' | 'code'; after: string | null; messageId: string }
+  | { vendor: 'codex'; beforeTurn: string }
+)
+type RewindMode = Extract<RewindRequest, { vendor: 'claude' }>['mode']
 
 /** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */
 function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
@@ -1278,6 +1289,8 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const [doing, setDoing] = useState(false)
   const [failed, setFailed] = useState('')
   const { item } = props
+  const codex = rewind?.vendor === 'codex'
+  const point = codex ? item.codexTurnId : item.after
   const files = useMemo(() => (open && rewind ? rewind.filesSince(item.id) : []), [open, rewind, item.id])
   const busy = !!rewind?.busy
   // A turn begun while the menu is open (a message sent, one from another session) closes it.
@@ -1287,22 +1300,25 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       setFailed('')
     }
   }, [busy, doing])
-  if (!rewind || item.after === undefined) return null
+  if (!rewind || point === undefined) return null
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const close = () => {
     setOpen(false)
     setFailed('')
   }
-  const go = (mode: RewindRequest['mode']) => {
+  const go = (mode: RewindMode) => {
     setDoing(true)
     setFailed('')
-    void rewind.go({ mode, after: item.after ?? null, messageId: item.id, text }).then((why) => {
+    const request: RewindRequest = codex && point !== null
+      ? { vendor: 'codex', beforeTurn: point, text }
+      : { vendor: 'claude', mode, after: point, messageId: item.id, text }
+    void rewind.go(request).then((why) => {
       setDoing(false)
       if (why) setFailed(why)
       else close()
     })
   }
-  const choice = (mode: RewindRequest['mode'], label: string, first = false) => (
+  const choice = (mode: RewindMode, label: string, first = false) => (
     <button type="button" role="menuitem" autoFocus={first} disabled={doing || busy} onClick={() => go(mode)}>
       {label}
     </button>
@@ -1323,10 +1339,14 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       {open && (
         <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
           <p className="chat-rewind-note">
-            {item.images.length
+            {codex ? (item.images.length
+                ? t('Continue in a new chat from before this message. Its text goes back into the box. Its pictures stay in the original chat.')
+                : t('Continue in a new chat from before this message. Its text goes back into the box and the original chat is kept.'))
+              : item.images.length
               ? t('Go on from before this message. Its text is put back in the box, but not its pictures. The conversation as it is now stays in the history.')
               : t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}
           </p>
+          {codex && <p className="chat-rewind-note">{t('Files stay as they are. Both chats use the same files.')}</p>}
           {files.length > 0 && (
             <div className="chat-rewind-files">
               <p className="chat-rewind-note">{t('Putting the code back changes these files:')}</p>
@@ -1562,6 +1582,40 @@ const sentCards = new Map<string, SentMessage[]>()
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
+const transcriptViews = new Map<string, TranscriptView>()
+const TRANSCRIPT_VIEW_CHANGED = 'oyakata-transcript-view-changed'
+
+function onTranscriptViewChanged(onChange: () => void): () => void {
+  window.addEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
+  return () => window.removeEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
+}
+
+function useTranscriptView(sessionId: string): TranscriptView {
+  return useSyncExternalStore(onTranscriptViewChanged, () => transcriptViews.get(sessionId) ?? 'normal')
+}
+
+function setTranscriptView(sessionId: string, view: TranscriptView): void {
+  if (view === 'normal') transcriptViews.delete(sessionId)
+  else transcriptViews.set(sessionId, view)
+  window.dispatchEvent(new Event(TRANSCRIPT_VIEW_CHANGED))
+}
+
+function availableTranscriptViews(items: readonly ChatItem[]): readonly TranscriptView[] {
+  return items.some((item) => item.kind === 'thinking') ? ['normal', 'thinking', 'verbose'] : ['normal', 'verbose']
+}
+
+export function cycleTranscriptView(session: Session): void {
+  const choices = availableTranscriptViews(conversationFor(session).view.items)
+  const current = transcriptViews.get(session.id) ?? 'normal'
+  setTranscriptView(session.id, choices[(choices.indexOf(current) + 1) % choices.length]!)
+}
+
+export function useTranscriptViewOptions(session: Session) {
+  const { items } = useConversation(session)
+  const view = useTranscriptView(session.id)
+  return { view, choices: availableTranscriptViews(items), select: (choice: TranscriptView) => setTranscriptView(session.id, choice) }
+}
+
 export function ChatView(props: {
   session: Session
   status: SessionStatus
@@ -1573,18 +1627,20 @@ export function ChatView(props: {
 }) {
   const { session, status, onRewind } = props
   const { items, loaded } = useConversation(session)
-  // Offered for a chat-only Claude Code session with a conversation, at rest between turns.
-  const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background'
+  const compacting = useCompacting(session.id)
+  const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
+  const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background' || (codexRewind && compacting)
+  const transcriptView = useTranscriptView(session.id)
+  const view = session.vendor === 'claude' ? transcriptView : undefined
   const itemsNow = useRef(items)
   itemsNow.current = items
   const rewind = useMemo(
     () =>
-      onRewind && session.vendor === 'claude' && session.chatOnly && session.vendorSessionId
-        ? { busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => filesChangedSince(itemsNow.current, messageId) }
+      onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => codexRewind ? [] : filesChangedSince(itemsNow.current, messageId) }
         : null,
-    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, rewindBusy],
+    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy],
   )
-  const compacting = useCompacting(session.id)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
@@ -1730,7 +1786,7 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
+  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
   const todos = useMemo(() => latestTodos(items), [items])
   const plan = useMemo(() => {
     if (session.vendor !== 'claude') return
@@ -2416,7 +2472,7 @@ function Composer(props: {
       {!running && status !== 'not-started' && (
         <div className="composer-note" role="status">
           ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
-          {chatTerminal().exitError(session.id) && <pre className="composer-error">{chatTerminal().exitError(session.id)}</pre>}
+          {chatTerminal().exitError(session.id) && <pre className="composer-error">{t(chatTerminal().exitError(session.id) ?? '')}</pre>}
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
