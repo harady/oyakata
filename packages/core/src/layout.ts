@@ -247,9 +247,10 @@ export function splitPane(
   paneId: string,
   side: Exclude<DropSide, 'center'>,
   sessionId: string | null = null,
+  newPaneId?: string,
 ): { layout: LayoutNode; paneId: string } {
   if (!findPane(node, paneId)) return { layout: node, paneId }
-  const fresh = pane(null)
+  const fresh: PaneNode = newPaneId ? { kind: 'pane', id: newPaneId, sessionId: null } : pane(null)
   const direction = side === 'left' || side === 'right' ? 'row' : 'column'
   const before = side === 'left' || side === 'top'
 

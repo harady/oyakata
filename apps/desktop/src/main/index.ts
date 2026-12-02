@@ -65,7 +65,6 @@ import {
   parseSettings,
   themeSetting,
   parseClaudeStatusLineInfo,
-  runsWhenOpened,
   isNetworkPath,
   keepAwakeMode,
   type AppSettings,
@@ -106,9 +105,10 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
+import { branchChanges, changeDiff, changeImages, comparisonBranches, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
-import { guardWebviews, picturePart } from './browser'
+import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
+import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
 import { listPastConversations, pastConversationDetails } from './history'
 import { copyFileToClipboard } from './fileClipboard'
@@ -125,7 +125,7 @@ import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimit
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
-import { registerFileIpc, sessionPdfUrl } from './files'
+import { localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -340,12 +340,6 @@ function savedSettings(): AppSettings {
   } catch {
     return {}
   }
-}
-
-/** The extensions Windows runs as programs on this computer (PATHEXT), read each time it may have changed. */
-function runnableExtensions(): string[] {
-  if (process.platform !== 'win32') return []
-  return (process.env.PATHEXT ?? '').split(';').filter((e) => /^\.?\w{1,12}$/.test(e))
 }
 
 /**
@@ -1082,6 +1076,9 @@ function registerIpc(): void {
     const png = await picturePart(webContentsId, rect)
     return png ? saveAttachment(app.getPath('userData'), new Uint8Array(png), 'image/png') : null
   })
+  ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
+  ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
+  ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
@@ -1101,9 +1098,10 @@ function registerIpc(): void {
     return full ? imagePreview(full) : null
   })
   // What a session's folder has changed (see changes.ts). Only read.
-  ipcMain.handle('changes:list', (_e, folder: unknown, scope: unknown) => branchChanges(folder, scope))
-  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope) => changeImages(folder, group, path, oldPath, scope))
-  ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown) => changeDiff(folder, group, path, oldPath ?? undefined, scope))
+  ipcMain.handle('changes:list', (_e, folder, scope, branch) => branchChanges(folder, scope, branch))
+  ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, branch) => changeImages(folder, group, path, oldPath, scope, branch))
+  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, branch) => changeDiff(folder, group, path, oldPath ?? undefined, scope, branch))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
@@ -1131,7 +1129,7 @@ function registerIpc(): void {
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
-  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown) => listPastConversations(limit, fresh))
+  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
@@ -1193,8 +1191,7 @@ function registerIpc(): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
-    const onlyShow = found.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
+    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
     // A test run opens nothing on the computer; it notes what it would have done.
     if (hiddenWindow) {
       ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
@@ -1572,6 +1569,10 @@ function registerIpc(): void {
     if (fork !== undefined && !isValidVendorSessionId(fork)) {
       return { ok: false, error: 'Invalid conversation to fork' }
     }
+    const beforeTurn = req.stream?.beforeTurn
+    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) {
+      return { ok: false, error: 'Invalid turn to rewind to' }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -1598,6 +1599,7 @@ function registerIpc(): void {
         ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
         ...(ready ? { verifyResume: true } : {}),
         ...(fork ? { fork } : {}),
+        ...(beforeTurn ? { beforeTurn } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
       }, null, ready)
