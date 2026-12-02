@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { rootArgs } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -85,7 +86,7 @@ const statusOf = (page, title) => page.locator('.sidebar .session', { hasText: t
 let nextPort = 9800 + Math.floor(Math.random() * 150)
 const launchKeeping = async () => {
   const port = nextPort++
-  const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+  const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
     env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' },
     stdio: 'ignore',
   })

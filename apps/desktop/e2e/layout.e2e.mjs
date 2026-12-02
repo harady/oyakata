@@ -59,6 +59,20 @@ const shape = (n) =>
     ? (n.sessionId ?? '_').replace('s_', '')
     : `${n.direction === 'row' ? 'row' : 'col'}(${n.children.map(shape).join(' ')})`
 const settle = (page) => page.waitForTimeout(900)
+/** The saved layout's shape once it matches `want`, or what it is after 5 s: the state file is written a moment after the screen changes, later on a busy computer. */
+const savedShape = async (want) => {
+  let got = ''
+  for (let i = 0; i < 50; i++) {
+    try {
+      got = shape(saved())
+    } catch {
+      got = '(unreadable)'
+    }
+    if (got === want) return got
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return got
+}
 
 let app = await launch()
 let page = await app.firstWindow()
@@ -77,7 +91,7 @@ try {
   await page.waitForSelector('.pane')
   await settle(page)
   await shot('1-converted.png')
-  check('an old 2×2 grid is converted', shape(saved()) === 'col(row(alpha beta) row(gamma _))', shape(saved()))
+  check('an old 2×2 grid is converted', (await savedShape('col(row(alpha beta) row(gamma _))')) === 'col(row(alpha beta) row(gamma _))', shape(saved()))
 
   // Drag the border between alpha and beta 200 px to the right.
   const box = await page.locator('.split-row .divider-row').first().boundingBox()
@@ -125,7 +139,7 @@ try {
   const newPanes = await page.evaluate(() => [...document.querySelectorAll('.pane.pane-new')].map((p) => getComputedStyle(p).animationName))
   check('only the pane just made comes in with a short fade', panesBefore === 0 && newPanes.length === 1 && newPanes[0] === 'pane-in', `${panesBefore} → ${JSON.stringify(newPanes)}`)
   await settle(page)
-  check('Split down opens an empty pane below', shape(saved()) === 'col(row(col(alpha _) beta) row(gamma _))', shape(saved()))
+  check('Split down opens an empty pane below', (await savedShape('col(row(col(alpha _) beta) row(gamma _))')) === 'col(row(col(alpha _) beta) row(gamma _))', shape(saved()))
   await shot('2-split.png')
 
   const gamma = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell gamma' }) })
@@ -134,14 +148,14 @@ try {
     targetPosition: { x: gBox.width - 20, y: gBox.height / 2 },
   })
   await settle(page)
-  check('a sidebar drop on a right edge opens a pane there', shape(saved()) === 'col(row(col(alpha _) beta) row(gamma delta _))', shape(saved()))
+  check('a sidebar drop on a right edge opens a pane there', (await savedShape('col(row(col(alpha _) beta) row(gamma delta _))')) === 'col(row(col(alpha _) beta) row(gamma delta _))', shape(saved()))
   await shot('3-dropped-on-edge.png')
 
   // A tab dropped in the middle of another pane becomes a tab there; its old pane closes.
   const alpha = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) })
   await page.locator('.tab', { hasText: 'Shell beta' }).dragTo(alpha)
   await settle(page)
-  check('a tab drop in the middle adds a tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
+  check('a tab drop in the middle adds a tab', (await savedShape('col(beta _ row(gamma delta _))')) === 'col(beta _ row(gamma delta _))', shape(saved()))
   const tabbed = page.locator('.pane', { has: page.locator('.tab', { hasText: 'Shell alpha' }) })
   const tabTitles = async () => tabbed.locator('.tab .tab-title').allInnerTexts()
   check('the pane shows a tab row with both', (await tabTitles()).join(',') === 'Shell alpha,Shell beta', (await tabTitles()).join(','))
@@ -150,25 +164,25 @@ try {
   await shot('4-tabs.png')
   await tabbed.locator('.tab', { hasText: 'Shell alpha' }).click()
   await settle(page)
-  check('clicking a tab shows it', shape(saved()) === 'col(alpha _ row(gamma delta _))', shape(saved()))
+  check('clicking a tab shows it', (await savedShape('col(alpha _ row(gamma delta _))')) === 'col(alpha _ row(gamma delta _))', shape(saved()))
   await page.keyboard.press('Control+Tab')
   await settle(page)
-  check('Ctrl+Tab shows the other tab', shape(saved()) === 'col(beta _ row(gamma delta _))', shape(saved()))
+  check('Ctrl+Tab shows the other tab', (await savedShape('col(beta _ row(gamma delta _))')) === 'col(beta _ row(gamma delta _))', shape(saved()))
   await page.keyboard.press('Control+Shift+Tab')
   await settle(page)
-  check('Ctrl+Shift+Tab shows the previous tab (with three tabs: e2e/keys)', shape(saved()) === 'col(alpha _ row(gamma delta _))', shape(saved()))
+  check('Ctrl+Shift+Tab shows the previous tab (with three tabs: e2e/keys)', (await savedShape('col(alpha _ row(gamma delta _))')) === 'col(alpha _ row(gamma delta _))', shape(saved()))
 
   for (let i = 0; i < 2; i++) {
     await page.locator('.pane-head.empty button[aria-label="Close pane"]').first().click()
     await settle(page)
   }
-  check('closing the empty panes collapses their splits', shape(saved()) === 'col(alpha row(gamma delta))', shape(saved()))
+  check('closing the empty panes collapses their splits', (await savedShape('col(alpha row(gamma delta))')) === 'col(alpha row(gamma delta))', shape(saved()))
 
   // A tab dragged to the right edge of its own pane splits off into a new pane there.
   const tBox = await tabbed.boundingBox()
   await tabbed.locator('.tab', { hasText: 'Shell beta' }).dragTo(tabbed, { targetPosition: { x: tBox.width - 20, y: tBox.height / 2 } })
   await settle(page)
-  check('a tab dragged to its own edge splits off', shape(saved()) === 'col(row(alpha beta) row(gamma delta))', shape(saved()))
+  check('a tab dragged to its own edge splits off', (await savedShape('col(row(alpha beta) row(gamma delta))')) === 'col(row(alpha beta) row(gamma delta))', shape(saved()))
   check('a pane with one session keeps one tab', (await page.locator('.tab-row').count()) === 4 && (await tabbed.locator('.tab').count()) === 1)
   await shot('5-final.png')
 
@@ -202,10 +216,10 @@ try {
   const alpha2 = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) })
   await page.locator('.session', { hasText: 'Shell delta' }).dragTo(alpha2)
   await settle(page)
-  check('a sidebar drop in the middle adds a tab', shape(saved()) === 'col(row(delta beta) gamma)', shape(saved()))
+  check('a sidebar drop in the middle adds a tab', (await savedShape('col(row(delta beta) gamma)')) === 'col(row(delta beta) gamma)', shape(saved()))
   await page.getByRole('button', { name: 'Close tab Shell delta' }).click()
   await settle(page)
-  check('closing a tab takes the session out of the pane', shape(saved()) === 'col(row(alpha beta) gamma)', shape(saved()))
+  check('closing a tab takes the session out of the pane', (await savedShape('col(row(alpha beta) gamma)')) === 'col(row(alpha beta) gamma)', shape(saved()))
   check('the session is still in the sidebar', (await page.locator('.session', { hasText: 'Shell delta' }).count()) === 1)
 
   // The panes made the same size, once: from a tab's right-click menu, and with Ctrl+Shift+B.

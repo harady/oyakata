@@ -158,11 +158,11 @@ export function activateTab(node: LayoutNode, paneId: string, sessionId: string)
   return mapPanes(node, (p) => (p.id === paneId && tabsOf(p).includes(sessionId) ? withTabs(p, tabsOf(p), sessionId) : p))
 }
 
-/** Shows the next (or with `step` -1, the previous) tab of a pane, wrapping around. */
-export function cycleTab(node: LayoutNode, paneId: string, step: 1 | -1): LayoutNode {
+/** Shows the next or previous matching tab of a pane, wrapping around. */
+export function cycleTab(node: LayoutNode, paneId: string, step: 1 | -1, include?: (id: string) => boolean): LayoutNode {
   const p = findPane(node, paneId)
   if (!p) return node
-  const tabs = tabsOf(p)
+  const tabs = include ? tabsOf(p).filter(include) : tabsOf(p)
   if (tabs.length < 2) return node
   const at = Math.max(tabs.indexOf(p.sessionId ?? ''), 0)
   return activateTab(node, paneId, tabs[(at + step + tabs.length) % tabs.length]!)
@@ -194,6 +194,12 @@ export function closeTab(node: LayoutNode, paneId: string, sessionId: string): L
   if (!p || !tabsOf(p).includes(sessionId)) return node
   if (tabsOf(p).length === 1) return closePane(node, paneId)
   return mapPanes(node, (q) => (q.id === paneId ? withoutTab(q, sessionId) : q))
+}
+
+/** Closes file editors in every pane, leaving the panes and their other tabs in place. */
+export function closeEditorTabs(node: LayoutNode): LayoutNode {
+  if (!panesOf(node).some((p) => tabsOf(p).some(isFileTab))) return node
+  return mapPanes(node, (p) => tabsOf(p).filter(isFileTab).reduce(withoutTab, p))
 }
 
 /**

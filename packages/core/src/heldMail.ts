@@ -1,8 +1,10 @@
 // The messages `oyakata session send` holds for a session at work, kept in a file in the app's data
 // folder as they change, so that a restart (an update, say) does not lose them: read back when the
 // app starts again, and typed in, in order, once their sessions are at rest. One held so long it
-// may no longer be wanted is dropped instead, and its sender told. This file decides what the file
-// holds and what is read back from it; the app does the rest (see sessionMail.ts in the app).
+// may no longer be wanted is dropped instead, and its sender told. Several waiting for one session
+// go in together, as one message; a sender told its message was held is told once it goes in.
+// This file decides what the file holds, what is read back from it and what is typed in; the app
+// does the rest (see sessionMail.ts in the app).
 
 import type { Session } from './index.ts'
 import { SESSION_SEND_MESSAGE_MAX } from './sessionSend.ts'
@@ -17,6 +19,16 @@ export interface KeptMail {
   text: string
   /** When it was sent (milliseconds since 1970). */
   at: number
+  /**
+   * Its own name, kept with it: one read twice (from the file and a file beside it, see
+   * sessionMail.ts in the app) is taken once. Two sent alike at once stay two.
+   */
+  id?: string
+  /**
+   * Given into a turn under way, and not said to be taken yet (see sessionMail.ts in the app): it
+   * may have gone in. Never given again; read back, its sender is told it may not have.
+   */
+  unsure?: true
 }
 
 /**
@@ -54,24 +66,120 @@ export function readKeptMail(data: unknown, now: number): { kept: KeptMail[]; to
   const kept: KeptMail[] = []
   const tooOld: KeptMail[] = []
   const messages = data && typeof data === 'object' ? (data as { messages?: unknown }).messages : undefined
-  for (const m of Array.isArray(messages) ? messages.slice(-KEPT_MAIL_MAX) : []) {
-    const read = keptMailOf(m)
-    if (!read) continue
+  // Each one once, by its name (read twice, from the file and a file beside it); one with no name stays.
+  const names = new Set<string>()
+  const read: KeptMail[] = []
+  for (const m of Array.isArray(messages) ? messages : []) {
+    const one = keptMailOf(m)
+    if (!one || (one.id && names.has(one.id))) continue
+    if (one.id) names.add(one.id)
+    read.push(one)
+  }
+  for (const one of read.slice(-KEPT_MAIL_MAX)) {
     // A clock put back since: counted from now.
-    if (read.at > now) read.at = now
-    ;(now - read.at > KEPT_MAIL_MAX_AGE_MS ? tooOld : kept).push(read)
+    if (one.at > now) one.at = now
+    ;(now - one.at > KEPT_MAIL_MAX_AGE_MS ? tooOld : kept).push(one)
   }
   return { kept, tooOld }
 }
 
 function keptMailOf(m: unknown): KeptMail | null {
   if (!m || typeof m !== 'object') return null
-  const { to, from, text, at } = m as Record<string, unknown>
+  const { to, from, text, at, id, unsure } = m as Record<string, unknown>
   if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
   if (from !== undefined && (typeof sender?.id !== 'string' || typeof sender.title !== 'string')) return null
-  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at }
+  const name = typeof id === 'string' && id && id.length <= 64 ? id : undefined
+  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}) }
+}
+
+/** The most typed in at once (two messages at their longest): what waits beyond it goes next. */
+export const MAIL_BUNDLE_MAX = SESSION_SEND_MESSAGE_MAX * 2
+
+/**
+ * How many of the messages waiting for a session, the first first, go in together as one: all
+ * that fit in MAIL_BUNDLE_MAX, and always the first.
+ */
+export function sessionMailBatch(texts: readonly string[]): number {
+  let size = 0
+  let n = 0
+  for (const text of texts) {
+    if (n && size + text.length > MAIL_BUNDLE_MAX) break
+    size += text.length
+    n++
+  }
+  return n
+}
+
+/**
+ * Messages that waited for a session, typed in together as one, in the order they were sent: a
+ * line saying so, then each as it is (with the line saying where it came from). One is as it is.
+ */
+export function sessionMailBundleText(texts: readonly string[]): string {
+  if (texts.length === 1) return texts[0]!
+  return (
+    `[Oyakata: ${texts.length} messages for you, typed in together, in the order they were sent. Each starts with a line saying where it came from.]\n\n` +
+    texts.join('\n\n---\n\n')
+  )
+}
+
+/**
+ * What is typed into a session whose message (or messages), held while the session it went to
+ * was busy, has been typed in there now. `sentAt`: when the first was sent, as the clock says it.
+ */
+export function sessionMailDeliveredText(to: Pick<Session, 'title'>, count: number, sentAt: string): string {
+  const name = JSON.stringify(to.title)
+  return count === 1
+    ? `[Oyakata: your message to the session ${name} (sent at ${sentAt}, held while it was busy) has been typed in there now. No need to send it again.]`
+    : `[Oyakata: your ${count} messages to the session ${name} (the first sent at ${sentAt}, held while it was busy) have been typed in there now, together. No need to send them again.]`
+}
+
+/**
+ * What is typed into a session whose message was given into a turn under way and never said to be
+ * taken: the session it went to stopped, or Oyakata restarted, first. It may or may not have gone in.
+ */
+export function sessionMailUnsureText(to: Pick<Session, 'title'>, sentAt: string, why: 'stopped' | 'restarted'): string {
+  const before = why === 'stopped' ? 'the session stopped' : 'Oyakata restarted'
+  return (
+    `[Oyakata: your message to the session ${JSON.stringify(to.title)} (sent at ${sentAt}) may not have gone in: ` +
+    `${before} before it said it took it. Check with oyakata session read, and send it again if it is not there.]`
+  )
+}
+
+/**
+ * Why an agent at rest could not take a message just now, as the window that draws it sees: what
+ * it waits for (see typeMail in the app). Nothing is typed over a person's words or into a screen
+ * of the agent's own; it goes in once that changes.
+ */
+export const MAIL_NOT_NOW = {
+  typing: 'someone typed in it just now',
+  composing: 'words are being put together in its input with an input method',
+  'first-message': 'its first message has not gone in yet',
+  drawing: 'its screen is still being drawn',
+  menu: 'its screen shows a menu or a question of its own, to be answered in its terminal',
+  draft: 'its input box has words in it that were not sent',
+  'no-input-box': 'its input box is not on its screen',
+  changing: 'its screen is still changing',
+  'not-at-rest': 'its window does not see it at rest yet',
+} as const
+export type MailNotNow = keyof typeof MAIL_NOT_NOW
+
+export function isMailNotNow(value: unknown): value is MailNotNow {
+  return typeof value === 'string' && Object.hasOwn(MAIL_NOT_NOW, value)
+}
+
+/**
+ * What is typed into a session whose message has waited a while for one at rest that could not
+ * take it (see MAIL_NOT_NOW): said once, so a message kept back by something that does not pass
+ * by itself (a question of the agent's own nobody sees, say) does not wait unnoticed.
+ */
+export function sessionMailStillHeldText(to: Pick<Session, 'title'>, count: number, sentAt: string, why: MailNotNow): string {
+  const yours = count === 1 ? `your message to the session ${JSON.stringify(to.title)} (sent at ${sentAt}) is` : `your ${count} messages to the session ${JSON.stringify(to.title)} (the first sent at ${sentAt}) are`
+  return (
+    `[Oyakata: ${yours} still held, though it is at rest: ${MAIL_NOT_NOW[why]}. ` +
+    `${count === 1 ? 'It is' : 'They are'} typed in once that changes; no need to send ${count === 1 ? 'it' : 'them'} again.]`
+  )
 }
 
 /** What is typed into a session whose message, held across a restart, was dropped as too old. */

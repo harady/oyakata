@@ -18,14 +18,29 @@ import {
   type MobileSnapshot,
   type MobileAct,
   type SessionMailAct,
+  isMailNotNow,
+  type MailNotNow,
+  type SessionCommandAct,
   type AppState,
+  type Session,
+  usesCodexAppServer,
+  startLaunchOptions,
+  sameLaunchOptions,
+  vendorCommand,
+  vendorEnv,
   claudeHookSettings,
   acpAgentArgs,
   vendorById,
+  isPersonsPrompt,
   isValidOptionValue,
+  isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   claudeStreamArgs,
+  claudeRewindFilesArgs,
+  CLAUDE_FILE_CHECKPOINTS_ENV,
+  claudeShowsThinking,
+  isClaudeProgram,
   VENDORS,
   type SessionStatus,
   type AgentHookEvent,
@@ -39,6 +54,7 @@ import {
   isOwnGrokHookFile,
   conversationIdFromHook,
   quoteShellArg,
+  powershellWords,
   CODEX_GUIDE_POINTER,
   codexGuideConfig,
   codexSetsDeveloperInstructions,
@@ -79,17 +95,18 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
-import { checkAgent, findCommands } from './agentCheck'
+import { checkAgent, defaultPermission, findCommands } from './agentCheck'
+import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, setSessionFolders } from './changes'
+import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { branchChanges, changeDiff, changeImages, setSessionFolders } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { guardWebviews, picturePart } from './browser'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
@@ -98,16 +115,17 @@ import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { attentionMarks, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
+import { attentionMarks, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
-import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, reportTo, restoreHeldMail, sessionsCommand, startSessionMail } from './sessionMail'
+import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
+import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
-import { registerFileIpc } from './files'
+import { registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -126,24 +144,46 @@ import {
   setHostHookHandlers,
   spawnPipe,
   spawnTerminal,
+  startsShellAfter,
   stopSessionHostAndWait,
+  stopSessionHostForUninstall,
   type HookHandlers,
   type Terminal,
 } from './sessionHost'
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted } from './claudeStreamSessions'
-import { pipeCommand } from './pipeCommand'
+import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted, streamStopTask, streamTaskOutput, streamTasks } from './claudeStreamSessions'
+import { pipeCommand, wordsCommand } from './pipeCommand'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
-import { codexServerEnded, codexServerInterrupt, codexServerSend, codexServerSetTurnOptions, codexServerStarted, isCodexServerSession, type CodexServerStart } from './codexAppServerSessions'
-import { codexServerReview } from './codexAppServerSessions'
+import {
+  codexFollowUps,
+  codexPlanMode,
+  codexServerEnded,
+  codexServerIdle,
+  codexServerInterrupt,
+  codexServerReview,
+  codexServerSend,
+  codexServerSetTurnOptions,
+  codexServerStarted,
+  codexServerSteer,
+  codexServerTurnUnderWay,
+  editCodexFollowUp,
+  isCodexServerSession,
+  type CodexServerStart,
+} from './codexAppServerSessions'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import type { TrackedStatus } from '../shared/statusTracker'
+import { execFileHidden } from '../shared/hiddenChild'
 
 const ptys = new Map<string, Terminal>()
+/** Sessions' programs told to stop and not ended yet (see pty:stop), by session. */
+const ending = new Map<string, Promise<void>>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 const starting = new Map<string, Promise<SpawnReply>>()
 const stops = new Map<string, number>()
+const movingCodex = new Map<string, Promise<CodexWorktreeResult>>()
+/** A destination process cannot receive messages until the move is committed or reverted. */
+const unconfirmedCodex = new Set<string>()
 /** Settings files left behind cleared, once the session host is found or started (see whenReady). */
 let oldSettingsCleared: Promise<void> = Promise.resolve()
 /** Where each running session's status comes from, for a renderer that reconnects. */
@@ -166,6 +206,9 @@ interface AppWindow {
   /** The sessions in its panes (see attention:shown), and those shown as chats (approval:chats). */
   shown: Set<string>
   chats: string[]
+  hasFileEdits?: boolean
+  fileSaves?: { done: Promise<void>; finish: () => void }
+  closeAfterFileSaves?: boolean
   /** Its page's state patches applied here, up to this one (see state:patch). */
   applied: number
   /** The sessions whose terminal its page looks after (see owners). */
@@ -220,16 +263,20 @@ let cliBinDir: string | null = null
  */
 const isDevBuild = !app.isPackaged
 const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
+const baseWindowTitle = isDevBuild ? `${productName} (development build)` : productName
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
+const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
-const loginShellEnv = isFirstInstance ? takeLoginShellEnv() : Promise.resolve()
+const loginShellEnv = isFirstInstance && !uninstalling ? takeLoginShellEnv() : Promise.resolve()
 const LOGIN_SHELL_WAIT_MS = 3000
-if (!isFirstInstance) app.quit()
-else startLog(app.getVersion())
+if (!isFirstInstance) {
+  if (uninstalling) app.exit(1)
+  else app.quit()
+} else if (!uninstalling) startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 // A test run never shows the system's error box for an error nothing caught (it would be on the
@@ -331,6 +378,29 @@ function shellFor(command: string, chosen?: { file: string; args: string[] }): {
   }
   const sh = process.env.SHELL || '/bin/bash'
   return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+}
+
+/**
+ * On Windows, an agent started with no PowerShell waiting behind it, and PowerShell started in its
+ * terminal once it ends (see HostSpawn.then): the same shell left open as with shellFor, without
+ * the 75 MB or so of a PowerShell for every agent while it runs. Found as PowerShell finds it (on
+ * PATH, with PATHEXT's endings; npm's .cmd files read for what they start), from the command's
+ * words as PowerShell passes them. Null, for shellFor to run it in PowerShell as written: a
+ * command beyond plain words (see powershellWords), a program not found there or not startable
+ * so, and a session host of an earlier version, which starts no shell after.
+ */
+async function withoutShell(command: string, env: Record<string, string>): Promise<{ file: string; args: string[]; then: { file: string; args: string[] } } | null> {
+  if (process.platform !== 'win32' || !command) return null
+  const words = powershellWords(command)
+  if (!words) return null
+  let started: { file: string; args: string[] }
+  try {
+    started = wordsCommand(words, { ...process.env, ...env })
+  } catch {
+    return null
+  }
+  if (!(await startsShellAfter())) return null
+  return { ...started, then: { file: 'powershell.exe', args: ['-NoLogo'] } }
 }
 
 /** Per-session settings files for agent hooks. Recreated on every launch. */
@@ -581,11 +651,11 @@ function send(channel: string, ...args: unknown[]): void {
 }
 
 /**
- * The pages drawing each session's terminal, in the order they came, and whether each waits for
- * what it printed lately (a page that has just drawn it anew; see pty:spawn). What it prints goes
- * to them. The first one looks after it (see owners).
+ * The pages attached to each terminal, in the order they came. A page can stop drawing output
+ * without losing its place as owner, then request a replay before receiving live output again.
  */
-const viewers = new Map<string, Map<number, boolean>>()
+type ViewerState = 'live' | 'replay' | 'parked'
+const viewers = new Map<string, Map<number, ViewerState>>()
 
 /** Each running terminal's size, as last set (see pty:resize). */
 const terminalSizes = new Map<string, string>()
@@ -595,7 +665,7 @@ function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
   let pages = viewers.get(sessionId)
   if (!pages) viewers.set(sessionId, (pages = new Map()))
   const had = pages.has(pageId)
-  pages.set(pageId, waiting)
+  pages.set(pageId, waiting ? 'replay' : 'live')
   if (!had) tellOwners()
 }
 
@@ -610,12 +680,12 @@ function dropViewer(pageId: number): void {
 function terminalOutput(sessionId: string, data: string, again: boolean): void {
   const pages = viewers.get(sessionId)
   if (!pages) return
-  for (const [pageId, waiting] of pages) {
-    if (waiting !== again) continue
+  for (const [pageId, state] of pages) {
+    if (state !== (again ? 'replay' : 'live')) continue
     const w = appWindows.get(pageId)
     if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data)
-    if (again) pages.set(pageId, false)
+    w.win.webContents.send('pty:data', sessionId, data, again)
+    if (again) pages.set(pageId, 'live')
   }
 }
 
@@ -657,8 +727,8 @@ const phoneChats = new Map<string, string[]>()
  * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
  * take it (phone:acts), each with what to call once it is done.
  */
-const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct }[]>()
-const phoneDone = new Map<number, (ok: boolean) => void>()
+const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>()
+const phoneDone = new Map<number, (ok: boolean, why?: MailNotNow) => void>()
 let phoneActs = 0
 /** How long a phone's act may take before it counts as not done. */
 const PHONE_ACT_MS = 20_000
@@ -678,8 +748,11 @@ function windowForPhone(sessionId: string): AppWindow | null {
   return windowOf(made[0]!.webContents) ?? null
 }
 
-/** Does what a phone asked in a session's terminal, through a window's page; whether it was done. */
-function phoneAct(sessionId: string, act: MobileAct | SessionMailAct): Promise<boolean> {
+/**
+ * Does what a phone asked in a session's terminal, through a window's page; whether it was done.
+ * A message from another session not typed in: `notTyped` hears why, as the page says.
+ */
+function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
@@ -688,9 +761,10 @@ function phoneAct(sessionId: string, act: MobileAct | SessionMailAct): Promise<b
   if (unseen) stopFolding()
   return new Promise((resolve) => {
     const n = ++phoneActs
-    const done = (ok: boolean) => {
+    const done = (ok: boolean, why?: MailNotNow) => {
       clearTimeout(timer)
       phoneDone.delete(n)
+      if (!ok && why) notTyped?.(why)
       if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && ![...phoneDone.keys()].length) foldLater()
       resolve(ok)
     }
@@ -779,20 +853,36 @@ function registerIpc(): void {
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
-  ipcMain.on('update:restart', () => {
-    if (!updateReady()) return
-    quitAgreed = true
-    // Before the sessions are let go: what is held for them waits for the new version.
-    keepMailForNextStart()
-    // The session host runs apart from the app's files: it stays, with its sessions, and the
-    // new version takes them up. Otherwise it runs from the app's files, and ends before the
-    // installer starts.
-    if (sessionHostOutlivesUpdate()) {
-      hostLeft = true
-      void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
+    const entry = appWindows.get(e.sender.id)
+    if (!entry) return
+    entry.hasFileEdits = dirty === true
+    if (saving === true) {
+      if (!entry.fileSaves) {
+        let finish!: () => void
+        const done = new Promise<void>((resolve) => { finish = resolve })
+        entry.fileSaves = { done, finish }
+      }
       return
     }
-    void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+    finishFileSaves(entry)
+    if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
+  })
+  ipcMain.on('update:restart', () => {
+    if (!updateReady()) return
+    quitAfterFileSaves(() => {
+      // Before the sessions are let go: what is held for them waits for the new version.
+      keepMailForNextStart()
+      // The session host runs apart from the app's files: it stays, with its sessions, and the
+      // new version takes them up. Otherwise it runs from the app's files, and ends before the
+      // installer starts.
+      if (sessionHostOutlivesUpdate()) {
+        hostLeft = true
+        void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+        return
+      }
+      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+    })
   })
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
@@ -874,8 +964,8 @@ function registerIpc(): void {
     phoneQueue.delete(e.sender.id)
     return acts
   })
-  ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown) => {
-    if (typeof n === 'number') phoneDone.get(n)?.(ok === true)
+  ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
+    if (typeof n === 'number') phoneDone.get(n)?.(ok === true, isMailNotNow(why) ? why : undefined)
   })
   // Scheduled tasks: their runs this page is to start, taken once; each started; and the tasks.
   ipcMain.handle('scheduled:starts', (e) => {
@@ -1012,6 +1102,7 @@ function registerIpc(): void {
   })
   // What a session's folder has changed (see changes.ts). Only read.
   ipcMain.handle('changes:list', (_e, folder: unknown, scope: unknown) => branchChanges(folder, scope))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope) => changeImages(folder, group, path, oldPath, scope))
   ipcMain.handle('changes:diff', (_e, folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown) => changeDiff(folder, group, path, oldPath ?? undefined, scope))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
@@ -1076,6 +1167,7 @@ function registerIpc(): void {
   })
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
+  ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -1147,10 +1239,131 @@ function registerIpc(): void {
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
     return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
   })
+  ipcMain.handle('agent:default-permission', (_e, vendor: VendorId, cwd: unknown) =>
+    hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
+  )
+
+  ipcMain.handle('codex:worktree-plan', (_e, id: unknown, target: unknown) => {
+    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target)) return null
+    const session = handoffSession(id)
+    return session ? codexWorktreePlan(session.cwd, target) : null
+  })
+
+  ipcMain.handle('codex:move-worktree', (_e, id: unknown, target: unknown, revision: unknown): CodexWorktreeResult | Promise<CodexWorktreeResult> => {
+    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target) || typeof revision !== 'string') {
+      return { ok: false, error: 'The worktree could not be verified.' }
+    }
+    if (movingCodex.has(id)) return { ok: false, error: 'This conversation is already moving.' }
+    const moving = moveCodexWorktree(id, target, revision).finally(() => movingCodex.delete(id))
+    movingCodex.set(id, moving)
+    return moving
+  })
+
+  function handoffSession(id: string): (Session & { vendorSessionId: string }) | null {
+    const session = parseState(appState())?.sessions.find((s) => s.id === id)
+    if (!session || !usesCodexAppServer(session) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
+    return { ...session, vendorSessionId: session.vendorSessionId! }
+  }
+
+  async function moveCodexWorktree(id: string, target: string, revision: string): Promise<CodexWorktreeResult> {
+    const original = handoffSession(id)
+    if (!original) return { ok: false, error: 'This conversation is no longer available.' }
+    const stopCount = stops.get(id)
+    const stillThere = () => {
+      const current = handoffSession(id)
+      return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
+    }
+    const plan = await codexWorktreePlan(original.cwd, target)
+    if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The work areas changed. Review them again before moving.' }
+    const oldProcess = ptys.get(id)
+    const runningIn = sessionFolders.get(id)
+    const busy = () => {
+      const status = statuses.get(id)?.status
+      return status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === id)
+    }
+    if (!oldProcess || !runningIn || !sameFolder(runningIn, original.cwd) || busy() ||
+        !(await codexServerIdle(id, original.vendorSessionId, original.cwd)) || ptys.get(id) !== oldProcess || !stillThere() || busy()) {
+      return { ok: false, error: 'Wait for Codex to finish and try again.' }
+    }
+    const session = stillThere()!
+    if (!(await stopCodexProcess(oldProcess))) return { ok: false, error: 'Codex did not stop in the original folder.' }
+    if (!stillThere()) return { ok: false, error: 'This conversation is no longer available.' }
+
+    unconfirmedCodex.add(id)
+    const resumed = await resumeForHandoff(session, plan.to.cwd)
+    const checked = resumed.ok ? await codexWorktreePlan(original.cwd, target) : null
+    const current = stillThere()
+    if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
+        sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session))) {
+      const toLocal = sameFolder(plan.root, plan.to.path)
+      const patch: StatePatch = { sessions: { change: [{
+        id,
+        set: { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
+        unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
+      }] } }
+      keepState(applyStatePatch(appState(), patch))
+      for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+      unconfirmedCodex.delete(id)
+      return { ok: true }
+    }
+
+    const failedProcess = ptys.get(id)
+    if (failedProcess && !(await stopCodexProcess(failedProcess))) {
+      return { ok: false, error: 'Codex did not stop in the destination folder.' }
+    }
+    const restore = stillThere()
+    if (!restore) return { ok: false, error: 'This conversation is no longer available.' }
+    const restored = await resumeForHandoff(restore, restore.cwd)
+    if (!restored.ok) {
+      const failed = ptys.get(id)
+      if (failed) await stopCodexProcess(failed)
+      return { ok: false, error: 'Could not reopen the original conversation. Start it again from the same tab.' }
+    }
+    unconfirmedCodex.delete(id)
+    return { ok: false, error: 'The move failed. The conversation reopened in its original folder.' }
+  }
+
+  function stopCodexProcess(p: Terminal): Promise<boolean> {
+    return new Promise((done) => {
+      const timer = setTimeout(() => done(false), 5000)
+      p.onExit(() => {
+        clearTimeout(timer)
+        done(true)
+      })
+      p.kill()
+    })
+  }
+
+  async function resumeForHandoff(session: Session, cwd: string): Promise<SpawnReply> {
+    let finish!: (error?: string) => void
+    const ready = new Promise<string | undefined>((resolve) => { finish = resolve })
+    const settings = savedSettings()
+    const started = await startCodexServer({
+      sessionId: session.id,
+      vendor: 'codex',
+      cwd,
+      cols: 0,
+      rows: 0,
+      command: vendorCommand(settings, 'codex'),
+      env: vendorEnv(settings, 'codex'),
+      stream: { resume: session.vendorSessionId, options: startLaunchOptions(session) },
+    }, finish)
+    if (!started.ok) return started
+    const timer = setTimeout(() => finish('Codex did not reopen the conversation.'), 15_000)
+    const error = await ready
+    clearTimeout(timer)
+    return error ? { ok: false, error } : started
+  }
 
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
+    const moving = movingCodex.get(req.sessionId)
+    if (moving) {
+      addViewer(req.sessionId, e.sender.id, false)
+      return moving.then(() => ptys.has(req.sessionId) && !unconfirmedCodex.has(req.sessionId) ? { ok: true, statusSource: 'hooks' } : { ok: false, error: 'The conversation is not running.' })
+    }
     const running = ptys.get(req.sessionId)
     if (running) {
+      if (unconfirmedCodex.has(req.sessionId)) return { ok: false, error: 'Restart the conversation from its original tab.' }
       // A page that draws it anew (loaded again, a window opened again after it was folded, or
       // another window): what it printed lately comes again to that page alone, and its status.
       addViewer(req.sessionId, e.sender.id, running.replay())
@@ -1166,7 +1379,20 @@ function registerIpc(): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const started = (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req)).finally(() => starting.delete(req.sessionId))
+    const start = (): Promise<SpawnReply> => (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req))
+    // Its last run told to stop and not ended yet: started once that has, never beside it (its
+    // files may be being put back meanwhile).
+    const last = req.adopt ? undefined : ending.get(req.sessionId)
+    // Stopped while it waits: not started at all.
+    const stopsAt = stops.get(req.sessionId) ?? 0
+    const ended = last && Promise.race([last.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 10_000))])
+    const afterWait = (ok: boolean): Promise<SpawnReply> | SpawnReply =>
+      (stops.get(req.sessionId) ?? 0) !== stopsAt
+        ? { ok: false, error: 'Stopped before it started.' }
+        : ok
+          ? start()
+          : { ok: false, error: 'Its last run has not ended yet. Try again in a moment.' }
+    const started = (ended ? ended.then(afterWait) : start()).finally(() => starting.delete(req.sessionId))
     // Grok Build in a terminal: its status from its record of the conversation, as it grows.
     if (req.vendor === 'grok' && !req.stream && req.conversationId) {
       const conversation = req.conversationId
@@ -1176,6 +1402,22 @@ function registerIpc(): void {
     }
     starting.set(req.sessionId, started)
     return started
+  })
+  ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.has(e.sender.id)) pages.set(e.sender.id, 'parked')
+  })
+  ipcMain.on('pty:restore-view', (e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    const pages = viewers.get(sessionId)
+    if (pages?.get(e.sender.id) !== 'parked') return
+    pages.set(e.sender.id, 'replay')
+    if (!ptys.get(sessionId)?.replay(true)) {
+      // An exit and its last output may already be on the way to the page.
+      pages.set(e.sender.id, 'live')
+      e.sender.send('pty:data', sessionId, '', true)
+    }
   })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
@@ -1202,6 +1444,10 @@ function registerIpc(): void {
     const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
     const got = await adoptTerminal(req.sessionId, statusSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
+    if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
+      await stopCodexProcess(got.terminal)
+      return { ok: false, error: 'The saved conversation is in a different folder' }
+    }
     if ((stops.get(req.sessionId) ?? 0) !== stopped) {
       got.terminal.kill()
       return { ok: false, error: 'Stopped before it started' }
@@ -1237,7 +1483,10 @@ function registerIpc(): void {
     await oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
-    const { file, args } = shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+    // The user's own variables for this agent, under the app's (its command, the terminal's).
+    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
+    const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const p = await spawnTerminal(req.sessionId, {
@@ -1246,9 +1495,9 @@ function registerIpc(): void {
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
         cwd,
-        // The user's own variables for this agent, under the app's (its command, the terminal's).
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) },
+        env,
         statusSource,
+        ...(direct ? { then: direct.then } : {}),
       })
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -1287,13 +1536,17 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
+      // Its thoughts written out where it can (an older Claude Code refuses the option). Only
+      // Claude Code itself is asked: a command of the user's own runs only as the session.
+      const showThinking = isClaudeProgram(base) && claudeShowsThinking(await claudeVersion(file, args, env, req.cwd))
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}) })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}), showThinking })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        // Its edits kept to be put back (Rewind to here), for this session only.
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...CLAUDE_FILE_CHECKPOINTS_ENV },
         statusSource,
       })
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -1313,8 +1566,12 @@ function registerIpc(): void {
    * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
    * the session host, its status read from the protocol itself, and no shell in between.
    */
-  async function startCodexServer(req: SpawnRequest): Promise<SpawnReply> {
+  async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void): Promise<SpawnReply> {
     const base = req.command.trim() || 'codex'
+    const fork = req.stream?.fork
+    if (fork !== undefined && !isValidVendorSessionId(fork)) {
+      return { ok: false, error: 'Invalid conversation to fork' }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -1333,14 +1590,17 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
+      if (!ready) unconfirmedCodex.delete(req.sessionId)
       const pointer = codexGuidePointer(req.cwd)
       runTerminal(req, p, 'hooks', {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
         ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
+        ...(ready ? { verifyResume: true } : {}),
+        ...(fork ? { fork } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
-      })
+      }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -1386,7 +1646,7 @@ function registerIpc(): void {
    * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
    * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
    */
-  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null): void {
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
       const streamed = !req.stream
         ? null
         : acpStart
@@ -1405,14 +1665,20 @@ function registerIpc(): void {
               p,
               send,
               codexStart,
-              (threadId) => send('agent:vendor-session', req.sessionId, threadId),
+              (threadId) => {
+                send('agent:vendor-session', req.sessionId, threadId)
+                codexReady?.()
+              },
               (rateLimits) => recordCodexRateLimits(rateLimits),
               (message) => {
                 codexFailures.set(req.sessionId, message)
-                p.kill()
+                if (codexReady) codexReady(message)
+                else p.kill()
               },
+              // The person's words, as what they send from the message box (see stream:send).
+              () => delegated.personPrompted(req.sessionId),
             )
-          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId))
+          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
@@ -1421,10 +1687,16 @@ function registerIpc(): void {
       sessionFolders.set(req.sessionId, req.cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
+      let replayClaudeTasks = req.adopt && req.vendor === 'claude'
       p.onData((data, again) => {
-        // A stream-mode session's lines go to its reader (not what it printed lately, read already).
         if (streamed) {
           if (!again) streamed(data)
+          // When taking over a live Claude process, recover its task rows from the host's recent
+          // output without replaying approvals or old replies into the chat.
+          else if (replayClaudeTasks) {
+            replayClaudeTasks = false
+            streamed(data, true)
+          }
           return
         }
         // The agent's shell says it has ended: kept here until the agent is started again.
@@ -1448,8 +1720,9 @@ function registerIpc(): void {
         noteStatus(req.sessionId, before, status.status)
         mailStatusChanged(req.sessionId, status.status)
       })
-      p.onExit(({ exitCode, error: printed }) => {
+      p.onExit(({ exitCode, error: printed, tail }) => {
         const error = printed ?? codexFailures.get(req.sessionId)
+        codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
         else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
@@ -1471,7 +1744,10 @@ function registerIpc(): void {
         removeHookSettings(req.sessionId)
         stopWatchingCodexSession(req.sessionId)
         stopWatchingGrok(req.sessionId)
-        send('pty:exit', req.sessionId, exitCode, error)
+        for (const { win, pageId } of openWindows()) {
+          // An attached page may just have released its view while the terminal ended.
+          win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
+        }
         sessionEndedForKeepAwake()
       })
   }
@@ -1492,16 +1768,29 @@ function registerIpc(): void {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
     if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId) && !isAcpSession(sessionId)) ptys.get(sessionId)?.write(data)
   })
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
-    if (typeof sessionId !== 'string' || typeof text !== 'string') return false
+  const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
     const files = Array.isArray(attachments)
       ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
       : []
-    const clean = files.map((a) => ({ path: a.path, image: a.image === true }))
-    if (isAcpSession(sessionId)) return acpSend(sessionId, text, clean)
-    return isCodexServerSession(sessionId) ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    return files.map((a) => ({ path: a.path, image: a.image === true }))
+  }
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    const clean = cleanChatAttachments(attachments)
+    const acp = isAcpSession(sessionId)
+    const codex = !acp && isCodexServerSession(sessionId)
+    const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    // Files with no words are the person's (another agent sends words). Words say whose they are
+    // where no hook does (Claude Code's does).
+    if (sent && (text.trim() ? (acp || codex) && isPersonsPrompt(text) : clean.length > 0)) delegated.personPrompted(sessionId)
+    return sent
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
+  ipcMain.handle('stream:tasks', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamTasks(sessionId) : [])
+  ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' ? streamTaskOutput(sessionId, taskId) : null)
+  ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' && streamStopTask(sessionId, taskId))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
     const c = change as { model?: unknown; permission?: unknown }
@@ -1510,6 +1799,19 @@ function registerIpc(): void {
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
+  ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
+  ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
+  ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
+    if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
+    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    const { kind, text, attachments, id, by } = edit as Record<string, unknown>
+    if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
+    if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false
+    if (kind === 'delete' || kind === 'send') return editCodexFollowUp(sessionId, { kind, id })
+    if (kind === 'edit' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, id, text })
+    if (kind === 'move' && (by === -1 || by === 1)) return editCodexFollowUp(sessionId, { kind, id, by })
+    return false
+  })
   ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
     const base = branch === null ? null : cleanStartingPoint(branch)
     return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
@@ -1535,16 +1837,42 @@ function registerIpc(): void {
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
     const p = ptys.get(sessionId)
-    const ended = new Promise<void>((done) => {
-      if (!p) return done()
-      const timer = setTimeout(done, 5000)
-      p.onExit(() => {
-        clearTimeout(timer)
-        done()
-      })
-    })
+    // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
+    // still waited for, not taken as gone.
+    if (p && !ending.has(sessionId)) {
+      ending.set(
+        sessionId,
+        new Promise<void>((done) =>
+          p.onExit(() => {
+            ending.delete(sessionId)
+            done()
+          }),
+        ),
+      )
+    }
+    const exit = ending.get(sessionId)
     killSession(sessionId)
-    return ended
+    // True once it has ended (or there was none); false if it had not after 5 s.
+    if (!exit) return true
+    return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
+  })
+  // A chat's files put back as they were before one of its messages, by Claude Code itself (its
+  // session stopped first: see the renderer's onRewind). What it said is returned.
+  ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+    const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
+    if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
+    const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
+    let program: { file: string; args: string[] }
+    try {
+      program = pipeCommand(req.command.trim() || 'claude', env)
+    } catch (err) {
+      return { ok: false, output: err instanceof Error ? err.message : String(err) }
+    }
+    return new Promise<{ ok: boolean; output: string }>((resolve) => {
+      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+        resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
+      )
+    })
   })
 }
 
@@ -1739,7 +2067,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : beside ? { x: beside.x + 32, y: beside.y + 32 } : {}),
     minWidth: WINDOW_MIN_SIZE.width,
     minHeight: WINDOW_MIN_SIZE.height,
-    title: isDevBuild ? `${productName} (development build)` : productName,
+    title: baseWindowTitle,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
     // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
@@ -1781,12 +2109,16 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     w.on('closed', () => nativeTheme.off('updated', recolor))
   }
 
-  // Keep the window title, so a development build is told apart in the taskbar.
+  // The native title follows this window's workbench, even when its page reloads.
   w.on('page-title-updated', (e) => e.preventDefault())
 
   // The window never leaves the app's page: a file dropped outside the chat's message box
   // would otherwise open in the window in place of the app.
   page.on('will-navigate', (e) => e.preventDefault())
+  // The editor holds an unsaved draft. A native question also works during page unload.
+  page.on('will-prevent-unload', (event) => {
+    if (quitAgreed || (!me.fileSaves && confirmDiscardFileEdits(w))) event.preventDefault()
+  })
   // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
   // until it says so again.
   const pageGone = () => {
@@ -1797,6 +2129,12 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
   }
+  const clearFileEdits = () => {
+    me.hasFileEdits = false
+    finishFileSaves(me)
+  }
+  page.on('did-finish-load', clearFileEdits)
+  page.on('render-process-gone', clearFileEdits)
   page.on('render-process-gone', pageGone)
   page.on('did-start-loading', pageGone)
 
@@ -1832,7 +2170,20 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // one leaves the app running by its icon (see closesToTray); where it has none, closing quits,
   // and the page is asked first whether agents are working.
   w.on('close', (e) => {
-    if (quitAgreed || openWindows().some((o) => o !== me)) return
+    if (quitAgreed) return
+    if (openWindows().some((o) => o !== me)) {
+      if (me.fileSaves) {
+        e.preventDefault()
+        if (!me.closeAfterFileSaves) {
+          me.closeAfterFileSaves = true
+          void me.fileSaves.done.then(() => {
+            me.closeAfterFileSaves = false
+            if (!w.isDestroyed() && !quitAgreed) w.close()
+          })
+        }
+      }
+      return
+    }
     e.preventDefault()
     if (closesToTray) closeToTray(w)
     else askToQuit()
@@ -1850,6 +2201,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
+    finishFileSaves(me)
     // Opened again next time: the last one (folded, or closed where the app has no icon), and
     // every one when the app quits. One closed while others stay is not.
     windowGone(w, quitAgreed || !openWindows().length)
@@ -1945,21 +2297,27 @@ function shownElsewhere(w: AppWindow | undefined): string[] {
   return openWindows().flatMap((o) => (o !== w && o.workbenchId ? [o.workbenchId] : []))
 }
 
-/** Each page is told the workbenches other windows show (the sidebar marks them), when that changes. */
+/** Updates native window titles and tells each page which workbenches are shown elsewhere. */
 let workbenchesTold = new Map<number, string>()
 let workbenchesShown = ''
 function tellWorkbenchesShown(): void {
+  const windows = openWindows()
   // Which window shows which workbench is kept for the next launch too.
-  const now = openWindows()
+  const now = windows
     .map((w) => w.workbenchId ?? '')
     .join('\n')
   if (now !== workbenchesShown) windowPlacesChanged()
   workbenchesShown = now
+  const workbenches = (appState() as { workbenches?: unknown } | null)?.workbenches
   const told = new Map<number, string>()
-  for (const w of openWindows()) {
+  for (const w of windows) {
+    const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
+    const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
+    if (w.win.getTitle() !== title) w.win.setTitle(title)
     const ids = shownElsewhere(w).sort()
-    told.set(w.pageId, ids.join('\n'))
-    if (workbenchesTold.get(w.pageId) !== ids.join('\n')) w.win.webContents.send('window:elsewhere', ids)
+    const key = ids.join('\n')
+    told.set(w.pageId, key)
+    if (workbenchesTold.get(w.pageId) !== key) w.win.webContents.send('window:elsewhere', ids)
   }
   workbenchesTold = told
 }
@@ -2203,6 +2561,7 @@ async function fold(): Promise<void> {
   })
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
+  if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {
@@ -2278,10 +2637,17 @@ function closeToTray(w: BrowserWindow): void {
   }
 }
 
-app.on('second-instance', () => showWindow())
+app.on('second-instance', () => {
+  if (!uninstalling) showWindow()
+})
 
 app.whenReady().then(async () => {
   if (!isFirstInstance) return
+  if (uninstalling) {
+    const stopped = await stopSessionHostForUninstall(app.getPath('userData'), hostHome()).catch(() => false)
+    app.exit(stopped ? 0 : 1)
+    return
+  }
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
@@ -2303,6 +2669,8 @@ app.whenReady().then(async () => {
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
+      // A prompt of the person's own: what the session does from here is theirs to hear of.
+      if (event.byPerson && event.sessionId) delegated.personPrompted(event.sessionId)
       send('agent:event', event)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
@@ -2330,7 +2698,7 @@ app.whenReady().then(async () => {
         agentEndedHere,
         (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
         sessionsCommand,
-        reportTo,
+        sessionStarted,
       ),
   }
   startSessionMail(
@@ -2341,7 +2709,12 @@ app.whenReady().then(async () => {
       // it up to type in it.
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
-      type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+      type: (id, text) => phoneAct(id, { kind: 'mail', text }, (why) => mailNotTaken(id, why)),
+      command: (id, text) => phoneAct(id, { kind: 'command', text }),
+      delegated: (id, plain) => delegated.asked(id, plain),
+      // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
+      midTurn: codexServerTurnUnderWay,
+      steer: codexServerSteer,
     },
     join(app.getPath('userData'), 'held-messages.json'),
   )
@@ -2448,7 +2821,7 @@ app.whenReady().then(async () => {
   // The windows open when the app last went, each where it was, showing its workbench.
   for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
-    void startTray({ title: leadWindow()?.getTitle() ?? productName, open: showWindow, quit: () => app.quit() }, hiddenWindow)
+    void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
@@ -2466,9 +2839,60 @@ let quitAsked = false
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
-function quitNow(): void {
+function confirmDiscardFileEdits(w: BrowserWindow): boolean {
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), 'Discard unsaved file edits?']
+    return !test.oyakataTestMainSayNo
+  }
+  const ja = uiLanguage === 'ja'
+  return dialog.showMessageBoxSync(w, {
+    type: 'question',
+    message: ja ? '未保存のファイルの変更を破棄しますか？' : 'Discard unsaved file edits?',
+    buttons: ja ? ['キャンセル', '破棄'] : ['Cancel', 'Discard'],
+    defaultId: 0,
+    cancelId: 0,
+  }) === 1
+}
+
+/** Ask before stopping the host or starting an update, while cancelling still keeps everything running. */
+function allowDiscardOnQuit(): boolean {
+  const draft = openWindows().find((entry) => entry.hasFileEdits)
+  if (!draft) return true
+  showWindow(draft.win)
+  return confirmDiscardFileEdits(draft.win)
+}
+
+function finishFileSaves(entry: AppWindow): void {
+  const saves = entry.fileSaves
+  entry.fileSaves = undefined
+  saves?.finish()
+}
+
+let quitWaitingForFileSaves = false
+
+/** Wait for the renderer to report the final draft state before offering to discard it. */
+function quitAfterFileSaves(quit: () => void): void {
+  if (quitAgreed || quitWaitingForFileSaves) return
+  const saves = openWindows().flatMap((entry) => entry.fileSaves ? [entry.fileSaves.done] : [])
+  if (saves.length) {
+    quitWaitingForFileSaves = true
+    void Promise.all(saves).then(() => {
+      quitWaitingForFileSaves = false
+      quitAfterFileSaves(quit)
+    })
+    return
+  }
+  if (!allowDiscardOnQuit()) {
+    forgetQuitQuestion()
+    return
+  }
   quitAgreed = true
-  app.quit()
+  quit()
+}
+
+function quitNow(): void {
+  quitAfterFileSaves(() => app.quit())
 }
 
 function askToQuit(): void {
@@ -2497,7 +2921,7 @@ function askHere(): void {
   quitAsked = true
   const ja = uiLanguage === 'ja'
   const message = ja
-    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに続きをお願いします。`
+    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。`
     : n === 1
       ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
       : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`
@@ -2588,6 +3012,7 @@ app.on('before-quit', (e) => {
     stopUpdater()
     stopKeepAwake()
     stopAsks()
+    stopHiddenRuns()
     return
   }
   // The session host ends first: an update installed on quitting must not find the app's
@@ -2609,6 +3034,7 @@ app.on('before-quit', (e) => {
   stopUpdater()
   stopKeepAwake()
   stopAsks()
+  stopHiddenRuns()
   stopMobile()
   stopScheduledTasks()
   removeQuietly(hooksDir())

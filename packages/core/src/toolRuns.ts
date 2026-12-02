@@ -138,6 +138,8 @@ const TOOLS_IN_VIEW = new Set(['AskUserQuestion', 'ExitPlanMode', 'Agent', 'Task
  */
 function staysInView(step: ChatItem, next: ChatItem): boolean {
   if (step.kind === 'tool') return TOOLS_IN_VIEW.has(step.name)
+  // What it thought on the way folds with the work it led to.
+  if (step.kind === 'thinking') return false
   if (step.kind !== 'text') return true
   if (next.kind === 'text' || next.kind === 'notice') return true
   return next.kind === 'tool' && (next.name === 'AskUserQuestion' || next.name === 'ExitPlanMode')
@@ -165,6 +167,18 @@ function foldWork(work: readonly ChatBlock[], answer: ChatItem): ChatShown[] {
 /** Every tool call in some blocks, runs opened up. */
 export function toolsIn(blocks: readonly ChatBlock[]): ChatTool[] {
   return blocks.flatMap((b) => (b.kind === 'tool' ? [b] : b.kind === 'tool-run' ? b.tools : []))
+}
+
+/**
+ * The files the agent's edits changed from the user's message `messageId` on: what putting the
+ * files back to before it changes. Only its own edits are kept to be put back (not what a command
+ * or a subagent changed), and only those that went through.
+ */
+export function filesChangedSince(items: readonly ChatItem[], messageId: string): ChangedFile[] {
+  const at = items.findIndex((i) => i.kind === 'user' && i.id === messageId)
+  if (at < 0) return []
+  const edits = items.slice(at).flatMap((i) => (i.kind === 'tool' && i.edits && i.result !== undefined && !i.isError ? i.edits : []))
+  return changedFiles(edits)
 }
 
 export type ToolKind = 'read' | 'search' | 'edit' | 'run' | 'fetch' | 'agent' | 'image' | 'other'

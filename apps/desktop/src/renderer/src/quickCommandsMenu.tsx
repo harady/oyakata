@@ -1,0 +1,114 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
+import { t } from './i18n'
+
+export interface QuickCommandsTarget {
+  sessionId: string
+  x: number
+  y: number
+  mode: 'run' | 'insert'
+}
+
+export function QuickCommandsMenu(props: {
+  target: QuickCommandsTarget
+  folder: string
+  commands: readonly [string, QuickCommand][]
+  onUse: (command: QuickCommand) => boolean
+  onSave: (id: string | undefined, command: QuickCommand) => void
+  onDelete: (id: string) => void
+  onCopyOutput?: () => void
+  onClose: () => void
+}) {
+  const { x, y, mode } = props.target
+  const menu = useRef<HTMLDivElement>(null)
+  const [opener] = useState(() => document.activeElement)
+  const [draft, setDraft] = useState<{ id?: string; name: string; command: string }>()
+  const [failed, setFailed] = useState(false)
+  const [position, setPosition] = useState({ left: x, top: y })
+  const command = draft && cleanQuickCommand({ ...draft, folder: props.folder })
+  const editing = !!draft
+  const count = props.commands.length
+  useLayoutEffect(() => {
+    const box = menu.current?.getBoundingClientRect()
+    if (box) setPosition({ left: Math.max(4, Math.min(x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - box.height - 4)) })
+  }, [x, y, editing, count, failed])
+  useLayoutEffect(() => {
+    if (!editing) menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  }, [editing, count])
+  const { onClose } = props
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
+    const onDown = (event: MouseEvent) => {
+      if (!menu.current?.contains(event.target as Node)) onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [onClose, opener])
+
+  return (
+    <div className="options-menu tab-menu quick-commands-menu" role="dialog" aria-label={t('Quick commands')} ref={menu} style={position} onMouseDown={(event) => event.stopPropagation()}>
+      <div className="quick-commands-head" title={props.folder}>{t('Quick commands')}</div>
+      {draft ? (
+        <form className="quick-command-form" onSubmit={(event) => {
+          event.preventDefault()
+          if (!command) return
+          props.onSave(draft.id, command)
+          setDraft(undefined)
+        }}>
+          <label>
+            {t('Name')}
+            <input autoFocus value={draft.name} maxLength={QUICK_COMMAND_NAME_MAX} onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })} />
+          </label>
+          <label>
+            {t('Shell command')}
+            <input value={draft.command} maxLength={QUICK_COMMAND_MAX} spellCheck={false} onChange={(event) => setDraft({ ...draft, command: event.currentTarget.value })} />
+          </label>
+          <div className="quick-command-buttons">
+            <button type="button" className="mini" onClick={() => setDraft(undefined)}>{t('Cancel')}</button>
+            <button type="submit" className="primary" disabled={!command}>{t('Save')}</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {props.onCopyOutput && (
+            <button className="menu-item" onClick={() => { props.onCopyOutput?.(); onClose() }}>{t('Copy recent output')}</button>
+          )}
+          {props.commands.map(([id, saved]) => (
+            <div className="quick-command-row" key={id}>
+              <button
+                className="menu-item"
+                aria-label={mode === 'run' ? t('Run {name}', { name: saved.name }) : t('Insert {name}', { name: saved.name })}
+                title={saved.command}
+                onClick={() => {
+                  if (props.onUse(saved)) onClose()
+                  else setFailed(true)
+                }}
+              >
+                <span className="mi-text"><span className="mi-label">{saved.name}</span><span className="mi-detail">{saved.command}</span></span>
+              </button>
+              <button className="mini" aria-label={t('Edit {name}', { name: saved.name })} onClick={() => setDraft({ id, ...saved })}>{t('Edit')}</button>
+              <button className="mini" aria-label={t('Delete {name}', { name: saved.name })} onClick={() => {
+                if (confirm(t('Delete the quick command "{name}"?', { name: saved.name }))) props.onDelete(id)
+              }}>{t('Delete')}</button>
+            </div>
+          ))}
+          {failed && <p className="menu-note" role="alert">{t('This terminal is unavailable.')}</p>}
+          <button className="menu-item" onClick={() => {
+            setFailed(false)
+            setDraft({ name: '', command: '' })
+          }}>{t('Add command…')}</button>
+        </>
+      )}
+    </div>
+  )
+}

@@ -121,7 +121,8 @@ try {
   // Opened again, it is the same tab, the task still chosen.
   await page.locator('.sidebar .side-nav', { hasText: 'Scheduled' }).click()
   check('opened again, the one tab comes back', await until(async () => (await page.locator('.scheduled-tab').count()) === 1 && (await page.locator('.scheduled-tab.on').count()) === 1))
-  check('with the task still chosen', (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1)
+  // The tab is active before the remounted page has received its list of tasks.
+  check('with the task still chosen', await until(async () => (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1))
 
   await page.locator('.scheduled-item', { hasText: 'Chat check' }).click()
   await page.getByRole('button', { name: 'Run now' }).click()
@@ -154,13 +155,16 @@ try {
   check('after hours away, the times missed are recorded and only the latest runs', JSON.stringify(runs().slice(1).map((r) => r.status)) === JSON.stringify(['skipped-missed', 'skipped-missed', 'started']), JSON.stringify(runs().map((r) => r.status)))
   check('and it is given its prompt once', await until(() => ran() === 2), String(ran()))
 
-  // Closed to its icon, and its page folded: it still runs, from a page made again unseen.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
-  check('the window closed, its page is folded', await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0)))
-  await lookAt(new Date(2026, 11, 7, 14, 0, 10).getTime())
-  check('folded, it still starts a session', await until(() => runs().at(-1)?.status === 'started' && runs().length === 5, 40_000), JSON.stringify(runs().at(-1)))
-  check('which is given its prompt', await until(() => ran() === 3, 40_000), String(ran()))
-  // (Made unseen; a test run's windows are all shown off screen, so that is not looked at here.)
+  // Closed to its icon, and its page folded: it still runs, from a page made again unseen. (On
+  // Linux closing the window quits the app.)
+  if (process.platform !== 'linux') {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
+    check('the window closed, its page is folded', await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0)))
+    await lookAt(new Date(2026, 11, 7, 14, 0, 10).getTime())
+    check('folded, it still starts a session', await until(() => runs().at(-1)?.status === 'started' && runs().length === 5, 40_000), JSON.stringify(runs().at(-1)))
+    check('which is given its prompt', await until(() => ran() === 3, 40_000), String(ran()))
+    // (Made unseen; a test run's windows are all shown off screen, so that is not looked at here.)
+  }
 } finally {
   await app.close().catch(() => {})
 }

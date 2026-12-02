@@ -129,6 +129,25 @@ try {
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
   check('settings have four groups', groups.join(',') === 'General,New sessions,Agents,Phone', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
+  const search = modal.getByRole('searchbox', { name: 'Search settings' })
+  await search.fill('not-a-setting')
+  check('a search with no matches says so', await modal.getByText('No settings found', { exact: true }).isVisible())
+  await search.fill('ＳＥＳＳＩＯＮＳ start')
+  const result = modal.getByRole('button', { name: 'Start sessions in New sessions' })
+  check('search finds a setting in a different group by name', await result.isVisible())
+  await shot('settings-search.png')
+  await search.press('Enter')
+  check('enter opens and focuses the matched setting',
+    (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'New sessions' &&
+    (await modal.locator('[data-setting="session-view"]:focus').count()) === 1 &&
+    (await search.inputValue()) === '')
+  await modal.getByRole('button', { name: 'General', exact: true }).click()
+  for (const label of ['When you quit', 'Install a downloaded update']) {
+    await search.fill(label)
+    await modal.getByRole('button', { name: 'When you quit General', exact: true }).click()
+    check(`search finds the update setting by “${label}”`, (await modal.locator('[data-setting="install-update"]:focus').count()) === 1)
+  }
+  await modal.getByRole('button', { name: 'General', exact: true }).click()
   check('the theme follows the system at first', (await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).getAttribute('aria-checked')) === 'true')
   // Updates: a development build shows its version and never checks. The version is read once the group opens.
   await page.waitForFunction(() => /\d/.test(document.querySelector('.modal .update-version')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
@@ -201,10 +220,23 @@ try {
   await shot('settings-4-form-defaults.png')
   await form.getByRole('radio', { name: /^Claude/ }).click()
   check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')
+  const shellChoice = form.getByRole('radio', { name: /^Shell/ })
+  await shellChoice.press('Shift+F10')
+  const agentMenu = form.getByRole('menu', { name: 'Agent options' })
+  check('the agent menu opens from the keyboard', await agentMenu.isVisible())
+  await page.keyboard.press('Escape')
+  check('Escape returns the focus to the agent row', !await agentMenu.isVisible() && await shellChoice.evaluate((el) => document.activeElement === el))
+  await shellChoice.click({ button: 'right' })
+  await shot('settings-4-agent-default.png')
+  await agentMenu.getByRole('menuitem', { name: 'Set as default' }).click()
+  check('making an agent the default leaves the open draft selected as it was', (await form.getByRole('radio', { name: /^Claude/ }).getAttribute('aria-checked')) === 'true')
   await page.locator('.pane', { has: form }).getByRole('button', { name: 'Cancel' }).click()
 
   // Back to the system theme.
   await page.getByRole('button', { name: 'Settings' }).click()
+  await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
+  check('the default set from the form appears in Settings', (await modal.getByLabel('Agent', { exact: true }).inputValue()) === 'shell')
+  await modal.locator('.settings-nav').getByRole('button', { name: 'General' }).click()
   await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).click()
   await page.waitForTimeout(500)
   check('returning to the system theme stores nothing', !('theme' in saved().settings))
@@ -219,6 +251,13 @@ try {
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   await shot('settings-5-japanese.png')
+  await modal.getByRole('searchbox', { name: '設定を検索' }).fill('終了するとき')
+  await modal.getByRole('button', { name: '終了するとき 一般', exact: true }).click()
+  check('the update setting is also searchable by its Japanese name', (await modal.locator('[data-setting="install-update"]:focus').count()) === 1)
+  await modal.getByRole('searchbox', { name: '設定を検索' }).fill('開始形式')
+  await modal.getByRole('button', { name: 'セッションの開始形式 新しいセッション' }).click()
+  check('a Japanese search opens the corresponding setting', (await modal.locator('[data-setting="session-view"]:focus').count()) === 1)
+  await modal.getByRole('button', { name: '一般', exact: true }).click()
   await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
   await page.waitForTimeout(500)
   check('back to the system language stores nothing, and shows English here', !('language' in saved().settings) && (await page.locator('.side-new').innerText()).includes('New session'))
@@ -260,6 +299,9 @@ try {
     await first.waitForURL(/theme=dark/, { timeout: 10_000 }).catch(() => {})
     await first.waitForSelector('.sidebar')
     check('a change reloaded at once is kept', new URL(first.url()).searchParams.get('theme') === 'dark' && (await first.evaluate(() => document.documentElement.dataset.theme)) === 'dark', first.url())
+    await first.getByRole('button', { name: '＋ New session', exact: true }).click()
+    check('the agent chosen as default is selected after the app restarts',
+      (await first.locator('.new-page').getByRole('radio', { name: /^Shell/ }).getAttribute('aria-checked')) === 'true')
   } finally {
     await again.close()
   }

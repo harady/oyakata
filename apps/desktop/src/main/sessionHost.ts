@@ -23,9 +23,9 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
-import type { CliReply } from '@oyakata/core'
+import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
@@ -33,9 +33,14 @@ import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from '
 import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import {
+  CURSOR_ANSWER,
+  CURSOR_ANSWER_MS,
+  CURSOR_AT_TOP,
+  CURSOR_QUESTION,
   HOST_INFO_FILE,
   HOST_PIPE_VAR,
   HOST_PROTOCOL,
+  OutputTail,
   HOST_TOKEN_VAR,
   MAX_LINE,
   messageLine,
@@ -57,8 +62,8 @@ export interface Terminal {
   kill(): void
   /** What it prints; `again`: what it printed lately, given again for a page that draws it anew (see replay). */
   onData(listener: (data: string, again: boolean) => void): void
-  /** `error`: why a pipe failed, from its error output, when it said. */
-  onExit(listener: (e: { exitCode: number; error?: string }) => void): void
+  /** `error`: why a pipe failed. `tail`: the last terminal output, for a released view. */
+  onExit(listener: (e: TerminalExit) => void): void
   /** Its session's status as it changes (see statusTracker.ts), the current one first. */
   onStatus(listener: (status: TrackedStatus) => void): void
   /**
@@ -71,10 +76,15 @@ export interface Terminal {
   /**
    * What it printed lately comes again (as `again` output), for a page that draws it anew (one
    * loaded again, a window opened again after it was folded, or another window). False when it
-   * will not come: a terminal run in this process keeps nothing to give again, and one that
-   * ended has nothing more to say.
+   * will not come because the terminal has ended.
    */
-  replay(): boolean
+  replay(viewOnly?: boolean): boolean
+}
+
+interface TerminalExit {
+  exitCode: number
+  error?: string
+  tail?: string
 }
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
@@ -128,7 +138,7 @@ class Listeners<T> {
  */
 class HostedTerminal implements Terminal {
   readonly data = new Listeners<{ data: string; again: boolean }>()
-  readonly exit = new Listeners<{ exitCode: number; error?: string }>()
+  readonly exit = new Listeners<TerminalExit>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
   ended = false
@@ -147,9 +157,9 @@ class HostedTerminal implements Terminal {
     if (!again) this.local?.output(data)
     this.data.emit({ data, again })
   }
-  replay(): boolean {
+  replay(viewOnly = false): boolean {
     if (this.ended) return false
-    this.host.send({ t: 'attach', id: this.id, pid: this.pid })
+    this.host.send({ t: 'attach', id: this.id, pid: this.pid, viewOnly })
     return true
   }
   onStatus(listener: (status: TrackedStatus) => void): void {
@@ -183,17 +193,17 @@ class HostedTerminal implements Terminal {
   onData(listener: (data: string, again: boolean) => void): void {
     this.data.add(({ data, again }) => listener(data, again))
   }
-  onExit(listener: (e: { exitCode: number; error?: string }) => void): void {
+  onExit(listener: (e: TerminalExit) => void): void {
     this.exit.add(listener)
   }
-  end(exitCode: number, error?: string): void {
+  end(exitCode: number, error?: string, tail?: string): void {
     if (this.ended) return
     this.ended = true
     this.local?.exited()
     this.local?.dispose()
     // Ended with the host, which can no longer say so.
     if (this.status?.status !== 'exited') this.setStatus({ status: 'exited', source: this.status?.source ?? 'none' })
-    this.exit.emit(error ? { exitCode, error } : { exitCode })
+    this.exit.emit({ exitCode, error, tail })
   }
 }
 
@@ -270,6 +280,8 @@ class HostConnection {
     readonly hooks: HostHooks | null,
     /** Whether it keeps its terminals' statuses (one of an earlier version does not). */
     readonly keepsStatus: boolean,
+    /** Whether it starts a shell after a terminal's first process (see HostSpawn.then); one of an earlier version does not. */
+    readonly shellAfter: boolean,
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
@@ -309,7 +321,7 @@ class HostConnection {
    * Takes up a terminal the host ran before this app came; what it printed lately comes first.
    * `source`: what its status is read from, if this is to keep it (a host that keeps none).
    */
-  adopt(id: string, source: StatusSource): { terminal: HostedTerminal; agentEnded: boolean } | null {
+  adopt(id: string, source: StatusSource): { terminal: HostedTerminal; agentEnded: boolean; cwd?: string } | null {
     const t = this.found.get(id)
     if (!t || this.closed) return null
     this.found.delete(id)
@@ -317,7 +329,7 @@ class HostConnection {
     this.running.set(`${id}\n${t.pid}`, terminal)
     // Asked once its listeners are on (the reply comes back no sooner than the next turn).
     queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
-    return { terminal, agentEnded: t.agentEnded === true }
+    return { terminal, agentEnded: t.agentEnded === true, cwd: t.cwd }
   }
 
   private handle(m: FromHost): void {
@@ -348,7 +360,7 @@ class HostConnection {
         const untaken = this.found.get(m.id)?.pid === m.pid
         if (untaken) this.found.delete(m.id)
         if (untaken && !terminal) foundStatusListener?.(m.id, { status: 'exited', source: 'none' })
-        terminal?.end(m.exitCode, typeof m.error === 'string' ? m.error.slice(0, 4096) : undefined)
+        terminal?.end(m.exitCode, typeof m.error === 'string' ? m.error.slice(0, 4096) : undefined, typeof m.tail === 'string' ? m.tail : undefined)
         return
       }
       case 'status': {
@@ -443,33 +455,83 @@ class HostConnection {
 
 /** A terminal run in this process, when the host cannot be. */
 function inProcess(spawn: HostSpawn): Terminal {
-  const p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  let p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  const pid = p.pid
+  let size = { cols: spawn.cols, rows: spawn.rows }
+  let killed = false
+  let cursorAsked = false
+  let ended = false
+  const kept = new OutputTail()
+  const output = new Listeners<{ data: string; again: boolean }>()
+  const exit = new Listeners<TerminalExit>()
   // Its status is kept here, as the host would keep it.
   const statuses = new Listeners<TrackedStatus>()
   const tracker = new StatusTracker(spawn.statusSource ?? 'none', (s) => statuses.emit(s))
-  p.onData((data) => tracker.output(data))
-  p.onExit(() => {
-    tracker.exited()
-    tracker.dispose()
-  })
+  const printed = (d: string) => {
+    kept.add(cursorAsked ? d.split(CURSOR_QUESTION).join('') : d)
+    tracker.output(d)
+    output.emit({ data: d, again: false })
+  }
+  // As in the host: a shell started after an agent that ended by itself (see HostSpawn.then).
+  const watch = (q: pty.IPty, first: boolean) => {
+    q.onData(printed)
+    q.onExit(({ exitCode }) => {
+      if (first && spawn.then && !killed) {
+        printed(AGENT_ENDED_MARK)
+        try {
+          // Going on from where the agent left the cursor (see spawnTerminal in the host).
+          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as pty.IWindowsPtyForkOptions)
+          p = shell
+          cursorAsked = true
+          setTimeout(() => {
+            if (!cursorAsked || p !== shell) return
+            cursorAsked = false
+            shell.write(CURSOR_AT_TOP)
+          }, CURSOR_ANSWER_MS)
+          watch(p, false)
+          return
+        } catch {
+          // It cannot be started: the terminal ends.
+        }
+      }
+      ended = true
+      tracker.exited()
+      tracker.dispose()
+      exit.emit({ exitCode, tail: kept.text() })
+    })
+  }
+  watch(p, true)
   tracker.started()
   return {
-    pid: p.pid,
-    write: (data) => {
-      p.write(data)
-      tracker.input(data)
+    pid,
+    write: (d) => {
+      if (cursorAsked && CURSOR_ANSWER.test(d)) cursorAsked = false
+      p.write(d)
+      tracker.input(d)
     },
-    resize: (cols, rows) => p.resize(cols, rows),
-    kill: () => p.kill(),
-    onData: (listener) => void p.onData((data) => listener(data, false)),
-    onExit: (listener) => void p.onExit(({ exitCode }) => listener({ exitCode })),
+    resize: (cols, rows) => {
+      size = { cols, rows }
+      p.resize(cols, rows)
+    },
+    kill: () => {
+      killed = true
+      p.kill()
+    },
+    onData: (listener) => output.add(({ data, again }) => listener(data, again)),
+    onExit: (listener) => exit.add(listener),
     onStatus: (listener) => {
       statuses.add(listener)
       listener(tracker.current())
     },
     statusHook: (event) => tracker.hook(event),
     approvalAnswered: () => tracker.approvalAnswered(),
-    replay: () => false,
+    replay: () => {
+      if (ended) return false
+      queueMicrotask(() => {
+        if (!ended) output.emit({ data: kept.text(), again: true })
+      })
+      return true
+    },
   }
 }
 
@@ -591,10 +653,46 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   // The hooks' addresses are made from these: never in the log.
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, () => {
     if (connection === c) connection = null
   })
   return c
+}
+
+/** Connect only when the note names a live process that answers with the same PID. */
+async function connectToNotedHost(info: Partial<HostInfo>) {
+  const { pid, pipe, token } = info
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || !alive(pid) || typeof pipe !== 'string' || typeof token !== 'string') return null
+  hideInLog(token)
+  const socket = connect(pipe)
+  const hello = await greet(socket, token, HOST_FIND_MS)
+  if (hello?.pid === pid) return { socket, hello }
+  socket.destroy()
+  return null
+}
+
+/** A normal uninstall asks the host to end its sessions before removing the runtime it uses. */
+export async function stopSessionHostForUninstall(folder: string, copies: string): Promise<boolean> {
+  let info: Partial<HostInfo> | null
+  try {
+    info = JSON.parse(readFileSync(join(folder, HOST_INFO_FILE), 'utf8')) as Partial<HostInfo> | null
+  } catch {
+    // The installer separately checks the runtime for a file lock.
+    return true
+  }
+  const answer = info && await connectToNotedHost(info)
+  if (!answer) return true
+  const { socket, hello } = answer
+  try {
+    if (typeof hello.execPath !== 'string' || !/^runtime-electron-[^/\\]+[\\/]oyakata-host\.exe$/i.test(relative(copies, hello.execPath))) return true
+    const host = foundProcess(hello.pid)
+    socket.write(messageLine({ t: 'stop' }))
+    // The host can spend up to 30 seconds waiting for its terminal process trees to end.
+    await host.ended(35_000)
+    return !host.running()
+  } finally {
+    socket.destroy()
+  }
 }
 
 /**
@@ -607,20 +705,12 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
 async function findHost(): Promise<HostConnection | null> {
   let info: Partial<HostInfo>
   try {
-    info = JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo>
+    info = (JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo> | null) ?? {}
   } catch {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
-  if (typeof info.token === 'string') hideInLog(info.token)
-  const answer =
-    pid && alive(pid) && typeof info.pipe === 'string' && typeof info.token === 'string'
-      ? await (async () => {
-          const socket = connect(info.pipe as string)
-          const hello = await greet(socket, info.token as string, HOST_FIND_MS)
-          return hello && hello.pid === pid ? { socket, hello } : (socket.destroy(), null)
-        })()
-      : null
+  const answer = await connectToNotedHost(info)
   if (!answer) {
     removeNote(pid)
     return null
@@ -746,6 +836,15 @@ export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Termi
 }
 
 /**
+ * Whether a terminal started now can be given a shell to start after its first process (see
+ * HostSpawn.then): by the host the app talks to, or by the app itself when there is none.
+ */
+export async function startsShellAfter(): Promise<boolean> {
+  const c = await host()
+  return c ? c.shellAfter : true
+}
+
+/**
  * Starts a process spoken to in JSON lines (see spawnPipe in the host). Only in the host: what it
  * prints comes as a terminal's output does, a chunk at a time; writing sends it lines.
  */
@@ -783,7 +882,7 @@ export async function adoptable(id: string): Promise<boolean> {
  * Takes up the session's terminal a session host left running runs, if it does. `source`: what its
  * status is read from, kept here when the host keeps none (one of an earlier version).
  */
-export async function adoptTerminal(id: string, source: StatusSource): Promise<{ terminal: Terminal; agentEnded: boolean } | null> {
+export async function adoptTerminal(id: string, source: StatusSource): Promise<{ terminal: Terminal; agentEnded: boolean; cwd?: string } | null> {
   const c = await host()
   return c?.adopt(id, source) ?? null
 }

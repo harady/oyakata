@@ -12,6 +12,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -68,6 +69,7 @@ let buf = ''
 let busy = false
 let compacting = false
 let held = []
+const renameCase = (state) => writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'rename-case'), state)
 // The app's hooks, from the settings file it passes with --settings.
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks : {}
@@ -228,14 +230,21 @@ process.stdin.on('data', (d) => {
       exec(run[2], (err, stdout, stderr) => {
         process.stdout.write('ran: ' + (stdout + stderr).trim() + (err ? ' (failed)' : '') + '\\r\\n')
         setTimeout(() => {
-          if (how === 'busy') return box('')
+          if (how === 'busy') {
+            box('')
+            renameCase(how)
+            return
+          }
           if (how === 'ask') {
             void post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' } })
-            return process.stdout.write('Do you want to run pnpm build? 1. Yes 2. No\\r\\n')
+            process.stdout.write('Do you want to run pnpm build? 1. Yes 2. No\\r\\n')
+            renameCase(how)
+            return
           }
           void post('Stop', {})
-          if (how === 'menu') return process.stdout.write('\\r\\n  Select model\\r\\n  1. Default\\r\\n  Enter to confirm · Esc to exit\\r\\n')
-          box(how === 'draft' ? 'fix the login' : '')
+          if (how === 'menu') process.stdout.write('\\r\\n  Select model\\r\\n  1. Default\\r\\n  Enter to confirm · Esc to exit\\r\\n')
+          else box(how === 'draft' ? 'fix the login' : '')
+          renameCase(how || 'ready')
         }, 200)
       })
       continue
@@ -243,6 +252,7 @@ process.stdin.on('data', (d) => {
     if (text === 'settle') {
       void post('PostToolUse', { tool_name: 'Bash' }).then(() => post('Stop', {}))
       box('')
+      renameCase('settled')
       continue
     }
     // 'work' is a turn with work before its answer: a read, a note, a command, then the answer.
@@ -469,7 +479,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -962,7 +972,7 @@ try {
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path`, pathItems.join(','))
+  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path,Copy file name`, pathItems.join(','))
   await shot('chat-25b-path-menu.png')
   await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
@@ -981,6 +991,10 @@ try {
   await pathMenu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
   const copiedRelative = await app.evaluate(() => globalThis.oyakataTestClipboard)
   check('Copy relative path copies it from the session’s folder', copiedRelative === join(named), `${linkLabel} → ${copiedRelative}`)
+  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+  await pathMenu.getByText('Copy file name', { exact: true }).click()
+  const copiedName = await app.evaluate(() => globalThis.oyakataTestClipboard)
+  check('Copy file name copies the name and extension without the folder or line number', copiedName === 'chat.ts', `${linkLabel} → ${copiedName}`)
   // Attach to chat: the file in this chat's message box, as if dropped on it.
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Attach to chat' }).click()
@@ -1479,10 +1493,20 @@ try {
     }
     return false
   }
-  // Long enough for the 15 seconds after typing and a check after them: only the case itself holds it back.
-  const HOLD_S = 22
+  const startRenameCase = async (text, state) => {
+    const marker = join(claudeConfig, 'rename-case')
+    rmSync(marker, { force: true })
+    await send(text)
+    if (!(await soon(() => existsSync(marker) && readFileSync(marker, 'utf8') === state, 15_000))) {
+      throw new Error(`The rename fixture did not reach ${state}`)
+    }
+    // Age the input past the 15-second typing guard. The real five-second rename polling still
+    // runs, so the next assertion exercises the condition even after that guard has expired.
+    await advancePageTime(page, 15_000)
+  }
+  const RENAME_POLL_S = 7
   const before = renames().length
-  await send('run: oyakata session rename "Release prep"')
+  await startRenameCase('run: oyakata session rename "Release prep"', 'ready')
   check('a name given with the oyakata command is also sent to Claude Code as /rename', await renamedTo('Release prep', 30), JSON.stringify(saved().sessions[0]))
   check('it is typed once the turn is over', renames().slice(before).join('|') === 'Release prep', renames().join('|'))
   await page.waitForTimeout(7000)
@@ -1490,19 +1514,19 @@ try {
   check('the tab keeps the name', saved().sessions[0].title === 'Release prep')
 
   // Never typed over something: words half-typed in the box, a menu of its own, a turn still going.
-  await send('run-draft: oyakata session rename "Held back"')
-  check('not typed while words are half-typed in its box', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
-  await send('run-menu: echo menu')
-  check('not typed while a menu of its own is open', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
-  await send('run-busy: echo busy')
-  check('not typed while the agent works', !(await renamedTo('Held back', HOLD_S)), renames().join('|'))
+  await startRenameCase('run-draft: oyakata session rename "Held back"', 'draft')
+  check('not typed while words are half-typed in its box', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
+  await startRenameCase('run-menu: echo menu', 'menu')
+  check('not typed while a menu of its own is open', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
+  await startRenameCase('run-busy: echo busy', 'busy')
+  check('not typed while the agent works', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
   const settledAt = Date.now()
   await send('settle')
   check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
   check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
-  await send('run-ask: oyakata session rename "Asked"')
-  check('not typed while the agent waits for an approval', !(await renamedTo('Asked', HOLD_S)), renames().join('|'))
-  await send('settle')
+  await startRenameCase('run-ask: oyakata session rename "Asked"', 'ask')
+  check('not typed while the agent waits for an approval', !(await renamedTo('Asked', RENAME_POLL_S)), renames().join('|'))
+  await startRenameCase('settle', 'settled')
   check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
   check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
 
@@ -1538,18 +1562,6 @@ try {
   check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
   check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
   check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
-  // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
-  // nothing is typed, though the names differ again (the resumed conversation's made-up name).
-  await app.close()
-  app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
-  page = await app.firstWindow()
-  const unhookedFrom = renames().length
-  await page.waitForTimeout(25_000)
-  check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
-  await app.close()
-  app = await launch()
-  page = await app.firstWindow()
-
   // The New session page takes files too: dropped on the page or pasted into its box, shown
   // as in the chat, and given to the agent with the first message.
   const draft = page.locator('.new-page')
@@ -1652,6 +1664,18 @@ try {
     )
     .then(() => true, () => false)
   check('a file alone, pasted and started in the terminal at once, still reaches the agent', alone, JSON.stringify(await gotLines()))
+
+  // Run the no-hooks case last so the attachments above can use the already running app.
+  // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
+  // nothing is typed, though the names differ again (the resumed conversation's made-up name).
+  await page.locator('.pane .tab', { hasText: 'Asked' }).click()
+  await app.close()
+  app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
+  page = await app.firstWindow()
+  await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
+  const unhookedFrom = renames().length
+  await page.waitForTimeout(25_000)
+  check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

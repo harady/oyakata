@@ -15,6 +15,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      d3-dsv:
+        specifier: 3.0.2
+        version: 3.0.2
       electron-updater:
         specifier: 6.8.12
         version: 6.8.12
@@ -25,6 +28,9 @@ importers:
       '@oyakata/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@types/d3-dsv':
+        specifier: 3.0.7
+        version: 3.0.7
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
@@ -82,9 +88,18 @@ importers:
       remark-gfm:
         specifier: 4.0.1
         version: 4.0.1
+      remark-parse:
+        specifier: 11.0.0
+        version: 11.0.0
+      remark-rehype:
+        specifier: 11.1.2
+        version: 11.1.2
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      unified:
+        specifier: 11.0.5
+        version: 11.0.5
       vite:
         specifier: 8.3.7
         version: 8.3.7(@types/node@26.6.6)(jiti@2.7.0)

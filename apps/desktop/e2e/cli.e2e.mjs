@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -18,6 +18,9 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 // Japanese in the data folder's name, as in a Windows user name: the launchers must still find their script.
 const userData = tempFolder('日本語-')
+// Lines for the session's shell: PowerShell on Windows, a POSIX shell elsewhere.
+const printCliUrl = process.platform === 'win32' ? 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")' : 'echo "URL=$OYAKATA_CLI_URL=END"'
+const clearEndedMark = process.platform === 'win32' ? "$env:OYAKATA_AGENT_ENDED = '';" : 'OYAKATA_AGENT_ENDED= '
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
@@ -93,7 +96,10 @@ process.stdin.on('end', () => {
 })
 `,
 )
-for (const vendor of ['codex', 'grok', 'agy']) writeFileSync(join(askBin, `${vendor}.cmd`), `@node "%~dp0stand-in.mjs" ${vendor} %*\r\n`)
+for (const vendor of ['codex', 'grok', 'agy']) {
+  if (process.platform === 'win32') writeFileSync(join(askBin, `${vendor}.cmd`), `@node "%~dp0stand-in.mjs" ${vendor} %*\r\n`)
+  else writeFileSync(join(askBin, vendor), `#!/bin/sh\nexec node "$(dirname "$0")/stand-in.mjs" ${vendor} "$@"\n`, { mode: 0o755 })
+}
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 
 // The session is shown in both workbenches; "Review" is on screen, so it is the one renamed.
@@ -128,7 +134,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, [pathKey]: `${askBin};${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
+  env: { ...process.env, [pathKey]: `${askBin}${delimiter}${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
 })
 const page = await app.firstWindow()
 const terminalText = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
@@ -161,9 +167,21 @@ try {
   await page.waitForTimeout(800)
   check('the other workbench keeps its name', saved().workbenches.map((w) => w.name).join(',') === 'Main,Auth', saved().workbenches.map((w) => w.name).join(','))
 
-  // cmd reads oyakata.cmd in the console's code page, which a path written into it would not survive.
-  await run('cmd /c oyakata session rename "From cmd"')
-  check('cmd runs the command from a folder with Japanese in its name', await waitForText(/Renamed the session to "From cmd"/), (await terminalText()).slice(-300))
+  // The launcher finds its script from where it is, whatever the folder's name. cmd is Windows only.
+  if (process.platform === 'win32') {
+    await run('cmd /c oyakata session rename "From cmd"')
+    check('cmd runs the command from a folder with Japanese in its name', await waitForText(/Renamed the session to "From cmd"/), (await terminalText()).slice(-300))
+  }
+
+  // What a command is given reaches the app as written: no shell on the way reads it again, so
+  // "&" runs nothing, "%OS%" stays, and a second line is kept.
+  // The second line typed as each shell writes one (PowerShell's `n, bash's $'…\n…').
+  await run(process.platform === 'win32' ? 'oyakata session note "A&ver`nsecond %OS% a>b | c"' : "oyakata session note $'A&ver\\nsecond %OS% a>b | c'")
+  await waitForText(/Noted on "/)
+  await page.waitForTimeout(800)
+  check('a note reaches the app as typed, line breaks and the marks of cmd included', saved().sessions[0].note === 'A&ver\nsecond %OS% a>b | c', JSON.stringify(saved().sessions[0].note))
+  await run('oyakata session note --clear')
+  await waitForText(/Took the note away/)
 
   await run('oyakata session rename')
   check('a missing name is explained', await waitForText(/give the new name/))
@@ -171,7 +189,7 @@ try {
   check('help lists the commands', await waitForText(/workbench rename <name>/))
 
   // A session's address works only for that session: its token cannot speak for another.
-  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await run(printCliUrl)
   await waitForText(/URL=http\S+=END/)
   const cliUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
   check('the session’s address carries its own token and ID', /\/cli\/[0-9a-f]{64}\?session=s_cli$/.test(cliUrl), cliUrl)
@@ -368,12 +386,12 @@ try {
   // An agent that has ended leaves its shell open, marked as no longer the agent's: a command run
   // there starts nothing looser than asking, though a person let the agent never ask.
   await page.locator('.sidebar .session', { hasText: 'Ended agent' }).click()
-  check('the agent ends, and its shell stays', await waitForText(/codex stand-in done[\s\S]*>\s*$/), (await terminalText()).slice(-300))
+  check('the agent ends, and its shell stays', await waitForText(/codex stand-in done[\s\S]*[>$#]\s*$/), (await terminalText()).slice(-300))
   check('the mark it prints is not shown', !/agent-ended|52741/.test(await terminalText()), (await terminalText()).slice(-300))
   // The app keeps it: what the shell sets or clears in itself changes nothing.
-  await run(`$env:OYAKATA_AGENT_ENDED = ''; oyakata session new --agent codex --cwd "${helperDir}" --permission workspace-write`)
+  await run(`${clearEndedMark} oyakata session new --agent codex --cwd "${helperDir}" --permission workspace-write`)
   check('from there, nothing looser than asking starts', await waitForText(/cannot start a looser session/), (await terminalText()).slice(-300))
-  await run('Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+  await run(printCliUrl)
   await waitForText(/URL=http\S+?=END/)
   const endedUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
   const direct = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['session', 'new', '--agent', 'codex', '--cwd', helperDir, '--permission', 'workspace-write'] }).then((r) => r.json())

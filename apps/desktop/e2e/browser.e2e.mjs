@@ -23,13 +23,23 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // The pages.
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`
+let stylesheetColor = 'red'
+const stylesheetRequests = []
 const server = createServer((req, res) => {
+  if (req.url === '/cache.css') {
+    stylesheetRequests.push(req.headers['cache-control'])
+    res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'public, max-age=3600, immutable' })
+    res.end(`h1 { color: ${stylesheetColor}; }`)
+    return
+  }
   const pages = {
     '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
+    '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
+    '/recent-test': page('Recent page', ''),
   }
-  const html = pages[req.url ?? '/']
+  const html = pages[(req.url ?? '/').split('?', 1)[0]]
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' })
   res.end(html ?? 'not found')
 })
@@ -48,7 +58,11 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [{ id: 's_1', vendor: 'claude', cwd: folder, title: 'Site work', createdAt: 1 }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_1' } }],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_1' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: 'web:other_page' } },
+    ],
+    browserPages: [{ id: 'other_page', url: '' }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${stand}'` } },
   }),
@@ -65,11 +79,12 @@ const until = async (page, fn, timeout = 15000) => {
   return false
 }
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
+let app = await launch()
 const win = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -128,11 +143,11 @@ try {
   // A web address in the output: its menu opens it in the app too.
   const menu = await openFromTerminal('127.0.0.1')
   const items = await menu.locator('.mi-label').allInnerTexts()
-  check('a web address’s menu offers to open it in the app, beside the browser', items.join(',') === 'Open link,Open in Oyakata,Copy link', items.join(','))
+  check('a web address’s menu offers to open it in the app, beside the browser', items.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', items.join(','))
   await menu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
   const webTab = win.locator('.pane .tab.web-tab')
   check('it opens as a tab of the pane in use, named by the page', await until(win, async () => (await webTab.count()) === 1 && (await webTab.innerText()).includes('Home page')), await webTab.allInnerTexts().then((t) => t.join('|')))
-  const address = win.getByRole('textbox', { name: 'Address' })
+  const address = win.getByRole('combobox', { name: 'Address' })
   check('its bar shows where it is', (await address.inputValue()) === home, await address.inputValue())
   check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
   await shot('browser-1-page.png')
@@ -158,13 +173,69 @@ try {
   // An address typed: a host and port on http; something else is refused.
   await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).first().click()
   // The pane split above shows a page too: the bar of the pane showing this one.
-  const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('textbox', { name: 'Address' })
+  const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('combobox', { name: 'Address' })
   await bar.fill('javascript:alert(1)')
   await bar.press('Enter')
   check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
   await bar.fill(`127.0.0.1:${port}/second`)
   await bar.press('Enter')
   check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
+
+  // Reload only the current tab. A hard reload must request its long-lived asset again.
+  const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
+  const secondAddress = secondPane.getByRole('combobox', { name: 'Address' })
+  await secondAddress.fill(`${home}cached`)
+  await secondAddress.press('Enter')
+  const cached = `${home}cached`
+  const headingColor = () => inPage(cached, 'document.querySelector("h1") && getComputedStyle(document.querySelector("h1")).color')
+  const cachedPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
+  const reload = cachedPane.getByRole('button', { name: 'Reload', exact: true })
+  const reloadMenu = cachedPane.getByRole('menu', { name: 'Reload' })
+  await reload.waitFor()
+  check('the cached stylesheet is initially red', await until(win, async () => (await headingColor()) === 'rgb(255, 0, 0)'))
+  const initialRequests = stylesheetRequests.length
+  await reload.click({ button: 'right' })
+  await reloadMenu.getByRole('menuitem', { name: 'Reload ignoring cache' }).waitFor()
+  await shot('browser-3-reload.png')
+  await win.keyboard.press('Escape')
+  check('Escape closes the reload menu and returns focus', !(await reloadMenu.isVisible()) && (await reload.evaluate((el) => el === document.activeElement)))
+
+  const bounds = await reload.boundingBox()
+  await win.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await win.mouse.down()
+  await reloadMenu.getByRole('menuitem', { name: 'Reload', exact: true }).waitFor()
+  await win.mouse.up()
+  check('a long press offers both reload actions without reloading', (await reloadMenu.isVisible()) && stylesheetRequests.length === initialRequests)
+  stylesheetColor = 'blue'
+  await reloadMenu.getByRole('menuitem', { name: 'Reload ignoring cache' }).click()
+  check('a hard reload requests the same stylesheet without using the cache', await until(win, async () =>
+    stylesheetRequests.length > initialRequests && /\bno-cache\b/.test(stylesheetRequests.at(-1) ?? '') && (await headingColor()) === 'rgb(0, 0, 255)'))
+  check('hard reload leaves the other tab as it was', (await inPage(home, 'window.mark')) === 42)
+  await inPage(cached, 'window.reloadMark = true')
+  await reload.click()
+  check('a short click still reloads the page', await until(win, async () => (await inPage(cached, 'typeof window.reloadMark')) === 'undefined'))
+
+  // The actual guest viewport follows its preset. Other tabs keep their own widths.
+  const paneWidth = await inPage(cached, 'window.innerWidth')
+  const otherWidth = await inPage(home, 'window.innerWidth')
+  const widthButton = cachedPane.getByRole('button', { name: 'Page width', exact: true })
+  const widthMenu = cachedPane.getByRole('menu', { name: 'Page width' })
+  await widthButton.click()
+  check('the viewport starts at the width of the pane', (await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).getAttribute('aria-checked')) === 'true')
+  await widthMenu.getByRole('menuitemradio', { name: /Mobile S/ }).click()
+  const resetWidth = cachedPane.getByRole('button', { name: 'Reset page width (320 px)' })
+  check('phone width changes window.innerWidth and the CSS breakpoint', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth === 320 && matchMedia("(max-width: 420px)").matches')) === true), String(await inPage(cached, 'window.innerWidth')))
+  check('the address field shows its width and the other tab is unaffected', await resetWidth.isVisible() && (await inPage(home, 'window.innerWidth')) === otherWidth)
+  await shot('browser-4-width.png')
+  await resetWidth.click()
+  check('resetting from the address field fits the pane again', await until(win, async () => !await resetWidth.isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  await widthButton.click()
+  await widthMenu.getByRole('menuitemradio', { name: /Desktop/ }).click()
+  check('a preset wider than the pane gets its full width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === 1920))
+  await widthButton.click()
+  await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
+  check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
@@ -191,6 +262,32 @@ try {
   await win.reload()
   await win.waitForSelector('.pane')
   check('after the page is loaded again, the pages are there again, where they were', await until(win, async () => (await guests()).some((g) => g.url === home) && (await win.locator('.pane .tab.web-tab', { hasText: 'Home page' }).count()) === 1, 20000))
+
+  const localPage = `${home}recent-test`
+  const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
+  await newAddress.fill(`${localPage}?key=sample#section`)
+  await newAddress.press('Enter')
+  check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
+    const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
+    return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
+  }))
+  await app.close()
+  app = await launch()
+  const restored = await app.firstWindow()
+  const restoredAddress = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Recent page' }) }).getByRole('combobox', { name: 'Address' })
+  await restoredAddress.fill('RECENT-TEST')
+  const list = restored.getByRole('listbox', { name: 'Recent local pages' })
+  const option = list.getByRole('option', { name: localPage, exact: true })
+  await option.waitFor()
+  check('a restart restores a clean, case-insensitive partial match', (await list.getByRole('option').count()) === 1)
+  await shot('browser-5-history.png')
+  await restoredAddress.press('ArrowDown')
+  check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
+  await restoredAddress.press('Enter')
+  check('Enter opens the chosen address without its former query or fragment', await until(restored, async () => (await restoredAddress.inputValue()) === localPage))
+  await restored.getByRole('button', { name: 'Other', exact: true }).click()
+  await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')
+  check('another workbench sees no history from the first', !(await list.isVisible()))
 } finally {
   await app.close()
   server.close()

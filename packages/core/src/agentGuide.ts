@@ -30,7 +30,8 @@ person may be watching them all.
     oyakata session list
 
 Each session by name, with its agent, status (Working, Done, Needs you, Idle), folder, ID, and
-the note it gave of what it is doing. Name a session by its name, or by its ID when two share one.
+the note it gave of what it is doing. Name a session by its name or by its ID (the ID is the
+easier one for a long name, and the only one when two share a name).
 
 ## Send another session a message
 
@@ -54,6 +55,15 @@ Its latest turns, oldest first (Claude Code and Codex sessions). It need not be 
 The next time it finishes its turn (with its answer) or waits for a person, this session is
 told once. Send first, then watch, to hear back when it is done. End your turn after that: the
 word arrives as a message.
+
+## Compact another session's conversation
+
+    oyakata session compact "<name>" "<what the summary should keep>"
+
+Its conversation is made short, its gist kept, as /compact typed there does (Claude Code and
+Codex sessions; Codex takes no "what to keep"). Done once it is at rest: if it is at work, once
+its turn is over, and you are told when it begins. Only compacting: a message you send never
+runs as its command.
 
 ## Start another session
 

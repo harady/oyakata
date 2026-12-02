@@ -16,10 +16,10 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { access, copyFile, mkdir, readFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { cleanBranchPrefix, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
-import type { CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 
 interface GitResult {
@@ -66,6 +66,8 @@ export interface GitRun {
   about?: string
   /** A read that can be left out: not run while the folder it is about is being taken away. */
   optional?: boolean
+  /** Read a bounded image blob without decoding its bytes as text. */
+  base64Limit?: number
 }
 
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
@@ -85,7 +87,8 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
       {
         cwd,
         timeout,
-        maxBuffer: 64 * 1024 * 1024,
+        maxBuffer: run.base64Limit ?? 64 * 1024 * 1024,
+        encoding: run.base64Limit ? 'base64' : 'utf8',
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
       },
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
@@ -97,7 +100,7 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Whether two paths are the same folder (Windows' in any case). */
-function sameFolder(a: string, b: string): boolean {
+export function sameFolder(a: string, b: string): boolean {
   const x = normalize(a).replace(/[\\/]+$/, '')
   const y = normalize(b).replace(/[\\/]+$/, '')
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y
@@ -151,6 +154,44 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
   if (sameFolder(path, root)) return null
   const head = await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
   return { root, path, branch: head.ok ? head.out.trim() : '', existing: true }
+}
+
+async function handoffLocation(path: string, cwd: string): Promise<CodexWorktreeLocation | null> {
+  if (!within(cwd, path)) return null
+  const [top, status] = await Promise.all([
+    git(cwd, ['rev-parse', '--show-toplevel'], 5000),
+    git(cwd, ['status', '--porcelain=v2', '--branch', '--untracked-files=normal', '--ignore-submodules=none'], 5000),
+  ])
+  if (!top.ok || !sameFolder(top.out.trim(), path) || !status.ok) return null
+  const lines = status.out.trimEnd().split(/\r?\n/)
+  const commit = lines.find((line) => line.startsWith('# branch.oid '))?.slice(13)
+  const branch = lines.find((line) => line.startsWith('# branch.head '))?.slice(14)
+  if (!commit || !/^[a-f0-9]{40,64}$/.test(commit) || !branch) return null
+  return { path, cwd, branch: branch === '(detached)' ? null : branch, commit, dirty: lines.some((line) => !line.startsWith('# ')) }
+}
+
+/** A read-only check of the two registered work areas and the same relative folder in each. */
+export async function codexWorktreePlan(cwd: string, target: string): Promise<CodexWorktreePlan | null> {
+  try {
+    const sourceCwd = await realpath(cwd)
+    const listed = await listWorktrees(sourceCwd)
+    if (!listed) return null
+    const top = await git(sourceCwd, ['rev-parse', '--show-toplevel'], 5000)
+    if (!top.ok) return null
+    const sourcePath = normalize(top.out.trim())
+    const local = sameFolder(sourcePath, listed.root)
+    const targetPath = local
+      ? listed.worktrees.find((tree) => sameFolder(tree.path, target))?.path
+      : sameFolder(target, listed.root) && listed.worktrees.some((tree) => sameFolder(tree.path, sourcePath)) ? listed.root : undefined
+    if (!targetPath) return null
+    const targetCwd = await realpath(join(targetPath, relative(sourcePath, sourceCwd)))
+    const [from, to] = await Promise.all([handoffLocation(sourcePath, sourceCwd), handoffLocation(targetPath, targetCwd)])
+    if (!from || !to) return null
+    const blocked = from.dirty || to.dirty ? 'changes' : from.commit !== to.commit ? 'different-commit' : null
+    return { root: listed.root, from, to, blocked, revision: JSON.stringify([from, to]) }
+  } catch {
+    return null
+  }
 }
 
 /**

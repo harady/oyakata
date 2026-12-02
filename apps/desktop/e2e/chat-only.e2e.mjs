@@ -11,9 +11,10 @@
 //   pnpm build && node e2e/chat-only.e2e.mjs
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -25,13 +26,21 @@ const userData = tempFolder()
 const claudeConfig = join(userData, 'claude-config')
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
+execFileSync('git', ['init', '--quiet'], { cwd: work, windowsHide: true })
+mkdirSync(join(work, 'guide', 'chapter'), { recursive: true })
+writeFileSync(join(work, 'guide', 'chapter', 'intro.md'), '# Introduction\n')
+mkdirSync(join(work, '資料'), { recursive: true })
+writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
+const appTemp = join(userData, 'tmp')
+mkdirSync(appTemp, { recursive: true })
 
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 // Its own sign-in, as run in a shell.
@@ -39,8 +48,20 @@ if (args[0] === 'auth' && args[1] === 'login') {
   console.log('Login successful.')
   process.exit(0)
 }
+// Asked its version (to know which options it takes), as a current Claude Code answers.
+if (args.length === 1 && args[0] === '--version') {
+  console.log('2.1.333 (Claude Code)')
+  process.exit(0)
+}
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+// Whether it was started keeping its edits to be put back.
+appendFileSync(${JSON.stringify(join(userData, 'checkpoints.log'))}, (process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING ?? '-') + '\\n')
+// Asked to put its files back (Claude Code's own rewind of files): it says so and ends.
+if (args.includes('--rewind-files')) {
+  console.log('Files rewound to state at message ' + value('--rewind-files'))
+  process.exit(0)
+}
 if (!args.includes('-p')) {
   // Started in a terminal (Continue in terminal): it only says how it was started.
   console.log('terminal claude ' + args.join(' '))
@@ -50,7 +71,39 @@ if (!args.includes('-p')) {
   const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
   mkdirSync(dir, { recursive: true })
   const file = join(dir, id + '.jsonl')
-  const record = (o) => appendFileSync(file, JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), ...o }) + '\\n')
+  // Records named as Claude Code names them (UUIDs), each saying the one it follows.
+  const uuidOf = (name) => {
+    const h = createHash('md5').update(String(name)).digest('hex')
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32)
+  }
+  // Going on in a conversation: after its last record.
+  let last = null
+  if (!args.includes('--fork-session') && existsSync(file)) {
+    const lines = readFileSync(file, 'utf8').trim().split('\\n').filter(Boolean)
+    for (const l of lines) last = JSON.parse(l).uuid ?? last
+  }
+  // Taken back (--resume … --resume-session-at … --fork-session): a copy of the conversation up to there.
+  if (args.includes('--fork-session') && value('--resume')) {
+    const from = readFileSync(join(dir, value('--resume') + '.jsonl'), 'utf8').trim().split('\\n')
+    const at = value('--resume-session-at')
+    const kept = []
+    for (const l of from) {
+      kept.push(l)
+      if (at && JSON.parse(l).uuid === at) break
+    }
+    for (const l of kept) appendFileSync(file, JSON.stringify({ ...JSON.parse(l), sessionId: id }) + '\\n')
+    last = at ?? null
+  }
+  const record = (o) => {
+    const line = { sessionId: id, timestamp: new Date().toISOString(), ...o }
+    if (o.uuid) {
+      // Each run of the stand-in names its own, as a resumed or copied conversation goes on.
+      line.uuid = uuidOf(process.pid.toString(36) + o.uuid)
+      line.parentUuid = last
+      last = line.uuid
+    }
+    appendFileSync(file, JSON.stringify(line) + '\\n')
+  }
   // The hooks the app passed, as Claude Code calls them.
   const hooks = (() => {
     try {
@@ -70,6 +123,10 @@ if (!args.includes('-p')) {
   let held = null
   let hookSaid = ''
   const asked = new Map()
+  const taskDir = join(${JSON.stringify(appTemp)}, 'claude', '0123456789abcdef', id, 'tasks')
+  const shellFile = join(taskDir, 'shell-proof.output')
+  const foreignFile = join(${JSON.stringify(appTemp)}, 'outside-proof.output')
+  let stops = 0
   const reply = async (text) => {
     const mid = 'msg_' + ++n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
@@ -78,7 +135,9 @@ if (!args.includes('-p')) {
       out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: w } } })
       await new Promise((r) => setTimeout(r, 250))
     }
-    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    // What it thought, written out only when it was asked to (with no text otherwise, as Claude Code keeps it).
+    const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
+    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: 1796436000, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1796400000 }, seven_day: { utilization: 0.38, resetsAt: 1796436000 } } } })
@@ -94,6 +153,17 @@ if (!args.includes('-p')) {
       rest = rest.slice(i + 1)
       if (m.type === 'control_request' && (m.request.subtype === 'set_model' || m.request.subtype === 'set_permission_mode')) {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        if (++stops === 1) {
+          out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'Try again' } })
+          continue
+        }
+        out({ type: 'system', subtype: 'task_updated', task_id: m.request.task_id, patch: { status: 'killed' } })
+        out({ type: 'system', subtype: 'task_notification', task_id: m.request.task_id, status: 'stopped', output_file: shellFile, summary: 'Shell stopped' })
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
         continue
       }
@@ -114,6 +184,12 @@ if (!args.includes('-p')) {
         if (was === 'ask') await reply(r.behavior === 'allow' ? 'You chose ' + Object.values(r.updatedInput?.answers ?? {}).join(', ') + '.' : 'No answer given.')
         // An empty reply (or an empty object) is no decision.
         const hookDecided = hookSaid.trim() && hookSaid.trim() !== '{}'
+        // Allowed, the write is kept in the conversation as Claude Code keeps it: the call and its result.
+        if (was === 'write' && r.behavior === 'allow') {
+          const call = 'toolu_w' + ++n
+          record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
+          record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
+        }
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'plan') await reply(r.behavior === 'allow' ? 'Plan approved (' + (r.updatedPermissions?.[0]?.mode ?? 'as it was') + ').' : 'Back to planning: ' + r.message)
         continue
@@ -123,6 +199,40 @@ if (!args.includes('-p')) {
       const images = m.message.content.filter((c) => c.type === 'image').length
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'background work') {
+        mkdirSync(taskDir, { recursive: true })
+        appendFileSync(shellFile, 'Shell output, still running')
+        appendFileSync(foreignFile, 'File outside the task directory')
+        out({ type: 'system', subtype: 'task_started', task_id: 'shell-proof', task_type: 'local_bash', description: 'Check build', is_backgrounded: true })
+        out({ type: 'user', tool_use_result: { backgroundTaskId: 'shell-proof' }, message: { content: [
+          { type: 'tool_result', content: 'Command running in background with ID: shell-proof. Output is being written to: ' + shellFile + '. You will be notified when it completes.' },
+        ] } })
+        out({ type: 'system', subtype: 'background_tasks_changed', tasks: [
+          { task_id: 'agent-proof', task_type: 'local_agent', description: 'Review notes' },
+        ] })
+        out({ type: 'system', subtype: 'task_started', task_id: 'outside-proof', task_type: 'local_bash', description: 'Other shell' })
+        out({ type: 'system', subtype: 'task_notification', task_id: 'outside-proof', status: 'failed', output_file: foreignFile })
+        out({ type: 'assistant', agent_id: 'agent-proof', parent_tool_use_id: 'tool_agent', message: { content: [{ type: 'text', text: 'Subagent found a result' }] } })
+        await reply('The parent is done.')
+        continue
+      }
+      if (text === 'finish review') {
+        out({ type: 'system', subtype: 'task_updated', task_id: 'agent-proof', patch: { status: 'completed' } })
+        await reply('The parent also received this message.')
+        continue
+      }
+      if (text === 'fill finished tasks') {
+        out({ type: 'system', subtype: 'task_started', task_id: 'long-completed', task_type: 'local_agent', description: 'Long review' })
+        out({ type: 'system', subtype: 'task_started', task_id: 'long-stopped', task_type: 'local_agent', description: 'Long check' })
+        for (let i = 0; i < 30; i++) {
+          const task_id = 'short-' + i
+          out({ type: 'system', subtype: 'task_started', task_id, task_type: 'local_agent', description: 'Short task ' + i })
+          out({ type: 'system', subtype: 'task_updated', task_id, patch: { status: 'completed' } })
+        }
+        out({ type: 'system', subtype: 'task_notification', task_id: 'long-completed', status: 'completed', summary: 'The long review is done' })
+        await reply('The work history now contains completed tasks.')
+        continue
+      }
       if (text === 'long work') {
         // It compacts by itself in the middle of the turn, saying so with its hooks, and goes on.
         await hook('PreCompact', { trigger: 'auto', custom_instructions: null })
@@ -147,8 +257,13 @@ if (!args.includes('-p')) {
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
       } else if (text === 'plan') {
         const rid = 'r' + ++n
+        const input = { plan: '# The plan\\n1. Write hello.txt' }
         asked.set(rid, 'plan')
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: '# The plan\\n1. Write hello.txt' }, tool_use_id: 'toolu_' + rid } })
+        record({ type: 'assistant', uuid: 'plan' + rid, message: { id: 'msg_plan' + rid, role: 'assistant', content: [
+          { type: 'tool_use', id: 'older_' + rid, name: 'ExitPlanMode', input: { plan: 'Older plan' } },
+          { type: 'tool_use', id: 'toolu_' + rid, name: 'ExitPlanMode', input },
+        ] } })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid } })
       } else if (text === 'write') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
@@ -177,7 +292,15 @@ if (!args.includes('-p')) {
 `,
 )
 
-const quote = (p) => `'${p}'`
+// The stand-in is `claude` on PATH, as Claude Code is installed (npm's .cmd file
+// on Windows): only Claude Code itself is asked its version, never a command of the user's own.
+const claudeProgram = join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+writeFileSync(
+  claudeProgram,
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${fake}' "$@"\n`,
+  { mode: 0o755 },
+)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -186,7 +309,7 @@ writeFileSync(
     sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node ${quote(fake)}` } },
+    settings: { commands: { claude: 'claude' } },
   }),
 )
 
@@ -212,19 +335,47 @@ const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig },
+  env: {
+    ...process.env,
+    [pathKey]: userData + delimiter + (process.env[pathKey] ?? ''),
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: claudeConfig,
+    TMP: appTemp,
+    TEMP: appTemp,
+    TMPDIR: appTemp,
+  },
 })
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
 
   check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
-  const first = launches()[0] ?? []
+  // The session's first start (a sign-in check may run before it, as the system times it).
+  const first = launches().find((a) => a.includes('stream-json')) ?? []
   check('a new conversation gets its ID at the start', first.includes('--session-id'), JSON.stringify(first))
   check('with the app’s hooks', first.includes('--settings'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
 
   const box = page.locator('.composer textarea')
+  await box.type('Read @chapt')
+  const folderPicker = page.getByRole('listbox', { name: 'Files and folders' })
+  const firstPath = folderPicker.locator('.picker-label').first()
+  check('@ offers a nested folder before the files in it', await until(async () => (await firstPath.innerText()) === 'guide/chapter/'))
+  const folderShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-folder-picker.png'), Buffer.from(folderShot, 'base64'))
+  await box.press('Tab')
+  check('Tab puts the relative folder reference in the draft', await until(async () => (await box.inputValue()) === 'Read @guide/chapter '))
+  await box.fill('Read @資')
+  check('Git folder names are shown with their original characters', await until(async () => (await firstPath.innerText()) === '資料/'))
+  await box.press('Tab')
+  check('the inserted folder name retains those characters', await until(async () => (await box.inputValue()) === 'Read @資料 '))
   await box.fill('hello')
   await box.press('Enter')
   check('the reply shows while it is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Got it')))
@@ -233,6 +384,15 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  // What it thought: asked for, as its version takes it, and shown as one folded row that opens to it.
+  check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
+  check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
+  const thoughtRow = page.locator('.chat-thinking').first()
+  check('what it thought shows as a folded row', (await thoughtRow.count()) === 1 && (await thoughtRow.locator('summary').innerText()).includes('Thought') && !(await thoughtRow.evaluate((d) => d.open)), await page.locator('.chat-list').innerText())
+  await thoughtRow.locator('summary').click()
+  check('which opens to what it thought', await until(async () => (await thoughtRow.innerText()).includes('Weighing how to answer this.')), await thoughtRow.innerText())
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-thought.png') })
+  await thoughtRow.locator('summary').click()
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
   check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
@@ -289,6 +449,60 @@ try {
   const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
   await turnEnded()
 
+  await box.fill('background work')
+  await box.press('Enter')
+  const tasks = page.locator('.chat-tasks')
+  const taskToggle = tasks.getByRole('button', { name: 'Background tasks (2 running)', exact: true })
+  await taskToggle.click()
+  check('the parent can finish while two tasks remain active', await until(async () => (await page.locator('.chat-list').innerText()).includes('The parent is done.') && (await taskToggle.count()) === 1))
+  const shell = tasks.locator('.chat-task', { hasText: 'Check build' })
+  const child = tasks.locator('.chat-task', { hasText: 'Review notes' })
+  await shell.getByRole('button', { name: /Check build.*Shell command/ }).click()
+  check('the running shell output is displayed', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
+  const stopTask = shell.getByRole('button', { name: 'Stop task Check build' })
+  await stopTask.click()
+  check('a failed stop leaves the task running and allows retry', await until(async () => (await shell.getByRole('alert').count()) === 1 && await stopTask.isEnabled()))
+  await stopTask.click()
+  check('only the selected task stops, by its Claude task ID', await until(async () => {
+    const stoppedIds = controls().filter((c) => c.subtype === 'stop_task').map((c) => c.task_id)
+    return (await shell.innerText()).includes('Stopped') && (await child.innerText()).includes('Running') && stoppedIds.join(',') === 'shell-proof,shell-proof'
+  }))
+  check('stopping the task preserves its output', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
+  const outside = tasks.locator('.chat-task', { hasText: 'Other shell' })
+  await outside.getByRole('button', { name: /Other shell.*Shell command/ }).click()
+  check('a path outside the owning task directory is excluded', await until(async () => (await outside.innerText()).includes('No output available.')))
+  await child.getByRole('button', { name: /Review notes.*Subagent/ }).click()
+  check('the subagent output appears only in its task', await until(async () => (await child.locator('pre').innerText()).includes('Subagent found a result') && !(await page.locator('.chat-list').innerText()).includes('Subagent found a result')))
+  const taskShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-background-tasks.png'), Buffer.from(taskShot, 'base64'))
+  await box.fill('finish review')
+  await box.press('Enter')
+  check('the parent accepts another message and the other task completes via a status update', await until(async () => (await child.innerText()).includes('Completed') && (await page.locator('.chat-list').innerText()).includes('The parent also received this message.')))
+  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
+  await turnEnded()
+
+  await box.fill('fill finished tasks')
+  await box.press('Enter')
+  const listedTasks = () => page.evaluate(() => window.oyakata.streamTasks('s_chat'))
+  check('a task started first and completed last retains its result at the limit', await until(async () => {
+    const list = await listedTasks()
+    return list.find((task) => task.id === 'long-completed')?.output === 'The long review is done' &&
+      list.filter((task) => task.status !== 'running').length === 30 && !list.some((task) => task.id === 'short-0')
+  }))
+  await tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true }).click()
+  await tasks.getByRole('button', { name: 'Stop task Long check', exact: true }).click()
+  check('a newly stopped task is retained and evicts the earliest completed row', await until(async () => {
+    const list = await listedTasks()
+    return list.find((task) => task.id === 'long-stopped')?.status === 'stopped' &&
+      list.length === 30 && !list.some((task) => task.id === 'short-1')
+  }))
+  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
+  await turnEnded()
+
   // Two questions: one at a time, the way between them at the top.
   await box.fill('ask two')
   await box.press('Enter')
@@ -342,6 +556,21 @@ try {
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
+  const latestPlan = page.locator('.composer .task-panel').filter({ hasText: 'Latest plan' })
+  await latestPlan.waitFor()
+  check('the latest plan can be reopened above the prompt after approval', !(await latestPlan.locator('.task-panel-body').isVisible()))
+  await latestPlan.locator('summary').click()
+  check('the disclosure shows the newest plan as Markdown', (await latestPlan.getByRole('heading', { name: 'The plan' }).isVisible()) &&
+    (await latestPlan.locator('.task-panel-body').innerText()).includes('Write hello.txt') &&
+    !(await latestPlan.locator('.task-panel-body').innerText()).includes('Older plan'))
+  const planShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-latest-plan.png'), Buffer.from(planShot, 'base64'))
+  await latestPlan.locator('summary').click()
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
@@ -389,6 +618,66 @@ try {
   check('in a new tab beside the chat', await until(async () => (await page.locator('.pane .tab').count()) === 2))
   const saved = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
   check('the chat stays chat-only', saved.sessions.find((s) => s.id === 's_chat')?.chatOnly === true)
+
+  // Rewind to here: the chat goes on from before its last message, in a copy of its conversation
+  // up to there, and the message goes back in the box. The conversation as it was stays.
+  await page.locator('.pane .tab').first().click()
+  const last = page.locator('.chat-user', { hasText: 'Please continue from where you left off.' })
+  await last.hover()
+  const rewindButton = last.getByRole('button', { name: 'Rewind to here' })
+  check('a message typed in the chat offers Rewind to here', (await rewindButton.count()) === 1 && (await rewindButton.isEnabled()))
+  await rewindButton.click()
+  const rewindMenu = page.locator('.chat-rewind-menu')
+  check('which says what it does and offers to restore the conversation', (await rewindMenu.innerText()).includes('stays in the history') && (await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).count()) === 1)
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind.png') })
+  const conversationFile = join(claudeConfig, 'projects', 'e2e-project', conv + '.jsonl')
+  const recordsBefore = readFileSync(conversationFile, 'utf8')
+  const typed = recordsBefore.trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes('Please continue from where you left off.'))
+  const before = typed[typed.length - 1]?.parentUuid
+  await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).click()
+  const forked = () => launches().find((a) => a.includes('-p') && a.includes('--fork-session'))
+  check('it goes on in a copy of the conversation, up to before that message', await until(() => !!forked()), JSON.stringify(launches().slice(-2)))
+  const f = forked() ?? []
+  const copyId = f[f.indexOf('--session-id') + 1]
+  check('copied from this conversation, at the record before the message, with an ID of its own', f[f.indexOf('--resume') + 1] === conv && !!before && f[f.indexOf('--resume-session-at') + 1] === before && !!copyId && copyId !== conv, JSON.stringify(f))
+  check('the message is back in the box', await until(async () => (await box.inputValue()).includes('Please continue from where you left off.')), await box.inputValue())
+  check('the chat shows the conversation up to before it', await until(async () => (await page.locator('.chat-user', { hasText: 'Please continue from where you left off.' }).count()) === 0 && (await page.locator('.chat-user', { hasText: 'old sign-in' }).count()) === 1), await page.locator('.chat-list').innerText())
+  check('the session now holds the copy', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId === copyId))
+  check('and the conversation as it was is left as it was', readFileSync(conversationFile, 'utf8') === recordsBefore)
+  check('a chat is started keeping its edits to be put back', readFileSync(join(userData, 'checkpoints.log'), 'utf8').trim().split('\n').at(-1) === '1')
+
+  // Back to before a message whose turn wrote a file: the code can be put back too. Which files
+  // change is shown first, with what is not put back.
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
+  await writeMessage.hover()
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
+  check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
+  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
+  const copyFile = join(claudeConfig, 'projects', 'e2e-project', copyId + '.jsonl')
+  const copyRecords = readFileSync(copyFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const writeRecord = copyRecords.filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '') === JSON.stringify([{ type: 'text', text: 'write' }])).at(-1)
+  const launchesBefore = launches().length
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
+  const rewound = () => launches().slice(launchesBefore).find((a) => a.includes('--rewind-files'))
+  check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
+  check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
+  const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
+  check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
+  check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
+
+  // A turn begun with the menu open closes it: what it offers is never done to a working chat.
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  const anyTyped = page.locator('.chat-user').last()
+  await anyTyped.hover()
+  await anyTyped.getByRole('button', { name: 'Rewind to here' }).click()
+  check('the menu is open again', await until(async () => (await rewindMenu.count()) === 1))
+  await box.fill('slow')
+  await box.press('Enter')
+  check('a turn begun meanwhile closes the menu', await until(async () => (await rewindMenu.count()) === 0 && (await page.locator('.composer .stop').count()) === 1))
+  check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
+  await page.locator('.composer .stop').click()
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
