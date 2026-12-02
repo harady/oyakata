@@ -394,7 +394,7 @@ export function App() {
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
   // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
-  // The terminal being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
+  // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
@@ -1626,7 +1626,7 @@ export function App() {
       }
     },
     findInTerminal:
-      shownSession && !shownSession.draft && !(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)
+      shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
     modelMenu: openChip('model'),
@@ -3747,7 +3747,16 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div className="pane-main">
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
-              {chat && <ChatView key={session.id} session={session} status={props.status} onShowTerminal={() => props.onSetView(session, 'terminal')} onRewind={(req) => props.onRewind(session, req)} />}            </div>
+              {chat && <ChatView
+                key={session.id}
+                session={session}
+                status={props.status}
+                searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
+                onCloseSearch={props.onCloseSearch}
+                onShowTerminal={() => props.onSetView(session, 'terminal')}
+                onRewind={(req) => props.onRewind(session, req)}
+              />}
+            </div>
           )}
           {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
             <footer className="pane-foot">

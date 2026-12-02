@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -368,6 +368,43 @@ try {
   check('asked while shown as a terminal, Codex’s own prompt appears there', await nextPrompt(drawn), (await terminalText()).slice(-200))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
+
+  // The first match is inside a folded turn, far enough back that the chat has not drawn it.
+  const transcriptMessage = (role, text) => item({
+    type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }],
+  })
+  const oldMatch = 'Earlier 計画 [plan]'
+  const newMatch = 'Latest 計画 [PLAN]'
+  const historyForFind = [
+    transcriptMessage('user', 'An earlier question'),
+    transcriptMessage('assistant', oldMatch),
+    transcriptMessage('assistant', 'The final answer to the earlier question'),
+    ...Array.from({ length: 90 }, (_, i) => [
+      transcriptMessage('user', 'Following question ' + i),
+      transcriptMessage('assistant', 'Following answer ' + i),
+    ]).flat(),
+    transcriptMessage('user', newMatch),
+  ]
+  appendFileSync(file, historyForFind.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+  await showAs('Chat')
+  await chat.getByText(newMatch, { exact: true }).waitFor()
+  check('the earlier match starts outside the drawn chat window', await chat.getByText(oldMatch, { exact: true }).count() === 0)
+  await box.press('Control+f')
+  const finder = chat.getByRole('textbox', { name: 'Find in chat' })
+  const current = chat.locator('[data-chat-find-current]')
+  const found = (text) => page.waitForFunction((expected) => document.querySelector('[data-chat-find-current]')?.textContent.includes(expected), text, { timeout: 5_000 }).then(() => true, () => false)
+  await finder.fill('計画 [plan]')
+  check('find searches across the chat and opens the earlier folded match', await found(oldMatch) &&
+    await current.evaluate((el) => el.closest('details')?.open === true) &&
+    (await chat.locator('.ts-count').innerText()) === '1 / 2')
+  await finder.press('Control+g')
+  check('the next match moves to the latest message', await found(newMatch) && (await chat.locator('.ts-count').innerText()) === '2 / 2')
+  await finder.press('Shift+F3')
+  check('the previous match returns to the earlier message', await found(oldMatch))
+  await finder.fill('no matching message')
+  check('find shows when no messages match', (await chat.locator('.ts-count').innerText()) === 'No results')
+  await finder.press('Escape')
+  check('Escape closes find and returns focus to the composer', (await finder.count()) === 0 && await box.evaluate((el) => document.activeElement === el))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
