@@ -45,15 +45,19 @@ export interface Vendor {
    * continued after a restart, and it has no chat view or options. Offered once it is found.
    */
   extra?: true
+  /** The vendor's own page on installing its CLI and signing in, for someone who has not yet. */
+  setupUrl?: string
+  /** What a person types in a terminal to sign in (the app never runs it). */
+  signIn?: string
 }
 
 export const VENDORS: readonly Vendor[] = [
   // Shown as Claude in either way it runs (a terminal, or chat only through the Agent SDK's
   // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
-  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude' },
-  { id: 'codex', label: 'Codex', command: 'codex' },
-  { id: 'grok', label: 'Grok Build', command: 'grok' },
-  { id: 'antigravity', label: 'Antigravity', command: 'agy' },
+  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', signIn: 'claude' },
+  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://developers.openai.com/codex/cli/', signIn: 'codex login' },
+  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.x.ai/build/overview', signIn: 'grok' },
+  { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy' },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
@@ -231,7 +235,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { newSessionViewFields, parseSettings, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, withoutForbiddenPermission, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -362,7 +366,7 @@ export function addSession(
     createdAt: Date.now(),
     ...newSessionViewFields(state.settings, input.vendor, input.view),
   }
-  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
   if (launch?.permission) session.chosenPermission = launch.permission
   const withSession = { ...state, sessions: [...state.sessions, session] }
@@ -551,7 +555,7 @@ export function openDraft(
   }
   const cwd = input.cwd ?? input.fallbackCwd ?? ''
   const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
-  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (l: LayoutNode): LayoutNode => {
@@ -577,7 +581,7 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
       if (patch.vendor || patch.launch) {
-        const launch = next.vendor === 'shell' ? undefined : cleanLaunchOptions(patch.launch)
+        const launch = next.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(patch.launch))
         if (launch) next.launch = launch
         else delete next.launch
       }
@@ -618,7 +622,12 @@ export function startDraft(
         next.cwd = cwd
         next.worktree = worktree
       }
-      // What it starts with was chosen on the page (or is the settings' default).
+      // What it starts with was chosen on the page (or is the settings' default), unless forbidden since.
+      if (next.launch?.permission) {
+        const allowed = withoutForbiddenPermission(state.settings, next.launch)
+        if (allowed) next.launch = allowed
+        else delete next.launch
+      }
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
     }),

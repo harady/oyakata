@@ -205,6 +205,8 @@ try {
   check('Ctrl+Shift+M opens the permission menu', await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
   await page.keyboard.press('Escape')
 
+  // Wait for the permission menu to return the keyboard to the terminal.
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
   // The shortcut sheet.
   await page.keyboard.press('Control+Slash')
   const sheet = page.locator('.shortcut-sheet')
@@ -212,6 +214,20 @@ try {
   const sheetText = await sheet.innerText()
   check('Ctrl+/ shows every shortcut', sheetText.includes('Split right') && sheetText.includes('Ctrl+\\') && sheetText.includes('Jump to a session'))
   await shot('keys-1-sheet.png')
+  const shortcutSearch = sheet.getByRole('searchbox', { name: 'Search keyboard shortcuts' })
+  const shortcutRows = sheet.locator('.shortcut-row')
+  const shortcutCount = await shortcutRows.count()
+  check('the shortcut search takes focus on open', await shortcutSearch.evaluate((input) => input === document.activeElement))
+  await page.keyboard.insertText('  SPLIT RIGHT  ')
+  check('search finds an action regardless of case and hides unrelated groups',
+    (await sheet.locator('section').count()) === 1 && (await shortcutRows.count()) === 1 &&
+    (await shortcutRows.first().locator('dt').innerText()) === 'Split right' &&
+    (await shortcutRows.first().locator('kbd').innerText()) === 'Ctrl+\\')
+  await shortcutSearch.fill('no matching action')
+  check('an unmatched search shows an empty message', (await shortcutRows.count()) === 0 &&
+    (await sheet.getByRole('status').innerText()) === 'No keyboard shortcuts found')
+  await shortcutSearch.clear()
+  check('clearing the search restores all shortcuts', (await shortcutRows.count()) === shortcutCount)
   await page.keyboard.press('Escape')
   check('Esc closes it', (await sheet.count()) === 0)
 
