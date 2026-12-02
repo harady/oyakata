@@ -43,6 +43,7 @@ import {
   signInNews,
   signedInShown,
   claudeInputEmpty,
+  claudeInputDrawn,
   claudeInputTyped,
   vendorCommand,
   vendorEnv,
@@ -1271,9 +1272,11 @@ const INTO_TURN_LOOK_MS = 250
  * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
  * once the box is back with the message in it; never once someone types there meanwhile (it would
  * send their words with it). Keys pressed while such a screen is over the box may answer it: they
- * count as that only if, once the box is back, it holds just what it held before (keys pressed as
- * the screen goes, into the box, show in it); otherwise, or with nothing seen in it before, where
- * they went is not known, and it is never sent.
+ * count as that only if, once the box is back, it is drawn just as it was before, to a space between
+ * two words (keys pressed as the screen goes, into the box, show in it); otherwise, or with nothing
+ * seen in it before, where they went is not known, and it is never sent. A space typed at the end of
+ * a row shows nowhere, so is not told apart; with the terminal made narrower or wider meanwhile, the
+ * box wraps anew and it is not sent either.
  *
  * Done once it is seen sent (the box empty after Enter); false if its agent ends before Enter (it
  * was never sent: why is kept, as typeMail keeps it); 'unsure' if it may be left in the box, never
@@ -1293,8 +1296,9 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
   inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
   // Times Enter was pressed, and when last; times in a row the box was seen holding the message,
   // free for it, and seen empty after Enter; whether a screen of Claude Code's own was over the box
-  // when last looked at; what the box held when last seen free, nobody else's keys in it (spaces
-  // aside); and whether keys were pressed while it was covered, not known yet to have answered that.
+  // when last looked at; what the box held when last seen free, nobody else's keys in it (as drawn,
+  // see claudeInputDrawn); and whether keys were pressed while it was covered, not known yet to have
+  // answered that.
   let entered = 0
   let enteredAt = 0
   let seen = 0
@@ -1318,17 +1322,20 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
         typedOver = true
         ours = lastInputAt.get(sessionId) ?? ours
       }
-      const typed = claudeInputTyped(screenLines(sessionId, 40, { withoutDim: true }))
+      const boxLines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+      const typed = claudeInputTyped(boxLines)
       const box = typed === null ? null : typed === ''
       // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
       empty = box === true && entered ? empty + 1 : 0
       if (empty >= 2) return end(true)
-      const open = selectorOpen(screenLines(sessionId)) || e.status === 'needs-approval'
+      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
       covered = box === null || open
-      const holds = typed?.replace(/\s+/g, '')
+      // As drawn, spaces and line breaks among its words too: a space typed between two of them is
+      // someone's words in it.
+      const holds = box === null ? undefined : (claudeInputDrawn(boxLines) ?? undefined)
       if (typedOver && !covered && !(box === true && entered)) {
         // The box back: the keys answered the screen only if it holds just what it held before.
-        if (held === undefined || holds !== held) return end('unsure')
+        if (held === undefined || holds === undefined || holds !== held) return end('unsure')
         typedOver = false
       }
       if (box === false && !open && !typedOver) held = holds
