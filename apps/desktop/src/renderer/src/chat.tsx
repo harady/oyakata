@@ -1891,16 +1891,45 @@ export function ChatView(props: {
     rememberView(noteReading(el))
   }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
-  // where it was: at the end, or on the block being read.
+  // where it was: at the end, or on the block being read. One watcher for the list, following its
+  // blocks as they come and go: made anew on every render (each piece of a streamed reply), it
+  // measured every block again each time, and the view was laid out once more for it.
+  const keepViewNow = useRef(keepView)
+  keepViewNow.current = keepView
+  const watched = useRef<{ list: HTMLElement; stop: () => void } | null>(null)
   useEffect(() => {
     const el = listRef.current
+    if (watched.current?.list === el) return
+    watched.current?.stop()
+    watched.current = null
     if (!el || typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(() => keepView())
-    for (const child of el.children) {
-      if (child !== beforeRef.current && child !== afterRef.current) watch.observe(child, { box: 'border-box' })
+    const watch = new ResizeObserver(() => keepViewNow.current())
+    const blockOf = (node: Node): node is Element => node instanceof Element && node !== beforeRef.current && node !== afterRef.current
+    for (const child of el.children) if (blockOf(child)) watch.observe(child, { box: 'border-box' })
+    const changes = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const node of r.removedNodes) if (node instanceof Element) watch.unobserve(node)
+        for (const node of r.addedNodes) if (blockOf(node)) watch.observe(node, { box: 'border-box' })
+      }
+    })
+    changes.observe(el, { childList: true })
+    watched.current = {
+      list: el,
+      stop: () => {
+        changes.disconnect()
+        watch.disconnect()
+      },
     }
-    return () => watch.disconnect()
   })
+  // Let go of when taken off the page; put on it again (as React's strict mode does in development),
+  // the effect above makes a new one.
+  useEffect(
+    () => () => {
+      watched.current?.stop()
+      watched.current = null
+    },
+    [],
+  )
   // Where it was, for the next time it is shown.
   const rememberView = (index: number) => {
     const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
