@@ -14,7 +14,7 @@ export interface JumpItem {
   workbenchName: string | null
 }
 
-/** How many sessions the palette lists before anything is typed. */
+/** How many recent sessions the palette shows at first and gives digit shortcuts. */
 export const RECENT_JUMPS = 6
 
 /** Lower comes first: what needs the user, then what is done, then what works, then the rest. */
@@ -31,7 +31,7 @@ function folderName(path: string): string {
 }
 
 /**
- * The palette's rows. Nothing typed: up to RECENT_JUMPS sessions by urgency,
+ * The palette's rows. Nothing typed: sessions by urgency,
  * then by last activity, leaving out the one being looked at unless it
  * needs the user or is done. Something typed: every session whose title,
  * agent or folder has it, title matches first, then by last activity.
@@ -58,7 +58,6 @@ export function jumpItems(
     return items
       .filter((i) => i.session.id !== currentSessionId || urgency(i.status) <= 1)
       .sort((a, b) => urgency(a.status) - urgency(b.status) || recent(a, b))
-      .slice(0, RECENT_JUMPS)
   }
   const score = (i: JumpItem) => {
     if (i.session.title.toLowerCase().includes(q)) return 0

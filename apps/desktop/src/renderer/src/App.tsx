@@ -1750,6 +1750,7 @@ export function App() {
             update((s) => existingId && !s.settings?.quickCommands?.[id] ? s : setQuickCommand(s, id, command))
           }}
           onDelete={(id) => update((s) => setQuickCommand(s, id))}
+          onCopyOutput={quickCommandsTarget.mode === 'insert' ? () => terminals.copyRecentOutput(quickCommandsSession.id) : undefined}
           onClose={closeQuickCommands}
         />
       )}

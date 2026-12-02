@@ -16,6 +16,7 @@ export function QuickCommandsMenu(props: {
   onUse: (command: QuickCommand) => boolean
   onSave: (id: string | undefined, command: QuickCommand) => void
   onDelete: (id: string) => void
+  onCopyOutput?: () => void
   onClose: () => void
 }) {
   const { x, y, mode } = props.target
@@ -79,6 +80,9 @@ export function QuickCommandsMenu(props: {
         </form>
       ) : (
         <>
+          {props.onCopyOutput && (
+            <button className="menu-item" onClick={() => { props.onCopyOutput?.(); onClose() }}>{t('Copy recent output')}</button>
+          )}
           {props.commands.map(([id, saved]) => (
             <div className="quick-command-row" key={id}>
               <button
