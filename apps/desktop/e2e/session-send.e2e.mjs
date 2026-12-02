@@ -441,6 +441,9 @@ try {
   await sleep(300)
   const overAnswer = send('--to', 'Lead', '--message', 'Answered over')
   check('a screen of its own comes over the box as Enter is pressed', await until(() => covers() === 1, 20_000), read('claude', 'paste').slice(-200))
+  // A person answers once the screen shows, the app having seen it over the box by then (keys
+  // pressed before it has, it counts as typing into the box).
+  await sleep(1500)
   await leadKeys.focus()
   await page.keyboard.type('1')
   check('answered, the box back as it was: it goes into the turn', await until(() => read('claude', 'queued').includes('Answered over'), 20_000), read('claude', 'queued').slice(-200))
@@ -450,6 +453,7 @@ try {
   const typedOver = send('--to', 'Lead', '--message', 'Typed over')
   check('a screen comes over the box again', await until(() => covers() === 2, 20_000), read('claude', 'paste').slice(-200))
   const entersThen = read('claude', 'enter').length
+  await sleep(1500)
   await leadKeys.focus()
   await page.keyboard.type('1zz')
   check('answered, and words typed into the box at once', await until(() => read('claude', 'answered').split('\n').filter(Boolean).length === 2, 10_000))
