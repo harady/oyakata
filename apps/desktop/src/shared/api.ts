@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, SessionCommandAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 export interface BrowserDownload {
   id: string
@@ -265,7 +265,8 @@ export interface OyakataApi {
    * asked, and messages from other sessions to type in (`oyakata session send`).
    */
   phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>
-  phoneActDone(n: number, ok: boolean): void
+  /** Whether a phone's act was done; for a message from another session not typed in, why (see typeMail). */
+  phoneActDone(n: number, ok: boolean, why?: MailNotNow): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
   /** One of them started (or why not). */

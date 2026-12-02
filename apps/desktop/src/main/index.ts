@@ -18,6 +18,8 @@ import {
   type MobileSnapshot,
   type MobileAct,
   type SessionMailAct,
+  isMailNotNow,
+  type MailNotNow,
   type SessionCommandAct,
   type AppState,
   type Session,
@@ -116,7 +118,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
-import { keepMailForNextStart, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { claudeVersion } from './claudeVersion'
@@ -723,7 +725,7 @@ const phoneChats = new Map<string, string[]>()
  * take it (phone:acts), each with what to call once it is done.
  */
 const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>()
-const phoneDone = new Map<number, (ok: boolean) => void>()
+const phoneDone = new Map<number, (ok: boolean, why?: MailNotNow) => void>()
 let phoneActs = 0
 /** How long a phone's act may take before it counts as not done. */
 const PHONE_ACT_MS = 20_000
@@ -743,8 +745,11 @@ function windowForPhone(sessionId: string): AppWindow | null {
   return windowOf(made[0]!.webContents) ?? null
 }
 
-/** Does what a phone asked in a session's terminal, through a window's page; whether it was done. */
-function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct): Promise<boolean> {
+/**
+ * Does what a phone asked in a session's terminal, through a window's page; whether it was done.
+ * A message from another session not typed in: `notTyped` hears why, as the page says.
+ */
+function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
@@ -753,9 +758,10 @@ function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCo
   if (unseen) stopFolding()
   return new Promise((resolve) => {
     const n = ++phoneActs
-    const done = (ok: boolean) => {
+    const done = (ok: boolean, why?: MailNotNow) => {
       clearTimeout(timer)
       phoneDone.delete(n)
+      if (!ok && why) notTyped?.(why)
       if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && ![...phoneDone.keys()].length) foldLater()
       resolve(ok)
     }
@@ -955,8 +961,8 @@ function registerIpc(): void {
     phoneQueue.delete(e.sender.id)
     return acts
   })
-  ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown) => {
-    if (typeof n === 'number') phoneDone.get(n)?.(ok === true)
+  ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
+    if (typeof n === 'number') phoneDone.get(n)?.(ok === true, isMailNotNow(why) ? why : undefined)
   })
   // Scheduled tasks: their runs this page is to start, taken once; each started; and the tasks.
   ipcMain.handle('scheduled:starts', (e) => {
@@ -2695,7 +2701,7 @@ app.whenReady().then(async () => {
       // it up to type in it.
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
-      type: (id, text) => phoneAct(id, { kind: 'mail', text }),
+      type: (id, text) => phoneAct(id, { kind: 'mail', text }, (why) => mailNotTaken(id, why)),
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       delegated: (id, plain) => delegated.asked(id, plain),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.

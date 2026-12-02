@@ -50,6 +50,7 @@ import {
   childrenAfter,
   describeChild,
   type AgentChild,
+  type MailNotNow,
 } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 import { t } from './i18n'
@@ -1169,30 +1170,17 @@ const MAIL_AFTER_INPUT_MS = 5000
  * Types a message from another session (`oyakata session send`) and sends it, if the agent is at
  * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
  * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
- * message never takes in someone's half-written words. False when not now: the app tries again.
+ * message never takes in someone's half-written words. False when not now: the app tries again,
+ * and why is kept for it (see mailNotTypedWhy).
  */
 export function typeMail(sessionId: string, text: string, vendor: string): boolean | Promise<boolean> {
-  return readyForAnother(sessionId, vendor) && sendMessage(sessionId, text, vendor)
-}
-
-/**
- * Whether the agent is at rest at its prompt, for what another session sends it: its turn over,
- * nobody typing there, and in a terminal its screen drawn and still, no selector open, and Claude
- * Code's input box empty.
- */
-function readyForAnother(sessionId: string, vendor: string): boolean {
-  const e = entries.get(sessionId)
-  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return false
-  if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS) || composing.has(sessionId) || firstMessages.has(sessionId)) return false
-  if (!e.stream) {
-    if (!e.drawing?.opened || replaying(e.drawing)) return false
-    const lines = screenLines(sessionId)
-    if (!lines.some((line) => line.trim()) || selectorOpen(lines)) return false
-    const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
-    if (vendor === 'claude' && empty !== true) return false
-    if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return false
+  const why = mailNotNow(sessionId, vendor)
+  if (why) {
+    mailNotTyped.set(sessionId, { why, at: Date.now() })
+    return false
   }
-  return true
+  mailNotTyped.delete(sessionId)
+  return sendMessage(sessionId, text, vendor)
 }
 
 /**
@@ -1201,9 +1189,35 @@ function readyForAnother(sessionId: string, vendor: string): boolean {
  * never pressed again); in a chat, sent as the chat's /compact is.
  */
 export function typeAgentCommand(sessionId: string, command: string, vendor: string): boolean | Promise<boolean> {
-  if (!readyForAnother(sessionId, vendor)) return false
+  if (mailNotNow(sessionId, vendor)) return false
   // Enter is held back only if someone starts typing there meanwhile (the command is in the box by then).
   return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor) : sendCommand(sessionId, command, () => true)
+}
+
+/** Why the last message from another session was not typed into each session, and when (see typeMail). */
+const mailNotTyped = new Map<string, { why: MailNotNow; at: number }>()
+/** Why a message from another session was not typed in, if it was looked at since `since`. */
+export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | undefined {
+  const last = mailNotTyped.get(sessionId)
+  return last && last.at >= since ? last.why : undefined
+}
+
+/** Why the agent cannot take a message from another session now; null when it can (see typeMail). */
+function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
+  const e = entries.get(sessionId)
+  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return 'not-at-rest'
+  if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
+  if (composing.has(sessionId)) return 'composing'
+  if (firstMessages.has(sessionId)) return 'first-message'
+  if (e.stream) return null
+  if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
+  const lines = screenLines(sessionId)
+  if (!lines.some((line) => line.trim())) return 'drawing'
+  if (selectorOpen(lines)) return 'menu'
+  const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
+  if (vendor === 'claude' && empty !== true) return empty === false ? 'draft' : 'no-input-box'
+  if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return 'changing'
+  return null
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */

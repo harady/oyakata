@@ -147,6 +147,41 @@ export function sessionMailUnsureText(to: Pick<Session, 'title'>, sentAt: string
   )
 }
 
+/**
+ * Why an agent at rest could not take a message just now, as the window that draws it sees: what
+ * it waits for (see typeMail in the app). Nothing is typed over a person's words or into a screen
+ * of the agent's own; it goes in once that changes.
+ */
+export const MAIL_NOT_NOW = {
+  typing: 'someone typed in it just now',
+  composing: 'words are being put together in its input with an input method',
+  'first-message': 'its first message has not gone in yet',
+  drawing: 'its screen is still being drawn',
+  menu: 'its screen shows a menu or a question of its own, to be answered in its terminal',
+  draft: 'its input box has words in it that were not sent',
+  'no-input-box': 'its input box is not on its screen',
+  changing: 'its screen is still changing',
+  'not-at-rest': 'its window does not see it at rest yet',
+} as const
+export type MailNotNow = keyof typeof MAIL_NOT_NOW
+
+export function isMailNotNow(value: unknown): value is MailNotNow {
+  return typeof value === 'string' && Object.hasOwn(MAIL_NOT_NOW, value)
+}
+
+/**
+ * What is typed into a session whose message has waited a while for one at rest that could not
+ * take it (see MAIL_NOT_NOW): said once, so a message kept back by something that does not pass
+ * by itself (a question of the agent's own nobody sees, say) does not wait unnoticed.
+ */
+export function sessionMailStillHeldText(to: Pick<Session, 'title'>, count: number, sentAt: string, why: MailNotNow): string {
+  const yours = count === 1 ? `your message to the session ${JSON.stringify(to.title)} (sent at ${sentAt}) is` : `your ${count} messages to the session ${JSON.stringify(to.title)} (the first sent at ${sentAt}) are`
+  return (
+    `[Oyakata: ${yours} still held, though it is at rest: ${MAIL_NOT_NOW[why]}. ` +
+    `${count === 1 ? 'It is' : 'They are'} typed in once that changes; no need to send ${count === 1 ? 'it' : 'them'} again.]`
+  )
+}
+
 /** What is typed into a session whose message, held across a restart, was dropped as too old. */
 export function sessionMailTooOldText(to: Pick<Session, 'title'>): string {
   return (
