@@ -54,6 +54,7 @@ import {
   type AgentChild,
   type MailNotNow,
 } from '@oyakata/core'
+import { mayGoOn, type SystemRoom } from '@oyakata/core'
 import type { StatusSource, TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
@@ -454,6 +455,44 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
   return (await interruptedAtStart).delete(sessionId)
 }
 
+/** What a session cut off mid-turn is asked as it resumes. */
+const goOnWords = () => t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
+/** Sessions waiting to be asked to go on, and since when (see mayGoOn). */
+const goOnWaiting = new Map<string, number>()
+/** When a session was last asked to go on; how often a chat-only one waiting looks whether its turn has come. */
+let lastGoOnAt = 0
+const GO_ON_LOOK_MS = 1000
+/** The computer's room as last read, and when it was asked for; read afresh at most this often. */
+let room: SystemRoom | null = null
+let roomAskedAt = 0
+const ROOM_READ_MS = 2000
+/** The sessions the window shows in the panes of its workbench (see App.tsx). */
+let shownSessions = new Set<string>()
+
+/** The sessions the window shows now: one of them waiting to be asked to go on is asked first. */
+export function noteShownSessions(ids: readonly string[]): void {
+  shownSessions = new Set(ids)
+}
+
+/**
+ * Whether a session waiting to be asked to go on may be asked now, ready for it: one at a time, a
+ * while apart, with room on the computer, one the person sees first (see mayGoOn). True takes its
+ * turn. The room is read while sessions wait.
+ */
+function goOnNow(sessionId: string): boolean {
+  const now = Date.now()
+  if (now - roomAskedAt >= ROOM_READ_MS) {
+    roomAskedAt = now
+    void window.oyakata.systemRoom().then((r) => (room = r), () => (room = null))
+  }
+  const shownWaiting = [...goOnWaiting.keys()].some((id) => id !== sessionId && shownSessions.has(id))
+  const may = mayGoOn({ now, lastAt: lastGoOnAt, waitingSince: goOnWaiting.get(sessionId) ?? now, room, shown: shownSessions.has(sessionId), shownWaiting })
+  if (!may) return false
+  goOnWaiting.delete(sessionId)
+  lastGoOnAt = now
+  return true
+}
+
 /**
  * The status of a session we have never taken up in this window, as the main process tells it.
  */
@@ -657,10 +696,11 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
-  // Its turn was cut short when the app went away: ask it to go on once it is ready. Set up
-  // before it starts, so its first output counts towards being ready.
+  // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
+  // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
-    sendWhenReady(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'))
+    goOnWaiting.set(session.id, Date.now())
+    sendWhenReady(session.id, goOnWords(), () => goOnWaiting.delete(session.id), undefined, () => goOnNow(session.id))
   }
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
@@ -735,9 +775,17 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.ok) {
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
-    // Its turn was cut short when the app went away: asked to go on, as a terminal's is.
+    // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
+    // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
-      sendMessage(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'), session.vendor)
+      goOnWaiting.set(session.id, Date.now())
+      const timer = setInterval(() => {
+        const now = entries.get(session.id)
+        if (now !== e || now.status === 'exited') goOnWaiting.delete(session.id)
+        else if (!goOnNow(session.id)) return
+        else sendMessage(session.id, goOnWords(), session.vendor)
+        clearInterval(timer)
+      }, GO_ON_LOOK_MS)
     }
     return
   }
@@ -1156,13 +1204,15 @@ function confirmSubmitted(sessionId: string, tries: number, freeAt: number): voi
 /**
  * Sends a session's first message (a handoff brief, or what was written on the New session
  * page, with its attached files) once its agent has started and drawn its prompt: the
- * terminal has printed something and then stayed still for a moment.
+ * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
+ * that also says so (asked each time it is ready), however long that takes.
  */
 export function sendWhenReady(
   sessionId: string,
   text: string,
   onDone?: (sent: boolean) => void,
   files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
+  turnCome?: () => boolean,
 ): void {
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
@@ -1247,6 +1297,11 @@ export function sendWhenReady(
       }
       if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
+      // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
+      if (turnCome && !turnCome()) {
+        m.since = now
+        return
+      }
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }
@@ -1535,6 +1590,7 @@ export function dispose(sessionId: string): void {
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
+  goOnWaiting.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   if (infos.has(sessionId)) setInfo(sessionId, undefined)

@@ -711,9 +711,14 @@ export function App() {
     document.documentElement.style.setProperty('--editor-font', editorFont)
   }, [editorFont])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
-  // those the person can see, with the window in front, and notifies only of the others.
+  // those the person can see, with the window in front, and notifies only of the others. Those
+  // waiting to be asked to go on after a restart are asked first (see terminalPool.ts).
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
-  useEffect(() => window.oyakata.setShownSessions(shownKey ? shownKey.split('\n') : []), [shownKey])
+  useEffect(() => {
+    const shown = shownKey ? shownKey.split('\n') : []
+    window.oyakata.setShownSessions(shown)
+    terminals.noteShownSessions(shown)
+  }, [shownKey])
   // The number of unread sessions on the taskbar button.
   const unread = state ? unreadCount(state) : 0
   useEffect(() => {
