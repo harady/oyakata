@@ -189,17 +189,17 @@ try {
   // The pane split above shows a page too: the bar of the pane showing this one.
   const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('combobox', { name: 'Address' })
   await bar.fill('javascript:alert(1)')
-  await bar.press('Enter')
+  await win.keyboard.press('Enter')
   check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
   await bar.fill(`127.0.0.1:${port}/second`)
-  await bar.press('Enter')
+  await win.keyboard.press('Enter')
   check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
 
   // Reload only the current tab. A hard reload must request its long-lived asset again.
   const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
   const secondAddress = secondPane.getByRole('combobox', { name: 'Address' })
   await secondAddress.fill(`${home}cached`)
-  await secondAddress.press('Enter')
+  await win.keyboard.press('Enter')
   const cached = `${home}cached`
   const headingColor = () => inPage(cached, 'document.querySelector("h1") && getComputedStyle(document.querySelector("h1")).color')
   const cachedPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
@@ -342,7 +342,7 @@ try {
   const localPage = `${home}recent-test`
   const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
   await newAddress.fill(`${localPage}?key=sample#section`)
-  await newAddress.press('Enter')
+  await win.keyboard.press('Enter')
   check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
     const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
     return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
@@ -358,9 +358,9 @@ try {
   await option.waitFor()
   check('a restart restores a clean, case-insensitive partial match', (await list.getByRole('option').count()) === 1)
   await shot('browser-5-history.png')
-  await restoredAddress.press('ArrowDown')
+  await restored.keyboard.press('ArrowDown')
   check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
-  await restoredAddress.press('Enter')
+  await restored.keyboard.press('Enter')
   check('Enter opens the chosen address without its former query or fragment', await until(restored, async () => (await restoredAddress.inputValue()) === localPage))
   await restored.getByRole('button', { name: 'Other', exact: true }).click()
   await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')
