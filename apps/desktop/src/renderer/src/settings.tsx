@@ -8,7 +8,7 @@ import {
   defaultSessionView,
   hasLaunchOptions,
   installsUpdatesOnQuit,
-  notifies,
+  notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
@@ -58,8 +58,14 @@ import { t } from './i18n'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import * as terminals from './terminalPool'
+import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 
 type Update = (fn: (s: AppState) => AppState) => void
+
+const NOTIFICATION_EVENTS = [
+  { key: 'notifyFinished', reason: 'finished', label: 'When an agent finishes' },
+  { key: 'notifyNeedsYou', reason: 'needs-you', label: 'When an agent needs you' },
+] as const
 
 const GROUPS = [
   { id: 'general', label: 'General' },
@@ -78,6 +84,8 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
     theme: 'Theme',
     language: 'Language',
+    'app-font': 'Interface font',
+    'editor-font': 'Editor font',
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
@@ -85,6 +93,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
     'chat-text-size': 'Chat text size',
+    'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     'keep-awake': 'Keep computer awake',
     updates: 'Updates',
@@ -220,6 +229,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
 }
 
 function GeneralGroup(props: { settings: AppSettings | undefined; update: Update }) {
+  const hiddenUsage = useHiddenUsageVendors()
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const size = terminalFontSize(props.settings)
@@ -262,6 +272,21 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
             >
               {t(choice.label)}
             </button>
+          ))}
+        </div>
+      </div>
+      <FontFamilySetting id="app-font" label="Interface font" value={props.settings?.appFontFamily}
+        placeholder={t('System font')} save={(appFontFamily) => props.update((s) => updateSettings(s, { appFontFamily }))} />
+      <FontFamilySetting id="editor-font" label="Editor font" value={props.settings?.editorFontFamily}
+        placeholder={t('Follow terminal font')} save={(editorFontFamily) => props.update((s) => updateSettings(s, { editorFontFamily }))} />
+      <div className="setting" {...settingTarget('usage-visibility')}>
+        <span className="setting-name" id="usage-visibility-label">{t('Subscription usage')}</span>
+        <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
+          {USAGE_VENDORS.map((vendor) => (
+            <label className="check" key={vendor}>
+              <input type="checkbox" checked={!hiddenUsage.includes(vendor)} onChange={(e) => setUsageVisible(vendor, e.target.checked)} />
+              {vendorById(vendor).label}
+            </label>
           ))}
         </div>
       </div>
@@ -339,22 +364,23 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
       <div className="setting" {...settingTarget('notifications')}>
         <span className="setting-name">{t('Notifications')}</span>
         <div className="checks">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={notifies(props.settings, 'finished')}
-              onChange={(e) => props.update((s) => updateSettings(s, { notifyFinished: e.target.checked }))}
-            />
-            {t('When an agent finishes')}
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={notifies(props.settings, 'needs-you')}
-              onChange={(e) => props.update((s) => updateSettings(s, { notifyNeedsYou: e.target.checked }))}
-            />
-            {t('When an agent needs you')}
-          </label>
+          {NOTIFICATION_EVENTS.map(({ key, reason, label }) => (
+            <label key={key} className="check">
+              {t(label)}
+              <select
+                aria-label={t(label)}
+                value={notificationDelivery(props.settings, reason)}
+                onChange={(e) => {
+                  const value = e.target.value
+                  props.update((s) => updateSettings(s, { [key]: value === 'sound' ? 'sound' : value === 'system' }))
+                }}
+              >
+                <option value="system">{t('System notification')}</option>
+                <option value="sound">{t('Sound only')}</option>
+                <option value="unread">{t('Unread mark only')}</option>
+              </select>
+            </label>
+          ))}
         </div>
       </div>
       <p className="hint setting-note">
@@ -797,42 +823,41 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
 }
 
 /** The terminals' font, line spacing and cursor, below their text size. */
+function FontFamilySetting(props: { id: string; label: string; value?: string; placeholder: string; save: (value: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <div className="setting" {...settingTarget(props.id)}>
+      <label className="setting-name" htmlFor={props.id}>{t(props.label)}</label>
+      <div className="stepper">
+        <input
+          id={props.id}
+          className="setting-text"
+          value={draft ?? props.value ?? ''}
+          placeholder={props.placeholder}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (draft !== null) props.save(draft)
+            setDraft(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+          }}
+        />
+        {props.value && <button className="link" onClick={() => props.save('')}>{t('Reset')}</button>}
+      </div>
+    </div>
+  )
+}
+
 function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
   const look = terminalLook(props.settings)
-  const [font, setFont] = useState(props.settings?.terminalFontFamily ?? '')
-  const saveFont = (family: string) => props.update((s) => updateSettings(s, { terminalFontFamily: family }))
   const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
-      <div className="setting" {...settingTarget('terminal-font')}>
-        <span className="setting-name" id="term-font-label">
-          {t('Terminal font')}
-        </span>
-        <div className="stepper">
-          <input
-            className="setting-text"
-            value={font}
-            placeholder={TERMINAL_FONT_FAMILY_DEFAULT}
-            spellCheck={false}
-            aria-labelledby="term-font-label"
-            onChange={(e) => setFont(e.target.value)}
-            onBlur={() => saveFont(font)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-          {props.settings?.terminalFontFamily && (
-            <button
-              className="link"
-              onClick={() => {
-                setFont('')
-                saveFont('')
-              }}
-            >
-              {t('Reset')}
-            </button>
-          )}
-        </div>
-      </div>
+      <FontFamilySetting id="terminal-font" label="Terminal font" value={props.settings?.terminalFontFamily}
+        placeholder={TERMINAL_FONT_FAMILY_DEFAULT} save={(terminalFontFamily) => props.update((s) => updateSettings(s, { terminalFontFamily }))} />
       <div className="setting" {...settingTarget('terminal-line-spacing')}>
         <span className="setting-name" id="term-line-label">
           {t('Terminal line spacing')}

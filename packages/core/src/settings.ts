@@ -102,6 +102,10 @@ export interface AppSettings {
   terminalFontSize?: number
   /** The terminals' fonts (a CSS font list). Missing means TERMINAL_FONT_FAMILY_DEFAULT. */
   terminalFontFamily?: string
+  /** The interface's fonts. Missing uses the system font stack. */
+  appFontFamily?: string
+  /** The file editor's fonts. Missing follows the terminal font. */
+  editorFontFamily?: string
   /** The terminals' line spacing (see TERMINAL_LINE_HEIGHT). Missing means the default. */
   terminalLineHeight?: number
   /** The terminals' cursor shape. Missing means a block. */
@@ -156,17 +160,18 @@ export interface AppSettings {
   installUpdatesOnQuit?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
-  /** A notification when an agent finishes its turn. Missing means yes; only `false` is stored. */
-  notifyFinished?: false
-  /** A notification when an agent needs the user (an approval, a question). Missing means yes; only `false` is stored. */
-  notifyNeedsYou?: false
+  /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
+  notifyFinished?: false | 'sound'
+  /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
+  notifyNeedsYou?: false | 'sound'
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
   mobile?: true
 }
 
-/** Whether the computer's notification is shown for this reason (on unless turned off). */
-export function notifies(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): boolean {
-  return reason === 'finished' ? settings?.notifyFinished !== false : settings?.notifyNeedsYou !== false
+/** What to deliver in addition to the session's unread mark. */
+export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
+  const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
+  return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -237,7 +242,7 @@ export function terminalLook(settings: AppSettings | undefined): { fontFamily: s
 }
 
 /** A font list as typed: one line, no more than a few hundred characters, nothing that ends a CSS value. */
-function cleanFontFamily(value: unknown): string | undefined {
+export function cleanFontFamily(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const v = value.trim()
   if (!v || v.length > 300 || /[;{}<>\\\u0000-\u001f]/.test(v)) return undefined
@@ -306,14 +311,16 @@ export function updateSettings(
   state: AppState,
   patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     terminalFontFamily?: string
+    appFontFamily?: string
+    editorFontFamily?: string
     terminalLineHeight?: number
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
     editorWordWrap?: boolean
     installUpdatesOnQuit?: boolean
-    notifyFinished?: boolean
+    notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
-    notifyNeedsYou?: boolean
+    notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
@@ -346,6 +353,12 @@ export function updateSettings(
     const family = cleanFontFamily(patch.terminalFontFamily)
     if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) next.terminalFontFamily = family
     else delete next.terminalFontFamily
+  }
+  for (const key of ['appFontFamily', 'editorFontFamily'] as const) {
+    if (!(key in patch)) continue
+    const family = cleanFontFamily(patch[key])
+    if (family) next[key] = family
+    else delete next[key]
   }
   if ('terminalLineHeight' in patch) {
     const height = cleanLineHeight(patch.terminalLineHeight)
@@ -385,10 +398,15 @@ export function updateSettings(
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
     else delete next.keepAwake
   }
-  for (const key of ['notifyFinished', 'notifyNeedsYou', 'terminalClipboardWrites'] as const) {
+  for (const key of ['notifyFinished', 'notifyNeedsYou'] as const) {
     if (!(key in patch)) continue
-    if (patch[key] === false) next[key] = false
+    const choice = patch[key]
+    if (choice === false || choice === 'sound') next[key] = choice
     else delete next[key]
+  }
+  if ('terminalClipboardWrites' in patch) {
+    if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
+    else delete next.terminalClipboardWrites
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -576,6 +594,10 @@ export function parseSettings(raw: unknown): AppSettings {
   }
   const family = cleanFontFamily(r.terminalFontFamily)
   if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) settings.terminalFontFamily = family
+  for (const key of ['appFontFamily', 'editorFontFamily'] as const) {
+    const custom = cleanFontFamily(r[key])
+    if (custom) settings[key] = custom
+  }
   const height = cleanLineHeight(r.terminalLineHeight)
   if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) settings.terminalLineHeight = height
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
@@ -598,9 +620,9 @@ export function parseSettings(raw: unknown): AppSettings {
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
-  if (r.notifyFinished === false) settings.notifyFinished = false
+  if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
-  if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false
+  if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {

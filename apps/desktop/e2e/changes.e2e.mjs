@@ -196,6 +196,27 @@ try {
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
   await shot('changes-1-frame.png')
 
+  // Open diffs use the same font as the file editor and update in place.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.modal.settings')
+  const changeFont = async (name, font) => {
+    const input = settings.getByRole('textbox', { name, exact: true })
+    await input.fill(font)
+    await input.press('Enter')
+  }
+  const code = committedDiff.locator('.diff-line.add').first()
+  const diffUses = (font) => until(page, () => code.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await changeFont('Terminal font', 'Lucida Console')
+  check('an unset editor font follows the terminal font in diffs', await diffUses('Lucida Console'))
+  await changeFont('Editor font', 'Courier New')
+  check('an open diff applies the editor font immediately', await diffUses('Courier New'))
+  await page.keyboard.press('Escape')
+  await shot('changes-4-editor-font.png')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()
+  check('reset makes the open diff follow the terminal font again', await diffUses('Lucida Console'))
+  await page.keyboard.press('Escape')
+
   // Looked at again when the window comes back: a commit made meanwhile moves the file over.
   git(tree, 'add', 'notes.md')
   git(tree, 'commit', '-q', '-m', 'notes')
@@ -459,7 +480,15 @@ try {
   await rootImage.waitFor()
   check('a historical image comes from the chosen commit after its removal from HEAD',
     (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
+  const changePath = (path) => page.evaluate(([folder, file]) => window.oyakata.changeFilePath(folder, file), [tree, path])
+  check('a deleted historical file has no working copy to open', await changePath('icon.png') === null)
+  check('a change path outside the session folder is refused', await changePath('../outside.txt') === null)
   await comparison.selectOption('')
+  const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
+  await changedFile.locator('.changes-file-row').click()
+  await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()
+  check('the file action opens its working copy in the existing editor',
+    await page.locator('.pane .tab[aria-selected="true"]', { hasText: 'feature.ts' }).waitFor({ timeout: 8000 }).then(() => true, () => false))
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {

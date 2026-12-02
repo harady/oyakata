@@ -42,7 +42,8 @@
   --v-shell: #737373;
   --v-shell-soft: #f0f0f0;
   color-scheme: light;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --default-app-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--app-font, var(--default-app-font));
   font-size: 13px;
   color: var(--ink);
 }
@@ -293,6 +294,8 @@ button.p-branch:hover { text-decoration: underline; }
 .history-bar { display: flex; gap: 4px; padding: 8px 8px 4px; }
 .history-search { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; font-size: 12px; background: var(--field); color: inherit; }
 .history-refresh { padding: 0 8px; }
+.history-options { height: 100%; }
+.history-sort-note { margin: 4px 10px; font-size: 11px; color: var(--muted); }
 .history-scope { display: flex; gap: 2px; padding: 2px 8px 6px; }
 .history-scope button { flex: 1; border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 2px 4px; font-size: 11.5px; white-space: nowrap; }
 .history-scope button:hover { color: var(--ink); background: var(--off-soft); }
@@ -324,7 +327,7 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-file-heading { display: flex; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
-.changes-index-action { margin-right: 10px; }
+.changes-index-action, .changes-open-file { margin-right: 10px; }
 .changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); direction: rtl; text-align: left; }
 .changes-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
@@ -751,6 +754,8 @@ button.p-branch:hover { text-decoration: underline; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
 .tab-end { position: relative; flex: 1; min-width: 12px; }
 .tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab-rename { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: text; }
+.tab-rename:hover { text-decoration: underline; }
 .tab-edit { width: 14em; min-width: 6em; border: 1px solid var(--focus); border-radius: 5px; padding: 1px 5px; background: var(--field); color: var(--ink); font: inherit; }
 .tab-status { font-size: 11px; font-weight: 800; }
 .ts-needs-approval { color: var(--ask); }
@@ -819,15 +824,22 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* The New session page: a page in the pane, with the agent picked from a list */
 .new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
+.worktree-draft-status { color: var(--muted); font-size: 11px; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
 .new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
 .new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .pick-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 4px; }
+.pick-filter { width: 100%; padding: 6px 8px; margin-bottom: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; }
 .pick-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; min-width: 0; }
 .pick-item:hover, .pick-item:focus-visible { background: var(--off-soft); outline: none; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
 .pick-item.agent.missing .pi-label { color: var(--muted); }
+/* What to do next for the agent chosen, under the list. */
+.agent-next { margin: 8px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.agent-next a { color: var(--accent, inherit); }
+.agent-next .link-button { padding: 0 2px; text-decoration: underline; }
 /* Other well-known agents not found here, folded away below the list. */
 .other-agents { margin-top: 6px; font-size: 12px; }
 .other-agents > summary { cursor: pointer; color: var(--muted); padding: 2px 4px; }
@@ -1004,15 +1016,15 @@ button.p-branch:hover { text-decoration: underline; }
 .diff-tools .diff-count { margin-right: auto; }
 .diff-tools .mini { min-width: 24px; padding: 0 6px; font-family: 'Cascadia Mono', Consolas, monospace; }
 .diff-tools .mini[aria-pressed='true'] { background: var(--off-soft); color: var(--ink); border-color: var(--line); }
-.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); line-height: 1.5; }
+.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: var(--chat-code, 12px); line-height: 1.5; }
 .diff:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .diff-line { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Notes on a diff's lines, for an agent */
 .diff-line { position: relative; }
-.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 'Segoe UI', system-ui, sans-serif; cursor: pointer; opacity: 0; user-select: none; }
+.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 var(--app-font, var(--default-app-font)); cursor: pointer; opacity: 0; user-select: none; }
 .diff-note-add::before { content: '+'; }
 .diff-line:hover > .diff-note-add, .diff-note-add:focus-visible { opacity: 1; }
-.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 12px; color: var(--ink); }
+.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: var(--app-font, var(--default-app-font)); font-size: 12px; color: var(--ink); }
 .diff-notes.moved { margin: 4px 0 6px 18px; }
 .diff-note { display: block; margin: 3px 0; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel); }
 .diff-note.sent { border-left-color: var(--done); opacity: .75; }
@@ -1021,7 +1033,7 @@ button.p-branch:hover { text-decoration: underline; }
 .diff-note-sent { padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
 .diff-note-tools { margin-left: auto; display: flex; gap: 4px; }
 .diff-note-tools .mini { font-size: 11px; }
-.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-note-body { display: block; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .diff-note.editing textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; background: var(--field); color: inherit; }
 .diff-note-actions { display: flex; gap: 6px; margin-top: 5px; }
