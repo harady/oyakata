@@ -76,22 +76,23 @@ const changed = () => {
   for (const l of listeners) l()
 }
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
-const viewportWidths = new Map<string, number>()
+type ViewportSize = { width: number; height?: number }
+const viewportSizes = new Map<string, ViewportSize>()
 const viewportListeners = new Set<() => void>()
 
-function useViewportWidth(pageId: string): number | undefined {
+function useViewportSize(pageId: string): ViewportSize | undefined {
   return useSyncExternalStore(
     (notify) => {
       viewportListeners.add(notify)
       return () => viewportListeners.delete(notify)
     },
-    () => viewportWidths.get(pageId),
+    () => viewportSizes.get(pageId),
   )
 }
 
-function setViewportWidth(pageId: string, width: number | undefined): void {
-  if (width === undefined) viewportWidths.delete(pageId)
-  else viewportWidths.set(pageId, width)
+function setViewportSize(pageId: string, size: ViewportSize | undefined): void {
+  if (size === undefined) viewportSizes.delete(pageId)
+  else viewportSizes.set(pageId, size)
   for (const notify of viewportListeners) notify()
 }
 
@@ -104,6 +105,52 @@ const viewportPresets = [
   { label: 'Laptop L', width: 1440 },
   { label: 'Desktop', width: 1920 },
 ] as const
+
+const MIN_PAGE_SIZE = 100
+const MAX_PAGE_SIZE = 4096
+
+function BrowserPageSizeDialog(props: {
+  initial: Required<ViewportSize>
+  onApply: (size: Required<ViewportSize>) => void
+  onClose: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const [width, setWidth] = useState(String(props.initial.width))
+  const [height, setHeight] = useState(String(props.initial.height))
+  const next = { width: Number(width), height: Number(height) }
+  const valid = [next.width, next.height].every((value) =>
+    Number.isInteger(value) && value >= MIN_PAGE_SIZE && value <= MAX_PAGE_SIZE)
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  return (
+    <dialog ref={dialog} className="modal browser-page-size" aria-labelledby={title} onCancel={(event) => {
+      event.preventDefault()
+      props.onClose()
+    }}>
+      <header className="modal-head"><h1 id={title}>{t('Custom page size')}</h1></header>
+      <form onSubmit={(event) => {
+        event.preventDefault()
+        if (valid) props.onApply(next)
+      }}>
+        <div className="launch-options">
+          <label>{t('Width (px)')}
+            <input type="number" min={MIN_PAGE_SIZE} max={MAX_PAGE_SIZE} required autoFocus
+              value={width} onChange={(event) => setWidth(event.currentTarget.value)} />
+          </label>
+          <label>{t('Height (px)')}
+            <input type="number" min={MIN_PAGE_SIZE} max={MAX_PAGE_SIZE} required
+              value={height} onChange={(event) => setHeight(event.currentTarget.value)} />
+          </label>
+        </div>
+        <footer>
+          <button type="button" onClick={props.onClose}>{t('Cancel')}</button>
+          <button type="submit" className="primary" disabled={!valid}>{t('Apply')}</button>
+        </footer>
+      </form>
+    </dialog>
+  )
+}
 
 function useNav(pageId: string): PageNav {
   return useSyncExternalStore(
@@ -180,9 +227,9 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     for (const id of [...navs.keys()]) if (!open.has(id)) navs.delete(id)
   }, [ids])
   useEffect(() => {
-    if (!viewportWidths.size) return
+    if (!viewportSizes.size) return
     const open = new Set(props.openPages?.map((page) => page.id))
-    for (const id of viewportWidths.keys()) if (!open.has(id)) viewportWidths.delete(id)
+    for (const id of viewportSizes.keys()) if (!open.has(id)) viewportSizes.delete(id)
   }, [props.openPages])
   return (
     <div className="web-layer">
@@ -205,7 +252,7 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
 /** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
 function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const { page } = props
-  const width = useViewportWidth(page.id)
+  const viewport = useViewportSize(page.id)
   const onChange = useRef(props.onChange)
   onChange.current = props.onChange
   const holder = useRef<HTMLDivElement>(null)
@@ -260,8 +307,10 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
   // The PDF viewer can adjust its scroll position when its viewport changes size.
   const keepSize = page.url.startsWith('file:') && isPdfFile(page.url.split('#', 1)[0] ?? '') ? lastRect.current : null
   const size = r ?? (keepSize ? { width: keepSize.width, height: keepSize.height } : undefined)
-  const style: (CSSProperties & { '--web-viewport-width'?: string }) | undefined = width ? { ...size, '--web-viewport-width': `${width}px` } : size
-  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${width ? ' sized' : ''}`} data-page={page.id} style={style} />
+  const style: (CSSProperties & { '--web-viewport-width'?: string; '--web-viewport-height'?: string }) | undefined = viewport
+    ? { ...size, '--web-viewport-width': `${viewport.width}px`, '--web-viewport-height': viewport.height === undefined ? undefined : `${viewport.height}px` }
+    : size
+  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style} />
 }
 
 /**
@@ -457,11 +506,12 @@ export function BrowserBar(props: {
 }) {
   const nav = useNav(props.pageId)
   const origin = browserOrigin(nav.url)
-  const viewportWidth = useViewportWidth(props.pageId)
+  const viewport = useViewportSize(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
   const [siteToClear, setSiteToClear] = useState<{ guestId: number; origin: string } | null>(null)
+  const [customSize, setCustomSize] = useState<Required<ViewportSize> | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const controls = useRef<HTMLDivElement>(null)
   const [findView, setFindView] = useState<WebviewElement>()
@@ -500,7 +550,11 @@ export function BrowserBar(props: {
   const query = (typed ?? '').trim().toLowerCase()
   const matches = props.recentLocalPages?.filter((address) => address.toLowerCase().includes(query)) ?? []
   const expanded = !!historyAnchor && matches.length > 0
-  const setWidth = (width: number | undefined) => setViewportWidth(props.pageId, width)
+  const setSize = (size: ViewportSize | undefined) => setViewportSize(props.pageId, size)
+  const closeSize = () => {
+    setCustomSize(null)
+    requestAnimationFrame(() => controls.current?.querySelector<HTMLButtonElement>('.web-width-menu-button')?.focus())
+  }
   // A new page with nothing loaded: its address is to be typed.
   useEffect(() => {
     if (!props.initialUrl) input.current?.focus()
@@ -594,15 +648,19 @@ export function BrowserBar(props: {
             onBlur={hideHistory}
             onKeyDown={keys}
           />
-          {viewportWidth && (
+          {viewport && (
             <button
               type="button"
               className="web-viewport-chip"
-              title={t('Reset page width')}
-              aria-label={t('Reset page width ({width} px)', { width: viewportWidth })}
-              onClick={() => { setWidth(undefined); input.current?.focus() }}
+              title={t(viewport.height === undefined ? 'Reset page width' : 'Reset page size')}
+              aria-label={viewport.height === undefined
+                ? t('Reset page width ({width} px)', { width: viewport.width })
+                : t('Reset page size ({width} × {height} px)', { width: viewport.width, height: viewport.height })}
+              onClick={() => { setSize(undefined); input.current?.focus() }}
             >
-              {t('{width} px', { width: viewportWidth })}
+              {viewport.height === undefined
+                ? t('{width} px', { width: viewport.width })
+                : t('{width} × {height} px', { width: viewport.width, height: viewport.height })}
             </button>
           )}
           {expanded && (
@@ -658,11 +716,19 @@ export function BrowserBar(props: {
               <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); openFind() }}>
                 {t('Find in page')}
               </button>
-              <div className="menu-heading">{t('Page width')}</div>
-              <MenuItem label={t('Fit to pane')} checked={!viewportWidth} onPick={() => { setWidth(undefined); close() }} />
+              <div className="menu-heading">{t('Page size')}</div>
+              <MenuItem label={t('Fit to pane')} checked={!viewport} onPick={() => { setSize(undefined); close() }} />
               {viewportPresets.map(({ label, width }) => (
-                <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewportWidth === width} onPick={() => { setWidth(width); close() }} />
+                <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewport?.width === width && viewport.height === undefined} onPick={() => { setSize({ width }); close() }} />
               ))}
+              <button type="button" className="menu-item" role="menuitem" onClick={() => {
+                const guest = view()
+                setCustomSize({
+                  width: viewport?.width ?? Math.max(MIN_PAGE_SIZE, Math.min(MAX_PAGE_SIZE, guest?.clientWidth || 1024)),
+                  height: viewport?.height ?? Math.max(MIN_PAGE_SIZE, Math.min(MAX_PAGE_SIZE, guest?.clientHeight || 768)),
+                })
+                close()
+              }}>{t('Custom page size…')}</button>
               {origin && nav.guestId !== undefined && (
                 <button className="menu-item" type="button" role="menuitem" onClick={() => {
                   if (nav.guestId === undefined) return
@@ -675,6 +741,7 @@ export function BrowserBar(props: {
             </MenuList>
           )}
         </ChipMenu>
+        {customSize && <BrowserPageSizeDialog initial={customSize} onClose={closeSize} onApply={(size) => { setSize(size); closeSize() }} />}
         {siteToClear && <BrowserSiteDataDialog {...siteToClear} onClose={() => setSiteToClear(null)} />}
       </div>
       {findView && <BrowserFind view={findView} onClose={closeFind} />}
