@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, groupCommands, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, groupCommands, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter, withFolderMentions } from './index.ts'
 
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
@@ -67,6 +67,12 @@ test('commands rank by how the name matches; files by the file name, then the pa
   assert.deepEqual(rankFiles(files, 'main'), ['src/main.ts', 'src/app/main.tsx', 'docs/main-notes.md'])
   assert.deepEqual(rankFiles(files, 'docs/'), ['docs/main-notes.md'])
   assert.deepEqual(rankFiles(files, 'src\\app'), ['src/app/main.tsx'])
+})
+
+test('folder mentions include each ancestor once and match by its own name', () => {
+  const paths = withFolderMentions(['README.md', 'src/app/main.ts', 'src/app/env.ts', 'docs/app-api.md'])
+  assert.deepEqual(paths, ['README.md', 'src/app/main.ts', 'src/app/env.ts', 'docs/app-api.md', 'src/app/', 'src/', 'docs/'])
+  assert.deepEqual(rankFiles(paths, 'app'), ['src/app/', 'docs/app-api.md', 'src/app/env.ts', 'src/app/main.ts'])
 })
 
 test('front matter gives a skill its name and description; each agent has its own built-in commands', () => {

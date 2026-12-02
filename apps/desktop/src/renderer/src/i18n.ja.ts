@@ -817,6 +817,8 @@ export const ja: Readonly<Record<string, string>> = {
   Add: '追加',
   'Add files or photos…': 'ファイルや写真を追加…',
   'Mention a file': 'ファイルを指定',
+  'Mention a file or folder': 'ファイルやフォルダーを指定',
+  'Files and folders': 'ファイルとフォルダー',
   'Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)': '今の作業の区切りを待たずに止めて、順番待ちの文をすぐ読んでもらいます（Ctrl+Shift+Enter）',
   '{agent} is not running': '{agent} は動いていません',
   'Message {agent}': '{agent} へのメッセージ',
