@@ -486,10 +486,12 @@ function goOnNow(sessionId: string): boolean {
   if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
   if (goOnAsking.has(sessionId)) return false
   goOnAsking.add(sessionId)
+  // Counted from the asking, given no sooner: an answer long on its way is given long ago.
+  const askedAt = Date.now()
   void window.oyakata
     .goOnTurn(sessionId, shownSessions.has(sessionId))
     .then((given) => {
-      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, Date.now())
+      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
     }, () => {})
     .finally(() => goOnAsking.delete(sessionId))
   return false
