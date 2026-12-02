@@ -1638,6 +1638,7 @@ export function ChatView(props: {
   workbenchId?: string
   paneId?: string
   status: SessionStatus
+  commandPreviews?: ReactNode
   onShowTerminal: () => void
   searchRequest?: number
   onCloseSearch?: () => void
@@ -2102,6 +2103,7 @@ export function ChatView(props: {
         </div>
       )}
       {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
+      {props.commandPreviews}
       <Composer
         session={session}
         status={status}
