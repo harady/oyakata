@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -97,6 +97,11 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
   showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
+  onConversationHistoryMove: (listener) => {
+    const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
+    ipcRenderer.on('window:conversation-history', handler)
+    return () => ipcRenderer.removeListener('window:conversation-history', handler)
+  },
   onOwnedTerminals: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
     ipcRenderer.on('pty:owns', handler)
@@ -106,6 +111,7 @@ const api: OyakataApi = {
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
+  hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
@@ -121,6 +127,7 @@ const api: OyakataApi = {
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
+  clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   onAttention: (listener) => {
     const handler = (_e: IpcRendererEvent, marks: AttentionMarks) => listener(marks)
     ipcRenderer.on('attention:changed', handler)
@@ -248,7 +255,7 @@ const api: OyakataApi = {
   stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean) => listener(id, data, again)
+    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
