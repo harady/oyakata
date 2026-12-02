@@ -456,9 +456,14 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
 
 /** What a session cut off mid-turn is asked as it resumes. */
 const goOnWords = () => t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
-/** Sessions whose turn to be asked to go on is asked about now, and those given it, to be asked when next ready. */
+/** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
 const goOnAsking = new Set<string>()
-const goOnGiven = new Set<string>()
+const goOnGiven = new Map<string, number>()
+/**
+ * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
+ * another may have been given its own since.
+ */
+const GO_ON_GIVEN_MS = 5000
 /** How often a chat-only one waiting looks whether its turn has come. */
 const GO_ON_LOOK_MS = 1000
 /** The sessions the window shows in the panes of its workbench (see App.tsx). */
@@ -473,16 +478,18 @@ export function noteShownSessions(ids: readonly string[]): void {
  * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
  * says whose turn it is, for every window together (one at a time, a while apart, with room on the
  * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
- * once it has been given its turn.
+ * once it has been given its turn, lately (GO_ON_GIVEN_MS).
  */
 function goOnNow(sessionId: string): boolean {
-  if (goOnGiven.delete(sessionId)) return true
+  const givenAt = goOnGiven.get(sessionId)
+  goOnGiven.delete(sessionId)
+  if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
   if (goOnAsking.has(sessionId)) return false
   goOnAsking.add(sessionId)
   void window.oyakata
     .goOnTurn(sessionId, shownSessions.has(sessionId))
     .then((given) => {
-      if (given && entries.has(sessionId)) goOnGiven.add(sessionId)
+      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, Date.now())
     }, () => {})
     .finally(() => goOnAsking.delete(sessionId))
   return false

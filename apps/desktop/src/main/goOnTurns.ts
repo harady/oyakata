@@ -10,8 +10,9 @@ import { cpuBusy, mayGoOn, type SystemRoom } from '@oyakata/core'
 const waiting = new Map<string, { shown: boolean; askedAt: number }>()
 /** When a session was last given its turn. */
 let lastAt = 0
-/** The computer's room as last read (null while not read yet), and when it was asked for. */
+/** The computer's room as last read (null while not read yet), when that reading was begun, and when one was last asked for. */
 let room: SystemRoom | null = null
+let roomAt = 0
 let roomAskedAt = 0
 /** The room is read afresh at most this often, and only while a session waits. */
 const ROOM_READ_MS = 2000
@@ -43,12 +44,22 @@ async function readRoom(): Promise<SystemRoom | null> {
 export function goOnTurn(sessionId: string, shown: boolean, now = Date.now()): boolean {
   for (const [id, w] of waiting) if (now - w.askedAt > GONE_MS) waiting.delete(id)
   waiting.set(sessionId, { shown, askedAt: now })
+  // Read afresh while sessions wait; one read long ago (none waiting since) counts for nothing till
+  // this one comes (see mayGoOn).
   if (now - roomAskedAt >= ROOM_READ_MS) {
     roomAskedAt = now
-    void readRoom().then((r) => (room = r), () => (room = null))
+    const from = now
+    void readRoom().then(
+      (r) => {
+        if (from < roomAt) return
+        room = r
+        roomAt = from
+      },
+      () => {},
+    )
   }
   const shownWaiting = [...waiting].some(([id, w]) => id !== sessionId && w.shown)
-  if (!mayGoOn({ now, lastAt, room, shown, shownWaiting })) return false
+  if (!mayGoOn({ now, lastAt, room, roomAt, shown, shownWaiting })) return false
   waiting.delete(sessionId)
   lastAt = now
   return true
