@@ -6,6 +6,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger,groupCommands, rankFiles, runsChatOnly, withFolderMentions, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
+import { chatTerminal } from './chatTerminal'
 
 /** A folder's file list is read again when the picker opens after this long. */
 const FILES_FRESH_MS = 30_000
@@ -69,7 +70,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       description: c.description ? t(c.description) : undefined,
       opensInTerminal: localCodex && c.name === 'status' ? false : c.opensInTerminal,
     }))
-    const all = [...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
+    const side: CommandItem[] = session.vendor === 'codex' && !chatTerminal().remote
+      ? [{ name: 'side', description: t('Ask a side question'), kind: 'command' }]
+      : []
+    const all = [...side, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
     // After a space, `/` is for a skill; a command only works at the start of a message.
     const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
     const grouped = groupCommands(allowed, trigger.query)

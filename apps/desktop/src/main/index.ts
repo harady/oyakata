@@ -96,7 +96,7 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -108,7 +108,7 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile } from './changes'
+import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -158,9 +158,11 @@ import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted, streamStopTask, streamTaskOutput, streamTasks } from './claudeStreamSessions'
 import { pipeCommand, wordsCommand } from './pipeCommand'
+import { askCodexSideQuestion, cancelCodexSideQuestion } from './codexSideQuestion'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
 import {
   codexFollowUps,
+  codexTurnDiff,
   codexPlanMode,
   codexServerEnded,
   codexServerIdle,
@@ -1157,6 +1159,7 @@ function registerIpc(): void {
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
   ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
   ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
+  ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
   ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
   ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
@@ -1868,8 +1871,29 @@ function registerIpc(): void {
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
+  ipcMain.handle('codex:side-question', async (event, req: CodexSideQuestion) => {
+    if (!req || [req.id, req.sessionId, req.threadId, req.model, req.question].some(value => typeof value !== 'string') ||
+        !req.id || !req.sessionId || req.model.length > 200) return { ok: false, error: 'not-ready' }
+    const state = parseState(appState())
+    const session = state?.sessions.find(s => s.id === req.sessionId)
+    if (!session || session.vendor !== 'codex' || session.draft || session.archived || !session.cwd ||
+        session.vendorSessionId !== req.threadId) return { ok: false, error: 'not-ready' }
+    const command = vendorCommand(state?.settings, 'codex')
+    const env = { ...process.env, ...vendorEnv(state?.settings, 'codex') }
+    const cancel = () => cancelCodexSideQuestion(req.sessionId, req.id)
+    event.sender.once('destroyed', cancel)
+    try {
+      return await askCodexSideQuestion(req, { cwd: session.cwd, command, env, version: app.getVersion() })
+    } finally {
+      event.sender.removeListener('destroyed', cancel)
+    }
+  })
+  ipcMain.on('codex:side-question:cancel', (_event, sessionId: unknown, id: unknown) => {
+    if (typeof sessionId === 'string' && typeof id === 'string') cancelCodexSideQuestion(sessionId, id)
+  })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
+  ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
   ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
     if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
@@ -1969,6 +1993,7 @@ function agentEndedHere(sessionId: string): boolean {
 
 /** Stops a session's process and forgets what was kept for it. */
 function killSession(sessionId: string): void {
+  cancelCodexSideQuestion(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
   ptys.delete(sessionId)
@@ -2810,6 +2835,8 @@ app.whenReady().then(async () => {
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
       midTurn: codexServerTurnUnderWay,
       steer: codexServerSteer,
+      // Only windows that can be seen: one folded to the tray is open still, but shows nothing.
+      shownWorkbenches: () => openWindows().flatMap((w) => (w.workbenchId && w.win.isVisible() && !w.win.isMinimized() ? [w.workbenchId] : [])),
     },
     join(app.getPath('userData'), 'held-messages.json'),
   )
