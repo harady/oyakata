@@ -786,8 +786,15 @@ try {
   await remove.waitFor()
   const closed = (await savedAttachments(again))[0]
   again.on('dialog', (dialog) => void dialog.accept())
-  const title = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((session) => session.id === sessionId).title
-  await again.locator('.sidebar .session').getByText(title, { exact: true }).first().hover()
+  // The handed-off session can have the same title. Name the selected tab before using its
+  // sidebar action so it is the session that actually owns this draft.
+  const title = 'Draft attachments session'
+  const selectedTab = again.locator('.pane .tab.on')
+  await selectedTab.dblclick()
+  const rename = selectedTab.getByRole('textbox', { name: 'Session name' })
+  await rename.fill(title)
+  await rename.press('Enter')
+  await again.locator('.sidebar .session').getByText(title, { exact: true }).hover()
   await again.getByRole('button', { name: 'Remove ' + title, exact: true }).click()
   check('stopping and removing the session deletes its draft copies', await until(() => !existsSync(closed.path)))
 } finally {
