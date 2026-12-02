@@ -266,7 +266,11 @@ export class JsonLineSplitter {
   private rest = ''
   private skipping = false
 
-  constructor(private readonly overlong?: string) {}
+  private readonly overlong?: string
+
+  constructor(overlong?: string) {
+    this.overlong = overlong
+  }
   push(chunk: string): string[] {
     if (this.skipping) {
       const end = chunk.indexOf('\n')
