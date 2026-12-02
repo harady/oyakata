@@ -117,13 +117,12 @@ function rememberStartedShell(sessionId: string, file: string | undefined): void
 }
 /** The shell a Shell session's terminal was started with: undefined for the default one, null when it is not known. */
 function startedShellOf(sessionId: string): string | undefined | null {
-  if (startedShells.has(sessionId)) return startedShells.get(sessionId)
+  // What is kept comes first: the same session may be started again from another window.
   try {
     const kept = localStorage.getItem(STARTED_SHELL_KEY + sessionId)
-    return kept === null ? null : kept || undefined
-  } catch {
-    return null
-  }
+    if (kept !== null) return kept || undefined
+  } catch { /* Not readable: what this window started is used. */ }
+  return startedShells.has(sessionId) ? startedShells.get(sessionId) : null
 }
 const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
