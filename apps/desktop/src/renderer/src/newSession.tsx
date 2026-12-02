@@ -17,7 +17,9 @@ import {
   pullRequestAsked,
   VENDORS,
   vendorById,
+  vendorProgram,
   worktreeNameFrom,
+  type AgentReadiness,
   type ChatAttachment,
   type LaunchOptions,
   type PullRequestToWorkOn,
@@ -50,6 +52,24 @@ export function NewSessionPage(props: {
 }) {
   const { session } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
+  // Each agent's checks asked again and answered, so its row and its next step read the new answer
+  // (whichever agent is chosen by then), and the agents asked again and not yet answered.
+  const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
+  const [checkingAgain, setCheckingAgain] = useState<ReadonlySet<VendorId>>(new Set())
+  const checkAgain = (vendor: VendorId) => {
+    setCheckingAgain((s) => new Set(s).add(vendor))
+    void window.oyakata
+      .checkAgent(vendor, props.commandFor(vendor), true, undefined, true)
+      .catch(() => undefined)
+      .then(() => {
+        setCheckingAgain((s) => {
+          const next = new Set(s)
+          next.delete(vendor)
+          return next
+        })
+        setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
+      })
+  }
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
@@ -169,7 +189,7 @@ export function NewSessionPage(props: {
               {/* Those left out in the settings are not listed (unless chosen already). */}
               {VENDORS.filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
                 <AgentOption
-                  key={v.id}
+                  key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
                   command={props.commandFor(v.id)}
                   checked={v.id === session.vendor}
@@ -179,6 +199,13 @@ export function NewSessionPage(props: {
                 />
               ))}
             </div>
+            <AgentNextStep
+              key={`${session.vendor} ${props.commandFor(session.vendor)} ${checkedAgain[session.vendor] ?? 0}`}
+              vendor={session.vendor}
+              command={props.commandFor(session.vendor)}
+              checking={checkingAgain.has(session.vendor)}
+              onCheckAgain={() => checkAgain(session.vendor)}
+            />
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
             {missingExtras.length > 0 && (
               <details className="other-agents">
@@ -530,7 +557,6 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
   )
 }
 
-/** One agent in the list, with whether it is installed and signed in, in words. */
 /**
  * The other well-known agents whose program is here (by the command each starts with), looked
  * for all at once; null until known.
@@ -586,6 +612,60 @@ function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => voi
   )
 }
 
+/** Whether an agent can be started now, in words beside it (nothing when it can). */
+const READINESS_NOTE: Record<AgentReadiness, () => string> = {
+  ready: () => '',
+  'needs-sign-in': () => t('Not signed in'),
+  'not-installed': () => t('Not installed'),
+  // Its own check gave no answer: it may still start, so it is not called missing.
+  unknown: () => t('Could not check'),
+  checking: () => t('Checking…'),
+}
+
+/**
+ * Under the list, for the agent chosen when it cannot be started yet: what to do next, in a line,
+ * with the vendor's own page. The app runs none of it: the person signs in or installs in their
+ * own terminal. An agent whose check gave no answer can be checked again.
+ */
+function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void }) {
+  // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
+  const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
+  const v = vendorById(props.vendor)
+  const readiness = check?.readiness
+  if (!hasLaunchOptions(props.vendor) || !readiness) return null
+  const page = v.setupUrl ? (
+    <a href={v.setupUrl} target="_blank" rel="noreferrer">
+      {t('Setup guide')}
+    </a>
+  ) : null
+  if (readiness === 'needs-sign-in') {
+    return (
+      <p className="agent-next" role="note">
+        {v.signIn ? t('Run {command} in a terminal to sign in.', { command: v.signIn }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })} {page}
+      </p>
+    )
+  }
+  if (readiness === 'not-installed') {
+    return (
+      <p className="agent-next" role="note">
+        {t('{program} is not installed here.', { program: vendorProgram(props.vendor) })} {page}
+      </p>
+    )
+  }
+  if (readiness === 'unknown') {
+    return (
+      <p className="agent-next" role="note">
+        {t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
+        <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
+          {props.checking ? t('Checking…') : t('Check again')}
+        </button>
+      </p>
+    )
+  }
+  return null
+}
+
+/** One agent in the list, with whether it can be started now, in words. */
 function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
   const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
   const v = vendorById(props.vendor)
@@ -594,13 +674,7 @@ function AgentOption(props: { vendor: VendorId; command: string; checked: boolea
       ? t('A plain terminal')
       : !hasLaunchOptions(props.vendor)
         ? ''
-        : !check
-          ? t('Checking…')
-          : check.installed === false
-            ? t('Not installed')
-            : check.signIn === 'signed-out'
-              ? t('Not signed in')
-              : ''
+        : READINESS_NOTE[check?.readiness ?? 'checking']()
   return (
     <button
       className={`pick-item agent ${check?.installed === false && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}

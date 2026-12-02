@@ -43,6 +43,12 @@ const codexSignedOut = standIn('codex-signed-out', `if (process.argv.slice(2).jo
 // A sign-in check answering in a form not known (changed, or failing).
 const unreadable = standIn('claude-unreadable', `if (process.argv.slice(2).join(' ') === 'auth status') console.log('something went wrong')\n`)
 const hangs = standIn('codex-hangs', `setInterval(() => {}, 1000)\n`)
+// Gives no answer until it is ready (a file says so), then answers as a signed-in Grok does.
+const grokReady = join(root, 'grok-ready')
+const grokLater = standIn(
+  'grok-later',
+  `import { existsSync } from 'node:fs'\nif (!existsSync(${JSON.stringify(grokReady)})) setInterval(() => {}, 1000)\nelse if (process.argv[2] === 'models') console.log('You are logged in with test@example.com')\nelse console.log('1.0.0')\n`,
+)
 const missing = 'oyakata-no-such-agent-cli'
 
 let app = await launch(fresh)
@@ -86,6 +92,69 @@ try {
   await page.waitForSelector('.sidebar')
   check('someone who has used the app is not on the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+  await app.close()
+
+  // The New session page says it beside each agent.
+  const listed = join(root, 'listed')
+  const work = join(root, 'work')
+  mkdirSync(listed)
+  mkdirSync(work)
+  writeFileSync(
+    join(listed, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
+      workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
+      activeWorkbenchId: 'wb',
+      settings: { commands: { claude: signedIn, codex: codexSignedOut, grok: grokLater, antigravity: missing } },
+    }),
+  )
+  app = await launch(listed)
+  page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm')
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
+  const hint = (name) => agents.getByRole('radio', { name: new RegExp(name) }).locator('.pi-hint').allTextContents()
+  // The one that gives no answer is told last (its check waits for it).
+  await agents.getByRole('radio', { name: /Grok/ }).filter({ hasText: 'Could not check' }).waitFor({ timeout: 40000 }).catch(() => {})
+  check('one ready says nothing more', !(await hint('Claude')).some((h) => /sign|install|check/i.test(h)), (await hint('Claude')).join(','))
+  check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
+  check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
+  check('one not here says it is not installed', (await hint('Antigravity')).includes('Not installed'))
+  // Chosen, one that cannot start yet says what to do next, with the vendor's own page; the app runs none of it.
+  const next = page.locator('.new-page .agent-next')
+  check('one ready needs no next step', (await next.count()) === 0)
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
+  check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://developers.openai.com/codex/cli/')
+  await agents.getByRole('radio', { name: /Antigravity/ }).click()
+  check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/cli/install')
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  check('one that could not be checked can be checked again', (await next.getByRole('button', { name: 'Check again' }).count()) === 1, await next.innerText())
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+  mkdirSync(shots, { recursive: true })
+  writeFileSync(join(shots, 'first-run-agents.png'), Buffer.from(png, 'base64'))
+
+  // Checked again, with another agent chosen before the answer comes: the answer still reaches its
+  // row, and its next step when chosen again.
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  writeFileSync(grokReady, '')
+  await next.getByRole('button', { name: 'Check again' }).click()
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  const grokTold = await agents.getByRole('radio', { name: /Grok/ }).filter({ hasNotText: 'Could not check' }).waitFor({ timeout: 30000 }).then(() => true, () => false)
+  check('an answer that comes with another agent chosen reaches its row', grokTold, (await hint('Grok')).join(','))
+  check('and its next step is the chosen agent\'s still', (await next.innerText()).includes('codex login'), await next.innerText())
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  const left = await next.count()
+  check('chosen again, its next step reads the new answer', left === 0, left ? await next.innerText() : '')
 } finally {
   await app.close().catch(() => {})
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
