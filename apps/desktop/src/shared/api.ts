@@ -333,6 +333,7 @@ export interface OyakataApi {
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
   showSessionInWindow(workbenchId: string, sessionId: string): void
+  onConversationHistoryMove(listener: (step: -1 | 1) => void): () => void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
    * terminal unasked is done by one window only. Told when it changes.
