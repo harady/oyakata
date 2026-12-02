@@ -169,10 +169,12 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
 
 /** `oyakata session rename --session <to>` (or `--session=<to>`): the session named, and the words left. */
 function takeSessionFlag(rest: string[]): { to: string; rest: string[] } | CliReply | null {
-  const at = rest.findIndex((w) => w === '--session' || w.startsWith('--session='))
+  // The word after --name is the name itself, whatever it looks like.
+  const isFlag = (w: string, i: number) => rest[i - 1] !== '--name' && (w === '--session' || w.startsWith('--session='))
+  const at = rest.findIndex(isFlag)
   if (at < 0) return null
   const usage = 'as in: oyakata session rename --session "Docs" "New name"'
-  if (rest.some((w, i) => i !== at && (w === '--session' || w.startsWith('--session=')))) return { ok: false, message: 'oyakata: give --session once' }
+  if (rest.some((w, i) => i !== at && isFlag(w, i))) return { ok: false, message: 'oyakata: give --session once' }
   const word = rest[at]!
   const eq = word.indexOf('=')
   const to = (eq >= 0 ? word.slice(eq + 1) : rest[at + 1] ?? '').trim()
@@ -189,13 +191,14 @@ export interface SessionRenameOtherRequest {
 }
 
 /**
- * Why a name may not be taken by a session: another one that is shown (not put away, not a draft)
- * has it already, in any case. A name is how a session is addressed, so one taking another's would
- * receive what is sent to that one.
+ * Why a name may not be taken by a session: another one has it already, in any case. One put away
+ * counts too (a name is looked for among those as well, so a second would not be told apart); a
+ * draft does not (it is never looked for). A name is how a session is addressed, so one taking
+ * another's would receive what is sent to that one.
  */
 export function sessionNameTakenRefusal(state: AppState, sessionId: string, name: string): string | null {
   const wanted = name.trim().toLowerCase()
-  const other = state.sessions.find((s) => s.id !== sessionId && !s.draft && !s.archived && s.title.trim().toLowerCase() === wanted)
+  const other = state.sessions.find((s) => s.id !== sessionId && !s.draft && s.title.trim().toLowerCase() === wanted)
   return other ? `oyakata: another session is named "${other.title}" already (${other.id}); pick a name no other session has` : null
 }
 

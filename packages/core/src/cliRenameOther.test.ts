@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyCliRequest, parseCliArgs, sessionNameTakenRefusal, sessionSendPermission, type AppState, type Session } from './index.ts'
+import { applyCliRequest, findSession, parseCliArgs, sessionNameTakenRefusal, sessionSendPermission, type AppState, type Session } from './index.ts'
 
 const session = (id: string, title: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', cwd: `/work/${id}`, title, createdAt: 1, ...more })
 const state = (sessions: Session[]): AppState => ({ version: 2, sessions, workbenches: [], activeWorkbenchId: '' })
@@ -20,11 +20,26 @@ test('session rename names another session with --session, by words or after an 
   }
 })
 
-test('a name another session has is refused, in any case; the session itself and sessions put away do not count', () => {
+test('the value of --name is the name, even when it looks like --session', () => {
+  assert.deepEqual(parseCliArgs(['session', 'rename', '--name', '--session=Draft']), { kind: 'session-rename', name: '--session=Draft' })
+  assert.deepEqual(parseCliArgs(['session', 'rename', '--name', '--session']), { kind: 'session-rename', name: '--session' })
+  assert.deepEqual(parseCliArgs(['session', 'rename', '--session', 'Docs', '--name', '--session=x']), { kind: 'session-rename-other', to: 'Docs', name: '--session=x' })
+})
+
+test('a rename onto the name of a session put away is refused, so a name still finds one session', () => {
+  const s = state([session('s_a', 'Lead'), session('s_old', 'Docs', { archived: true })])
+  assert.match(sessionNameTakenRefusal(s, 's_a', 'Docs')!, /already/)
+  assert.equal(applyCliRequest(s, 's_a', { kind: 'session-rename', name: 'Docs' }, 5).reply.ok, false)
+  const done = applyCliRequest(s, 's_a', { kind: 'session-rename', name: 'Docs 2' }, 5)
+  assert.equal((findSession(done.state, 'Docs 2') as { session: Session }).session.id, 's_a')
+})
+
+test('a name another session has is refused, in any case, put away or not; the session itself and a draft do not count', () => {
   const s = state([session('s_a', 'Lead'), session('s_b', 'Docs'), session('s_old', 'Old', { archived: true }), session('s_draft', 'Draft', { draft: true })])
   assert.match(sessionNameTakenRefusal(s, 's_a', 'docs')!, /^oyakata: another session is named "Docs" already \(s_b\)/)
   assert.equal(sessionNameTakenRefusal(s, 's_b', 'Docs'), null)
-  assert.equal(sessionNameTakenRefusal(s, 's_a', 'Old'), null)
+  // One put away counts: a name is looked for among those too, so a second would not be told apart.
+  assert.match(sessionNameTakenRefusal(s, 's_a', 'old')!, /another session is named "Old" already/)
   assert.equal(sessionNameTakenRefusal(s, 's_a', 'Draft'), null)
   assert.equal(sessionNameTakenRefusal(s, 's_a', 'Brand new'), null)
 })
