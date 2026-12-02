@@ -313,7 +313,10 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
+    sessions: [
+      { id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true },
+      { id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 2 },
+    ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
@@ -744,6 +747,48 @@ try {
     const folder = join(userData, 'sent-draft-attachments', basename(dirname(dirname(draft.path))))
     return existsSync(folder) ? readdirSync(folder).map((dir) => join(folder, dir, draft.name)) : []
   }
+
+  // A sidebar drop works when the destination chat's composer is not mounted.
+  await box.fill('Keep this draft')
+  const sidebar = page.locator('section.side-section[aria-label="Sessions"]')
+  const shellRow = sidebar.locator('.session[data-session-id="s_shell"]')
+  const chatRow = sidebar.locator('.session[data-session-id="s_chat"]')
+  await shellRow.click()
+  await page.locator('.pane .tab.on', { hasText: 'Shell' }).waitFor()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    input.id = 'sidebar-drop-file'
+    input.type = 'file'
+    input.hidden = true
+    document.body.append(input)
+  })
+  await page.locator('#sidebar-drop-file').setInputFiles(source)
+  const dragOn = (row, type) => row.evaluate((el, type) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(document.querySelector('#sidebar-drop-file').files[0])
+    return !el.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }))
+  }, type)
+  check('a shell row does not accept a file drop into a chat', !(await dragOn(shellRow, 'dragover')))
+  check('dragging a file onto a sidebar chat marks its row', await dragOn(chatRow, 'dragover') && await chatRow.getAttribute('data-file-drop') === 'true')
+  const { x, y, width, height } = await chatRow.boundingBox()
+  const rowShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
+  writeFileSync(join(shotsDir, 'sidebar-chat-file-drop.png'), Buffer.from(rowShot, 'base64'))
+  await dragOn(chatRow, 'drop')
+  await page.locator('#sidebar-drop-file').evaluate((el) => el.remove())
+  const dropped = page.getByRole('button', { name: 'Remove draft-note.txt', exact: true })
+  await dropped.waitFor()
+  check('dropping opens that chat and attaches without sending its draft', await box.inputValue() === 'Keep this draft' &&
+    (await savedAttachments(page)).length === 1 &&
+    await page.locator('.chat-user', { hasText: 'Keep this draft' }).count() === 0)
+  await dropped.click()
+  check('the dropped file can be removed from the draft', await until(async () => (await savedAttachments(page)).length === 0))
+  await box.fill('')
 
   // A locally attached file can disappear while the same composer is still open.
   const moved = join(work, 'moved-note.txt')

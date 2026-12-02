@@ -197,6 +197,7 @@ import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PD
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
+import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
@@ -1764,6 +1765,11 @@ export function App() {
           onShowDraft={(id) => showSessionRef.current(id)}
           elsewhere={elsewhere}
           onGoTo={goTo}
+          onDropFiles={(id, files, workbenchId) => {
+            attachDroppedFiles(id, files)
+            if (workbenchId) goTo(id, workbenchId)
+            else showSessionRef.current(id)
+          }}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
           onShow={(id, split) => {
@@ -2356,6 +2362,7 @@ function Sidebar(props: {
   elsewhere: ReadonlySet<string>
   /** Shows a session in a workbench holding it (its window, when another window shows it). */
   onGoTo: (sessionId: string, workbenchId: string) => void
+  onDropFiles: (sessionId: string, files: File[], workbenchId?: string) => void
 }) {
   // The subagents running under each session: listed under it.
   useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
@@ -2393,6 +2400,31 @@ function Sidebar(props: {
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [fileDropRow, setFileDropRow] = useState<string | null>(null)
+  const fileDrop = (session: Session, workbenchId?: string) => {
+    if (session.draft || session.archived || !showsChat(session) || props.folderGone(session)) return {}
+    const row = `${workbenchId ?? 'projects'}:${session.id}`
+    return {
+      'data-file-drop': fileDropRow === row || undefined,
+      onDragOver: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setFileDropRow(row)
+      },
+      onDragLeave: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+        setFileDropRow((current) => current === row ? null : current)
+      },
+      onDrop: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setFileDropRow(null)
+        const files = Array.from(e.dataTransfer.files)
+        if (files.length) props.onDropFiles(session.id, files, workbenchId)
+      },
+    }
+  }
   const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
   const groups = groupSessions(listed, listView, {
     platform: window.oyakata.platform,
@@ -2536,8 +2568,10 @@ function Sidebar(props: {
                       <li key={s.id}>
                         <button
                           className={`session ${s.unread ? 'unread' : ''}`}
+                          data-session-id={s.id}
                           data-vendor={s.vendor}
                           title={`${s.title}\n${t('Click to show it in this workbench')}`}
+                          {...fileDrop(s, w.id)}
                           onClick={() => props.onGoTo(s.id, w.id)}
                           onContextMenu={(e) => {
                             e.preventDefault()
@@ -2702,7 +2736,9 @@ function Sidebar(props: {
                           <li>
                             <button
                               className={`session ${s.unread ? 'unread' : ''}`}
+                              data-session-id={s.id}
                               data-vendor={s.vendor}
+                              {...fileDrop(s)}
                               onClick={(e) => {
                                 // React also receives a click before the double-click event. Show the session only once.
                                 if (e.detail < 2) props.onShow(s.id, e.altKey)
