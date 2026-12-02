@@ -14,7 +14,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -771,7 +771,7 @@ try {
   check('the restored image reaches the agent', await until(async () => (await restored.locator('.chat-list').innerText()).includes('(with 1 image)')))
   check('accepted attachments are removed from the draft store', await until(async () =>
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
-  const sentFolder = join(userData, 'sent-draft-attachments', draftFile.path.split(/[\/]/).at(-3))
+  const sentFolder = join(userData, 'sent-draft-attachments', basename(dirname(dirname(draftFile.path))))
   const sentPaths = existsSync(sentFolder) ? readdirSync(sentFolder).map((dir) => join(sentFolder, dir, draftFile.name)) : []
   check('a distinct sent copy preserves the original filename and bytes',
     sentPaths.some((path) => existsSync(path) && readFileSync(path, 'utf8') === 'Notes to read later'))
