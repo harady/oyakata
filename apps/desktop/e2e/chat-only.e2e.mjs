@@ -366,6 +366,33 @@ try {
   check('with the app’s hooks', first.includes('--settings'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
 
+  const chatTitle = page.locator('.pane .tab.on .tab-rename')
+  const originalTitle = await chatTitle.innerText()
+  await chatTitle.click()
+  const titleInput = page.getByRole('textbox', { name: 'Session name' })
+  check('one click on the selected chat title opens its name for editing', await titleInput.inputValue() === originalTitle)
+  const renameShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-only-rename-title.png'), Buffer.from(renameShot, 'base64'))
+  await titleInput.fill('A name to leave unsaved')
+  await titleInput.press('Escape')
+  check('Escape cancels renaming from the title', await until(async () =>
+    (await titleInput.count()) === 0 && await chatTitle.innerText() === originalTitle))
+  check('the title regains keyboard focus after Escape', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
+  await page.keyboard.press('Enter')
+  await titleInput.fill('Project review')
+  await titleInput.press('Enter')
+  check('the name changes in the title and on disk', await until(async () =>
+    await chatTitle.innerText() === 'Project review' &&
+    JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.title === 'Project review'))
+  check('the renamed title regains keyboard focus after Enter', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
+
   const box = page.locator('.composer textarea')
   await box.type('Read @chapt')
   const folderPicker = page.getByRole('listbox', { name: 'Files and folders' })
