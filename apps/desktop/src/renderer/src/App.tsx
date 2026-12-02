@@ -983,6 +983,8 @@ export function App() {
       if (request.worktree === 'new' && worktree) {
         const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
         if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
+        // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
+        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${finalPermission.error} (its branch ${worktree.branch} was kept: it is not merged)` }
       }
       return { ok: false, message: finalPermission.error }
     }
