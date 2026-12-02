@@ -157,7 +157,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         continue
       }
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
-      record({ type: 'message', role: 'user', id: 'steer-' + m.id, content: [{ type: 'input_text', text }] })
+      record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
@@ -167,7 +167,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (!lateStart) out(started)
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
-      record({ type: 'message', role: 'user', id: 'u' + n, content: [{ type: 'input_text', text }] })
+      // Resuming a thread can launch a new stand-in, whose local turn count starts again.
+      record({ type: 'message', role: 'user', id: 'u' + process.pid + '-' + n, content: [{ type: 'input_text', text }] })
       if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
@@ -723,7 +724,8 @@ try {
     return history.includes('Got it: hello') && !history.includes('only in the fork')
   }))
   await box.press('ArrowUp')
-  check('the original recalls its own last prompt', await box.inputValue() === 'first follow-up')
+  const recalledOriginal = await box.inputValue()
+  check('the original recalls its own last prompt', recalledOriginal === 'first follow-up', recalledOriginal)
   await box.fill('')
   await app.close()
   await checkAdoptedHandoff()
