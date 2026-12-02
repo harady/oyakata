@@ -51,8 +51,11 @@ linux:
   category: Development
   artifactName: Oyakata-${version}-${arch}.${ext}
   synopsis: A workbench for coding agents
+# Each system's files are added to a draft release of the version, and installed copies see it
+# only once the draft is published by hand, after every system's files are in (the macOS ones
+# come from a Mac, signed there: see release.yml).
 publish:
   provider: github
   owner: harady
   repo: oyakata
-  releaseType: release
+  releaseType: draft

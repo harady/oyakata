@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -40,6 +40,8 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('awake:status', handler)
   },
   loadState: () => ipcRenderer.invoke('state:load'),
+  firstRun: () => ipcRenderer.invoke('first-run:get'),
+  firstRunSeen: () => ipcRenderer.invoke('first-run:seen'),
   sendStatePatch: (n, patch) => ipcRenderer.send('state:patch', n, patch),
   onStateApplied: (listener) => {
     const handler = (_e: IpcRendererEvent, n: number) => listener(n)
@@ -95,6 +97,11 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
   showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
+  onConversationHistoryMove: (listener) => {
+    const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
+    ipcRenderer.on('window:conversation-history', handler)
+    return () => ipcRenderer.removeListener('window:conversation-history', handler)
+  },
   onOwnedTerminals: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
     ipcRenderer.on('pty:owns', handler)
@@ -104,6 +111,7 @@ const api: OyakataApi = {
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
+  hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
@@ -119,6 +127,7 @@ const api: OyakataApi = {
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
+  clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   onAttention: (listener) => {
     const handler = (_e: IpcRendererEvent, marks: AttentionMarks) => listener(marks)
     ipcRenderer.on('attention:changed', handler)
@@ -176,8 +185,10 @@ const api: OyakataApi = {
   moveCodexWorktree: (sessionId, target, revision) => ipcRenderer.invoke('codex:move-worktree', sessionId, target, revision),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
-  branchChanges: (folder, scope, branch) => ipcRenderer.invoke('changes:list', folder, scope, branch),
+  branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
+  comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
+  stageChangeFile: (folder, stage, path, oldPath) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
@@ -185,6 +196,7 @@ const api: OyakataApi = {
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
   unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
@@ -193,8 +205,8 @@ const api: OyakataApi = {
     ipcRenderer.on('files:changed', handler)
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
-  changeImages: (folder, group, path, oldPath, scope, branch) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, branch),
-  changeDiff: (folder, group, path, oldPath, scope, branch) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, branch),
+  changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
+  changeDiff: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
@@ -242,7 +254,7 @@ const api: OyakataApi = {
   stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean) => listener(id, data, again)
+    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },

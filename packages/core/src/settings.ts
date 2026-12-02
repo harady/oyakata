@@ -9,7 +9,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, vendorById } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, hasLaunchOptions, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
@@ -117,6 +117,8 @@ export interface AppSettings {
   terminalCursorBlink?: false
   /** The file editor wraps long lines unless turned off (Alt+Z in it); only `false` is stored. */
   editorWordWrap?: false
+  /** An agent may be set to run without asking (the loosest mode) unless turned off; only `false` is stored. */
+  allowSkippingPermissions?: false
   /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
   terminalScrollback?: number
   /**
@@ -124,6 +126,8 @@ export interface AppSettings {
    * clipboard (OSC 52). On unless turned off; only `false` is stored.
    */
   terminalClipboardWrites?: false
+  /** The unmodified Japanese Yen key sends a backslash in macOS terminals. */
+  terminalYenBackslash?: true
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -163,17 +167,18 @@ export interface AppSettings {
   installUpdatesOnQuit?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
-  /** A notification when an agent finishes its turn. Missing means yes; only `false` is stored. */
-  notifyFinished?: false
-  /** A notification when an agent needs the user (an approval, a question). Missing means yes; only `false` is stored. */
-  notifyNeedsYou?: false
+  /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
+  notifyFinished?: false | 'sound'
+  /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
+  notifyNeedsYou?: false | 'sound'
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
   mobile?: true
 }
 
-/** Whether the computer's notification is shown for this reason (on unless turned off). */
-export function notifies(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): boolean {
-  return reason === 'finished' ? settings?.notifyFinished !== false : settings?.notifyNeedsYou !== false
+/** What to deliver in addition to the session's unread mark. */
+export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
+  const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
+  return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -262,6 +267,11 @@ function cleanTerminalPadding(value: unknown): number | undefined {
   return Math.min(TERMINAL_PADDING.max, Math.max(TERMINAL_PADDING.min, Math.round(value)))
 }
 
+/** Whether an agent may be set to run without asking (see AppSettings.allowSkippingPermissions). */
+export function allowsSkippingPermissions(settings: AppSettings | undefined): boolean {
+  return settings?.allowSkippingPermissions !== false
+}
+
 /** Whether the file editor wraps long lines (see AppSettings.editorWordWrap). */
 export function editorWordWrap(settings: AppSettings | undefined): boolean {
   return settings?.editorWordWrap !== false
@@ -305,9 +315,67 @@ export function newSessionViewFields(settings: AppSettings | undefined, vendor: 
   return hasChatView(vendor) ? { view: 'chat', chatOnly: true } : { chatOnly: true }
 }
 
+/**
+ * Options for a session about to be started, with the mode that never asks taken out when the
+ * settings forbid it (see AppSettings.allowSkippingPermissions): the agent's own default stands
+ * in. Every way of starting a session (new page, schedule, draft, command) passes through this.
+ */
+export function withoutForbiddenPermission<T extends LaunchOptions | undefined>(settings: AppSettings | undefined, launch: T): T {
+  if (!launch?.permission || allowsSkippingPermissions(settings) || (PERMISSION_LEVELS[launch.permission] ?? 4) < 4) return launch
+  const { permission: _permission, ...rest } = launch
+  return (Object.keys(rest).length ? rest : undefined) as T
+}
+
+/**
+ * With skipping forbidden, an agent whose own settings start it in the mode that never asks must
+ * be told a mode: with none passed, it would use its own. The agent's asking default stands in
+ * (`defaults`: as read from its settings, see DefaultPermission). Options with a mode, or an
+ * agent that starts in an allowed one, are returned as they are.
+ */
+export function pinPermissionAwayFromSkipping(
+  settings: AppSettings | undefined,
+  vendor: VendorId,
+  launch: LaunchOptions | undefined,
+  defaults: { runs?: string } | undefined,
+): LaunchOptions | undefined {
+  if (allowsSkippingPermissions(settings) || !hasLaunchOptions(vendor) || launch?.permission) return launch
+  const own = VENDOR_DEFAULT_PERMISSION[vendor]
+  const starts = defaults?.runs ?? own
+  if (starts === undefined || (PERMISSION_LEVELS[starts] ?? 4) < 4 || own === undefined) return launch
+  return { ...launch, permission: own }
+}
+
+/**
+ * The options a session is started with, whatever way it is started (a schedule, a draft, the
+ * new page): a mode that is forbidden is taken out first, then an agent that would start in the
+ * mode that never asks by itself is told an asking one.
+ */
+export function launchToStart(
+  settings: AppSettings | undefined,
+  vendor: VendorId,
+  launch: LaunchOptions | undefined,
+  defaults: { runs?: string } | undefined,
+): LaunchOptions | undefined {
+  return pinPermissionAwayFromSkipping(settings, vendor, withoutForbiddenPermission(settings, launch), defaults)
+}
+
+/**
+ * `launchToStart`, decided on what the settings and the options are once the agent's own default
+ * is read: `latest` is asked after the reading, so a change made while it was read counts.
+ */
+export async function launchToStartAfterReading(
+  vendor: VendorId,
+  readDefaults: () => Promise<{ runs?: string } | undefined>,
+  latest: () => { settings: AppSettings | undefined; launch: LaunchOptions | undefined },
+): Promise<LaunchOptions | undefined> {
+  const defaults = await readDefaults()
+  const { settings, launch } = latest()
+  return launchToStart(settings, vendor, launch, defaults)
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
-  return settings?.newSessionDefaults?.[vendor] ?? {}
+  return withoutForbiddenPermission(settings, settings?.newSessionDefaults?.[vendor]) ?? {}
 }
 
 /**
@@ -326,10 +394,12 @@ export function updateSettings(
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
     editorWordWrap?: boolean
+    allowSkippingPermissions?: boolean
     installUpdatesOnQuit?: boolean
-    notifyFinished?: boolean
+    notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
-    notifyNeedsYou?: boolean
+    terminalYenBackslash?: boolean
+    notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
@@ -383,6 +453,10 @@ export function updateSettings(
     if (patch.terminalCursor === 'bar' || patch.terminalCursor === 'underline') next.terminalCursor = patch.terminalCursor
     else delete next.terminalCursor
   }
+  if ('allowSkippingPermissions' in patch) {
+    if (patch.allowSkippingPermissions === false) next.allowSkippingPermissions = false
+    else delete next.allowSkippingPermissions
+  }
   if ('editorWordWrap' in patch) {
     if (patch.editorWordWrap === false) next.editorWordWrap = false
     else delete next.editorWordWrap
@@ -412,10 +486,19 @@ export function updateSettings(
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
     else delete next.keepAwake
   }
-  for (const key of ['notifyFinished', 'notifyNeedsYou', 'terminalClipboardWrites'] as const) {
+  for (const key of ['notifyFinished', 'notifyNeedsYou'] as const) {
     if (!(key in patch)) continue
-    if (patch[key] === false) next[key] = false
+    const choice = patch[key]
+    if (choice === false || choice === 'sound') next[key] = choice
     else delete next[key]
+  }
+  if ('terminalClipboardWrites' in patch) {
+    if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
+    else delete next.terminalClipboardWrites
+  }
+  if ('terminalYenBackslash' in patch) {
+    if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
+    else delete next.terminalYenBackslash
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -614,6 +697,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false
+  if (r.allowSkippingPermissions === false) settings.allowSkippingPermissions = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'
@@ -631,9 +715,10 @@ export function parseSettings(raw: unknown): AppSettings {
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
-  if (r.notifyFinished === false) settings.notifyFinished = false
+  if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
-  if (r.notifyNeedsYou === false) settings.notifyNeedsYou = false
+  if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
