@@ -21,6 +21,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve } fro
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
+import { isInRealDirectory } from './realDirectory'
 
 interface GitResult {
   ok: boolean
@@ -465,6 +466,13 @@ export function madeWorktree(root: unknown, path: unknown, branch: unknown): Mad
   const known = made.find((m) => folderKey(m.root) === folderKey(root) && folderKey(m.path) === folderKey(path) && m.branch === branch)
   if (known) return known
   return isMadeHere(root, path, branch) ? { root, path, branch } : null
+}
+
+/** Setup gets checkout paths only when its shell runs in that registered worktree. */
+export async function worktreeForSetup(cwd: string, { root, path, branch }: SessionWorktree): Promise<Made | null> {
+  const tree = madeWorktree(root, path, branch)
+  if (!tree || !(await registered(tree.root, tree.path))) return null
+  return (await isInRealDirectory(cwd, tree.path)) ? tree : null
 }
 
 /** The options as the page sent them, keeping only what is usable. */
