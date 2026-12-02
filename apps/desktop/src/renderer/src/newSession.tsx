@@ -59,7 +59,11 @@ export function NewSessionPage(props: {
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
+  const [folderQuery, setFolderQuery] = useState('')
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
+  const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
+  const folderNeedle = asSearchText(folderQuery.trim())
+  const matchingFolders = folders.filter((folder) => asSearchText(folder).includes(folderNeedle))
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
   // command): files given to it are refused, and said so.
   const { attachments, loading, addFiles, remove } = useAttachments()
@@ -147,7 +151,11 @@ export function NewSessionPage(props: {
     e.preventDefault()
     takeFiles(pasted)
   }
-  const chooseFolder = () => void window.oyakata.pickFolder().then((p) => p && props.onPickFolder(p))
+  const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
+    if (!p) return
+    props.onPickFolder(p)
+    setFolderQuery('')
+  })
   const foundExtras = useFoundExtras(props.commandFor)
   const missingExtras = foundExtras ? VENDORS.filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
 
@@ -194,15 +202,34 @@ export function NewSessionPage(props: {
           )}
           <section className="new-card" aria-label={t('Folder')}>
             <h3>{t('Folder')}</h3>
+            {(folders.length > 1 || folderQuery) && (
+              <input
+                type="search"
+                className="pick-filter"
+                aria-label={t('Filter folders')}
+                placeholder={t('Filter folders')}
+                value={folderQuery}
+                onChange={(e) => setFolderQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || !folderNeedle || !matchingFolders[0]) return
+                  e.preventDefault()
+                  props.onPickFolder(matchingFolders[0])
+                  setFolderQuery('')
+                }}
+              />
+            )}
             <div className="pick-list" role="radiogroup" aria-label={t('Folder')}>
-              {folders.map((f) => (
+              {matchingFolders.map((f) => (
                 <button
                   key={f}
                   className="pick-item"
                   role="radio"
                   aria-checked={f === session.cwd}
                   title={f}
-                  onClick={() => props.onPickFolder(f)}
+                  onClick={() => {
+                    props.onPickFolder(f)
+                    setFolderQuery('')
+                  }}
                 >
                   <span className="pi-text">
                     <span className="pi-label">{folderName(f)}</span>
@@ -215,6 +242,7 @@ export function NewSessionPage(props: {
                   )}
                 </button>
               ))}
+              {folderNeedle && matchingFolders.length === 0 && <p className="hint" role="status">{t('No matching folders')}</p>}
               <button className="pick-item more" onClick={chooseFolder}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Choose a folder…')}</span>
