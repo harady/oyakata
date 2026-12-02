@@ -115,7 +115,7 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; onOpenFile: (path: string, keep: boolean) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [indexPending, setIndexPending] = useState(false)
@@ -251,6 +251,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
+          onOpenFile={props.onOpenFile}
           indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
@@ -268,6 +269,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
             committed.base ? t('Committed on this branch (since {base})', { base: committed.base }) : t('Committed on this branch')}
           files={committed.committed}
           notes={comparison ? undefined : props.notes}
+          onOpenFile={props.onOpenFile}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
         {!comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
@@ -378,7 +380,7 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
 
 type IndexAction = { stage: boolean; pending: boolean; run: (file: BranchFile) => void }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null> }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; onOpenFile?: (path: string, keep: boolean) => void }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -388,7 +390,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       <ul>
         {props.files.map((f) => (
           <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
-            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} />
+            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} onOpenFile={props.onOpenFile} />
         ))}
       </ul>
     </section>
@@ -415,10 +417,19 @@ function ImageComparison({ folder, group, scope, comparison, file }: { folder: s
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null }) {
-  const { file, notes, indexAction, recorded } = props
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; onOpenFile?: (path: string, keep: boolean) => void }) {
+  const { file, notes, indexAction, recorded, onOpenFile } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
+  const canOpen = !!onOpenFile
   const [shown, setShown] = useState(false)
+  const [openPath, setOpenPath] = useState<string | null>(null)
+  useEffect(() => {
+    setOpenPath(null)
+    if (!shown || !canOpen) return
+    let live = true
+    void window.oyakata.changeFilePath(props.folder, file.path).then((path) => { if (live) setOpenPath(path) }, () => {})
+    return () => { live = false }
+  }, [shown, props.folder, file, canOpen])
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
@@ -461,6 +472,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
         </button>
         {indexAction && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
           disabled={indexAction.pending} onClick={() => indexAction.run(file)}>{t(indexAction.stage ? 'Stage' : 'Unstage')}</button>}
+        {shown && openPath && onOpenFile && <button className="mini changes-open-file" title={t('Open file')} aria-label={t('Open file')}
+          onClick={() => onOpenFile(openPath, true)}>↗</button>}
       </div>
       {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
       {shown && !image &&
