@@ -482,6 +482,7 @@ export interface OyakataApi {
   setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
   setUnread(sessionId: string, on: boolean): void
+  clearUnread(): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
   onAttention(listener: (marks: AttentionMarks) => void): () => void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */

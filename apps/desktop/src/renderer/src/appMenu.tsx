@@ -200,6 +200,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
       if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
       const run = windowAction ? () => window.oyakata.menuAction(windowAction) : ref.current[id]
       if (!run) return
       e.preventDefault()

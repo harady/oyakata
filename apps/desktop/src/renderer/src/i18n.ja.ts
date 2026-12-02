@@ -354,6 +354,7 @@ export const ja: Readonly<Record<string, string>> = {
   Session: 'セッション',
   'Mark as read': '既読にする',
   'Mark as unread': '未読にする',
+  'Mark all sessions as read': 'すべてのセッションを既読にする',
   Unpin: '固定を外す',
   'Pin to the top': '上に固定する',
   Unarchive: 'アーカイブから戻す',

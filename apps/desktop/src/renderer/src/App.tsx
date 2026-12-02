@@ -1798,6 +1798,7 @@ export function App() {
     },
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
+    clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
       if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
       if (!shownSession) return
@@ -1935,7 +1936,7 @@ export function App() {
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
-      {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
+      {overlay === 'shortcuts' && <ShortcutSheet onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}

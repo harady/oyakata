@@ -55,6 +55,7 @@ export type ShortcutId =
   | 'quickOpen'
   | 'copyTreeRelativePath'
   | 'copyChatWorkingDirectory'
+  | 'clearUnread'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -113,6 +114,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
   { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },
+  { id: 'clearUnread', keys: 'Shift+Esc', label: 'Mark all sessions as read', group: 'Window' },
   { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
   { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },
   { id: 'zoomIn', keys: 'Ctrl+=', label: 'Zoom in', group: 'Window' },
@@ -153,6 +155,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     return letter(e, 'w') ? 'closeEditorTabs' : null
   }
   if (!ctrl) {
+    if (shift && e.key === 'Escape') return 'clearUnread'
     if (e.key === 'F11' && !shift) return 'fullScreen'
     if (e.key === 'F12' && !shift) return 'devTools'
     return null
