@@ -68,6 +68,17 @@ try {
   await ending('LF').click()
   await page.keyboard.press('Control+S')
   check('pressed, it switches, and the file is saved with LF', await until(page, async () => readFileSync(windows, 'utf8') === 'one\ntwo\nthree' && (await ending('CRLF').innerText()) === 'LF'), JSON.stringify(readFileSync(windows, 'utf8')))
+
+  // The file is changed from outside to CRLF while it is open: the button follows, and a save keeps it.
+  await row('unix.txt').click()
+  check('unix.txt shows LF again', await until(page, async () => (await ending('CRLF').count()) === 1))
+  writeFileSync(unix, 'one\r\ntwo\r\nthree\r\n')
+  check('after an outside change to CRLF, the button follows', await until(page, async () => (await ending('LF').count()) === 1 && (await ending('LF').innerText()) === 'CRLF'), 15000)
+  await page.locator('.pane .file-editor .view-lines').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('four')
+  await page.keyboard.press('Control+S')
+  check('and a save keeps CRLF', await until(page, async () => readFileSync(unix, 'utf8') === 'one\r\ntwo\r\nthree\r\nfour'), JSON.stringify(readFileSync(unix, 'utf8')))
 } finally {
   await app.close().catch(() => {})
 }
