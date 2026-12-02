@@ -15,6 +15,7 @@
 
 import { randomBytes } from 'node:crypto'
 import {
+  CODEX_OVERLONG_LINE,
   JsonLineSplitter,
   chatInput,
   codexInitializeLines,
@@ -33,7 +34,7 @@ import {
 import { holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
-import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult } from '../shared/api'
+import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff } from '../shared/api'
 
 interface StartingTurn {
   id: number
@@ -52,6 +53,8 @@ interface CodexSession {
   threadId: string | null
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
+  turnDiff?: { id: string; phase: 'working' | 'completed' | 'stopped'; diff?: string | null }
+  reportTurnDiff: () => void
   /** A separate operation, even before Codex identifies its turn. */
   compaction: { turnId?: string } | null
   /** Messages given into the turn under way that Codex has not answered for yet: each told so if the app-server stops first (see codexServerSteer). */
@@ -124,12 +127,13 @@ export function codexServerStarted(
   const s: CodexSession = {
     p,
     adopted: start === null,
-    lines: new JsonLineSplitter(),
+    lines: new JsonLineSplitter(CODEX_OVERLONG_LINE),
     // Replies sent before this app was attached may still arrive from the old client.
     nextId: start ? 1 : Date.now(),
     answers: new Map(),
     threadId: start?.verifyResume ? null : start?.resume ?? null,
     turnId: null,
+    reportTurnDiff: () => page('codex:turn-diff-changed', sessionId),
     compaction: null,
     steering: new Set(),
     compact,
@@ -182,6 +186,10 @@ export function codexServerStarted(
     })
   }
   const opened = (threadId: string) => {
+    if (s.threadId !== threadId && s.turnDiff) {
+      delete s.turnDiff
+      s.reportTurnDiff()
+    }
     s.threadId = threadId
     onThread(threadId)
     drainChatQueue(sessionId, s)
@@ -238,10 +246,29 @@ export function codexServerStarted(
           }
           case 'turn-start':
             s.turnId = event.turnId
+            if (event.threadId === s.threadId && s.turnDiff?.id !== event.turnId) {
+              s.turnDiff = { id: event.turnId, phase: 'working' }
+              s.reportTurnDiff()
+            }
             if (s.compaction && event.threadId === s.threadId) s.compaction.turnId ??= event.turnId
             if (s.startingTurn?.review) s.reviewTurnId = event.turnId
             break
+          case 'line-too-large':
+            // An unparseable oversized notification may be a newer diff. A later bounded
+            // snapshot can replace it, but the earlier snapshot is no longer authoritative.
+            if (s.turnDiff?.phase === 'working') s.turnDiff.diff = null
+            break
+          case 'turn-diff':
+            if (event.threadId === s.threadId && s.turnDiff?.id === event.turnId && s.turnDiff.phase === 'working') {
+              s.turnDiff.diff = event.diff
+            }
+            break
           case 'turn-end': {
+            if (event.threadId === s.threadId && s.turnDiff?.id === event.turnId && s.turnDiff.phase === 'working') {
+              s.turnDiff.phase = event.status === 'completed' ? 'completed' : 'stopped'
+              if (s.turnDiff.phase === 'stopped') delete s.turnDiff.diff
+              s.reportTurnDiff()
+            }
             if (s.turnId === event.turnId) s.turnId = null
             const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
             if (compacted) s.compaction = null
@@ -305,6 +332,7 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
   sessions.delete(sessionId)
+  if (s.turnDiff) s.reportTurnDiff()
   if (s.followUps.length) {
     s.followUps = []
     s.reportFollowUps()
@@ -346,6 +374,17 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
 
 export function codexFollowUps(sessionId: string): CodexFollowUp[] {
   return sessions.get(sessionId)?.followUps ?? []
+}
+
+/** The recorded changes are held only for this app-server session, one turn at a time. */
+export function codexTurnDiff(sessionId: string): CodexTurnDiff | null {
+  const turn = sessions.get(sessionId)?.turnDiff
+  if (!turn) return null
+  const turnId = turn.id
+  if (turn.phase === 'working') return { turnId, status: 'working' }
+  if (turn.phase === 'stopped' || turn.diff === undefined) return { turnId, status: 'unavailable' }
+  if (turn.diff === null) return { turnId, status: 'too-large' }
+  return { turnId, status: 'ready', diff: turn.diff }
 }
 
 export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): boolean {

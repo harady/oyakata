@@ -170,6 +170,15 @@ export function permissionChoices(vendor: VendorId): PermissionChoice[] {
 }
 
 /**
+ * The permission modes to offer: all of them, or, with `allowSkipping` off (see
+ * AppSettings.allowSkippingPermissions), none that never asks. `keep`: a mode already chosen,
+ * still shown, so a menu does not lose what a session runs in.
+ */
+export function offeredPermissionChoices(vendor: VendorId, allowSkipping: boolean, keep?: string): PermissionChoice[] {
+  return permissionChoices(vendor).filter((p) => allowSkipping || p.id === keep || (PERMISSION_LEVELS[p.id] ?? 4) < 4)
+}
+
+/**
  * How much a permission choice lets an agent do without asking: 0 changes nothing, 1 asks
  * before edits and commands, 2 edits unasked, 3 decides itself what to ask, 4 never asks.
  */
@@ -322,6 +331,33 @@ export function setLaunchOptions(state: AppState, sessionId: string, options: La
 // --- Signed-out detection ---------------------------------------------------
 
 export type SignInState = 'signed-in' | 'signed-out' | 'unknown'
+
+/**
+ * Whether an agent can be started now, as its check tells (for a person starting their first
+ * session, and for the lists of agents):
+ * - `ready`: its CLI is here, and its own check says it is signed in (an agent with no such
+ *   check counts as ready: starting it shows);
+ * - `needs-sign-in`: its CLI is here, and its own check says it is signed out;
+ * - `not-installed`: its CLI is not here;
+ * - `unknown`: the check could not tell: it timed out, or the answer of a sign-in check could not
+ *   be read (its form changed, or it failed). Never taken as not installed, nor as ready;
+ * - `checking`: not told yet.
+ */
+export type AgentReadiness = 'ready' | 'needs-sign-in' | 'not-installed' | 'unknown' | 'checking'
+
+export function agentReadiness(vendor: VendorId, check: { installed: boolean | null; signIn: SignInState } | null | undefined): AgentReadiness {
+  if (!check) return 'checking'
+  if (check.installed === false) return 'not-installed'
+  if (check.installed === null) return 'unknown'
+  if (check.signIn === 'signed-out') return 'needs-sign-in'
+  // Only an agent with no sign-in check of its own is ready without its word.
+  return check.signIn === 'signed-in' || !signInCheckArgs(vendor) ? 'ready' : 'unknown'
+}
+
+/** The order agents are listed in by readiness: those ready first, those not here last. */
+export function readinessRank(readiness: AgentReadiness): number {
+  return { ready: 0, 'needs-sign-in': 1, checking: 2, unknown: 2, 'not-installed': 3 }[readiness]
+}
 
 /**
  * The read-only subcommand that tells whether the vendor CLI is signed in, or

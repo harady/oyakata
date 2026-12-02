@@ -7,8 +7,9 @@ import {
   defaultVendor,
   defaultSessionView,
   hasLaunchOptions,
+  allowsSkippingPermissions,
   installsUpdatesOnQuit,
-  notifies,
+  notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
@@ -58,8 +59,14 @@ import { t } from './i18n'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import * as terminals from './terminalPool'
+import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 
 type Update = (fn: (s: AppState) => AppState) => void
+
+const NOTIFICATION_EVENTS = [
+  { key: 'notifyFinished', reason: 'finished', label: 'When an agent finishes' },
+  { key: 'notifyNeedsYou', reason: 'needs-you', label: 'When an agent needs you' },
+] as const
 
 const GROUPS = [
   { id: 'general', label: 'General' },
@@ -78,13 +85,17 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
     theme: 'Theme',
     language: 'Language',
+    'app-font': 'Interface font',
+    'editor-font': 'Editor font',
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
+    ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
     'chat-text-size': 'Chat text size',
+    'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     'keep-awake': 'Keep computer awake',
     updates: 'Updates',
@@ -103,6 +114,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   },
   agents: {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
+    'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'other-agents': 'Other agents',
   },
   phone: { phone: 'Open Oyakata on the phone' },
@@ -220,12 +232,22 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
 }
 
 function GeneralGroup(props: { settings: AppSettings | undefined; update: Update }) {
+  const hiddenUsage = useHiddenUsageVendors()
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const size = terminalFontSize(props.settings)
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null)
   const chatText = chatTextSize(props.settings)
   const scrollback = terminalScrollback(props.settings)
-  const setSize =(terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
+  const setSize = (terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
+  const commitSize = () => {
+    setSizeDraft(null)
+    if (!sizeDraft) return
+    const value = Number(sizeDraft)
+    if (!Number.isFinite(value)) return
+    const next = terminalFontSize({ terminalFontSize: value })
+    if (next !== size) setSize(next)
+  }
   return (
     <>
       <h2>{t('General')}</h2>
@@ -265,6 +287,21 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           ))}
         </div>
       </div>
+      <FontFamilySetting id="app-font" label="Interface font" value={props.settings?.appFontFamily}
+        placeholder={t('System font')} save={(appFontFamily) => props.update((s) => updateSettings(s, { appFontFamily }))} />
+      <FontFamilySetting id="editor-font" label="Editor font" value={props.settings?.editorFontFamily}
+        placeholder={t('Follow terminal font')} save={(editorFontFamily) => props.update((s) => updateSettings(s, { editorFontFamily }))} />
+      <div className="setting" {...settingTarget('usage-visibility')}>
+        <span className="setting-name" id="usage-visibility-label">{t('Subscription usage')}</span>
+        <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
+          {USAGE_VENDORS.map((vendor) => (
+            <label className="check" key={vendor}>
+              <input type="checkbox" checked={!hiddenUsage.includes(vendor)} onChange={(e) => setUsageVisible(vendor, e.target.checked)} />
+              {vendorById(vendor).label}
+            </label>
+          ))}
+        </div>
+      </div>
       <div className="setting" {...settingTarget('terminal-text-size')}>
         <span className="setting-name" id="font-label">
           {t('Terminal text size')}
@@ -273,7 +310,23 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           <button aria-label={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
             −
           </button>
-          <output aria-live="polite">{size}px</output>
+          <input
+            className="terminal-size-input"
+            type="number"
+            min={TERMINAL_FONT_SIZE.min}
+            max={TERMINAL_FONT_SIZE.max}
+            step={1}
+            aria-labelledby="font-label"
+            value={sizeDraft ?? size}
+            onChange={(e) => setSizeDraft(e.currentTarget.value)}
+            onBlur={commitSize}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              e.currentTarget.blur()
+            }}
+          />
+          <span aria-hidden="true">px</span>
           <button aria-label={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
             ＋
           </button>
@@ -318,6 +371,19 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         </div>
       </div>
       <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
+      {window.oyakata.platform === 'darwin' && (
+        <div className="setting" {...settingTarget('terminal-yen-key')}>
+          <span className="setting-name">{t('Japanese yen key')}</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={props.settings?.terminalYenBackslash === true}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalYenBackslash: e.target.checked }))}
+            />
+            {t('Send a backslash from the yen key in terminals')}
+          </label>
+        </div>
+      )}
       <div className="setting" {...settingTarget('chat-text-size')}>
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}
@@ -339,22 +405,23 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
       <div className="setting" {...settingTarget('notifications')}>
         <span className="setting-name">{t('Notifications')}</span>
         <div className="checks">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={notifies(props.settings, 'finished')}
-              onChange={(e) => props.update((s) => updateSettings(s, { notifyFinished: e.target.checked }))}
-            />
-            {t('When an agent finishes')}
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={notifies(props.settings, 'needs-you')}
-              onChange={(e) => props.update((s) => updateSettings(s, { notifyNeedsYou: e.target.checked }))}
-            />
-            {t('When an agent needs you')}
-          </label>
+          {NOTIFICATION_EVENTS.map(({ key, reason, label }) => (
+            <label key={key} className="check">
+              {t(label)}
+              <select
+                aria-label={t(label)}
+                value={notificationDelivery(props.settings, reason)}
+                onChange={(e) => {
+                  const value = e.target.value
+                  props.update((s) => updateSettings(s, { [key]: value === 'sound' ? 'sound' : value === 'system' }))
+                }}
+              >
+                <option value="system">{t('System notification')}</option>
+                <option value="sound">{t('Sound only')}</option>
+                <option value="unread">{t('Unread mark only')}</option>
+              </select>
+            </label>
+          ))}
         </div>
       </div>
       <p className="hint setting-note">
@@ -570,6 +637,7 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, such as installing what it needs.')}</p>
+      <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (
         <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
@@ -640,6 +708,20 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
       <h2>{t('Agents')}</h2>
       <p className="hint">
         {t('The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.')}
+      </p>
+      <div className="setting" {...settingTarget('allow-skipping-permissions')}>
+        <span className="setting-name">{t('Permissions')}</span>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={allowsSkippingPermissions(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { allowSkippingPermissions: e.target.checked }))}
+          />
+          {t('Allow agents to run without asking')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('Turned off, the mode that never asks (Bypass permissions, Full access) is not offered, and a session started by another session cannot use it. Sessions already running in it keep their mode.')}
       </p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
@@ -745,18 +827,51 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
  */
 function ShellRow(props: { settings: AppSettings | undefined; update: Update }) {
   const [draft, setDraft] = useState(props.settings?.shell ?? '')
-  const save = () => props.update((s) => setShellCommand(s, draft))
+  const [wsl, setWsl] = useState(false)
+  const windows = window.oyakata.platform === 'win32'
+  useEffect(() => {
+    if (!windows) return
+    let live = true
+    void window.oyakata.hasWindowsWslShell().then((available) => {
+      if (live) setWsl(available)
+    })
+    return () => { live = false }
+  }, [windows])
+  const presets = [
+    { command: '', label: 'System default' },
+    { command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
+    { command: 'cmd.exe', label: 'Command Prompt' },
+    ...(wsl ? [{ command: 'wsl.exe', label: 'WSL' }] : []),
+  ]
+  const isPreset = presets.some((preset) => preset.command === draft)
+  const save = (command: string) => props.update((s) => setShellCommand(s, command))
   return (
     <li className="agent-row shell-row" {...settingTarget('agent-shell')}>
+      {windows && (
+        <label>
+          <span className="agent-name">{t('Shell preset')}</span>
+          <select
+            value={isPreset ? draft : 'custom'}
+            onChange={(e) => {
+              const command = e.currentTarget.value
+              setDraft(command)
+              save(command)
+            }}
+          >
+            {presets.map(({ command, label }) => <option key={command} value={command}>{t(label)}</option>)}
+            {!isPreset && <option value="custom" disabled>{t('Custom command')}</option>}
+          </select>
+        </label>
+      )}
       <label>
         <span className="agent-name">{t(vendorById('shell').label)}</span>
         <input
           value={draft}
-          placeholder={window.oyakata.platform === 'win32' ? 'powershell.exe -NoLogo' : '$SHELL -l'}
+          placeholder={windows ? 'powershell.exe -NoLogo' : '$SHELL -l'}
           spellCheck={false}
           aria-label={t('Shell and its arguments')}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={save}
+          onBlur={() => save(draft)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </label>
@@ -797,42 +912,41 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
 }
 
 /** The terminals' font, line spacing and cursor, below their text size. */
+function FontFamilySetting(props: { id: string; label: string; value?: string; placeholder: string; save: (value: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <div className="setting" {...settingTarget(props.id)}>
+      <label className="setting-name" htmlFor={props.id}>{t(props.label)}</label>
+      <div className="stepper">
+        <input
+          id={props.id}
+          className="setting-text"
+          value={draft ?? props.value ?? ''}
+          placeholder={props.placeholder}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (draft !== null) props.save(draft)
+            setDraft(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
+          }}
+        />
+        {props.value && <button className="link" onClick={() => props.save('')}>{t('Reset')}</button>}
+      </div>
+    </div>
+  )
+}
+
 function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
   const look = terminalLook(props.settings)
-  const [font, setFont] = useState(props.settings?.terminalFontFamily ?? '')
-  const saveFont = (family: string) => props.update((s) => updateSettings(s, { terminalFontFamily: family }))
   const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
-      <div className="setting" {...settingTarget('terminal-font')}>
-        <span className="setting-name" id="term-font-label">
-          {t('Terminal font')}
-        </span>
-        <div className="stepper">
-          <input
-            className="setting-text"
-            value={font}
-            placeholder={TERMINAL_FONT_FAMILY_DEFAULT}
-            spellCheck={false}
-            aria-labelledby="term-font-label"
-            onChange={(e) => setFont(e.target.value)}
-            onBlur={() => saveFont(font)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-          {props.settings?.terminalFontFamily && (
-            <button
-              className="link"
-              onClick={() => {
-                setFont('')
-                saveFont('')
-              }}
-            >
-              {t('Reset')}
-            </button>
-          )}
-        </div>
-      </div>
+      <FontFamilySetting id="terminal-font" label="Terminal font" value={props.settings?.terminalFontFamily}
+        placeholder={TERMINAL_FONT_FAMILY_DEFAULT} save={(terminalFontFamily) => props.update((s) => updateSettings(s, { terminalFontFamily }))} />
       <div className="setting" {...settingTarget('terminal-line-spacing')}>
         <span className="setting-name" id="term-line-label">
           {t('Terminal line spacing')}

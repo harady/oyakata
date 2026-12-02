@@ -1,6 +1,6 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.59",
+  "version": "0.0.62",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
@@ -15,7 +15,8 @@
     "dist": "electron-vite build && electron-builder --win --publish never",
     "release": "electron-vite build && electron-builder --win --publish always",
     "dist:mac": "electron-vite build && electron-builder --mac --publish never",
-    "release:mac": "electron-vite build && electron-builder --mac --publish always",
+    "dist:mac:signed": "node scripts/notary-check.cjs && electron-vite build && electron-builder --mac --publish never -c.forceCodeSigning=true",
+    "release:mac:signed": "node scripts/notary-check.cjs && electron-vite build && electron-builder --mac --publish always -c.forceCodeSigning=true",
     "dist:linux": "electron-vite build && electron-builder --linux --publish never",
     "release:linux": "electron-vite build && electron-builder --linux --publish always",
     "perf": "node e2e/perf.mjs",

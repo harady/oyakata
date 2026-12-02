@@ -45,15 +45,19 @@ export interface Vendor {
    * continued after a restart, and it has no chat view or options. Offered once it is found.
    */
   extra?: true
+  /** The vendor's own page on installing its CLI and signing in, for someone who has not yet. */
+  setupUrl?: string
+  /** What a person types in a terminal to sign in (the app never runs it). */
+  signIn?: string
 }
 
 export const VENDORS: readonly Vendor[] = [
   // Shown as Claude in either way it runs (a terminal, or chat only through the Agent SDK's
   // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
-  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude' },
-  { id: 'codex', label: 'Codex', command: 'codex' },
-  { id: 'grok', label: 'Grok Build', command: 'grok' },
-  { id: 'antigravity', label: 'Antigravity', command: 'agy' },
+  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', signIn: 'claude' },
+  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://developers.openai.com/codex/cli/', signIn: 'codex login' },
+  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.x.ai/build/overview', signIn: 'grok' },
+  { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy' },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
@@ -232,13 +236,14 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { newSessionViewFields, parseSettings, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, withoutForbiddenPermission, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
   panesOf,
   parseLayout,
   placeBeside,
+  splitPane,
   closePane,
   placeSession,
   sessionsInLayout,
@@ -362,7 +367,7 @@ export function addSession(
     createdAt: Date.now(),
     ...newSessionViewFields(state.settings, input.vendor, input.view),
   }
-  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
   if (launch?.permission) session.chosenPermission = launch.permission
   const withSession = { ...state, sessions: [...state.sessions, session] }
@@ -402,23 +407,25 @@ export function handOffSession(
 
 /**
  * A shell in a session's folder. A tab goes just after that session's tab, even when it is
- * inactive. A shell for sign-in or worktree setup goes in its own pane, if the session is shown.
+ * inactive. A split can name an edge and a new pane ID. A shell for sign-in or worktree setup
+ * goes in its own pane, if the session is shown.
  */
 export function shellBeside(
   state: AppState,
   fromSessionId: string,
-  options: { title?: string; id?: string; asTab?: boolean } = {},
+  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string } } = {},
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
   const pane = paneHolding(activeWorkbench(state).layout, from.id)
-  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab } = options
-  if (asTab && (!pane || from.draft || !from.cwd)) return null
+  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab, split } = options
+  if ((asTab || split) && (!pane || from.draft || !from.cwd)) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {
     if (!pane) return layout
     if (asTab) return setPaneSession(layout, pane.id, id, tabsOf(pane).indexOf(from.id) + 1)
+    if (split) return splitPane(layout, pane.id, split.side, id, split.paneId).layout
     return placeBeside(layout, from.id, id)
   }
   return { state: updateLayout(withSession, state.activeWorkbenchId, place), session }
@@ -533,11 +540,13 @@ export function openDraft(
     launch?: LaunchOptions
     paneId?: string
     focusedPaneId?: string
+    /** Drafts kept for a running or failed worktree attempt, with their original folder and options. */
+    preservedDrafts?: ReadonlySet<string>
   },
   id: string = newId('s'),
 ): { state: AppState; session: Session } {
   const wb = activeWorkbench(state)
-  const drafts = new Set(state.sessions.filter((s) => s.draft).map((s) => s.id))
+  const drafts = new Set(state.sessions.filter((s) => s.draft && !input.preservedDrafts?.has(s.id)).map((s) => s.id))
   const target = input.paneId ? findPane(wb.layout, input.paneId) : null
   const reusable = (target ? tabsOf(target) : sessionsInLayout(wb.layout)).find((sid) => drafts.has(sid))
   if (reusable) {
@@ -547,7 +556,7 @@ export function openDraft(
   }
   const cwd = input.cwd ?? input.fallbackCwd ?? ''
   const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
-  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (l: LayoutNode): LayoutNode => {
@@ -573,7 +582,7 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
       if (patch.vendor || patch.launch) {
-        const launch = next.vendor === 'shell' ? undefined : cleanLaunchOptions(patch.launch)
+        const launch = next.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(patch.launch))
         if (launch) next.launch = launch
         else delete next.launch
       }
@@ -614,7 +623,12 @@ export function startDraft(
         next.cwd = cwd
         next.worktree = worktree
       }
-      // What it starts with was chosen on the page (or is the settings' default).
+      // What it starts with was chosen on the page (or is the settings' default), unless forbidden since.
+      if (next.launch?.permission) {
+        const allowed = withoutForbiddenPermission(state.settings, next.launch)
+        if (allowed) next.launch = allowed
+        else delete next.launch
+      }
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
     }),

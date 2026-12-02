@@ -147,6 +147,7 @@ const shot = async (name) => {
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 const notifications = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
+const sounds = () => app.evaluate(() => globalThis.oyakataTestNotificationSounds ?? 0)
 const badge = () => app.evaluate(() => globalThis.oyakataTestBadge ?? 0)
 const row = (title) => page.locator('.sidebar .session', { hasText: title })
 const tab = (title) => page.locator('.pane .tab', { hasText: title })
@@ -175,8 +176,53 @@ try {
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
 
+  const markElsewhere = () => page.evaluate(() => {
+    window.oyakata.setUnread('s_other', true)
+    window.oyakata.setUnread('s_docs', true)
+  })
+  await markElsewhere()
+  check('unread sessions in both workbenches are counted', await until(page, async () => (await badge()) === 2))
+  await page.locator('.pane .xterm:visible').click()
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
+  await page.keyboard.press('Shift+Escape')
+  check('Shift+Esc leaves the unread marks alone in the terminal', (await badge()) === 2)
+  await page.locator('.pane .tab.on').focus()
+  await page.keyboard.press('Shift+Escape')
+  const allRead = async () => (await badge()) === 0 && !sessionOf('s_other').unread && !sessionOf('s_docs').unread
+  check('Shift+Esc clears the marks and the taskbar count across workbenches', await until(page, allRead))
+  await markElsewhere()
+  await until(page, async () => (await badge()) === 2)
+  await page.keyboard.press('Control+Slash')
+  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read' }).click()
+  check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
+  await page.keyboard.press('Escape')
+
+  cue('s_main', 'turn')
+  check('the current session has finished', await until(page, async () => (await row('Main work').innerText()).includes('Done')))
+  await page.keyboard.press('Control+j')
+  const palette = page.getByRole('dialog', { name: 'Jump to a session' })
+  const waiting = palette.getByRole('option').filter({ hasText: /Main work|Other work/ })
+  await waiting.first().waitFor()
+  check('Ctrl+J ranks sessions needing attention first, with approval ahead of done', (await waiting.count()) === 2 &&
+    (await palette.getByRole('option').first().innerText()).includes('Other work'))
+  await shot('attention-2-palette.png')
+  await page.keyboard.press('Enter')
+  check('Enter jumps to the session waiting for approval', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
+
+  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('menuitemradio', { name: 'Needs attention', exact: true }).click()
+  const clear = page.getByRole('button', { name: 'Clear status filter (Needs attention)' })
+  await page.keyboard.press('Escape')
+  check('the sidebar filter shows approval and done and hides idle shells', (await row('Other work').count()) === 1 &&
+    (await row('Main work').count()) === 1 && (await row('A shell').count()) === 0)
+  await shot('attention-2-sidebar.png')
+  await row('Main work').click()
+  check('the sidebar opens a done session from that filter', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_main'))
+  await row('Other work').click()
+  await clear.click()
+  check('clearing the filter restores other sessions', (await row('A shell').count()) === 1)
+
   // Looking at it reads it.
-  await tab('Other work').click()
   check('showing the session reads it', await until(page, async () => !(await row('Other work').getAttribute('class')).includes('unread')))
   check('and the taskbar count goes', await until(page, async () => (await badge()) === 0))
 
@@ -188,12 +234,30 @@ try {
 
   // Turned off in the settings, finishing only makes it unread.
   await tab('Main work').click()
-  await page.getByRole('button', { name: 'Settings' }).click()
-  await page.locator('.setting .check', { hasText: 'When an agent finishes' }).locator('input').uncheck()
+  const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const finishDelivery = () => page.getByRole('combobox', { name: 'When an agent finishes', exact: true })
+  const needsDelivery = () => page.getByRole('combobox', { name: 'When an agent needs you', exact: true })
+  await openSettings()
+  await finishDelivery().selectOption('unread')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(5200)
   cue('s_other', 'turn')
   check('with its notification off, it is only made unread', (await until(page, async () => sessionOf('s_other')?.unread === true)) && (await notifications()).length === 2)
+  check('Unread mark only plays no sound', (await sounds()) === 0)
+
+  await tab('Other work').click()
+  check('visiting clears the mark again', await until(page, async () => !sessionOf('s_other')?.unread))
+  await tab('Main work').click()
+  await openSettings()
+  await finishDelivery().selectOption('sound')
+  check('completion and requests have separate delivery choices', (await needsDelivery().inputValue()) === 'system')
+  await page.locator('[data-setting="notifications"]').scrollIntoViewIfNeeded()
+  await shot('attention-4-delivery.png')
+  await page.keyboard.press('Escape')
+  check('the Sound only choice is saved', await until(page, async () => saved().settings.notifyFinished === 'sound'))
+  cue('s_other', 'turn')
+  check('Sound only plays without showing a system notification', (await until(page, async () => (await sounds()) === 1)) && (await notifications()).length === 2)
+  check('Sound only also marks the session unread', await until(page, async () => sessionOf('s_other')?.unread === true && (await badge()) === 1))
 
   // Clicking a notification shows its session.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 's_other'))
@@ -259,6 +323,25 @@ try {
   await page.locator('.project.archived .session', { hasText: 'Renamed shell' }).click()
   check('clicking an archived session brings it back and shows it', await until(page, async () => !sessionOf('s_shell').archived && (saved().workbenches[0].layout.tabs ?? []).includes('s_shell')))
   check('and the archived group goes', (await page.locator('.project.archived').count()) === 0)
+
+  await page.locator('.pane .tab', { hasText: 'Other work' }).click()
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Mark as unread' }).click()
+  check('its pin and unread mark are set before archiving', await until(page, async () => sessionOf('s_shell').pinned && sessionOf('s_shell').unread))
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Archive' }).click()
+  const undo = page.locator('.archive-undo')
+  await undo.getByRole('button', { name: 'Undo' }).waitFor()
+  await shot('attention-archive-undo.png')
+  await undo.getByRole('button', { name: 'Undo' }).click()
+  check('undo restores the archived session with its pin and unread mark', await until(page, async () => {
+    const row = sessionOf('s_shell')
+    return !row.archived && row.pinned && row.unread
+  }))
+  check('undo keeps the previously archived tab closed', !(saved().workbenches[0].layout.tabs ?? []).includes('s_shell'))
+  check('the undo action disappears once used', (await undo.count()) === 0)
 
   // A notification of a session archived since brings it back and shows it.
   menu = await openMenu('Renamed shell')
@@ -369,6 +452,9 @@ try {
   app = await launch()
   page = await app.firstWindow()
   await page.waitForSelector('.pane')
+  await openSettings()
+  check('Sound only is still selected after restart', (await finishDelivery().inputValue()) === 'sound' && (await needsDelivery().inputValue()) === 'system')
+  await page.keyboard.press('Escape')
   // The archive group remembers whether it was open.
   await page.locator('.project.archived').waitFor({ timeout: 5000 })
   if ((await page.locator('.project.archived .session').count()) === 0) await page.locator('.project.archived .project-toggle').click()

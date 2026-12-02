@@ -47,15 +47,19 @@ test('switching transcript views rebuilds earlier turns and keeps the change sum
     { kind: 'user', id: 'u1', text: 'Fix it', images: [] },
     { kind: 'thinking', id: 'thought', text: 'Read the file first' },
     tool('read', 'Read'),
+    { kind: 'thinking', id: 'more-thought', text: 'Now edit it' },
     tool('edit', 'Edit', { edits: [{ path: '/a.ts', added: 1, removed: 0, lines: [] }] }),
     { kind: 'text', id: 'answer', text: 'Done.' },
     { kind: 'user', id: 'u2', text: 'Thanks', images: [] },
   ]
   const cache: ShownCache = { items: [], shown: [] }
   assert.deepEqual(shownConversation(items, false, cache, false, 'normal').map((b) => b.id), ['u1', 'read', 'answer', 'changes:u1', 'u2'])
-  assert.deepEqual(shownConversation(items, false, cache, false, 'thinking').map((b) => b.kind), ['user', 'thinking', 'turn-steps', 'text', 'turn-changes', 'user'])
-  assert.deepEqual(shownConversation(items, false, cache, false, 'verbose').map((b) => b.kind), ['user', 'thinking', 'tool', 'tool', 'text', 'turn-changes', 'user'])
+  assert.deepEqual(shownConversation(items, false, cache, false, 'thinking').map((b) => b.kind), ['user', 'thinking', 'turn-steps', 'thinking', 'turn-steps', 'text', 'turn-changes', 'user'])
+  assert.deepEqual(shownConversation(items, false, cache, false, 'verbose').map((b) => b.kind), ['user', 'thinking', 'tool', 'thinking', 'tool', 'text', 'turn-changes', 'user'])
   assert.deepEqual(shownConversation(items, false, cache, false, 'normal').map((b) => b.kind), ['user', 'turn-steps', 'text', 'turn-changes', 'user'])
+  const run = shownConversation(items.slice(0, -1), true, cache, false, 'normal')[1]
+  assert.ok(run?.kind === 'tool-run')
+  assert.deepEqual(run.tools.map((t) => t.id), ['read', 'edit'])
 })
 
 test('a finished turn folds to its answer; the turn still going stays open', () => {

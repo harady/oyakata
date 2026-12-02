@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -45,6 +45,14 @@ test('schedules as saved are checked', () => {
   }
 })
 
+test('a manual task has no time: never due, however long it is looked at', () => {
+  assert.deepEqual(parseSchedule({ kind: 'manual' }), { kind: 'manual' })
+  const task = { id: 't3', enabled: true, schedule: { kind: 'manual' } as Schedule }
+  assert.equal(nextDue(task.schedule, at(2026, 12, 7, 9, 0)), null)
+  assert.deepEqual(dueBetween(task.schedule, at(2026, 11, 1), at(2026, 12, 7, 9, 0)), [])
+  assert.deepEqual(decideDue(task, at(2026, 11, 1), at(2026, 12, 7, 9, 0), false), { run: null, skipped: [] })
+})
+
 test('what a task does now: the latest due time runs, missed ones before it are only recorded', () => {
   const task = { id: 't1', enabled: true, schedule: { kind: 'hourly', minute: 0 } as Schedule }
   // Looked at each minute: nothing, then the hour.
@@ -81,4 +89,11 @@ test('a task keeps its latest runs only', () => {
   assert.equal(many.length, SCHEDULED_RUNS_KEPT)
   assert.deepEqual(many.slice(-2).map((r) => r.dueAt), [1000, 1001])
   assert.equal(many[0]!.dueAt, 2)
+})
+
+test("a task's check is kept as one trimmed line, or dropped when empty", () => {
+  assert.equal(cleanPrecheck('  git diff --quiet  '), 'git diff --quiet')
+  assert.equal(cleanPrecheck('a' + String.fromCharCode(13, 10) + 'b'), 'a b')
+  assert.equal(cleanPrecheck('   '), undefined)
+  assert.equal(cleanPrecheck(5), undefined)
 })

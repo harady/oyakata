@@ -4,21 +4,24 @@
 
 import { useEffect, useState } from 'react'
 import {
+  cleanLaunchOptions,
   folderName,
+  hasLaunchOptions,
   newId,
   nextDue,
   parseCron,
-  permissionChoices,
   VENDORS,
+  type LaunchOptions,
   type Schedule,
   type ScheduledRun,
   type ScheduledTask,
   type VendorId,
 } from '@oyakata/core'
+import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
 
 type Kind = Schedule['kind']
-const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron']
+const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual']
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** The agents a task can run: those known well (other CLIs and a plain shell are left out). */
 const AGENTS = VENDORS.filter((v) => !v.extra)
@@ -38,12 +41,15 @@ export function scheduleWords(s: Schedule): string {
       return t('{days} at {time}', { days: s.days.map((d) => t(DAY_NAMES[d]!)).join(', '), time: `${s.hour}:${pad(s.minute)}` })
     case 'cron':
       return t('Custom ({expression})', { expression: s.expression })
+    case 'manual':
+      return t('Manual')
   }
 }
 
 /** When it runs next, in words; or that it does not. */
 function nextWords(task: ScheduledTask): string {
   if (!task.enabled) return t('Paused')
+  if (task.schedule.kind === 'manual') return t('Runs when you press Run now')
   const at = nextDue(task.schedule, Date.now())
   return at === null ? t('Never') : t('Next: {when}', { when: new Date(at).toLocaleString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
 }
@@ -52,6 +58,7 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   started: 'Ran',
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
+  'skipped-check': 'Skipped: its check did not pass',
   failed: 'Failed',
 }
 
@@ -60,7 +67,20 @@ function blankTask(cwd: string): ScheduledTask {
   return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
 }
 
-export function ScheduledPage(props: { folders: string[]; chosen: string | null; onChoose: (id: string | null) => void; onOpenSession: (sessionId: string) => void }) {
+/** A task's model, effort and permission mode: the fields a new session has, as typed here and cleaned when saved. */
+function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
+  const { check } = useAgentCheck(props.vendor, props.command, props.cwd || undefined)
+  return <LaunchOptionFields vendor={props.vendor} check={check} value={props.value} onChange={props.onChange} />
+}
+
+export function ScheduledPage(props: {
+  folders: string[]
+  chosen: string | null
+  onChoose: (id: string | null) => void
+  onOpenSession: (sessionId: string) => void
+  /** The command an agent starts with (as the settings say), for its models. */
+  commandFor: (vendor: VendorId) => string
+}) {
   const [list, setList] = useState<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>({ tasks: [], runs: {} })
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
@@ -78,6 +98,18 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
     // Not again when the saved list changes under an edit in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.chosen, saved?.id])
+  // Whether the folder is in a git repository: a new worktree per run is only offered there.
+  const [inGit, setInGit] = useState<boolean | null>(null)
+  const draftFolder = draft?.cwd ?? ''
+  useEffect(() => {
+    setInGit(null)
+    if (!draftFolder) return
+    let current = true
+    void window.oyakata.listWorktrees(draftFolder).then((found) => current && setInGit(found !== null))
+    return () => {
+      current = false
+    }
+  }, [draftFolder])
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
@@ -94,6 +126,7 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
     if (kind === 'hourly') changeSchedule({ kind, minute: s?.kind === 'hourly' ? s.minute : 0 })
     else if (kind === 'weekly') changeSchedule({ kind, days: [1], hour, minute })
     else if (kind === 'cron') changeSchedule({ kind, expression: `${minute} ${hour} * * 1-5` })
+    else if (kind === 'manual') changeSchedule({ kind })
     else changeSchedule({ kind, hour, minute })
   }
   const save = async () => {
@@ -101,10 +134,17 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
     if (!draft.prompt.trim()) return setProblem(t('Write what the agent is to do.'))
     if (!draft.cwd) return setProblem(t('Choose a folder.'))
     if (draft.schedule.kind === 'cron' && !parseCron(draft.schedule.expression)) return setProblem(t('That is not a cron line of five fields.'))
-    const done = await window.oyakata.saveScheduledTask(draft)
+    // Whether it is paused is changed by Pause and Resume, not by saving the rest.
+    // Looked at again now: the earlier look may not have ended (or was for another folder).
+    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
+    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)
+  }
+  /** Pauses or resumes the saved task at once, with no edit of the form to save. */
+  const togglePaused = async () => {
+    if (saved) await window.oyakata.saveScheduledTask({ ...saved, enabled: !saved.enabled })
   }
   const remove = async () => {
     if (!draft || !confirm(t('Remove the scheduled task "{name}"? Its sessions stay.', { name: draft.name || draft.prompt.slice(0, 40) }))) return
@@ -152,18 +192,10 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
                 ))}
               </select>
             </label>
-            <label>
-              {t('Permission')}
-              <select value={draft.launch?.permission ?? ''} onChange={(e) => change({ launch: e.target.value ? { ...draft.launch, permission: e.target.value } : undefined })}>
-                <option value="">{t('Default')}</option>
-                {permissionChoices(draft.vendor).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {t(p.label)}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
+          {hasLaunchOptions(draft.vendor) && (
+            <TaskLaunchFields vendor={draft.vendor} command={props.commandFor(draft.vendor)} cwd={draft.cwd} value={draft.launch ?? {}} onChange={(launch) => change({ launch })} />
+          )}
           <div className="scheduled-row">
             <label className="grow">
               {t('Folder')}
@@ -178,17 +210,29 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
             </label>
             <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
           </div>
+          {(inGit === true || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
           </label>
+          )}
+          {draft.schedule.kind !== 'manual' && (
+            <label>
+              {t('Check before each run')}
+              <input
+                value={draft.precheck ?? ''}
+                placeholder={t('A command: if it fails, the run is skipped (optional)')}
+                onChange={(e) => change({ precheck: e.target.value || undefined })}
+              />
+            </label>
+          )}
           <fieldset className="scheduled-when">
             <legend>{t('When')}</legend>
             <div className="scheduled-row">
               <select aria-label={t('How often')} value={draft.schedule.kind} onChange={(e) => setKind(e.target.value as Kind)}>
                 {KINDS.map((k) => (
                   <option key={k} value={k}>
-                    {t({ hourly: 'Every hour', daily: 'Every day', weekdays: 'Weekdays', weekly: 'Chosen days', cron: 'Custom (cron)' }[k])}
+                    {t({ hourly: 'Every hour', daily: 'Every day', weekdays: 'Weekdays', weekly: 'Chosen days', cron: 'Custom (cron)', manual: 'Manual' }[k])}
                   </option>
                 ))}
               </select>
@@ -219,17 +263,21 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
               </div>
             )}
             {s?.kind === 'cron' && <p className="hint">{t('Minute, hour, day of the month, month, day of the week (0 is Sunday), in this computer’s time.')}</p>}
+            {s?.kind === 'manual' && <p className="hint">{t('No time is set: it runs only when you press Run now.')}</p>}
           </fieldset>
-          <label className="check">
-            <input type="checkbox" checked={draft.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
-            {t('On')}
-          </label>
-          {problem && <p className="scheduled-problem">{problem}</p>}
+          {isNew && (
+            <label className="check">
+              <input type="checkbox" checked={!draft.enabled} onChange={(e) => change({ enabled: !e.target.checked })} />
+              {t('Create it paused')}
+            </label>
+          )}
+          {problem &&<p className="scheduled-problem">{problem}</p>}
           <div className="scheduled-actions">
             <button className="primary" onClick={() => void save()}>
               {t('Save')}
             </button>
             {!isNew && <button onClick={() => void window.oyakata.runScheduledTaskNow(draft.id)}>{t('Run now')}</button>}
+            {!isNew && saved && <button onClick={() => void togglePaused()}>{saved.enabled ? t('Pause task') : t('Resume task')}</button>}
             {!isNew && (
               <button className="danger" onClick={() => void remove()}>
                 {t('Remove')}
