@@ -14,13 +14,14 @@ const userData = tempFolder('held-screen-')
 const sender = join(userData, 'sender')
 const receivers = [
   { id: 's-receiver', title: 'Receiver', cwd: join(userData, 'receiver'), firstReplay: 'Incomplete replay' },
-  { id: 's-empty', title: 'Blank receiver', cwd: join(userData, 'empty'), firstReplay: '' },
+  { id: 's-empty', title: 'Receiver without color', cwd: join(userData, 'empty'), firstReplay: '' },
 ]
 mkdirSync(sender)
 for (const { cwd } of receivers) mkdirSync(cwd)
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, String.raw`
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename } from 'node:path'
 
 const [kind, ...args] = process.argv.slice(2)
 if (args.includes('--version')) {
@@ -30,8 +31,15 @@ if (args.includes('--version')) {
 if (!process.env.OYAKATA_CLI_URL) process.exit(0)
 writeFileSync('cli-url', process.env.OYAKATA_CLI_URL)
 if (kind === 'claude') {
-  const rule = '─'.repeat(process.stdout.columns || 80)
-  process.stdout.write('\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯ \r\n' + rule + '\r\n  [model]\r\n')
+  const plain = basename(process.cwd()) === 'empty'
+  const example = 'Try "fix typecheck errors"'
+  const drawn = plain ? example : '\x1b[2m' + example + '\x1b[22m'
+  const draw = () => {
+    const rule = '─'.repeat(process.stdout.columns || 80)
+    // Claude Code with NO_COLOR draws the example as ordinary text, then puts the cursor before it.
+    process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯\u00a0' + drawn + '\r\n' + rule + '\r\n  [model]\x1b[3;3H')
+  }
+  draw()
   const settings = args[args.indexOf('--settings') + 1]
   const hooks = JSON.parse(readFileSync(settings, 'utf8')).hooks
   const hook = async (name) => {
@@ -48,6 +56,12 @@ if (kind === 'claude') {
     if (input.includes('\x1b[201~\r')) {
       appendFileSync('submitted', input + '\n')
       input = ''
+      void hook('UserPromptSubmit').then(() => hook('Stop')).then(draw)
+    } else if (plain && input === example) {
+      // Someone typed the same words and moved to the start: the screen looks exactly like a hint.
+      writeFileSync('draft', input)
+      input = ''
+      draw()
     }
   })
 } else {
@@ -138,6 +152,21 @@ try {
     console.log(`Held mail reached ${title} after its hidden screen was replayed again.`)
   }
   assert.doesNotMatch(await rows.textContent(), /Receiver ready/, 'the receiving terminal stayed in its other workbench')
+  await page.getByText('Receiving bench', { exact: true }).first().click()
+  const plain = receivers[1]
+  await page.locator('.pane .tab').filter({ hasText: plain.title }).click()
+  assert(await until(async () => (await rows.textContent()).includes('Try')))
+  await page.locator('.pane .xterm').click({ position: { x: 20, y: 20 } })
+  await page.keyboard.type('Try "fix typecheck errors"')
+  assert(await until(() => existsSync(join(plain.cwd, 'draft'))), 'the stand-in received the same words as a real draft')
+  await page.clock.fastForward(5_000)
+  const draftReply = await fetch(readFileSync(cliFile, 'utf8'), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', plain.title, '--message', 'Wait for the draft.'] }),
+  }).then((r) => r.json())
+  assert.match(draftReply.message, /has words in it that were not sent/, 'an actual draft still holds mail')
+  assert.doesNotMatch(readFileSync(join(plain.cwd, 'submitted'), 'utf8'), /Wait for the draft\./)
+  console.log('A real draft that looks like the unstyled example holds mail.')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

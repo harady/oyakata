@@ -103,6 +103,9 @@ interface Entry {
   exitError?: string
   /** A hidden screen was already replayed for held mail in this idle period. */
   mailScreenReplayed?: true
+  /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
+  claudeDraftEdited?: true
+  claudeEnterPending?: true
 }
 
 type StatusListener = (sessionId: string, status: SessionStatus) => void
@@ -258,6 +261,10 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
+    if (e.vendor === 'claude' && event.name === 'UserPromptSubmit' && e.claudeEnterPending) {
+      e.claudeDraftEdited = undefined
+      e.claudeEnterPending = undefined
+    }
     // A session run over ACP says how it is through ACP itself: a hook the agent also runs for it
     // (Grok Build's, which every Grok session runs) would say it twice.
     const session = sessionsSource().find((s) => s.id === id)
@@ -575,6 +582,17 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
     lastInputAt.set(session.id, Date.now())
+    if (e.vendor === 'claude') {
+      if (data === '\r') e.claudeEnterPending = true
+      else if ((!e.claudeDraftEdited || e.claudeEnterPending) && e.status !== 'needs-approval') {
+        const key = data.codePointAt(0) ?? 0
+        const mayEdit = (key >= 32 && key !== 127) || data.startsWith('\x1b[200~') || data === '\x1b[A' || data === '\x1b[B'
+        if (mayEdit && claudeInputTyped(screenLines(session.id, 40, { currentScreen: true })) !== null) {
+          e.claudeDraftEdited = true
+          e.claudeEnterPending = undefined
+        }
+      }
+    }
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
@@ -643,10 +661,14 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
     })
     if (res.ok) {
       e.statusSource = res.statusSource
+      // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
+      if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       return
     }
   }
+  e.claudeDraftEdited = undefined
+  e.claudeEnterPending = undefined
   // Started no looser than chosen: what it really starts with becomes its options (and its chip).
   const options = startLaunchOptions(session)
   if (!sameLaunchOptions(options, session.launch)) for (const l of startOptionsListeners) l(session.id, options)
@@ -1380,12 +1402,12 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
         ours = lastInputAt.get(sessionId) ?? ours
       }
       const boxLines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-      const typed = claudeInputTyped(boxLines)
+      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
+      const typed = claudeInputTyped(boxLines, !open && !typedOver && claudeCursorAtPromptStart(d))
       const box = typed === null ? null : typed === ''
       // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
-      empty = box === true && entered ? empty + 1 : 0
+      empty = box === true && entered && !open ? empty + 1 : 0
       if (empty >= 2) return end(true)
-      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
       covered = box === null || open
       // As drawn, spaces and line breaks among its words too: a space typed between two of them is
       // someone's words in it.
@@ -1477,7 +1499,10 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   if (selectorOpen(lines)) return 'menu'
   if (hasInputBox) {
     const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-    const empty = vendor === 'claude' ? claudeInputEmpty(text) : codexInputEmpty(text)
+    const empty = vendor === 'claude'
+      ? claudeInputEmpty(text, !e.claudeDraftEdited && claudeCursorAtPromptStart(e.drawing))
+      : codexInputEmpty(text)
+    if (vendor === 'claude' && empty && claudeInputTyped(text) === '') e.claudeDraftEdited = undefined
     if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
   }
   // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
@@ -1485,6 +1510,13 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   const settle = vendor === 'claude' ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
   if (Date.now() - (outputAt.get(sessionId) ?? 0) < settle) return 'changing'
   return null
+}
+
+/** The cursor is just after Claude Code's prompt, rather than after its example's words. */
+function claudeCursorAtPromptStart(drawing: Drawing): boolean {
+  const buffer = drawing.term.buffer.active
+  const row = buffer.getLine(buffer.baseY + buffer.cursorY)
+  return !!row && /^\s*❯\s+$/.test(row.translateToString(false, 0, buffer.cursorX))
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */

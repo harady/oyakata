@@ -86,6 +86,14 @@ test("what is typed in Claude Code's input box is read, its lines joined", () =>
   assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
 })
 
+test("Claude Code's unstyled example is empty only with evidence from its cursor and input", () => {
+  const example = inputBox('❯\u00a0Try "fix typecheck errors"')
+  assert.equal(claudeInputEmpty(example, true), true)
+  assert.equal(claudeInputEmpty(example), false)
+  assert.equal(claudeInputEmpty(inputBox('❯ Try "fix typecheck errors" now'), true), false)
+  assert.equal(claudeInputEmpty([rule, '❯ Try "fix typecheck errors"', 'next line', rule], true), false)
+})
+
 test("Claude Code's input box as drawn tells a space or a line break among its words", () => {
   const drawn = (...rows: string[]) => claudeInputDrawn(['● Working…', '', rule, ...rows, rule, '  ⏵⏵ accept edits on'])
   // One box read twice reads alike; only the spaces at a row's end, which nothing shows, go.
