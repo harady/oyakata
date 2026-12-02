@@ -52,7 +52,7 @@ mkdirSync(folder)
 writeFileSync(join(folder, 'report.html'), page('Report', '<p>made by the agent</p><script>document.title = "Interactive report"</script>'))
 // The session: prints where the pages are, then waits.
 const stand = join(userData, 'stand-in.mjs')
-writeFileSync(stand, `process.stdout.write('Docs at ${home} and ./report.html\\r\\n> ')\nprocess.stdin.resume()\n`)
+writeFileSync(stand, `process.stdout.write('Docs at ${home}\\r\\n./report.html\\r\\n> ')\nprocess.stdin.resume()\n`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -109,7 +109,7 @@ const inPage = (url, script) =>
 // Where a piece of the session's first line is drawn.
 const pointAt = (needle) =>
   win.evaluate((needle) => {
-    const row = [...document.querySelectorAll('.pane .xterm-rows > div')].find((d) => d.textContent.includes('Docs at'))
+    const row = [...document.querySelectorAll('.pane .xterm-rows > div')].find((d) => d.textContent.includes(needle))
     if (!row) return null
     let offset = row.textContent.indexOf(needle) + 2
     const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
