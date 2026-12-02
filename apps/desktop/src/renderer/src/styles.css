@@ -997,7 +997,7 @@ button.p-branch:hover { text-decoration: underline; }
 .diff-tools .diff-count { margin-right: auto; }
 .diff-tools .mini { min-width: 24px; padding: 0 6px; font-family: 'Cascadia Mono', Consolas, monospace; }
 .diff-tools .mini[aria-pressed='true'] { background: var(--off-soft); color: var(--ink); border-color: var(--line); }
-.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); line-height: 1.5; }
+.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: var(--chat-code, 12px); line-height: 1.5; }
 .diff:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .diff-line { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Notes on a diff's lines, for an agent */
@@ -1014,7 +1014,7 @@ button.p-branch:hover { text-decoration: underline; }
 .diff-note-sent { padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
 .diff-note-tools { margin-left: auto; display: flex; gap: 4px; }
 .diff-note-tools .mini { font-size: 11px; }
-.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-note-body { display: block; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .diff-note.editing textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; background: var(--field); color: inherit; }
 .diff-note-actions { display: flex; gap: 6px; margin-top: 5px; }

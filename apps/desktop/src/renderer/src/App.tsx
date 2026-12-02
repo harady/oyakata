@@ -639,6 +639,9 @@ export function App() {
   useEffect(() => {
     setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
   }, [editorFont, editorWrap, update])
+  useEffect(() => {
+    document.documentElement.style.setProperty('--editor-font', editorFont)
+  }, [editorFont])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
   // those the person can see, with the window in front, and notifies only of the others.
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
