@@ -50,7 +50,7 @@ test('session send is read with its message as words, after --message, or from a
   refused(['session', 'send', '--to', 'Docs', '--to', 'Api', 'b'], /--to once/)
   refused(['session', 'send', '--to', 'Docs', '--agent', 'codex', 'b'], /unknown option/)
   refused(['session', 'send', '--to', 'Docs', 'x'.repeat(SESSION_SEND_MESSAGE_MAX + 1)], /longer than/)
-  refused(['session', 'list', '--all'], /no options/)
+  refused(['session', 'list', '--all'], /takes only --json/)
   assert.match(CLI_HELP, /session send --to <name> <message>/)
   assert.match(CLI_HELP, /session list/)
 })

@@ -138,7 +138,9 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
-  if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
+  if (target === 'session' && action === 'list') return parseListing('session list', rest, undefined)
+  if (target === 'workbench' && action === 'list') return parseListing('workbench list', rest, 'workbenches')
+  if (target === 'status') return parseListing('status', action === undefined ? [] : [action, ...rest], 'status')
   if (target === 'session' && action === 'send') return parseSessionSend(rest)
   if (target === 'session' && action === 'read') return parseSessionRead(rest)
   if (target === 'session' && action === 'watch') return parseSessionWatch(rest)
@@ -155,6 +157,13 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   const name = cleanName(raw)
   if (!name) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
+}
+
+/** `oyakata session list`, `workbench list` and `status`: nothing but `--json` may follow. */
+function parseListing(command: string, rest: readonly string[], what: SessionListRequest['what']): SessionListRequest | CliReply {
+  if (rest.some((w) => w !== '--json')) return { ok: false, message: `oyakata: ${command} takes only --json` }
+  if (rest.length > 1) return { ok: false, message: 'oyakata: give --json once' }
+  return { kind: 'session-list', ...(what ? { what } : {}), ...(rest.length ? { json: true as const } : {}) }
 }
 
 /** `oyakata session note <text>` (or `--clear`). */

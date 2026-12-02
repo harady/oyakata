@@ -28,7 +28,10 @@ import {
   MAIL_NOT_NOW,
   promptsAreTold,
   readKeptMail,
+  appStatusText,
+  sessionListJson,
   sessionListText,
+  workbenchListText,
   sessionMailBatch,
   sessionMailBundleText,
   sessionMailDeliveredText,
@@ -232,10 +235,14 @@ export function startSessionMail(p: MailParts, file: string): void {
 }
 
 /** `oyakata session list`, run in `callerId`. */
-function listSessions(callerId: string): CliReply {
+function listSessions(callerId: string, request: SessionListRequest): CliReply {
   const state = parts?.state()
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
-  return { ok: true, message: sessionListText(state, callerId, (id) => parts?.status(id)) }
+  const status = (id: string) => parts?.status(id)
+  const json = request.json === true
+  if (request.what === 'workbenches') return { ok: true, message: workbenchListText(state, json) }
+  if (request.what === 'status') return { ok: true, message: appStatusText(state, status, json) }
+  return { ok: true, message: json ? sessionListJson(state, callerId, status) : sessionListText(state, callerId, status) }
 }
 
 /** Answers `oyakata session list`, `send` (with its message read already) and `read`. */
@@ -322,7 +329,7 @@ function compactionLost(sessionId: string): void {
 }
 
 export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
-  if (request.kind === 'session-list') return listSessions(callerId)
+  if (request.kind === 'session-list') return listSessions(callerId, request)
   const p = parts
   const state = p?.state()
   if (!p || !state) return { ok: false, message: 'oyakata: the app is still loading' }

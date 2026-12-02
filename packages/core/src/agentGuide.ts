@@ -31,7 +31,9 @@ person may be watching them all.
 
 Each session by name, with its agent, status (Working, Done, Needs you, Idle), folder, ID, and
 the note it gave of what it is doing. Name a session by its name or by its ID (the ID is the
-easier one for a long name, and the only one when two share a name).
+easier one for a long name, and the only one when two share a name). \`oyakata session list --json\`
+prints the same as JSON for a script; \`oyakata workbench list\` shows which sessions each workbench
+holds, and \`oyakata status\` checks that the app answers.
 
 ## Send another session a message
 

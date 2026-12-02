@@ -248,6 +248,17 @@ try {
     fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
   const send = (...args) => command('session', 'send', ...args)
 
+  // The listings a script reads: --json for the sessions, the workbenches, and a check the app answers.
+  const asJson = await command('session', 'list', '--json')
+  const rows = asJson.ok ? JSON.parse(asJson.message) : []
+  check('session list --json gives each session as JSON, this one marked', Array.isArray(rows) && rows.some((r) => r.name === 'Console' && r.self === true && r.agent === 'shell' && r.canReceive === false) && rows.some((r) => r.name === 'Codex lane' && r.agent === 'codex'), JSON.stringify(asJson).slice(0, 400))
+  const benches = await command('workbench', 'list', '--json')
+  const benchRows = benches.ok ? JSON.parse(benches.message) : []
+  check('workbench list --json names the workbench on screen with its sessions', benchRows.some((w) => w.active === true && w.sessions.some((s) => s.name === 'Console')), JSON.stringify(benches).slice(0, 400))
+  const status = await command('status')
+  check('status says the app is running and counts the sessions', status.ok && /^Oyakata is running: \d+ sessions? /.test(status.message), JSON.stringify(status))
+  check('a listing takes nothing but --json', (await command('status', 'now')).ok === false)
+
   // What a session is doing now, as it says: a mark on its row, the words in the row's tooltip and the list.
   await run('oyakata session note "Reproducing the bug; trying a fix next"')
   check('session note says it noted', await waitForConsole(/Noted on "Console": Reproducing the bug; trying a fix next/), (await consoleText()).slice(-300))
