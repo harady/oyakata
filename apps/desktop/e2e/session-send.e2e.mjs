@@ -49,12 +49,18 @@ const hook = (name, more = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
-// Its input box: empty (a faint example in it), or showing what was typed into it.
-const box = (typed = '') => {
+// Its input box: empty (a faint example in it), or showing what was typed into it (the first line
+// of a paste, words typed by hand after it shown after that).
+const box = (typed = '', byHand = '') => {
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
-  const inside = typed ? typed.split(/[\\r\\n]/)[0].slice(0, width - 4) : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
+  const inside = typed || byHand ? typed.split(/[\\r\\n]/)[0].slice(0, Math.max(0, width - 4 - byHand.length)) + byHand : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
   process.stdout.write('\\r\\n' + rule + '\\u276f ' + inside + '\\r\\n' + rule + '  [model]\\r\\n')
+}
+// A notice with choices of its own in place of its input box, as Claude Code shows one.
+const menu = () => {
+  const width = process.stdout.columns || 80
+  process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
@@ -62,18 +68,39 @@ else process.stdout.write('> ')
 let buf = ''
 let working = false
 let dieOnPaste = false
+// Told to: a screen of its own comes over its input box as Enter is pressed ('cover-on-enter'), the
+// message left in the box; and whether it is up now.
+let coverOnEnter = false
+let menuUp = false
 // What was pasted since the last Enter: an Enter on an empty input (the app presses it again
-// when nothing seems to have happened) does nothing, as in the real agents.
+// when nothing seems to have happened) does nothing, as in the real agents. And what was typed by
+// hand into the box after it.
 let pasted = ''
+let byHand = ''
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
   buf += d
+  // Its screen over the box: '1' picks a choice and the box is back as it was; keys after it go
+  // into the box, as usual.
+  if (menuUp) {
+    const at = buf.indexOf('1')
+    if (at < 0) {
+      buf = ''
+      return
+    }
+    menuUp = false
+    buf = buf.slice(at + 1)
+    appendFileSync(out('answered'), 'answered\\n')
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
+    box(pasted, byHand)
+  }
   // A long paste comes in pieces, its line breaks as carriage returns: wait for its end.
   if (buf.includes('\\x1b[200~') && !buf.includes('\\x1b[201~')) return
   const end = buf.indexOf('\\x1b[201~')
   if (end >= 0) {
     pasted = buf.slice(0, end).replace(/^[\\s\\S]*\\x1b\\[200~/, '')
+    byHand = ''
     appendFileSync(out('paste'), pasted + '\\n----\\n')
     buf = buf.slice(end + 6)
     // Told to: it ends as soon as something is pasted, before any Enter.
@@ -81,11 +108,26 @@ process.stdin.on('data', (d) => {
     // Shown in its input box, as Claude Code shows what is typed there.
     if (who === 'claude') box(pasted)
   }
+  // Typed by hand into the box after a paste: shown after it.
+  if (who === 'claude' && pasted && buf && !buf.includes('\\r') && !buf.includes('\\x1b')) {
+    byHand += buf
+    buf = ''
+    box(pasted, byHand)
+    return
+  }
   if (!buf.includes('\\r')) return
   buf = ''
   if (!pasted) return
-  const last = pasted
+  if (coverOnEnter && who === 'claude') {
+    coverOnEnter = false
+    menuUp = true
+    appendFileSync(out('covered'), 'covered\\n')
+    menu()
+    return
+  }
+  const last = pasted + byHand
   pasted = ''
+  byHand = ''
   appendFileSync(out('enter'), 'enter\\n')
   // Sent while it works: queued, taken into the turn under way (no turn of its own), as Claude
   // Code takes a message sent meanwhile; its input box empty again.
@@ -142,16 +184,20 @@ setInterval(() => {
   }
   // A notice with choices of its own in place of its input box, as Claude Code shows one (at rest,
   // or over its box as it works); 'close' answers it, and the input box is back.
-  if (what === 'menu') {
-    const width = process.stdout.columns || 80
-    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
-  }
+  if (what === 'menu') menu()
   if (what === 'close') {
     process.stdout.write('\\x1b[2J\\x1b[H')
     box()
   }
   if (what === 'exit') process.exit(0)
   if (what === 'die-on-paste') dieOnPaste = true
+  if (what === 'cover-on-enter') coverOnEnter = true
+  // Its input box emptied (as a person clears it).
+  if (what === 'clear-box') {
+    pasted = ''
+    byHand = ''
+    box()
+  }
 }, 100)
 `,
 )
@@ -384,9 +430,41 @@ try {
   check('a message to Claude Code at work goes into the turn it is working on', joined.ok && joined.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(joined))
   check('typed into its input box and sent with Enter once it shows there', await until(() => read('claude', 'queued').includes('Join the turn')), read('claude', 'paste').slice(-300))
   check('once only', (read('claude', 'paste').match(/Join the turn/g) ?? []).length === 1)
+
+  // A screen of its own comes over the box as Enter is pressed, the message left in the box. A
+  // person answers it with a key, and the box is back as it was: the message goes. Answered, and
+  // words typed into the box at once: where the keys went is not known for sure, so it is never
+  // sent with their words, nor typed in again.
+  const leadKeys = page.locator('.pane').nth(1).locator('.xterm-helper-textarea')
+  const covers = () => read('claude', 'covered').split('\n').filter(Boolean).length
+  cue('claude', 'cover-on-enter')
+  await sleep(300)
+  const overAnswer = send('--to', 'Lead', '--message', 'Answered over')
+  check('a screen of its own comes over the box as Enter is pressed', await until(() => covers() === 1, 20_000), read('claude', 'paste').slice(-200))
+  await leadKeys.focus()
+  await page.keyboard.type('1')
+  check('answered, the box back as it was: it goes into the turn', await until(() => read('claude', 'queued').includes('Answered over'), 20_000), read('claude', 'queued').slice(-200))
+  check('its sender is answered', (await overAnswer).ok, JSON.stringify(await overAnswer))
+  cue('claude', 'cover-on-enter')
+  await sleep(300)
+  const typedOver = send('--to', 'Lead', '--message', 'Typed over')
+  check('a screen comes over the box again', await until(() => covers() === 2, 20_000), read('claude', 'paste').slice(-200))
+  const entersThen = read('claude', 'enter').length
+  await leadKeys.focus()
+  await page.keyboard.type('1zz')
+  check('answered, and words typed into the box at once', await until(() => read('claude', 'answered').split('\n').filter(Boolean).length === 2, 10_000))
+  await typedOver
+  await sleep(6000)
+  check('it is never sent with their words', read('claude', 'enter').length === entersThen && !read('claude', 'queued').includes('Typed over'), read('claude', 'queued').slice(-200))
+  // One cue at a time: the stand-in reads it every tenth of a second.
+  cue('claude', 'clear-box')
+  await until(() => !existsSync(out('claude', 'cue')), 5_000)
   cue('claude', 'stop')
   const watchedFromShell = await command('session', 'watch', 'Lead')
   check('a shell cannot watch (what it is told would run as a command)', !watchedFromShell.ok && /a shell cannot watch/.test(watchedFromShell.message), JSON.stringify(watchedFromShell))
+  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
+  await sleep(2500)
+  check('nor typed in again, once its turn is over', (read('claude', 'paste').match(/Typed over/g) ?? []).length === 1, read('claude', 'paste').slice(-300))
 
   // At rest, its screen showing choices of its own (a notice Claude Code shows; its terminal may be
   // hidden behind the chat, where nobody sees it): a message from Codex waits, the answer saying

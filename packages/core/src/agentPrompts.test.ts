@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputEmpty, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputTyped, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -68,6 +68,15 @@ test("Claude Code's input box is read without its faint example", () => {
   assert.equal(claudeInputEmpty(['✻ Working… (12s · esc to interrupt)']), null)
   assert.equal(claudeInputEmpty(['  Select model', '  Enter to confirm · Esc to exit']), null)
   assert.equal(claudeInputEmpty([]), null)
+})
+
+test("what is typed in Claude Code's input box is read, its lines joined", () => {
+  assert.equal(claudeInputTyped(['', ...inputBox('❯ ')]), '')
+  assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]')]), '[Pasted text #1 +3 lines]')
+  // Words typed after a paste show after it.
+  assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]and mine')]), '[Pasted text #1 +3 lines]and mine')
+  assert.equal(claudeInputTyped(['', rule, '❯ first line', 'second line', rule]), 'first linesecond line')
+  assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
 })
 
 test('an input box whose rules run the full width is read as well', () => {

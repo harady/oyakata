@@ -182,6 +182,15 @@ export function selectorOpen(lines: readonly string[]): boolean {
  * selector, a dialog, output still coming), so nothing should be typed.
  */
 export function claudeInputEmpty(lines: readonly string[]): boolean | null {
+  const typed = claudeInputTyped(lines)
+  return typed === null ? null : typed === ''
+}
+
+/**
+ * What is typed in Claude Code's input box at the bottom of the screen, its lines joined ('' when
+ * empty), read as claudeInputEmpty reads it; null when no input box can be found there.
+ */
+export function claudeInputTyped(lines: readonly string[]): string | null {
   const bottom = apartFromRules(lines).filter((l) => l.trim()).slice(-12)
   const rules = bottom.flatMap((l, i) => (BOX_RULE.test(l) ? [i] : []))
   if (rules.length < 2) return null
@@ -189,8 +198,7 @@ export function claudeInputEmpty(lines: readonly string[]): boolean | null {
   const inside = bottom.slice(top + 1, under)
   const first = inside[0]
   if (!first || !/^\s*[❯>]/.test(first)) return null
-  const typed = [first.replace(/^\s*[❯>]/, ''), ...inside.slice(1)].join('').trim()
-  return typed === ''
+  return [first.replace(/^\s*[❯>]/, ''), ...inside.slice(1)].join('').trim()
 }
 
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */

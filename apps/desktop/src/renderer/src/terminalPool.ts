@@ -42,6 +42,7 @@ import {
   signInNews,
   signedInShown,
   claudeInputEmpty,
+  claudeInputTyped,
   vendorCommand,
   vendorEnv,
   type AppSettings,
@@ -1203,8 +1204,10 @@ const INTO_TURN_LOOK_MS = 250
  * seconds) later: Enter waits till the box shows it, and while a screen of Claude Code's own covers
  * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
  * once the box is back with the message in it; never once someone types there meanwhile (it would
- * send their words with it). Keys pressed while such a screen is over the box answer it, and do not
- * count.
+ * send their words with it). Keys pressed while such a screen is over the box may answer it: they
+ * count as that only if, once the box is back, it holds just what it held before (keys pressed as
+ * the screen goes, into the box, show in it); otherwise, or with nothing seen in it before, where
+ * they went is not known, and it is never sent.
  *
  * Done once it is seen sent (the box empty after Enter); false if its agent ends before Enter (it
  * was never sent: why is kept, as typeMail keeps it); 'unsure' if it may be left in the box, never
@@ -1223,13 +1226,16 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
   const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
   inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
   // Times Enter was pressed, and when last; times in a row the box was seen holding the message,
-  // free for it, and seen empty after Enter; and whether a screen of Claude Code's own was over the
-  // box when last looked at.
+  // free for it, and seen empty after Enter; whether a screen of Claude Code's own was over the box
+  // when last looked at; what the box held when last seen free, nobody else's keys in it (spaces
+  // aside); and whether keys were pressed while it was covered, not known yet to have answered that.
   let entered = 0
   let enteredAt = 0
   let seen = 0
   let empty = 0
   let covered = false
+  let held: string | undefined
+  let typedOver = false
   return new Promise((resolve) => {
     const end = (outcome: boolean | 'unsure') => {
       if (outcome === false) mailNotTyped.set(sessionId, { why: 'not-at-rest', at: Date.now() })
@@ -1238,17 +1244,28 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
     const look = () => {
       // Its agent gone: before Enter, the message went with it, never sent.
       if (e.status === 'exited') return end(entered ? 'unsure' : false)
-      if (entries.get(sessionId) !== e || e.drawing !== d) return end('unsure')
-      if ((lastInputAt.get(sessionId) ?? 0) > ours || composing.has(sessionId)) {
-        if (!covered || composing.has(sessionId)) return end('unsure')
+      if (entries.get(sessionId) !== e || e.drawing !== d || composing.has(sessionId)) return end('unsure')
+      // Keys pressed since: into the box, free when last seen, their words are in it with the
+      // message; with a screen over it, they may have answered that (judged once the box is back).
+      if ((lastInputAt.get(sessionId) ?? 0) > ours) {
+        if (!covered) return end('unsure')
+        typedOver = true
         ours = lastInputAt.get(sessionId) ?? ours
       }
-      const box = claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true }))
-      // Empty after Enter, seen so twice in a row: taken in.
+      const typed = claudeInputTyped(screenLines(sessionId, 40, { withoutDim: true }))
+      const box = typed === null ? null : typed === ''
+      // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
       empty = box === true && entered ? empty + 1 : 0
       if (empty >= 2) return end(true)
       const open = selectorOpen(screenLines(sessionId)) || e.status === 'needs-approval'
       covered = box === null || open
+      const holds = typed?.replace(/\s+/g, '')
+      if (typedOver && !covered && !(box === true && entered)) {
+        // The box back: the keys answered the screen only if it holds just what it held before.
+        if (held === undefined || holds !== held) return end('unsure')
+        typedOver = false
+      }
+      if (box === false && !open && !typedOver) held = holds
       // Just pressed: given a moment to go before Enter is pressed again.
       const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
       seen = box === false && !open && !going ? seen + 1 : 0
