@@ -130,6 +130,8 @@ import {
   renameWorkbench,
   renameSession,
   cleanName,
+  allowsSkippingPermissions,
+  launchToStartAfterReading,
   addFileTab,
   applyCliRequest,
   addStartedSession,
@@ -184,7 +186,7 @@ import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -800,7 +802,15 @@ export function App() {
     } else {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
-    const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
+    const wantedWith = (settings: AppState['settings']) => ({ ...newSessionDefaults(settings, task.vendor), ...task.launch })
+    const launch =
+      task.vendor === 'shell'
+        ? undefined
+        : await launchToStartAfterReading(
+            task.vendor,
+            () => window.oyakata.defaultPermission(task.vendor, cwd),
+            () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
+          )
     const view = newSessionView(current.settings, task.vendor)
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
@@ -952,7 +962,7 @@ export function App() {
       window.oyakata.defaultPermission(caller.vendor, caller.cwd),
       window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
     ])
-    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault })
+    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
     if ('error' in permission) return { ok: false, message: permission.error }
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.
@@ -977,8 +987,26 @@ export function App() {
       // A folder in a worktree there already: kept as such, never deleted with the session.
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
-    const launch = vendor === 'shell' ? undefined : { ...defaults, ...(permission.permission ? { permission: permission.permission } : {}) }
-    const view = newSessionView(current.settings, vendor, request.view)
+    // Decided again on the settings as they are now and the agent's own default where it runs: a worktree
+    // is another folder, and the settings may have changed while all this was read.
+    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd)
+    // Everything else is taken now, after the last wait, from one state.
+    const latest = stateRef.current ?? current
+    const latestDefaults = newSessionDefaults(latest.settings, vendor)
+    const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
+    if ('error' in finalPermission) {
+      // A worktree made for this request is not left behind. Taken away without discarding anything: work
+      // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
+      if (request.worktree === 'new' && worktree) {
+        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
+        if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
+        // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
+        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${finalPermission.error} (its branch ${worktree.branch} was kept: it is not merged)` }
+      }
+      return { ok: false, message: finalPermission.error }
+    }
+    const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
+    const view = newSessionView(latest.settings, vendor, request.view)
     const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
@@ -995,7 +1023,7 @@ export function App() {
     const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
     const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${permission.note ? `; ${permission.note}` : ''}${reports}`, started: session.id }
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
   }
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
   const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })
@@ -1307,6 +1335,14 @@ export function App() {
         const found = await window.oyakata.worktreeOf(session.cwd)
         if (found) worktree = { ...found, cwd: session.cwd }
       }
+      // With running without asking forbidden, an agent that starts in that mode by itself is told one.
+
+      const pinned = await launchToStartAfterReading(
+        session.vendor,
+        () => window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd),
+        () => ({ settings: stateRef.current?.settings, launch: stateRef.current?.sessions.find((s) => s.id === session.id)?.launch }),
+      )
+      if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       // Before the pane draws the session, so one that waits for it does not start first.
       if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)
@@ -1681,6 +1717,7 @@ export function App() {
   const openChip = (which: 'model' | 'effort' | 'permission') => () => {
     if (shownSession && !shownSession.draft) window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: shownSession.id, which } }))
   }
+  setSkippingAllowed(allowsSkippingPermissions(state.settings))
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),

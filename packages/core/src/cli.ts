@@ -12,7 +12,7 @@ import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, 
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
-import { canStartAsChat, newSessionViewFields } from './settings.ts'
+import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
@@ -345,11 +345,13 @@ export function sessionNewPermission(
   request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
   defaults: LaunchOptions,
   agentDefaults: { caller?: DefaultPermission; started?: DefaultPermission } = {},
+  /** Off: nothing that never asks may be started (see AppSettings.allowSkippingPermissions). */
+  allowSkipping = true,
 ): { permission?: string; note?: string } | { error: string } {
   // Where the agent has ended, its shell runs the command: no more than asking first, and no
   // more than the agent might (a plan mode's stays changing nothing).
   const level = sessionPermissionLevel(caller, agentDefaults.caller)
-  const limit = request.callerEnded ? Math.min(level, 1) : level
+  const limit = Math.min(request.callerEnded ? Math.min(level, 1) : level, allowSkipping ? 4 : 3)
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
@@ -432,7 +434,7 @@ export function addStartedSession(
   input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
-  const launch = input.vendor !== 'shell' ? input.launch : undefined
+  const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
   const session: Session = {
     id: input.id,
     vendor: input.vendor,

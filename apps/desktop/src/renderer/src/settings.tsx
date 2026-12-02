@@ -7,6 +7,7 @@ import {
   defaultVendor,
   defaultSessionView,
   hasLaunchOptions,
+  allowsSkippingPermissions,
   installsUpdatesOnQuit,
   notificationDelivery,
   newSessionDefaults,
@@ -112,6 +113,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   },
   agents: {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
+    'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'other-agents': 'Other agents',
   },
   phone: { phone: 'Open Oyakata on the phone' },
@@ -666,6 +668,20 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
       <h2>{t('Agents')}</h2>
       <p className="hint">
         {t('The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.')}
+      </p>
+      <div className="setting" {...settingTarget('allow-skipping-permissions')}>
+        <span className="setting-name">{t('Permissions')}</span>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={allowsSkippingPermissions(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { allowSkippingPermissions: e.target.checked }))}
+          />
+          {t('Allow agents to run without asking')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('Turned off, the mode that never asks (Bypass permissions, Full access) is not offered, and a session started by another session cannot use it. Sessions already running in it keep their mode.')}
       </p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (

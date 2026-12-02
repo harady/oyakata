@@ -97,6 +97,9 @@ export const ja: Readonly<Record<string, string>> = {
   'Model and effort': 'モデルとエフォート',
   'Default permissions': '既定の権限',
   'Permission mode': '権限モード',
+  'Allow agents to run without asking': 'エージェントが確認なしで動くことを許す',
+  'Turned off, the mode that never asks (Bypass permissions, Full access) is not offered, and a session started by another session cannot use it. Sessions already running in it keep their mode.':
+    '切にすると、確認なしで動く権限モード（Bypass permissions・Full access）は選べなくなり、別のセッションが始めたセッションも使えません。すでにそのモードで動いているセッションはそのままです。',
   'As configured for {agent}': '{agent} の設定どおり',
   'Used the next time this session starts.': '次にこのセッションを始めるときに使います。',
   'A change restarts the agent and resumes this conversation.': '変えるとエージェントを再起動し、この会話を続きから再開します。',
