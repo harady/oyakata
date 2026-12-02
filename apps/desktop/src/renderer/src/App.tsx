@@ -191,7 +191,7 @@ import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BR
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type ChatFileOrigin } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
@@ -795,13 +795,16 @@ export function App() {
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
-  const openChatEditorRef = useRef<(path: string) => void>(() => {})
+  const openChatEditorRef = useRef<(path: string, origin: ChatFileOrigin) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
-    const chatFile = (e: Event) => openChatEditorRef.current((e as CustomEvent<string>).detail)
+    const chatFile = (e: Event) => {
+      const { editorPath, origin } = (e as CustomEvent<{ editorPath: string; origin: ChatFileOrigin }>).detail
+      openChatEditorRef.current(editorPath, origin)
+    }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     return () => {
@@ -1169,7 +1172,9 @@ export function App() {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else openEditorTab(path, keep)
   }
-  openChatEditorRef.current = (path) => {
+  openChatEditorRef.current = (path, origin) => {
+    // File checks can finish after the person has switched to another conversation or workbench.
+    if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
     if (/\.html?$/i.test(path)) previewHtmlBeside(path)
     else openEditorTab(path, false)
   }
@@ -1214,6 +1219,7 @@ export function App() {
   const folders = recentFolders(state.sessions)
 
   const paneProps = {
+    workbenchId: wb.id,
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
@@ -1815,6 +1821,7 @@ export function App() {
 }
 
 type PaneProps = {
+  workbenchId: string
   sessionsById: Map<string, Session>
   /** The scheduled task chosen on its page ('new' for one being made), or none. */
   scheduledChosen: string | null
@@ -1907,6 +1914,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
       <Pane
         key={node.id}
         paneId={node.id}
+        workbenchId={props.workbenchId}
         session={session}
         tabIds={tabIds}
         shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
@@ -3371,6 +3379,7 @@ let panesShown = false
 
 function Pane(props: {
   paneId: string
+  workbenchId: string
   session: Session | null
   /** Every session the pane holds, in tab order. Two or more show as tabs. */
   tabs: Session[]
@@ -3931,6 +3940,8 @@ function Pane(props: {
               {chat && <ChatView
                 key={session.id}
                 session={session}
+                paneId={props.paneId}
+                workbenchId={props.workbenchId}
                 status={props.status}
                 searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
                 onCloseSearch={props.onCloseSearch}

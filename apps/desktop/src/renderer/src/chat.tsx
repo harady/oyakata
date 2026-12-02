@@ -66,7 +66,7 @@ import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
-import { fileExists, openFile, showChatImage } from './files'
+import { fileExists, openFile, showChatImage, type ChatFileOrigin } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
@@ -407,7 +407,7 @@ function remarkFilePaths() {
  * there, it stays plain text.
  */
 function FilePath(props: { path: string; children: ReactNode; code?: boolean }) {
-  const folder = useContext(ChatFolder)
+  const { folder, origin } = useContext(ChatLocation)
   const [there, setThere] = useState(false)
   const [problem, setProblem] = useState('')
   useEffect(() => {
@@ -432,7 +432,7 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
         onClick={(e) => {
           // A double click selects a word (to quote it); it opens nothing, and never twice.
           if (e.detail > 1) return
-          void openFile(props.path, folder, true).then((why) => setProblem(why ? t(why) : ''))
+          void openFile(props.path, folder, origin).then((why) => setProblem(why ? t(why) : ''))
         }}
         onContextMenu={(e) => showPathMenu(e, props.path, folder)}
       >
@@ -804,7 +804,7 @@ function ToolRow(props: { tool: ChatTool }) {
 
 function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
-  const folder = useContext(ChatFolder)
+  const { folder } = useContext(ChatLocation)
   const file = toolFile(tool)
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
@@ -837,8 +837,8 @@ function PlainToolRow(props: { tool: ChatTool }) {
   )
 }
 
-/** The session's folder, so the chat can show and open the files it names. */
-const ChatFolder = createContext('')
+/** Where the conversation and the files it names belong. */
+const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin }>({ folder: '' })
 
 /** The user's messages Send now brought into a turn, marked as such. */
 const SentNow = createContext<ReadonlySet<string>>(new Set())
@@ -1088,12 +1088,12 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
  * to list them; a file opens to its changes, and Open opens the file itself.
  */
 function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; toolIds: readonly string[]; cut?: boolean }) {
-  const folder = useContext(ChatFolder)
+  const { folder, origin } = useContext(ChatLocation)
   const [shown, setShown] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   const added = props.files.reduce((n, f) => n + f.added, 0)
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
-  const open = (path: string) => void openFile(path, folder, true).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  const open = (path: string) => void openFile(path, folder, origin).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
   const remembered = useRememberedOpen(`turn-changes:${props.id}`)
   useWholeWhenOpen(remembered.open, props.cut ? props.toolIds : null)
   return (
@@ -1618,6 +1618,8 @@ export function useTranscriptViewOptions(session: Session) {
 
 export function ChatView(props: {
   session: Session
+  workbenchId?: string
+  paneId?: string
   status: SessionStatus
   onShowTerminal: () => void
   searchRequest?: number
@@ -1625,7 +1627,11 @@ export function ChatView(props: {
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
 }) {
-  const { session, status, onRewind } = props
+  const { session, status, onRewind, workbenchId, paneId } = props
+  const location = useMemo(() => ({
+    folder: session.cwd,
+    origin: workbenchId && paneId ? { workbenchId, paneId, sessionId: session.id } : undefined,
+  }), [session.cwd, session.id, workbenchId, paneId])
   const { items, loaded } = useConversation(session)
   const compacting = useCompacting(session.id)
   const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
@@ -1964,7 +1970,7 @@ export function ChatView(props: {
   }, [searchMatch, start, end])
 
   return (
-    <ChatFolder.Provider value={session.cwd}>
+    <ChatLocation.Provider value={location}>
     <ReadWhole.Provider value={readWholeHere}>
     <SentNow.Provider value={steered.messages}>
     <Rewind.Provider value={rewind}>
@@ -2086,7 +2092,7 @@ export function ChatView(props: {
     </Rewind.Provider>
     </SentNow.Provider>
     </ReadWhole.Provider>
-    </ChatFolder.Provider>
+    </ChatLocation.Provider>
   )
 }
 

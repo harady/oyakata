@@ -38,6 +38,13 @@ export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
 export const OPEN_PDF_EVENT = 'oyakata:open-pdf'
 export const OPEN_CHAT_EDITOR_EVENT = 'oyakata:open-chat-editor-file'
 
+/** The conversation and pane that asked to open a path. */
+export interface ChatFileOrigin {
+  workbenchId: string
+  paneId: string
+  sessionId: string
+}
+
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
@@ -59,7 +66,7 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
  * chat, a text file in that session's folder opens in the editor. Otherwise use the app the
  * system picks. A relative path is taken from the session's folder.
  */
-export async function openFile(path: string, cwd?: string, fromChat = false): Promise<string> {
+export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin): Promise<string> {
   if (isPdfFile(path) && await openPdf(path, cwd)) return ''
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
@@ -68,10 +75,10 @@ export async function openFile(path: string, cwd?: string, fromChat = false): Pr
       return ''
     }
   }
-  if (fromChat && cwd) {
+  if (origin && cwd) {
     const editorPath = await window.oyakata.chatEditorPath(path, cwd).catch(() => null)
     if (editorPath) {
-      window.dispatchEvent(new CustomEvent(OPEN_CHAT_EDITOR_EVENT, { detail: editorPath }))
+      window.dispatchEvent(new CustomEvent(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin } }))
       return ''
     }
   }
