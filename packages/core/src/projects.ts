@@ -13,6 +13,8 @@ export interface ListView {
   sortBy: SortBy
   /** Oldest (or A) first when true. */
   ascending: boolean
+  /** Only show sessions belonging to this normalized project folder. */
+  projectFilter?: string
   statusFilter?: StatusGroup
 }
 
@@ -29,6 +31,7 @@ export function parseListView(raw: unknown): ListView {
     groupBy: GROUP_BYS.includes(r.groupBy as GroupBy) ? (r.groupBy as GroupBy) : DEFAULT_LIST_VIEW.groupBy,
     sortBy: SORT_BYS.includes(r.sortBy as SortBy) ? (r.sortBy as SortBy) : DEFAULT_LIST_VIEW.sortBy,
     ascending: typeof r.ascending === 'boolean' ? r.ascending : DEFAULT_LIST_VIEW.ascending,
+    ...(typeof r.projectFilter === 'string' && r.projectFilter && { projectFilter: r.projectFilter }),
     ...(statusFilter && { statusFilter }),
   }
 }
@@ -38,6 +41,7 @@ export function isDefaultListView(view: ListView): boolean {
     view.groupBy === DEFAULT_LIST_VIEW.groupBy &&
     view.sortBy === DEFAULT_LIST_VIEW.sortBy &&
     view.ascending === DEFAULT_LIST_VIEW.ascending &&
+    view.projectFilter === undefined &&
     view.statusFilter === undefined
   )
 }
@@ -119,8 +123,10 @@ function compareSessions(view: ListView): (a: Session, b: Session) => number {
 
 /** Filters and sorts the sessions, then groups them. Status and date groups have a fixed order. */
 export function groupSessions(sessions: readonly Session[], view: ListView, ctx: ListContext): SessionGroup[] {
+  const project = view.projectFilter
+  const inProject = project ? sessions.filter((s) => projectKey(projectFolder(s), ctx.platform) === project) : sessions
   const filter: readonly SessionStatus[] | undefined = STATUS_GROUPS.find((g) => g.key === view.statusFilter)?.statuses
-  const sorted = (filter ? sessions.filter((s) => filter.includes(ctx.statusOf(s.id))) : [...sessions]).sort(compareSessions(view))
+  const sorted = (filter ? inProject.filter((s) => filter.includes(ctx.statusOf(s.id))) : [...inProject]).sort(compareSessions(view))
   if (view.groupBy === 'none') return sorted.length ? [{ key: 'all', label: '', sessions: sorted }] : []
 
   if (view.groupBy === 'status') {
