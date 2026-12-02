@@ -54,7 +54,7 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
   const [openDiffs, setOpenDiffs] = useState(0)
   const [collapseVersion, setCollapseVersion] = useState(0)
   const [query, setQuery] = useState('')
-  const [index, setIndex] = useState(0)
+  const [selection, setSelection] = useState({ index: 0 })
   const scope = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -71,8 +71,12 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
     return () => setOpenDiffs((count) => count - 1)
   }, [])
   const matches = useMemo(() => matchesIn(diffs, query), [diffs, query])
-  const selected = Math.min(index, matches.length - 1)
-  const match = request ? matches[selected] : undefined
+  const { selected, match } = useMemo(() => {
+    const selected = Math.min(selection.index, matches.length - 1)
+    const hit = request ? matches[selected] : undefined
+    // Stepping to the same hit still reveals it if its file was collapsed.
+    return { selected, match: hit && { ...hit } }
+  }, [matches, request, selection])
   const context = useMemo(() => ({ register, match, registerOpen, collapseVersion }), [register, match, registerOpen, collapseVersion])
   useEffect(() => {
     const el = scope.current
@@ -90,12 +94,12 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
     search.current?.select()
   }, [request])
   const step = (direction: 1 | -1) => {
-    if (matches.length) setIndex((selected + direction + matches.length) % matches.length)
+    if (matches.length) setSelection({ index: (selected + direction + matches.length) % matches.length })
   }
   const close = () => {
     setRequest(0)
     setQuery('')
-    setIndex(0)
+    setSelection({ index: 0 })
     opener.current?.focus({ preventScroll: true })
   }
   const count = !query ? '' : !match ? t('No results') : `${selected + 1} / ${matches.length}${matches.length === MATCH_LIMIT ? '+' : ''}`
@@ -115,7 +119,7 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
             }
           }}>
             <input ref={search} aria-label={t('Find in loaded diffs')} placeholder={t('Find in loaded diffs')} maxLength={200}
-              value={query} spellCheck={false} onChange={(event) => { setQuery(event.currentTarget.value); setIndex(0) }} />
+              value={query} spellCheck={false} onChange={(event) => { setQuery(event.currentTarget.value); setSelection({ index: 0 }) }} />
             <span className="ts-count" aria-live="polite">{count}</span>
             <button className="mini" aria-label={t('Previous match')} disabled={!match} onClick={() => step(-1)}>↑</button>
             <button className="mini" aria-label={t('Next match')} disabled={!match} onClick={() => step(1)}>↓</button>
