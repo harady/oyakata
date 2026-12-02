@@ -101,6 +101,11 @@ try {
   check('paused, it no longer waits', !('t-c' in waiting()))
   await page.evaluate((t) => window.oyakata.saveScheduledTask(t), task('t-c'))
   check('and resumed, it does not wait for that run again', !('t-c' in waiting()))
+  // Waiting again for the time it missed, it is given another schedule: the run it waited for is dropped.
+  await lookAt(new Date(2026, 11, 7, 10, 1, 5).getTime())
+  check('it waits again', await until(async () => 't-c' in waiting(), 5000))
+  await page.evaluate((t) => window.oyakata.saveScheduledTask({ ...t, schedule: { kind: 'hourly', minute: 30 } }), task('t-c'))
+  check('with another schedule, it no longer waits for the old run', !('t-c' in waiting()))
 
   writeFileSync(release, '')
   await lookAt(new Date(2026, 11, 7, 10, 1, 20).getTime())

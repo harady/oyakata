@@ -250,10 +250,12 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   if (!parsed) return null
   const at = saved.tasks.findIndex((t) => t.id === parsed.id)
   if (editing && at < 0) return null
-  const task = editing ? { ...parsed, enabled: saved.tasks[at]!.enabled } : parsed
+  const before = at < 0 ? undefined : saved.tasks[at]
+  const task = editing ? { ...parsed, enabled: before!.enabled } : parsed
   saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
   saved.checkedAt[task.id] = Date.now()
-  if (!task.enabled) delete saved.waiting[task.id]
+  // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
+  if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete saved.waiting[task.id]
   save()
   return task
 }
