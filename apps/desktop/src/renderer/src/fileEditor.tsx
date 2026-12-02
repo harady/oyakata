@@ -110,9 +110,12 @@ export function FileEditor(props: {
         keybindingContext: 'editorTextFocus',
         keybindings: [api.KeyMod.Alt | api.KeyCode.KeyK],
         contextMenuGroupId: 'navigation',
-        run: (source) => {
+        run: async (source) => {
           const range = source.getSelection()
           if (!range || range.isEmpty() || !enabled()) return
+          const version = file.model.getVersionId()
+          if (!await file.matchesSavedFile() || !live || !enabled() || version !== file.model.getVersionId()) return
+          if (!range.equalsRange(source.getSelection())) return
           const first = range.startLineNumber
           const last = range.endLineNumber > first && range.endColumn === 1 ? range.endLineNumber - 1 : range.endLineNumber
           onReference.current?.(first, last)

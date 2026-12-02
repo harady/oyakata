@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -417,6 +417,18 @@ try {
     !disk(reference).includes('Unsaved '))
   await page.locator('.file-editor-bar').getByRole('button', { name: 'Discard changes' }).click()
   await until(page, async () => !(await editorText()).includes('Unsaved '))
+  await line.click()
+  await page.keyboard.press(startOfEditor)
+  await page.keyboard.press('Shift+End')
+  renameSync(reference, join(work, 'src', 'renamed.ts'))
+  check('the old file path is unreadable after an external rename',
+    await page.evaluate(async (path) => (await window.oyakata.readTextFile(path)).error === 'unreadable', reference))
+  await page.keyboard.press('Alt+KeyK')
+  check('a missing file leaves the editor open',
+    !(await firstBox.waitFor({ state: 'visible', timeout: 400 }).then(() => true, () => false)) &&
+    (await sourceTab.getAttribute('class')).includes('on'))
+  await page.locator('.pane .tab', { hasText: 'First chat' }).click()
+  check('the old file path is not added to the chat draft', (await firstBox.inputValue()) === 'Keep this first draft')
   await page.locator('.workbench', { hasText: 'Main' }).click()
 
   // Hold one save after it starts, then undo the edit and try to close and quit.
