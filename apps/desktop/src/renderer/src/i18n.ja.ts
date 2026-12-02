@@ -1047,6 +1047,7 @@ export const ja: Readonly<Record<string, string>> = {
   'System font': 'システムの字体',
   'Follow terminal font': 'ターミナルの字体に合わせる',
   'Terminal line spacing': 'ターミナルの行の高さ',
+  'Terminal padding': 'ターミナルの余白',
   Less: '狭く',
   More: '広く',
   'Terminal cursor': 'ターミナルのカーソル',
