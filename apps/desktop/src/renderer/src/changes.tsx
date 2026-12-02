@@ -478,11 +478,15 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const lines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
   const find = useContext(ChangesFindContext)
   const register = find?.register
+  const registerOpen = find?.registerOpen
+  const collapseVersion = find?.collapseVersion
   const hit = find?.match?.diff.row === row.current ? find?.match : undefined
   useLayoutEffect(() => {
     if (row.current && lines?.length) return register?.({ row: row.current, lines })
   }, [lines, register])
   useEffect(() => { if (hit) setShown(true) }, [hit])
+  useEffect(() => { if (shown) return registerOpen?.() }, [shown, registerOpen])
+  useLayoutEffect(() => { setShown(false) }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   const actionLabel = indexAction && t(indexAction.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })

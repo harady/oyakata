@@ -19,6 +19,8 @@ interface LoadedDiff {
 export const ChangesFindContext = createContext<{
   register: (diff: LoadedDiff) => () => void
   match?: DiffHit & { diff: LoadedDiff }
+  registerOpen: () => () => void
+  collapseVersion: number
 } | null>(null)
 
 /** Search the side panel only when the find shortcut was pressed inside it. */
@@ -49,8 +51,10 @@ function matchesIn(diffs: ReadonlySet<LoadedDiff>, query: string) {
 export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode; onKeyDown: KeyboardEventHandler<HTMLDivElement> }) {
   const [diffs, setDiffs] = useState<ReadonlySet<LoadedDiff>>(() => new Set())
   const [request, setRequest] = useState(0)
+  const [openDiffs, setOpenDiffs] = useState(0)
+  const [collapseVersion, setCollapseVersion] = useState(0)
   const [query, setQuery] = useState('')
-  const [index, setIndex] = useState(0)
+  const [selection, setSelection] = useState({ index: 0 })
   const scope = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -62,10 +66,18 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
       return next
     })
   }, [])
+  const registerOpen = useCallback(() => {
+    setOpenDiffs((count) => count + 1)
+    return () => setOpenDiffs((count) => count - 1)
+  }, [])
   const matches = useMemo(() => matchesIn(diffs, query), [diffs, query])
-  const selected = Math.min(index, matches.length - 1)
-  const match = request ? matches[selected] : undefined
-  const context = useMemo(() => ({ register, match }), [register, match])
+  const { selected, match } = useMemo(() => {
+    const selected = Math.min(selection.index, matches.length - 1)
+    const hit = request ? matches[selected] : undefined
+    // Stepping to the same hit still reveals it if its file was collapsed.
+    return { selected, match: hit && { ...hit } }
+  }, [matches, request, selection])
+  const context = useMemo(() => ({ register, match, registerOpen, collapseVersion }), [register, match, registerOpen, collapseVersion])
   useEffect(() => {
     const el = scope.current
     const open = () => {
@@ -82,12 +94,12 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
     search.current?.select()
   }, [request])
   const step = (direction: 1 | -1) => {
-    if (matches.length) setIndex((selected + direction + matches.length) % matches.length)
+    if (matches.length) setSelection({ index: (selected + direction + matches.length) % matches.length })
   }
   const close = () => {
     setRequest(0)
     setQuery('')
-    setIndex(0)
+    setSelection({ index: 0 })
     opener.current?.focus({ preventScroll: true })
   }
   const count = !query ? '' : !match ? t('No results') : `${selected + 1} / ${matches.length}${matches.length === MATCH_LIMIT ? '+' : ''}`
@@ -107,13 +119,19 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
             }
           }}>
             <input ref={search} aria-label={t('Find in loaded diffs')} placeholder={t('Find in loaded diffs')} maxLength={200}
-              value={query} spellCheck={false} onChange={(event) => { setQuery(event.currentTarget.value); setIndex(0) }} />
+              value={query} spellCheck={false} onChange={(event) => { setQuery(event.currentTarget.value); setSelection({ index: 0 }) }} />
             <span className="ts-count" aria-live="polite">{count}</span>
             <button className="mini" aria-label={t('Previous match')} disabled={!match} onClick={() => step(-1)}>↑</button>
             <button className="mini" aria-label={t('Next match')} disabled={!match} onClick={() => step(1)}>↓</button>
             <button className="mini" aria-label={t('Close')} title={t('Close (Esc)')} onClick={close}>×</button>
           </div>
         )}
+        {openDiffs > 0 && <div className="changes-review">
+          <button type="button" className="mini" onClick={() => {
+            scope.current?.querySelector<HTMLButtonElement>('.changes-file-row[aria-expanded="true"]')?.focus({ preventScroll: true })
+            setCollapseVersion((version) => version + 1)
+          }}>{t('Collapse all diffs')}</button>
+        </div>}
         {children}
       </div>
     </ChangesFindContext.Provider>

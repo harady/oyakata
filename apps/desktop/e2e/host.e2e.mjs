@@ -339,9 +339,13 @@ const hostOf = (data) => {
 const quitKeeping = async ({ proc, browser, page }) => {
   // On a restart the retained host still points to its original parent. The process we launched
   // identifies this instance, whether it started the host or took it up.
-  await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  // Electron can exit before its renderer replies to this evaluation. The process exit is the
+  // signal that quitting finished, so start watching for it without waiting for that reply.
+  void page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   const exited = await until(() => proc.exitCode !== null || proc.signalCode !== null, 20_000)
-  await browser.close().catch(() => {})
+  // The app has its own process. Let Playwright disconnect without waiting for the
+  // closed browser to finish the remote debugging connection's close handshake.
+  void browser.close().catch(() => {})
   if (!exited) throw new Error(`App ${proc.pid} did not quit`)
 }
 let keptHost = 0
