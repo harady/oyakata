@@ -1093,14 +1093,18 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // still waits for its Enter starts after it, so the two do not run into one.
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
-  // When the app's own last paste went in: keys pressed after it are someone's.
+  // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
+  // the terminal too, so keys pressed between two of its pastes (an image's and the words') are
+  // noted as the next goes in.
   let pastedAt = now
-  for (const paste of pastes) {
+  let typedBetween = false
+  for (const [i, paste] of pastes.entries()) {
     setTimeout(() => {
+      if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
       if (e.drawing === d) d.term.paste(paste)
       pastedAt = Date.now()
     }, at)
-    at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
+    at += i === pastes.length - 1 ? 0 : IMAGE_PASTE_MS
   }
   const last = pastes[pastes.length - 1] ?? ''
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
@@ -1110,9 +1114,9 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
     if (e.drawing !== d) return
-    // Someone has typed there since the paste, or is putting words together with an IME: Enter
-    // would send their words with it. The message is left in the box, where they see it.
-    if (typedSince(sessionId, pastedAt)) return
+    // Someone has typed there since the first paste, or is putting words together with an IME:
+    // Enter would send their words with it. The message is left in the box, where they see it.
+    if (typedBetween || typedSince(sessionId, pastedAt)) return
     d.term.input('\r', true)
     entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
