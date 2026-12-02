@@ -248,3 +248,13 @@ test('a session started from another is a tab beside it, unread, and what is sho
   const shell = addStartedSession(state, lead.id, { id: 's_sh', vendor: 'shell', cwd: '/work/web', launch: { permission: 'x' }, now: 6 }).session
   assert.deepEqual([shell.title, shell.launch], ['Shell · web', undefined])
 })
+
+test('parseCliArgs reads debug profile, with how long to measure', () => {
+  assert.deepEqual(parseCliArgs(['debug', 'profile']), { kind: 'debug-profile', seconds: 60 })
+  assert.deepEqual(parseCliArgs(['debug', 'profile', '--seconds', '20']), { kind: 'debug-profile', seconds: 20 })
+  for (const bad of [['--seconds', '2'], ['--seconds', '301'], ['--seconds', 'x'], ['--seconds'], ['20']]) {
+    const reply = parseCliArgs(['debug', 'profile', ...bad])
+    assert.equal('ok' in reply && reply.ok, false, bad.join(' '))
+  }
+  assert.match(CLI_HELP, /debug profile/)
+})

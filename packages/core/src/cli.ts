@@ -79,9 +79,20 @@ export type CliRequest =
   | SessionReadRequest
   | SessionWatchRequest
   | SessionCompactRequest
+  | DebugProfileRequest
+
+/** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
+export interface DebugProfileRequest {
+  kind: 'debug-profile'
+  seconds: number
+}
+
+/** How long `oyakata debug profile` measures, by default and at most. */
+export const DEBUG_PROFILE_SECONDS = 60
+export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest
+export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -118,6 +129,10 @@ export const CLI_HELP = [
   '                            answer) or waits for a person',
   ...SESSION_SEND_HELP,
   ...ASK_HELP,
+  '  debug profile [--seconds <n>]',
+  '                            Measure where the app\'s time goes for a while (default',
+  `                            ${DEBUG_PROFILE_SECONDS} s, at most ${DEBUG_PROFILE_MAX_SECONDS}): CPU by function, file reads and`,
+  '                            messages, kept in its logs folder (no conversation text)',
   '  guide                     How to work with the other sessions, with examples',
   '  help                      Show this help',
   '',
@@ -145,6 +160,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'session' && action === 'compact') return parseSessionCompact(rest)
   if (target === 'session' && action === 'note') return parseSessionNote(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
+  if (target === 'debug' && action === 'profile') return parseDebugProfile(rest)
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
   }
@@ -155,6 +171,16 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   const name = cleanName(raw)
   if (!name) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
+}
+
+/** `oyakata debug profile [--seconds <n>]`. */
+function parseDebugProfile(rest: readonly string[]): DebugProfileRequest | CliReply {
+  if (!rest.length) return { kind: 'debug-profile', seconds: DEBUG_PROFILE_SECONDS }
+  const seconds = rest.length === 2 && rest[0] === '--seconds' && /^\d+$/.test(rest[1]!) ? Number(rest[1]) : NaN
+  if (!(seconds >= 5 && seconds <= DEBUG_PROFILE_MAX_SECONDS)) {
+    return { ok: false, message: `oyakata: give the time as --seconds <n>, from 5 to ${DEBUG_PROFILE_MAX_SECONDS}, as in: oyakata debug profile --seconds 60` }
+  }
+  return { kind: 'debug-profile', seconds }
 }
 
 /** `oyakata session note <text>` (or `--clear`). */
