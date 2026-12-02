@@ -2,10 +2,17 @@ import { useEffect, useState } from 'react'
 import type { BrowserDownload, BrowserDownloadAction } from '../../shared/api'
 import { t } from './i18n'
 
+const SIZE_UNITS = [
+  [1e9, 'GB'],
+  [1e6, 'MB'],
+  [1e3, 'KB'],
+] as const
+
 function sizeOf(bytes: number): string {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
-  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
-  if (bytes >= 1e3) return `${(bytes / 1e3).toFixed(1)} KB`
+  for (const [size, unit] of SIZE_UNITS) {
+    // A value within half a decimal step would display as 1000.0 in the previous unit.
+    if (bytes >= size - size / 20_000) return `${(bytes / size).toFixed(1)} ${unit}`
+  }
   return `${bytes} B`
 }
 
