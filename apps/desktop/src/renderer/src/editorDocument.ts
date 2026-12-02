@@ -77,6 +77,15 @@ export class EditorDocument {
     this.known = read.text
     this.bom = read.bom === true
     this.model = api.editor.createModel(read.text, undefined, api.Uri.file(path))
+    const name = path.split(/[/\\]/).at(-1)?.toLowerCase() ?? ''
+    // Preserve Monaco's known extensions and leave Docker's ignore files as plain text.
+    if (this.model.getLanguageId() === 'plaintext' && name.startsWith('dockerfile.') && !name.endsWith('.dockerignore')) {
+      // Plain text is also a registered language, for names like Dockerfile.txt.
+      const registeredExtension = api.languages.getLanguages().some(
+        (language) => language.extensions?.some((extension) => name.endsWith(extension.toLowerCase())),
+      )
+      if (!registeredExtension) api.editor.setModelLanguage(this.model, 'dockerfile')
+    }
     this.savedVersion = this.model.getAlternativeVersionId()
     documents.set(path, this)
     this.model.onDidChangeContent(() => {
@@ -152,6 +161,12 @@ export class EditorDocument {
       this.releaseWhenIdle()
     })
     reportFileEdits()
+  }
+
+  /** A saved line range is useful only while the editor still shows the text on disk. */
+  async matchesSavedFile(): Promise<boolean> {
+    const read = await window.oyakata.readTextFile(this.path).catch(() => null)
+    return read !== null && 'text' in read && read.text === this.known
   }
 
   /** Taking the disk is explicit. Typing again while the read is pending keeps those edits. */

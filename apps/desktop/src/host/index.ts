@@ -402,7 +402,7 @@ function attach(id: string, pid: number, viewOnly = false): void {
   const r = terminals.get(id)
   if (!r || r.pid !== pid) return
   notTakenUp.delete(id)
-  send({ t: 'replay', id, pid, data: r.kept.text() })
+  send({ t: 'replay', id, pid, data: r.kept.text(), ...(r.kind === 'terminal' ? { size: { cols: r.cols, rows: r.rows } } : {}) })
   // A pipe has no screen to draw again; it is told of as it was (status and what it reported).
   if (r.kind === 'pipe') {
     if (keepsStatus) send({ t: 'status', id, pid, ...r.status.current() })

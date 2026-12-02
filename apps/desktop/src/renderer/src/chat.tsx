@@ -11,7 +11,9 @@ import {
   beginCompaction,
   isCompactCommand,
   pathPieces,
+  fileLinkPosition,
   fileLinkTarget,
+  type FileLinkPosition,
   isDrivePath,
   isCodexCompactCommand,
   isCodexPlanCommand,
@@ -60,21 +62,24 @@ import {
   type ApprovalAnswer,
 } from '@oyakata/core'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
-import type { CodexFollowUpEdit } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
-import { fileExists, openFile, showChatImage } from './files'
+import { fileExists, openFile, showChatImage, type ChatFileOrigin } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
-import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
+import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftAttachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
+import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
+import type { DiffHit } from './changesFind'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -118,6 +123,9 @@ const KEEP_WHOLE = 300
  * they were): done for each line added, that doubled the page's work while an agent wrote.
  */
 const SHORT_BATCH = 500
+
+/** Long clipboard text is kept as a file rather than added to the prompt. */
+const LARGE_PASTE_BYTES = 32 * 1024
 
 /** Keeps the calls that have become old short, once enough have; only what has become old since the last time is looked at. */
 function keepShort(c: Conversation, items: ChatItem[]): void {
@@ -320,18 +328,20 @@ function CheckIcon() {
   )
 }
 
-/** Copies a code block's contents, and says Copied for a moment. */
-function CopyCodeButton(props: { code: string }) {
+/** Copies text on explicit request and shows brief confirmation. */
+function CopyTextButton(props: { label: string; read: () => string }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const copy = () => {
-    window.oyakata.copyText(clipboardCode(props.code))
+    const text = props.read()
+    if (!text) return
+    window.oyakata.copyText(text)
     setCopied(true)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopied(false), 1500)
   }
-  const label = copied ? t('Copied') : t('Copy code')
+  const label = t(copied ? 'Copied' : props.label)
   return (
     <button type="button" className={`code-copy${copied ? ' copied' : ''}`} onClick={copy} aria-label={label} title={label}>
       {copied ? <CheckIcon /> : <CopyIcon />}
@@ -349,12 +359,12 @@ function CodeBlock(props: { children?: ReactNode }) {
       {language ? (
         <div className="code-head">
           <span className="code-lang">{language}</span>
-          {text && <CopyCodeButton code={text} />}
+          {text && <CopyTextButton label="Copy code" read={() => clipboardCode(text)} />}
         </div>
       ) : (
         text && (
           <div className="code-float">
-            <CopyCodeButton code={text} />
+            <CopyTextButton label="Copy code" read={() => clipboardCode(text)} />
           </div>
         )
       )}
@@ -406,8 +416,8 @@ function remarkFilePaths() {
  * relative), a click opens it the way the app opens files; until then, or when it is not
  * there, it stays plain text.
  */
-function FilePath(props: { path: string; children: ReactNode; code?: boolean }) {
-  const folder = useContext(ChatFolder)
+function FilePath(props: { path: string; children: ReactNode; code?: boolean; position?: FileLinkPosition }) {
+  const { folder, origin } = useContext(ChatLocation)
   const [there, setThere] = useState(false)
   const [problem, setProblem] = useState('')
   useEffect(() => {
@@ -432,7 +442,7 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
         onClick={(e) => {
           // A double click selects a word (to quote it); it opens nothing, and never twice.
           if (e.detail > 1) return
-          void openFile(props.path, folder).then((why) => setProblem(why ? t(why) : ''))
+          void openFile(props.path, folder, origin, props.position).then((why) => setProblem(why ? t(why) : ''))
         }}
         onContextMenu={(e) => showPathMenu(e, props.path, folder)}
       >
@@ -448,10 +458,13 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
  * it, open it in the editor, show it in its folder, or copy its path, as for a path in a terminal.
  */
 function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
+  showLinkMenu(e, { kind: 'file', target: path, sessionId: '', cwd: folder || undefined })
+}
+
+function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
   e.preventDefault()
   e.stopPropagation()
-  const link: TerminalLink = { kind: 'file', target: path, sessionId: '', cwd: folder || undefined }
-  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fromChat: true } }))
 }
 
 /** Tools whose one line is the file they work on. */
@@ -470,11 +483,24 @@ function chatUrl(url: string): string {
 
 const MARKDOWN: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  p: ({ children }) => <p dir="auto">{children}</p>,
+  ul: ({ node: _node, ...props }) => <ul {...props} dir="auto" />,
+  ol: ({ node: _node, ...props }) => <ol {...props} dir="auto" />,
+  th: ({ node: _node, ...props }) => <th {...props} dir="auto" />,
+  td: ({ node: _node, ...props }) => <td {...props} dir="auto" />,
   a: ({ href, children }) => {
     const file = fileLinkTarget(href)
-    if (file) return <FilePath path={file}>{children}</FilePath>
+    if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{children}</FilePath>
+    const webAddress = href && /^https?:\/\//i.test(href) ? href : null
     return (
-      <a href={href} target="_blank" rel="noreferrer">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        onContextMenu={webAddress ? (e) => {
+          if (!chatTerminal().remote) showLinkMenu(e, { kind: 'url', target: webAddress, sessionId: '' })
+        } : undefined}
+      >
         {children}
       </a>
     )
@@ -494,11 +520,27 @@ const MARKDOWN: Components = {
     )
   },
   img: ({ src, alt }) => (typeof src === 'string' && SAFE_IMAGE.test(src) ? <img src={src} alt={alt ?? ''} /> : null),
-  table: ({ children }) => (
+  table: ({ children }) => <MessageTable>{children}</MessageTable>,
+}
+
+function MessageTable({ children }: { children: ReactNode }) {
+  const table = useRef<HTMLTableElement>(null)
+  const csv = () => {
+    if (!table.current) return ''
+    return Array.from(table.current.rows, (row) =>
+      Array.from(row.cells, (cell) => {
+        const value = cell.innerText
+        return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+      }).join(',')).join('\r\n')
+  }
+  return (
     <div className="md-table">
-      <table>{children}</table>
+      <table ref={table}>{children}</table>
+      {!chatTerminal().remote && <div className="md-table-actions">
+        <CopyTextButton label="Copy table as CSV" read={csv} />
+      </div>}
     </div>
-  ),
+  )
 }
 
 const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
@@ -507,12 +549,15 @@ const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
  * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
-const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean }) {
+const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean; copy?: boolean }) {
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
       <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
         {props.text}
       </Markdown>
+      {props.copy && <div className="chat-reply-actions">
+        <CopyTextButton label="Copy message" read={() => props.text} />
+      </div>}
     </div>
   )
 })
@@ -739,14 +784,14 @@ function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
         <span className="tool-icon" aria-label={label}>
           {icon}
         </span>
-        <span className="ask-question">{first.question}</span>
+        <span className="ask-question" dir="auto">{first.question}</span>
         {asks.length > 1 && <span className="ask-more">{t('and {n} more', { n: asks.length - 1 })}</span>}
         {first.answer !== undefined ? <span className="ask-answer">{first.answer}</span> : tool.result !== undefined && <span className="ask-answer none">{unanswered}</span>}
       </summary>
       <div className="ask-list">
         {asks.map((a, i) => (
           <div key={i} className="ask-item">
-            <div className="ask-item-question">{a.question}</div>
+            <div className="ask-item-question" dir="auto">{a.question}</div>
             <div className={`ask-item-answer${a.answer === undefined ? ' none' : ''}`}>{a.answer ?? unanswered}</div>
           </div>
         ))}
@@ -804,7 +849,7 @@ function ToolRow(props: { tool: ChatTool }) {
 
 function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
-  const folder = useContext(ChatFolder)
+  const { folder } = useContext(ChatLocation)
   const file = toolFile(tool)
   const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
   const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
@@ -837,11 +882,12 @@ function PlainToolRow(props: { tool: ChatTool }) {
   )
 }
 
-/** The session's folder, so the chat can show and open the files it names. */
-const ChatFolder = createContext('')
+/** Where the conversation and the files it names belong. */
+const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin }>({ folder: '' })
 
 /** The user's messages Send now brought into a turn, marked as such. */
-const SentNow = createContext<ReadonlySet<string>>(new Set())
+const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
+const SentNow = createContext(NO_STEERED_MESSAGES)
 const ChatFindTarget = createContext<string | undefined>(undefined)
 /**
  * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
@@ -990,15 +1036,25 @@ export interface DiffLineNotes {
  * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
  * takes a note (its + in the margin), shown under it.
  */
-export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes }) {
+export function DiffView(props: {
+  lines: readonly DiffLine[]
+  notes?: DiffLineNotes
+  lineControls?: ReadonlyMap<number, ReactNode>
+  ignoreTrim?: boolean
+  trimUnavailable?: boolean
+  onToggleIgnoreTrim?: () => void
+  findMatch?: DiffHit
+}) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
+  const mark = useRef<HTMLElement>(null)
   const [chosen, setAt] = useState(-1)
   const runs = changeRuns(props.lines)
   // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
   const at = chosen < runs.length ? chosen : -1
   const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
   const numbers = known && prefs.numbers
+  useLayoutEffect(() => { mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch])
   if (!props.lines.length) return null
   const go = (step: 1 | -1) => {
     if (!runs.length) return
@@ -1037,13 +1093,40 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
         <button className="mini" aria-pressed={prefs.wrap} title={t('Wrap long lines')} aria-label={t('Wrap long lines')} onClick={() => setDiffPrefs({ ...prefs, wrap: !prefs.wrap })}>
           ↩
         </button>
+        {props.onToggleIgnoreTrim && (
+          <button
+            className="mini"
+            disabled={props.trimUnavailable}
+            aria-pressed={props.ignoreTrim}
+            title={t('Hide changes to leading and trailing whitespace')}
+            aria-label={t('Hide changes to leading and trailing whitespace')}
+            onClick={props.onToggleIgnoreTrim}
+          >¶</button>
+        )}
       </div>
+      {props.trimUnavailable && (
+        <p className="changes-note">{t('This diff is truncated. Hiding whitespace-only changes is unavailable.')}</p>
+      )}
+      {props.ignoreTrim && runs.length === 0 && (
+        <p className="changes-note">{t('Only leading or trailing whitespace changed.')}</p>
+      )}
       <pre
         ref={ref}
         className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''}`}
         tabIndex={0}
         aria-label={t('Changes')}
         onKeyDown={(e) => {
+          // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
+          // on the diff itself; the box being written in keeps its own keys.
+          if (props.notes && e.target === e.currentTarget && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'a' && !e.nativeEvent.isComposing) {
+            const run = current ?? runs[0]
+            const line = run ? props.lines.slice(run.start, run.end).find((l) => l.newNo !== undefined) : props.lines.find((l) => l.newNo !== undefined)
+            if (line) {
+              e.preventDefault()
+              props.notes.onAdd(line)
+            }
+            return
+          }
           if (e.key !== 'F7') return
           e.preventDefault()
           go(e.shiftKey ? -1 : 1)
@@ -1056,6 +1139,7 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
             </span>
           ) : (
             <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {props.lineControls?.get(i)}
               {props.notes && l.newNo !== undefined && (
                 <button
                   type="button"
@@ -1071,7 +1155,12 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
                   <span className="diff-no">{l.newNo ?? ''}</span>
                 </>
               )}
-              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
+              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
+              {' '}{props.findMatch?.line === i ? <>
+                {l.text.slice(0, props.findMatch.start)}
+                <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
+                {l.text.slice(props.findMatch.end)}
+              </> : l.text}
               {'\n'}
               {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
               {props.notes?.under(l)}
@@ -1088,12 +1177,12 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
  * to list them; a file opens to its changes, and Open opens the file itself.
  */
 function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; toolIds: readonly string[]; cut?: boolean }) {
-  const folder = useContext(ChatFolder)
+  const { folder, origin } = useContext(ChatLocation)
   const [shown, setShown] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   const added = props.files.reduce((n, f) => n + f.added, 0)
   const removed = props.files.reduce((n, f) => n + f.removed, 0)
-  const open = (path: string) => void openFile(path, folder).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  const open = (path: string) => void openFile(path, folder, origin).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
   const remembered = useRememberedOpen(`turn-changes:${props.id}`)
   useWholeWhenOpen(remembered.open, props.cut ? props.toolIds : null)
   return (
@@ -1149,13 +1238,14 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
  * still going while it works. It opens to list the calls.
  */
 /** One thing in the conversation as shown: a message, a tool call, a run of calls, or a folded turn's work. */
-function ShownBlock(props: { block: ChatShown }) {
+// Older blocks keep the same object as the conversation grows. The language can change independently.
+const ShownBlock = memo(function ShownBlock(props: { block: ChatShown; language: ReturnType<typeof currentLanguage> }) {
   const { block } = props
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
   if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} toolIds={block.toolIds} cut={block.cut} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />
   return <ChatMessage item={block} />
-}
+})
 
 /**
  * The work of a finished turn before its answer (the agent's notes and its tool calls), as
@@ -1180,7 +1270,7 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
         </summary>
         <div className="turn-steps-body">
           {blocks.map((block) => (
-            <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
+            <ShownBlock key={`${block.kind}:${block.id}`} block={block} language={currentLanguage()} />
           ))}
         </div>
       </details>
@@ -1254,7 +1344,7 @@ function PastedText(props: { text: string }) {
           {open ? '▾' : '▸'}
         </span>
       </button>
-      <div className="chat-pasted-text">{props.text}</div>
+      <div className="chat-pasted-text" dir="auto">{props.text}</div>
     </div>
   )
 }
@@ -1394,13 +1484,16 @@ function ChatMessage(props: { item: ChatItem }) {
             </div>
           )}
           {item.parts
-            ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text">{part.text}</div>))
-            : item.text && <div className="chat-user-text">{item.text}</div>}
-          <RewindOffer item={item} />
+            ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text" dir="auto">{part.text}</div>))
+            : item.text && <div className="chat-user-text" dir="auto">{item.text}</div>}
+          {item.text && !chatTerminal().remote ? <div className="chat-user-actions">
+            <CopyTextButton label="Copy message" read={() => item.text} />
+            <RewindOffer item={item} />
+          </div> : <RewindOffer item={item} />}
         </div>
       )
     case 'text':
-      return <MessageText text={item.text} quotable findCurrent={findCurrent} />
+      return <MessageText text={item.text} quotable findCurrent={findCurrent} copy={!chatTerminal().remote && !!item.text} />
     case 'thinking':
       return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':
@@ -1618,14 +1711,21 @@ export function useTranscriptViewOptions(session: Session) {
 
 export function ChatView(props: {
   session: Session
+  workbenchId?: string
+  paneId?: string
   status: SessionStatus
+  commandPreviews?: ReactNode
   onShowTerminal: () => void
   searchRequest?: number
   onCloseSearch?: () => void
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
 }) {
-  const { session, status, onRewind } = props
+  const { session, status, onRewind, workbenchId, paneId } = props
+  const location = useMemo(() => ({
+    folder: session.cwd,
+    origin: workbenchId && paneId ? { workbenchId, paneId, sessionId: session.id } : undefined,
+  }), [session.cwd, session.id, workbenchId, paneId])
   const { items, loaded } = useConversation(session)
   const compacting = useCompacting(session.id)
   const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
@@ -1751,7 +1851,7 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id)?.files ?? [])
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
@@ -1761,21 +1861,9 @@ export function ChatView(props: {
       addPaths(paths)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
-    const onDraftChange = (e: Event) => {
-      const update = (e as CustomEvent<ChatDraftUpdate>).detail
-      if (update.sessionId === session.id && update.clearAttachments) clear()
-    }
     window.addEventListener(ATTACH_EVENT, onAttach)
-    window.addEventListener(CHAT_DRAFT_EVENT, onDraftChange)
-    return () => {
-      window.removeEventListener(ATTACH_EVENT, onAttach)
-      window.removeEventListener(CHAT_DRAFT_EVENT, onDraftChange)
-    }
-  })
-  useLayoutEffect(() => {
-    if (attachments.length || attachmentsLoading) draftAttachments.set(session.id, { files: attachments, loading: attachmentsLoading })
-    else draftAttachments.delete(session.id)
-  }, [session.id, attachments, attachmentsLoading])
+    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+  }, [session.id, addPaths])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -1878,16 +1966,45 @@ export function ChatView(props: {
     rememberView(noteReading(el))
   }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
-  // where it was: at the end, or on the block being read.
+  // where it was: at the end, or on the block being read. One watcher for the list, following its
+  // blocks as they come and go: made anew on every render (each piece of a streamed reply), it
+  // measured every block again each time, and the view was laid out once more for it.
+  const keepViewNow = useRef(keepView)
+  keepViewNow.current = keepView
+  const watched = useRef<{ list: HTMLElement; stop: () => void } | null>(null)
   useEffect(() => {
     const el = listRef.current
+    if (watched.current?.list === el) return
+    watched.current?.stop()
+    watched.current = null
     if (!el || typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(() => keepView())
-    for (const child of el.children) {
-      if (child !== beforeRef.current && child !== afterRef.current) watch.observe(child, { box: 'border-box' })
+    const watch = new ResizeObserver(() => keepViewNow.current())
+    const blockOf = (node: Node): node is Element => node instanceof Element && node !== beforeRef.current && node !== afterRef.current
+    for (const child of el.children) if (blockOf(child)) watch.observe(child, { box: 'border-box' })
+    const changes = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const node of r.removedNodes) if (node instanceof Element) watch.unobserve(node)
+        for (const node of r.addedNodes) if (blockOf(node)) watch.observe(node, { box: 'border-box' })
+      }
+    })
+    changes.observe(el, { childList: true })
+    watched.current = {
+      list: el,
+      stop: () => {
+        changes.disconnect()
+        watch.disconnect()
+      },
     }
-    return () => watch.disconnect()
   })
+  // Let go of when taken off the page; put on it again (as React's strict mode does in development),
+  // the effect above makes a new one.
+  useEffect(
+    () => () => {
+      watched.current?.stop()
+      watched.current = null
+    },
+    [],
+  )
   // Where it was, for the next time it is shown.
   const rememberView = (index: number) => {
     const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
@@ -1964,9 +2081,9 @@ export function ChatView(props: {
   }, [searchMatch, start, end])
 
   return (
-    <ChatFolder.Provider value={session.cwd}>
+    <ChatLocation.Provider value={location}>
     <ReadWhole.Provider value={readWholeHere}>
-    <SentNow.Provider value={steered.messages}>
+    <SentNow.Provider value={steered.messages.size ? steered.messages : NO_STEERED_MESSAGES}>
     <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -2022,12 +2139,12 @@ export function ChatView(props: {
         ) : (
           <>
             {start > 0 && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start) }} />}
-            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)}
+            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} language={currentLanguage()} />)}
             {end < blocks.length && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end) }} />}
           </>
         )}
         {begun.map((m) => (
-          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
+          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
         ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
@@ -2062,6 +2179,7 @@ export function ChatView(props: {
         </div>
       )}
       {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
+      {props.commandPreviews}
       <Composer
         session={session}
         status={status}
@@ -2075,8 +2193,9 @@ export function ChatView(props: {
         todos={todos}
         plan={plan}
         onRemoveAttachment={remove}
-        onClearAttachments={clear}
+        onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
+        attachmentsError={attachmentsError}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
       />
@@ -2086,15 +2205,13 @@ export function ChatView(props: {
     </Rewind.Provider>
     </SentNow.Provider>
     </ReadWhole.Provider>
-    </ChatFolder.Provider>
+    </ChatLocation.Provider>
   )
 }
 
-// Drafts: what was typed but not sent stays with its session, across switching tabs or views
-// and across restarts (kept in this window's storage, which only this app reads). Attached
-// files stay while the app runs.
+// Unsent text stays with its session across tabs, views and restarts in this app's local storage.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
-const draftAttachments = new Map<string, { files: PendingAttachment[]; loading: boolean }>()
+const draftCarets = new Map<string, number>()
 // A reservation can still be in flight when the session's composer is reopened.
 const queueingDrafts = new Set<string>()
 const queueingListeners = new Set<() => void>()
@@ -2127,6 +2244,7 @@ function draftText(sessionId: string): string {
 const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
 interface ChatDraftUpdate {
   sessionId: string
+  caret?: number
   clearAttachments?: boolean
 }
 
@@ -2136,11 +2254,29 @@ interface ChatDraftUpdate {
  */
 export function addToChatDraft(sessionId: string, text: string): void {
   const now = draftText(sessionId)
-  saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
+  const value = now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text
+  saveDraftText(sessionId, value)
+  if (value.trim()) draftCarets.set(sessionId, value.length)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
 }
 
+/** Adds a file and line reference at the draft's last caret, keeping the rest of the draft. */
+export function insertChatReference(sessionId: string, reference: string): void {
+  const text = draftText(sessionId)
+  const at = Math.min(draftCarets.get(sessionId) ?? text.length, text.length)
+  const before = text.slice(0, at)
+  const after = text.slice(at)
+  const lead = before && !/\s$/.test(before) ? ' ' : ''
+  const tail = after && !/^\s/.test(after) ? ' ' : ''
+  const inserted = before + lead + reference + tail
+  const caret = inserted.length
+  saveDraftText(sessionId, inserted + after)
+  draftCarets.set(sessionId, caret)
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, caret } }))
+}
+
 function saveDraftText(sessionId: string, text: string): void {
+  if (!text.trim()) draftCarets.delete(sessionId)
   try {
     const drafts = readDrafts()
     if (text.trim()) drafts[sessionId] = text
@@ -2167,7 +2303,8 @@ function Composer(props: {
   todos: readonly ChatTodo[] | null
   plan?: string
   onRemoveAttachment: (id: number) => void
-  onClearAttachments: () => void
+  onDiscardAttachments: (files: readonly PendingAttachment[]) => void
+  attachmentsError: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
   attachmentsLoading: boolean
   /** Unset for a session with no terminal (Claude Code's stream mode). */
@@ -2183,6 +2320,7 @@ function Composer(props: {
   }
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
@@ -2192,12 +2330,70 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
+  const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
+  const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
+  const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())
+  const claudeSideDraft = session.vendor === 'claude' && /^\/btw(?:\s|$)/.test(text.trim())
+  const [sideOpen, setSideOpen] = useState(false)
+  const [sideText, setSideText] = useState('')
+  const [sideReply, setSideReply] = useState<CodexSideReply>()
+  const [sideError, setSideError] = useState<string>()
+  const [sidePending, setSidePending] = useState(false)
+  const sideRequest = useRef<string | null>(null)
+  const cancelSide = useCallback(() => {
+    if (sideRequest.current) chatTerminal().cancelCodexSideQuestion?.(session.id, sideRequest.current)
+    sideRequest.current = null
+  }, [session.id])
+  useEffect(() => {
+    setSideOpen(false)
+    setSideText('')
+    setSideReply(undefined)
+    setSidePending(false)
+    return cancelSide
+  }, [session.vendorSessionId, cancelSide])
+
+  const askSide = async (question: string) => {
+    if (!askCodexSideQuestion || !question.trim() || sideRequest.current) return
+    const id = crypto.randomUUID()
+    sideRequest.current = id
+    setSideReply(undefined)
+    setSidePending(true)
+    let reply: CodexSideReply
+    try {
+      reply = await askCodexSideQuestion(session, id, question)
+    } catch {
+      reply = { ok: false, error: 'failed' }
+    }
+    if (sideRequest.current !== id) return
+    sideRequest.current = null
+    setSidePending(false)
+    setSideReply(reply)
+  }
+  const closeSide = () => {
+    cancelSide()
+    setSideOpen(false)
+    setSideText('')
+    setSideReply(undefined)
+    setSidePending(false)
+    ref.current?.focus()
+  }
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
   const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
   const changingMode = useRef(false)
+  const pickerCaretAt = picker.caretAt
+  const rememberCaret = (box: HTMLTextAreaElement) => {
+    if (!box.value.trim()) return
+    draftCarets.set(session.id, box.selectionDirection === 'backward' ? box.selectionStart : box.selectionEnd)
+  }
+  useLayoutEffect(() => {
+    const caret = draftCarets.get(session.id)
+    if (caret === undefined) return
+    ref.current?.setSelectionRange(caret, caret)
+    pickerCaretAt(caret)
+  }, [session.id, pickerCaretAt])
   useEffect(() => {
     if (!codex) return
     let live = true
@@ -2231,17 +2427,19 @@ function Composer(props: {
       const value = draftText(session.id)
       setTextState(value)
       if (update.clearAttachments) return
+      const caret = update.caret ?? value.length
+      pickerCaretAt(caret)
       requestAnimationFrame(() => {
         const box = ref.current
         if (!box || box.value !== value) return
         box.focus()
-        box.setSelectionRange(value.length, value.length)
-        box.scrollTop = box.scrollHeight
+        box.setSelectionRange(caret, caret)
+        if (update.caret === undefined) box.scrollTop = box.scrollHeight
       })
     }
     window.addEventListener(CHAT_DRAFT_EVENT, put)
     return () => window.removeEventListener(CHAT_DRAFT_EVENT, put)
-  }, [session.id])
+  }, [session.id, pickerCaretAt])
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
     props.addQuote.current = (quote: string) => {
@@ -2260,11 +2458,11 @@ function Composer(props: {
 
   // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
   // whatever is sent, so nothing is sent until it is answered there.
-  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
+  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !runsChatOnly(session) && !approval && status !== 'needs-approval')
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
-  const canSend = hasMessage && !choosing
+  const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
     !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
@@ -2276,21 +2474,26 @@ function Composer(props: {
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
-  const latestAttachments = useRef(attachments)
-  latestAttachments.current = attachments
   const queueFollowUp = async () => {
     if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
     setDraftQueueing(session.id, true)
     setSendQueued(false)
     try {
-      if (!(await editFollowUp({ kind: 'add', text, attachments }))) return
+      const added = await sendWithAttachments(session.id, attachments, (prepared) =>
+        editFollowUp({ kind: 'add', text, attachments: prepared }))
+      if (!added) {
+        setFollowUpError(true)
+        return
+      }
       const currentText = ref.current?.value ?? draftText(session.id)
-      const currentFiles = draftAttachments.get(session.id)
-      if (currentText !== text || currentFiles?.loading || (currentFiles ? currentFiles.files !== attachments : attachments.length > 0)) return
+      const current = draftFiles(session.id)
+      props.onDiscardAttachments(attachments)
+      if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
       saveDraftText(session.id, '')
-      draftAttachments.delete(session.id)
       window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+    } catch {
+      setFollowUpError(true)
     } finally {
       setDraftQueueing(session.id, false)
     }
@@ -2310,7 +2513,27 @@ function Composer(props: {
    */
   const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (sending.current || queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || queueingDrafts.has(session.id) || !hasMessage) return false
+    setSideError(undefined)
+    if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
+      setSideError('Send a side question without attachments.')
+      return false
+    }
+    if (codexSideDraft) {
+      if (sideRequest.current) return false
+      const question = codexSideDraft[1]?.trim() ?? ''
+      setSideOpen(true)
+      setSideText(question)
+      setSideReply(undefined)
+      setText('')
+      if (question) void askSide(question)
+      return false
+    }
+    if (claudeSideDraft && !props.onShowTerminal) {
+      setSideError('Claude Code side questions are available in the terminal.')
+      return false
+    }
+    if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -2332,27 +2555,47 @@ function Composer(props: {
       return false
     }
     sending.current = true
-    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
-    const accepted = typeof result === 'boolean' ? result : await result
-    sending.current = false
+    let accepted = false
+    try {
+      accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
+        chatTerminal().sendMessage(session.id, text, session.vendor, prepared))
+    } catch {
+      // A copy could not be opened or the session ended before the send arrived.
+    } finally {
+      sending.current = false
+    }
     if (accepted) {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
-      if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
+      if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
+        props.onSent(text.trim(), attachments.length)
+      }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       if (draftText(session.id) === text) setText('')
-      if (latestAttachments.current === attachments) props.onClearAttachments()
+      props.onDiscardAttachments(attachments)
       setFailed(false)
-      return true
+      return !claudeSideDraft
     }
     setFailed(true)
     return false
   }
-  // A screenshot or a copied file pasted into the box is attached, not pasted as text.
+  // The composer keeps files and long clipboard text with the draft until the user sends it.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (keepPasteInline.current) {
+      keepPasteInline.current = false
+      return
+    }
     const files = Array.from(e.clipboardData.files)
+    if (!files.length && !chatTerminal().remote) {
+      const pasted = e.clipboardData.getData('text/plain')
+      // A UTF-16 code unit encodes to at most three UTF-8 bytes.
+      if (pasted.length >= Math.ceil(LARGE_PASTE_BYTES / 3) && pasted.length <= DRAFT_ATTACHMENT_MAX_BYTES) {
+        const file = new File([pasted], 'pasted.txt', { type: 'text/plain' })
+        if (file.size >= LARGE_PASTE_BYTES && file.size <= DRAFT_ATTACHMENT_MAX_BYTES) files.push(file)
+      }
+    }
     if (!files.length) return
     e.preventDefault()
     props.onAddFiles(files)
@@ -2385,6 +2628,7 @@ function Composer(props: {
     if (picker.onKeyDown(e)) return
     // Leave conversion keys with the input method, including Enter and the arrow keys.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
     if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
@@ -2511,6 +2755,43 @@ function Composer(props: {
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
+      {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
+      {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
+      {sideOpen && (
+        <section className="side-question" aria-label={t('Side question')} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          event.stopPropagation()
+          closeSide()
+        }}>
+          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} onClick={closeSide}>×</button></header>
+          <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
+            <textarea
+              aria-label={t('Ask a side question')}
+              autoFocus
+              rows={2}
+              maxLength={8000}
+              value={sideText}
+              disabled={sidePending}
+              onChange={(event) => setSideText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+                event.preventDefault()
+                void askSide(sideText)
+              }}
+            />
+            <button type="submit" className="primary" disabled={sidePending || !sideText.trim()}>{t('Ask')}</button>
+          </form>
+          {sidePending && <p role="status">{t('Answering the side question…')}</p>}
+          {sideReply?.ok && <MessageText text={sideReply.answer} />}
+          {sideReply && !sideReply.ok && (
+            <p role="alert">{t(sideReply.error === 'not-ready'
+              ? 'Wait for Codex to save the conversation, then ask again.'
+              : sideReply.error === 'stopped' ? 'The side question stopped.'
+                : 'Could not answer the side question.')}</p>
+          )}
+        </section>
+      )}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
@@ -2536,20 +2817,31 @@ function Composer(props: {
         )}
         <textarea
           ref={ref}
+          dir="auto"
           rows={1}
           value={text}
           placeholder={!running ? t('{agent} is not running', { agent: label }) : working ? t('Add a message to the queue…') : t('Message {agent}…', { agent: label })}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
+            rememberCaret(e.currentTarget)
             setText(e.target.value)
+            setSideError(undefined)
             picker.onCaret()
           }}
-          onSelect={picker.onCaret}
+          onSelect={(e) => {
+            rememberCaret(e.currentTarget)
+            picker.onCaret()
+          }}
           onKeyDown={onKeyDown}
+          onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') keepPasteInline.current = false }}
+          onBlur={(e) => {
+            keepPasteInline.current = false
+            rememberCaret(e.currentTarget)
+          }}
           onPaste={onPaste}
         />
-        {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
+        {canQueue && !codexSideDraft && !claudeSideDraft && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
@@ -2565,7 +2857,7 @@ function Composer(props: {
   )
 }
 
-/** How often the terminal's screen is looked at for a selector the agent is waiting on. */
+/** The minimum time between reads while terminal output keeps arriving. */
 const SELECTOR_LOOK_MS = 600
 
 /**
@@ -2575,19 +2867,31 @@ const SELECTOR_LOOK_MS = 600
  */
 function useTerminalSelector(sessionId: string, watching: boolean): [boolean, () => boolean] {
   const [open, setOpen] = useState(false)
+  const terminal = chatTerminal()
   useEffect(() => {
-    if (!watching) {
+    if (!watching || !terminal.onScreenChange) {
       setOpen(false)
       return
     }
-    const look = () => setOpen(selectorOpen(chatTerminal().screenLines(sessionId)))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastRead = 0
+    const look = () => {
+      timer = undefined
+      lastRead = performance.now()
+      setOpen(selectorOpen(terminal.screenLines(sessionId)))
+    }
+    const off = terminal.onScreenChange(sessionId, () => {
+      timer ??= setTimeout(look, Math.max(0, SELECTOR_LOOK_MS - (performance.now() - lastRead)))
+    })
     look()
-    const timer = setInterval(look, SELECTOR_LOOK_MS)
-    return () => clearInterval(timer)
-  }, [sessionId, watching])
+    return () => {
+      off()
+      clearTimeout(timer)
+    }
+  }, [sessionId, terminal, watching])
   const lookNow = () => {
-    if (!watching) return false
-    const now = selectorOpen(chatTerminal().screenLines(sessionId))
+    if (!watching || !terminal.onScreenChange) return false
+    const now = selectorOpen(terminal.screenLines(sessionId))
     setOpen(now)
     return now
   }
@@ -2722,7 +3026,7 @@ function QuestionCard(props: {
   return (
     <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
       <div className="question-head">
-        <span className="question-text">{q.question}</span>
+        <span className="question-text" dir="auto">{q.question}</span>
         {questions.length > 1 && (
           <span className="question-steps">
             <button className="question-step" aria-label={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
@@ -2748,8 +3052,8 @@ function QuestionCard(props: {
                 {on ? '✓' : oi + 1}
               </span>
               <span className="question-option-words">
-                <span className="question-option-label">{o.label}</span>
-                {o.description && <span className="question-option-detail">{o.description}</span>}
+                <span className="question-option-label" dir="auto">{o.label}</span>
+                {o.description && <span className="question-option-detail" dir="auto">{o.description}</span>}
               </span>
             </button>
           )
@@ -2757,6 +3061,7 @@ function QuestionCard(props: {
       </div>
       <input
         className="question-other"
+        dir="auto"
         placeholder={t('Something else…')}
         value={selections[qi]?.other ?? ''}
         disabled={sent}

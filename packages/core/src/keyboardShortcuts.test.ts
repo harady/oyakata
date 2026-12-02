@@ -1,8 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { isTerminalYenKey } from './keyboardShortcuts.ts'
 import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
 
 const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...mods })
+
+test('the terminal remaps only the physical Yen key when it types an unmodified Yen sign', () => {
+  const yen = press('¥', 'IntlYen', { ctrlKey: false })
+  assert.equal(isTerminalYenKey(yen), true)
+  for (const change of [{ code: 'KeyY' }, { key: '|' }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(isTerminalYenKey({ ...yen, ...change }), false)
+  }
+})
 
 test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('n', 'KeyN')), 'newSession')
@@ -14,11 +23,16 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('w', 'KeyW', { altKey: true, getModifierState: (key) => key === 'AltGraph' })), null)
   assert.equal(matchShortcut(press('W', 'KeyW', { altKey: true, shiftKey: true })), null)
   assert.equal(matchShortcut(press('W', 'KeyW', { shiftKey: true })), 'closePane')
+  assert.equal(matchShortcut(press('j', 'KeyJ')), 'jump')
   assert.equal(matchShortcut(press('J', 'KeyJ', { shiftKey: true })), 'jump')
+  assert.equal(matchShortcut(press('a', 'KeyA', { altKey: true })), null)
   assert.equal(matchShortcut(press('I', 'KeyI', { shiftKey: true })), 'modelMenu')
   assert.equal(matchShortcut(press('E', 'KeyE', { shiftKey: true })), 'effortMenu')
   assert.equal(matchShortcut(press('M', 'KeyM', { shiftKey: true })), 'permissionMenu')
   assert.equal(matchShortcut(press('D', 'KeyD', { shiftKey: true })), 'changes')
+  assert.equal(matchShortcut(press('C', 'KeyC', { shiftKey: true })), 'copyChatWorkingDirectory')
+  assert.equal(matchShortcut(press('C', 'KeyC', { shiftKey: true, altKey: true })), 'copyTreeRelativePath')
+  assert.equal(matchShortcut(press('C', 'KeyC', { shiftKey: true, isComposing: true })), null)
   assert.equal(matchShortcut(press('L', 'KeyL', { shiftKey: true })), 'sideBar')
   assert.equal(matchShortcut(press('p', 'KeyP')), 'quickOpen')
   assert.equal(matchShortcut(press('P', 'KeyP', { shiftKey: true })), null)
