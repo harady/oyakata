@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -18,6 +19,10 @@ const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work)
+// A folder in a git repository, to see the worktree choice offered only there.
+const gitWork = join(userData, 'git-work')
+mkdirSync(gitWork)
+execFileSync('git', ['init', '-q', gitWork], { stdio: 'ignore' })
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -62,6 +67,7 @@ writeFileSync(
       { id: 'sched-1', name: 'Hourly check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, createdAt: created },
       { id: 'sched-chat', name: 'Chat check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Check the summary', launch: { model: 'opus', effort: 'high' }, createdAt: created },
       { id: 'sched-gate', name: 'Gated check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, precheck: 'node -e "process.exit(3)"', createdAt: created },
+      { id: 'sched-git', name: 'Git check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'shell', cwd: gitWork, prompt: command, createdAt: created },
     ],
     runs: {},
     checkedAt: { 'sched-1': created, 'sched-gate': created },
@@ -143,6 +149,12 @@ try {
     return args[args.indexOf('--model') + 1] === 'opus' && args.includes('high')
   }), existsSync(chatArgs) ? readFileSync(chatArgs, 'utf8') : 'no start')
 
+  // The choice of a new worktree for each run is offered in a git folder only.
+  await page.locator('.scheduled-item', { hasText: 'Git check' }).click()
+  check('in a git folder, each run can be in a new worktree', await until(async () => (await page.locator('.scheduled-edit .check', { hasText: 'new worktree' }).count()) === 1))
+  await page.locator('.scheduled-item', { hasText: 'Hourly check' }).click()
+  check('in a folder that is not, it is not offered', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check' && (await page.locator('.scheduled-edit .check', { hasText: 'new worktree' }).count()) === 0))
+
   // A task made on the page is saved (paused, so it does not run below), then removed.
   await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
   await page.locator('.scheduled-edit input').first().fill('Daily note')
@@ -176,7 +188,7 @@ try {
   check('listed as manual, not given a next time', await until(async () => (await page.locator('.scheduled-item', { hasText: 'Daily note' }).innerText()).includes('Runs when you press Run now')), await page.locator('.scheduled-item', { hasText: 'Daily note' }).innerText())
   page.once('dialog', (d) => void d.accept())
   await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
-  check('removed, it is gone', await until(() => !made() && tasks().length === 3), JSON.stringify(tasks()))
+  check('removed, it is gone', await until(() => !made() && tasks().length === 4), JSON.stringify(tasks()))
   // The tab closes like any other.
   await page.locator('.scheduled-tab .tab-x').click()
   check('its tab closes', await until(async () => (await page.locator('.scheduled-tab').count()) === 0))
