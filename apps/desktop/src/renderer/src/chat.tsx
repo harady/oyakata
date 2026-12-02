@@ -477,6 +477,8 @@ function chatUrl(url: string): string {
 const MARKDOWN: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   p: ({ children }) => <p dir="auto">{children}</p>,
+  ul: ({ node: _node, ...props }) => <ul {...props} dir="auto" />,
+  ol: ({ node: _node, ...props }) => <ol {...props} dir="auto" />,
   th: ({ node: _node, ...props }) => <th {...props} dir="auto" />,
   td: ({ node: _node, ...props }) => <td {...props} dir="auto" />,
   a: ({ href, children }) => {
@@ -1295,7 +1297,7 @@ function PastedText(props: { text: string }) {
           {open ? '▾' : '▸'}
         </span>
       </button>
-      <div className="chat-pasted-text">{props.text}</div>
+      <div className="chat-pasted-text" dir="auto">{props.text}</div>
     </div>
   )
 }

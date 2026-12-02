@@ -42,7 +42,8 @@ const history = [
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
 const rtlMessage = 'هل نستخدم هذا الملف؟'
-const rtlReply = 'نعم، استخدم `src/main.ts`.'
+const rtlPaste = 'هذا هو النص الملصق.\nوهذا هو السطر الثاني.'
+const rtlReply = 'نعم، استخدم `src/main.ts`.\n\n- الخيار الأول\n- الخيار الثاني\n\n3. ابدأ هنا\n4. راجع النص'
 const questionText = 'Which color do you like?\n' + 'The color will be used in the preview. '.repeat(7) + 'Please pick one below.'
 const template = join(userData, 'history.jsonl')
 writeFileSync(template, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
@@ -373,7 +374,8 @@ process.stdin.on('data', (d) => {
       continue
     }
     if (text === ${JSON.stringify(rtlMessage)}) {
-      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      const paste = ${JSON.stringify('<pasted_content id="cafe">\n' + rtlPaste + '\n</pasted_content id="cafe">')}
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text + '\\n' + paste } }) + '\\n')
       say(${JSON.stringify(rtlReply)})
       continue
     }
@@ -1507,6 +1509,18 @@ try {
   await rtlAnswer.waitFor({ timeout: 10_000 })
   check('sent text and reply prose are right to left', await direction(rtlUser) === 'rtl' && await direction(rtlAnswer) === 'rtl')
   check('code inside right-to-left prose is left to right', await direction(rtlAnswer.locator('code')) === 'ltr')
+  const rtlPasted = rtlUser.locator('..').locator('.chat-pasted')
+  await rtlPasted.getByRole('button', { name: /Pasted/ }).click()
+  const pastedText = rtlPasted.locator('.chat-pasted-text')
+  check('expanded right-to-left pasted text follows its direction',
+    await direction(pastedText) === 'rtl' && (await pastedText.textContent()) === rtlPaste)
+  const rtlBullet = chat.locator('.md ul', { hasText: 'الخيار الأول' })
+  const rtlNumbered = chat.locator('.md ol', { hasText: 'ابدأ هنا' })
+  check('tight Markdown lists put their markers and content on the right',
+    await direction(rtlBullet.locator('li').first()) === 'rtl' &&
+    await direction(rtlNumbered.locator('li').first()) === 'rtl' &&
+    await rtlBullet.evaluate((list) => getComputedStyle(list).paddingRight === '22px' && getComputedStyle(list).paddingLeft === '0px') &&
+    await rtlNumbered.getAttribute('start') === '3')
   await shot('chat-rtl.png')
 
   // The chat text size setting: standard, or large.
