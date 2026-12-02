@@ -1119,6 +1119,21 @@ export function App() {
   useLayoutEffect(() => {
     if (activeId && conversationId) visits.record(activeId, conversationId)
   }, [activeId, conversationId, visits])
+  // The first time the app is opened (no work saved before), the new session page is opened, with
+  // which agents are ready to use: a first session is one step away. Once; closing it puts it off.
+  // (openNew is made below, once the state is there.)
+  const openNewRef = useRef<(() => void) | null>(null)
+  const firstRunAsked = useRef(false)
+  const shown = !!state && !!activePane
+  useEffect(() => {
+    if (!shown || firstRunAsked.current) return
+    firstRunAsked.current = true
+    void window.oyakata.firstRun().then((first) => {
+      if (!first || stateRef.current?.sessions.length || !openNewRef.current) return
+      openNewRef.current()
+      void window.oyakata.firstRunSeen()
+    })
+  }, [shown])
 
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
@@ -1354,6 +1369,7 @@ export function App() {
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
   }
+  openNewRef.current = openNew
   const folders = recentFolders(state.sessions)
   const keepWorktreeAttempt = (id: string, attempt?: DraftWorktreeAttempt) => {
     setWorktreeAttempts((before) => {
