@@ -238,6 +238,21 @@ try {
   // A page opening a window opens a tab instead.
   await inPage(home, `document.getElementById('away').click()`)
   check('a page opening a window opens a tab of the browser', await until(win, async () => (await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).count()) === 1))
+  // A closed page tab comes back with Ctrl+Shift+T, also when the key is pressed inside a page.
+  const openedTab = win.locator('.pane .tab.web-tab', { hasText: 'Opened page' })
+  await openedTab.first().click({ button: 'middle' })
+  check('a page tab closes', await until(win, async () => (await openedTab.count()) === 0))
+  const reopenFromPage = () => app.evaluate(({ webContents }, url) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    const mac = process.platform === 'darwin'
+    let taken = false
+    guest?.emit('before-input-event', { preventDefault: () => { taken = true } }, {
+      type: 'keyDown', key: 'T', code: 'KeyT', control: !mac, meta: mac, shift: true, alt: false,
+    })
+    return taken
+  }, home)
+  check('Ctrl+Shift+T pressed inside a page is taken by the app', await reopenFromPage())
+  check('and the closed page tab is open again', await until(win, async () => (await openedTab.count()) === 1))
   // An address typed: a host and port on http; something else is refused.
   await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).first().click()
   // The pane split above shows a page too: the bar of the pane showing this one.

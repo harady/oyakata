@@ -135,7 +135,8 @@ export function closedBrowserPages(before: readonly BrowserPage[] | undefined, a
 
 /** The addresses closed, with `closed` added at the end: none twice, at most CLOSED_PAGES_MAX. */
 export function rememberClosedPages(list: readonly string[], closed: readonly string[]): string[] {
-  return [...list.filter((url) => !closed.includes(url)), ...closed].slice(-CLOSED_PAGES_MAX)
+  const added = closed.filter((url, i) => closed.lastIndexOf(url) === i)
+  return [...list.filter((url) => !added.includes(url)), ...added].slice(-CLOSED_PAGES_MAX)
 }
 
 /** Pages as saved state has them, cleaned: what cannot be loaded is left out. */

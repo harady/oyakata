@@ -112,6 +112,7 @@ test('a closed page is remembered by its address, once, and the newest comes las
   assert.deepEqual(closedBrowserPages([a, blank], []), ['https://a.example/'])
   assert.deepEqual(closedBrowserPages(undefined, [a]), [])
   assert.deepEqual(rememberClosedPages(['x', 'y'], ['x']), ['y', 'x'])
+  assert.deepEqual(rememberClosedPages(['x'], ['y', 'y']), ['x', 'y'])
   const many = Array.from({ length: 30 }, (_, i) => `u${i}`)
   assert.equal(rememberClosedPages([], many).length, 20)
   assert.equal(rememberClosedPages([], many).at(-1), 'u29')
