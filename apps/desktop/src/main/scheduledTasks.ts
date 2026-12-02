@@ -167,8 +167,10 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
 }
 
 /** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
-async function run(task: ScheduledTask, dueAt: number, check = false): Promise<ScheduledRun> {
+async function run(task: ScheduledTask, dueAt: number, check = false): Promise<ScheduledRun | null> {
   const failed = check ? await checkFailure(task) : null
+  // Removed or paused while its check ran: nothing is started or recorded.
+  if (check && !saved.tasks.some((x) => x.id === task.id && x.enabled)) return null
   if (failed !== null) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-check', detail: failed }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
