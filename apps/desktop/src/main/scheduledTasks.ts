@@ -22,6 +22,12 @@ interface Saved {
 
 /** How long a task's check may take: it is meant to be a cheap look, not work. */
 const PRECHECK_MS = 30_000
+/** How many scheduled runs may be at work at once: the rest wait, and start in turn as these end. */
+export const MAX_RUNNING = 2
+/** A run just started counts as at work for this long, before its agent says it is (its prompt is given a moment after). */
+const SETTLE_MS = 10_000
+/** How often the waiting runs are looked at while some wait (a run ending is not told to this file). */
+const WAITING_LOOK_MS = 30_000
 /** The longest the timer is set for: a clock changed meanwhile is caught up with by then. */
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
@@ -31,6 +37,8 @@ let isWorking: (sessionId: string) => boolean = () => false
 let changed: () => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
+/** Runs due that wait for one at work to end: oldest first, one for each task. */
+let waiting: { task: ScheduledTask; dueAt: number }[] = []
 
 function load(): Saved {
   try {
@@ -110,6 +118,7 @@ function setTimer(now = Date.now()): void {
   timer = null
   if (!file) return
   let next = Infinity
+  if (waiting.length) next = now + WAITING_LOOK_MS
   for (const task of saved.tasks) {
     if (!task.enabled) continue
     const due = nextDue(task.schedule, Math.max(saved.checkedAt[task.id] ?? task.createdAt, now - 60_000))
@@ -117,7 +126,7 @@ function setTimer(now = Date.now()): void {
   }
   if (next === Infinity) return
   // A few seconds into the minute it is due, so the minute has begun by the clock read then.
-  timer = setTimeout(() => void lookNow(), Math.min(Math.max(next - now + 2_000, 1_000), LONGEST_WAIT_MS))
+  timer = setTimeout(() => void lookNow(), Math.min(Math.max(waiting.length && next === now + WAITING_LOOK_MS ? WAITING_LOOK_MS : next - now + 2_000, 1_000), LONGEST_WAIT_MS))
   timer.unref()
 }
 
@@ -133,12 +142,32 @@ export async function lookNow(now = Date.now()): Promise<void> {
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
-      if (decision.run !== null) await run(task, decision.run, true)
+      // Its latest due time replaces an older one still waiting.
+      if (decision.run !== null) waiting = [...waiting.filter((w) => w.task.id !== task.id), { task, dueAt: decision.run }]
     }
+    await startWaiting()
     // With no task, nothing is written (nor is any timer set).
     if (saved.tasks.length) save()
   } finally {
     looking = false
+  }
+}
+
+/** How many tasks have a run still at work. */
+function runningCount(): number {
+  return saved.tasks.filter((t) => {
+    const last = saved.runs[t.id]?.findLast((r) => r.status === 'started')
+    return !!last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))
+  }).length
+}
+
+/** Starts the waiting runs, oldest first, while fewer than MAX_RUNNING are at work. */
+async function startWaiting(): Promise<void> {
+  while (waiting.length && runningCount() < MAX_RUNNING) {
+    const next = waiting.shift()!
+    // Removed or paused while it waited.
+    const task = saved.tasks.find((t) => t.id === next.task.id)
+    if (task?.enabled) await run(task, next.dueAt, true)
   }
 }
 
@@ -205,6 +234,7 @@ export function saveScheduledTask(value: unknown): ScheduledTask | null {
 export function removeScheduledTask(id: unknown): void {
   if (typeof id !== 'string') return
   saved.tasks = saved.tasks.filter((t) => t.id !== id)
+  waiting = waiting.filter((w) => w.task.id !== id)
   delete saved.runs[id]
   delete saved.checkedAt[id]
   save()
