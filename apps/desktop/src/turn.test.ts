@@ -5,14 +5,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { constants, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const gate = resolve(dirname(fileURLToPath(import.meta.url)), '../../../scripts/in-turn.mjs')
 
 /** Runs the command through the gate; what it printed, once it has ended well. */
-function through(folder: string, command: string[], extra: Record<string, string> = {}): Promise<string> {
+function through(folder: string, command: string[], extra: Record<string, string> = {}, entry = gate): Promise<string> {
   const env: Record<string, string | undefined> = {
     ...process.env,
     TEMP: folder,
@@ -28,7 +28,7 @@ function through(folder: string, command: string[], extra: Record<string, string
   delete env.OYAKATA_E2E_TURN_HELD
   delete env.OYAKATA_E2E_TURN
   return new Promise((done, fail) => {
-    const run = spawn(process.execPath, [gate, 'test', ...command], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const run = spawn(process.execPath, [entry, 'test', ...command], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     run.stdout.on('data', (d) => (out += d))
     run.stderr.on('data', (d) => (out += d))
@@ -36,6 +36,26 @@ function through(folder: string, command: string[], extra: Record<string, string
     run.on('exit', (code) => (code === 0 ? done(out) : fail(new Error(`exit ${code}: ${out}`))))
   })
 }
+
+test('a heavy command started by a normal-priority gate inherits BelowNormal on Windows', { skip: process.platform !== 'win32' }, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
+  try {
+    const entry = join(folder, 'normal-gate.mjs')
+    const work = join(folder, 'priority.mjs')
+    // The test runner may already be below normal. Reset only this disposable process to normal.
+    writeFileSync(entry, `import { constants, getPriority, setPriority } from 'node:os'
+const { PRIORITY_NORMAL } = constants.priority
+setPriority(PRIORITY_NORMAL)
+if (getPriority() !== PRIORITY_NORMAL) throw new Error('expected a normal-priority gate')
+await import(${JSON.stringify(pathToFileURL(gate).href)})
+`)
+    writeFileSync(work, "import { getPriority } from 'node:os'\nconsole.log(getPriority())\n")
+    const out = await through(folder, ['node', work], {}, entry)
+    assert.equal(Number(out.trim().split('\n').pop()), constants.priority.PRIORITY_BELOW_NORMAL)
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
 
 test('runs asking at the same moment never take more places than there are', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))

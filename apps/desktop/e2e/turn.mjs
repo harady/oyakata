@@ -14,7 +14,7 @@
 // - for a run of all the checks, no other run of all of them;
 // - at least OYAKATA_E2E_MIN_FREE_GB of memory (8 by default) free (a quarter of all the
 //   memory, on a computer with less than 32 GB);
-// - the processors less than OYAKATA_CPU_MAX percent busy (85 by default) over the last seconds.
+// - the processors less than OYAKATA_CPU_MAX percent busy (70 by default) over the last seconds.
 //
 // Until then it waits, saying why once a minute, for up to OYAKATA_E2E_WAIT_MIN minutes (60 by
 // default), and then gives up. Runs of some checks and commands go ahead of a run of all the
@@ -28,9 +28,10 @@
 // `run-all.mjs` takes one turn for all its checks, and its checks run within it. A check run on
 // its own (`node e2e/<name>.e2e.mjs`) takes its own turn, through tempFolder (testData.mjs).
 // Whatever a run with a turn starts runs within that turn.
+// On Windows these processes run at BelowNormal or lower, which their children inherit.
 
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { cpus, freemem, tmpdir, totalmem } from 'node:os'
+import { constants, cpus, freemem, getPriority, setPriority, tmpdir, totalmem } from 'node:os'
 import { join } from 'node:path'
 
 /** Where the tickets are: those of the checks, and those of commands. */
@@ -44,6 +45,7 @@ const OLDEST_MS = 6 * 60 * 60 * 1000
 const ALL_YIELDS_MS = 20 * 60 * 1000
 /** Over how many looks the processors' load is taken. */
 const LOAD_LOOKS = 5
+const { PRIORITY_BELOW_NORMAL } = constants.priority
 
 const number = (name, fallback) => {
   const n = Number(process.env[name])
@@ -152,17 +154,19 @@ function giveBack() {
 }
 
 /**
- * Waits until this process may do its heavy work, then holds its turn until it exits. Does
- * nothing in a process started by one that holds a turn, or when turns are off. `label` says
+ * Lowers the process priority on Windows, even when no wait is needed. Waits until this process
+ * may do its heavy work, holding its turn until it exits. Skips the wait in a process started
+ * by one that holds a turn, or when turns are off. `label` says
  * what runs; `kind` is 'checks' (a run of some e2e checks), 'all' (a run of all of them) or
  * 'command' (typecheck, test, build).
  */
 export function takeTurn(label, kind = 'checks') {
+  if (process.platform === 'win32' && getPriority() < PRIORITY_BELOW_NORMAL) setPriority(PRIORITY_BELOW_NORMAL)
   if (mine || process.env[HELD] || process.env.OYAKATA_E2E_TURN === '0') return
   const maxHeavy = number('OYAKATA_HEAVY_MAX', 4)
   // 8 GB, or a quarter of the memory on a computer with less than 32 GB.
   const minFree = number('OYAKATA_E2E_MIN_FREE_GB', Math.min(8, totalmem() / 4 / 1024 ** 3)) * 1024 ** 3
-  const maxCpu = number('OYAKATA_CPU_MAX', 85) / 100
+  const maxCpu = number('OYAKATA_CPU_MAX', 70) / 100
   const limit = number('OYAKATA_E2E_WAIT_MIN', 60) * 60_000
   // How often it looks again (shorter only for this gate's own test).
   const lookMs = number('OYAKATA_TURN_LOOK_MS', 2_000)
