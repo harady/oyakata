@@ -10,19 +10,37 @@
 //   and the check fails: the app and its host should have ended them already;
 // - when a check starts (and after each in `run-all.mjs`), hosts in such folders whose check has
 //   gone (killed outright, so it could not clean up) are ended too. A check still running, as one
-//   in another working copy, is left alone: its folders' owner is alive.
+//   in another working copy, is left alone: its folders' owner is alive;
+// - a check's folders are removed when it ends, and folders left by checks that have gone (with
+//   nothing running in them) when the next one starts: each holds a whole data folder and a copy of
+//   the session host, a few hundred megabytes and hundreds of files the computer goes on scanning;
+// - on Windows, a check's own temporary files (the empty `playwright-artifacts-*` folder each
+//   launch makes, those of the app it starts) go inside its first folder, and so go with it.
 
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { takeTurn } from './turn.mjs'
 
 const OWNER_FILE = '.e2e-owner'
 const PREFIX = 'oyakata-e2e-'
+/** The computer's temporary folder, where checks make theirs (taken before a check moves its own). */
+const BASE = tmpdir()
 const mine = []
 /** How long something in a folder with no owner written down runs before it is taken as left over. */
 const UNOWNED_AGE_S = 20 * 60
+/** How old a folder with no owner written down is before it is taken as left over (when nothing runs in it). */
+const UNOWNED_FOLDER_AGE_MS = 24 * 60 * 60 * 1000
+
+/** Removes a folder, as far as it can (a file still held is left, and taken up next time). */
+const removeFolder = (folder) => {
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch {
+    // Something in it is still held.
+  }
+}
 
 const alive = (pid) => {
   try {
@@ -138,7 +156,7 @@ export function endLeftovers() {
   const byPid = new Map(all.map((p) => [p.pid, p]))
   // The folders of ours that something runs for, found from the processes: a check removes its
   // folders as it ends, and what it left must be found even then.
-  const base = tmpdir()
+  const base = BASE
   const pattern = new RegExp(`${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\\\/](${PREFIX}[^\\\\/"\\s]*)`, process.platform === 'win32' ? 'i' : '')
   const folders = new Set()
   for (const p of all) {
@@ -162,10 +180,47 @@ export function endLeftovers() {
     const gone = owner ? found : found.filter((p) => !byPid.has(p.ppid) && p.age > UNOWNED_AGE_S)
     if (gone.length) orphaned.push(...gone)
   }
-  if (!orphaned.length) return 0
-  console.log(`Ending ${orphaned.length} process(es) left by checks that have gone:\n  ${describe(orphaned)}`)
-  endTrees(orphaned.map((p) => p.pid))
+  if (orphaned.length) {
+    console.log(`Ending ${orphaned.length} process(es) left by checks that have gone:\n  ${describe(orphaned)}`)
+    endTrees(orphaned.map((p) => p.pid))
+  }
+  removeLeftFolders(all)
   return orphaned.length
+}
+
+/**
+ * Removes the folders of checks that have gone (their owner is no longer running, or, with no owner
+ * written down, they are a day old) and that nothing runs in. One that something ran in a moment ago
+ * is left for the next time, when it has ended.
+ */
+function removeLeftFolders(all) {
+  let names
+  try {
+    names = readdirSync(BASE).filter((name) => name.startsWith(PREFIX) && name !== `${PREFIX}turns`)
+  } catch {
+    return
+  }
+  let removed = 0
+  for (const name of names) {
+    const folder = join(BASE, name)
+    if (mine.some((f) => same(f, folder))) continue
+    let owner = 0
+    try {
+      owner = Number(readFileSync(join(folder, OWNER_FILE), 'utf8').trim()) || 0
+    } catch {
+      // Made before owners were written down, or just now by a check yet to write it.
+    }
+    try {
+      if (!statSync(folder).isDirectory()) continue
+      if (owner ? alive(owner) : Date.now() - statSync(folder).mtimeMs < UNOWNED_FOLDER_AGE_MS) continue
+    } catch {
+      continue
+    }
+    if (runningIn([folder], all).length) continue
+    removeFolder(folder)
+    removed++
+  }
+  if (removed) console.log(`Removed ${removed} folder(s) left by checks that have gone.`)
 }
 
 let cleaned = false
@@ -183,6 +238,8 @@ function cleanUp() {
     console.log(`FAIL processes this check started are still running after being ended:\n  ${describe(left)}`)
     process.exitCode = 1
   }
+  // Also when the check removed them itself (then there is nothing to do) or ended before it could.
+  for (const folder of mine) removeFolder(folder)
 }
 
 let watching = false
@@ -218,8 +275,16 @@ export function tempFolder(label = '') {
   // A check run on its own waits for its turn here (see turn.mjs); within run-all it has one.
   takeTurn(basename(process.argv[1] ?? 'check'))
   watch()
-  const folder = mkdtempSync(join(tmpdir(), PREFIX + label))
+  const folder = mkdtempSync(join(BASE, PREFIX + label))
   writeFileSync(join(folder, OWNER_FILE), String(process.pid))
   mine.push(folder)
+  if (mine.length === 1 && process.platform === 'win32') {
+    // This check's temporary files, and those of the app it starts with its environment, go with
+    // its folder. Playwright leaves an empty folder in the temporary folder at each launch.
+    const own = join(folder, 'tmp')
+    mkdirSync(own)
+    process.env.TEMP = own
+    process.env.TMP = own
+  }
   return folder
 }
