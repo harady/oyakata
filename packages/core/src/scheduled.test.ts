@@ -45,6 +45,14 @@ test('schedules as saved are checked', () => {
   }
 })
 
+test('a manual task has no time: never due, however long it is looked at', () => {
+  assert.deepEqual(parseSchedule({ kind: 'manual' }), { kind: 'manual' })
+  const task = { id: 't3', enabled: true, schedule: { kind: 'manual' } as Schedule }
+  assert.equal(nextDue(task.schedule, at(2026, 12, 7, 9, 0)), null)
+  assert.deepEqual(dueBetween(task.schedule, at(2026, 11, 1), at(2026, 12, 7, 9, 0)), [])
+  assert.deepEqual(decideDue(task, at(2026, 11, 1), at(2026, 12, 7, 9, 0), false), { run: null, skipped: [] })
+})
+
 test('what a task does now: the latest due time runs, missed ones before it are only recorded', () => {
   const task = { id: 't1', enabled: true, schedule: { kind: 'hourly', minute: 0 } as Schedule }
   // Looked at each minute: nothing, then the hour.

@@ -3,7 +3,8 @@
 // not running or the computer slept, and the record of each run. Starting the session is the app's.
 //
 // Times are the computer's local time. A schedule is one of the usual few (every hour, every day,
-// weekdays, chosen days of the week) or a cron line of five fields for anything else.
+// weekdays, chosen days of the week) or a cron line of five fields for anything else. A manual task
+// has no time: it runs only when asked.
 //
 // Missed times are not made up one by one: when the app finds it missed some (it was not running,
 // or the computer slept), it runs once, for the latest one, if that was within a week, and records
@@ -20,6 +21,8 @@ export type Schedule =
   | { kind: 'weekly'; days: number[]; hour: number; minute: number }
   /** Five fields: minute, hour, day of the month, month, day of the week (0 or 7 Sunday). */
   | { kind: 'cron'; expression: string }
+  /** No time: the task runs only when asked ("Run now"). */
+  | { kind: 'manual' }
 
 export interface ScheduledTask {
   id: string
@@ -144,6 +147,8 @@ export function parseSchedule(value: unknown): Schedule | null {
     }
     case 'cron':
       return typeof s.expression === 'string' && parseCron(s.expression) ? { kind: 'cron', expression: s.expression.trim() } : null
+    case 'manual':
+      return { kind: 'manual' }
     default:
       return null
   }
@@ -162,6 +167,8 @@ function dueAt(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
       return schedule.days.includes(d.getDay()) && d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
     case 'cron':
       return !!cron && cronMatches(cron, d)
+    case 'manual':
+      return false
   }
 }
 
@@ -170,6 +177,8 @@ const LOOK_AHEAD_MINUTES = 5 * 366 * 24 * 60
 
 /** The next time the schedule is due after `after` (a minute's start, local time), or null if never. */
 export function nextDue(schedule: Schedule, after: number): number | null {
+  // Never due, so not looked for (that would be minute after minute for years).
+  if (schedule.kind === 'manual') return null
   const cron = schedule.kind === 'cron' ? parseCron(schedule.expression) : null
   if (schedule.kind === 'cron' && !cron) return null
   const d = new Date(after)
@@ -215,6 +224,8 @@ function hourCanBeDue(schedule: Schedule, d: Date, cron: CronFields | null): boo
       return true
     case 'cron':
       return !!cron && cron.hours.has(d.getHours())
+    case 'manual':
+      return false
     default:
       return d.getHours() === schedule.hour
   }
