@@ -119,7 +119,8 @@ function countReads(r: Run): () => void {
   })
   wrap(fs, 'createReadStream', (o) => function (this: unknown, p: unknown, ...rest: unknown[]) {
     const stream = o.call(this, p, ...rest)
-    stream.on('data', (chunk: Buffer | string) => add(r.reads, `stream ${pathOf(p)}`, bytesOf(chunk)))
+    // Counted once it closes, from what it read: listening for its data would start it flowing.
+    stream.once('close', () => add(r.reads, `stream ${pathOf(p)}`, Number(stream.bytesRead) || 0))
     return stream
   })
   for (const name of ['stat', 'access', 'readdir'] as const) {
@@ -175,16 +176,31 @@ async function profileMain(): Promise<() => Promise<Profile | null>> {
   }
 }
 
-/** A window's CPU, sampled through its debugger; null when it cannot be (another debugger is on). */
+/**
+ * A window's CPU, sampled through its debugger; null when it cannot be. A debugger someone else has
+ * on it is left alone (nothing is sent through it), and one attached here is always let go.
+ */
 async function profilePage(page: WebContents): Promise<(() => Promise<Profile | null>) | null> {
   const dbg = page.debugger
-  const attached = dbg.isAttached()
+  if (dbg.isAttached()) return null
+  const letGo = () => {
+    try {
+      dbg.detach()
+    } catch {
+      // Gone with its window, or let go already.
+    }
+  }
   try {
-    if (!attached) dbg.attach('1.3')
+    dbg.attach('1.3')
+  } catch {
+    return null
+  }
+  try {
     await dbg.sendCommand('Profiler.enable')
     await dbg.sendCommand('Profiler.setSamplingInterval', { interval: 1000 })
     await dbg.sendCommand('Profiler.start')
   } catch {
+    letGo()
     return null
   }
   return async () => {
@@ -193,13 +209,7 @@ async function profilePage(page: WebContents): Promise<(() => Promise<Profile | 
     } catch {
       return null
     } finally {
-      if (!attached) {
-        try {
-          dbg.detach()
-        } catch {
-          // Gone with its window.
-        }
-      }
+      letGo()
     }
   }
 }

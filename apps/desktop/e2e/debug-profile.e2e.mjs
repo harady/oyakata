@@ -80,6 +80,21 @@ try {
     const fs = process.getBuiltinModule('node:fs')
     for (let i = 0; i < 3; i++) fs.readFileSync(file)
   }, marked)
+  // Measuring changes nothing of how a file is read: a stream read a while after it is made still has all of it.
+  const streamed = await app.evaluate(
+    (_, file) =>
+      new Promise((resolve) => {
+        const stream = process.getBuiltinModule('node:fs').createReadStream(file)
+        setTimeout(() => {
+          let n = 0
+          stream.on('data', (chunk) => (n += chunk.length))
+          stream.on('end', () => resolve(n))
+          stream.on('error', () => resolve(-1))
+        }, 500)
+      }),
+    marked,
+  )
+  check('a stream read late still has all of its file while measuring', streamed === 5000, String(streamed))
 
   const logs = join(userData, 'logs')
   const folder = () => readdirSync(logs).find((name) => name.startsWith('profile-'))
