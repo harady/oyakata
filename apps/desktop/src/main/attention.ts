@@ -59,8 +59,8 @@ export function startAttention(h: NonNullable<typeof hooks>): void {
 
 /**
  * The app's state as read or saved: the sessions and settings it holds. The first time, the marks
- * it holds are taken as they are; from then on, only what changed in it (a session put away, or
- * gone) changes them.
+ * it holds are taken as they are; from then on, only changes to a session's archive state or
+ * removal change them.
  */
 export function noteState(state: unknown): void {
   const s = state as { sessions?: unknown; settings?: unknown } | null
@@ -72,6 +72,7 @@ export function noteState(state: unknown): void {
     if (!x || typeof x.id !== 'string') continue
     const id = x.id
     seen.add(id)
+    const wasArchived = sessions.get(id)?.archived === true
     sessions.set(id, {
       title: typeof x.title === 'string' ? x.title : '',
       vendor: (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId,
@@ -83,8 +84,12 @@ export function noteState(state: unknown): void {
       if (x.unread === true) unread.add(id)
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
-    // Put away, it is no longer unread.
+    // Archive clears the mark. Undo can put back the mark the session had before archiving.
     if (x.archived === true && unread.delete(id)) changed = true
+    if (wasArchived && x.archived !== true && x.unread === true && !unread.has(id)) {
+      unread.add(id)
+      changed = true
+    }
   }
   for (const id of [...sessions.keys()]) {
     if (seen.has(id)) continue
@@ -153,6 +158,13 @@ export function setUnread(sessionId: string, on: boolean): void {
   if (on ? unread.has(sessionId) : !unread.has(sessionId)) return
   if (on) unread.add(sessionId)
   else unread.delete(sessionId)
+  hooks?.changed()
+}
+
+/** Mark all sessions read together, without changing their statuses. */
+export function clearUnread(): void {
+  if (!unread.size) return
+  unread.clear()
   hooks?.changed()
 }
 

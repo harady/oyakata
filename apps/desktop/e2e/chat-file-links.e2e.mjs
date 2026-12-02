@@ -1,0 +1,135 @@
+// A chat link opens the requested editor location only in the tab that received it.
+import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron as electron } from 'playwright-core'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder()
+const cwd = join(userData, 'project')
+const config = join(userData, 'claude')
+const id = 'bfc7beec-c168-45c9-8ffc-135c29efffcb'
+const logs = join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
+const file = join(cwd, 'target.md')
+const contents = Array.from({ length: 90 }, (_v, i) => i === 39 ? 'Here is the target' : `Line ${i + 1}: other content`).join('\n')
+mkdirSync(logs, { recursive: true })
+mkdirSync(cwd, { recursive: true })
+writeFileSync(file, contents)
+const messages = [
+  { role: 'user', text: 'Show a section' },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4)' },
+]
+writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
+  type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
+})).join('\n') + '\n')
+const standIn = join(userData, 'stand-in.mjs')
+writeFileSync(standIn, 'process.stdin.resume()\n')
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  sessions: [
+    { id: 's_link', vendor: 'claude', cwd, title: 'Link fixture', createdAt: 1, view: 'chat', vendorSessionId: id },
+    { id: 's_shell', vendor: 'shell', cwd, title: 'Shell fixture', createdAt: 2 },
+  ],
+  workbenches: [
+    { id: 'wb_link', name: 'Link desk', layout: { kind: 'pane', id: 'p_link', sessionId: 's_link' } },
+    { id: 'wb_other', name: 'Other desk', layout: { kind: 'pane', id: 'p_other', sessionId: 's_shell' } },
+  ],
+  activeWorkbenchId: 'wb_link',
+  settings: { commands: { claude: `node '${standIn}'` } },
+}))
+const app = await electron.launch({
+  executablePath: createRequire(join(appDir, 'package.json'))('electron'),
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: config },
+})
+try {
+  const page = await app.firstWindow()
+  const link = page.locator('.md .file-link', { hasText: 'Cursor target' })
+  const tab = page.locator('.pane .tab.file-tab', { hasText: 'target.md' })
+  const closeTab = () => tab.locator('.tab-x').click()
+  const switchTo = (name) => page.locator('.workbench', { hasText: name }).click()
+  const position = ({ prefix, column }) => {
+    const editor = document.querySelector('.pane .file-editor .monaco-editor')
+    const line = [...(editor?.querySelectorAll('.view-line') ?? [])].find((row) => row.textContent.replace(/\u00a0/g, ' ').startsWith(prefix))
+    const caret = editor?.querySelector('.cursors-layer .cursor')
+    if (!line || !caret) return false
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+    let at = column - 1
+    let text = walker.nextNode()
+    while (text && at > text.length) {
+      at -= text.length
+      text = walker.nextNode()
+    }
+    if (!text) return false
+    const range = document.createRange()
+    range.setStart(text, at)
+    range.collapse(true)
+    const actual = caret.getBoundingClientRect()
+    return Math.abs(line.getBoundingClientRect().top - actual.top) <= 2 &&
+      Math.abs(range.getBoundingClientRect().left - actual.left) <= 2
+  }
+  const openNormally = async () => {
+    await page.keyboard.press('Control+p')
+    const palette = page.locator('.quick-open')
+    await palette.locator('input').fill('target.md')
+    await palette.getByRole('option', { name: /target\.md/ }).first().click()
+    await tab.waitFor()
+    await page.locator('.file-editor .view-line').first().waitFor()
+    await page.waitForFunction(position, { prefix: 'Line 1:', column: 1 }, { timeout: 5_000 }).catch(async (error) => {
+      console.log(await page.evaluate(() => ({
+        lines: [...document.querySelectorAll('.file-editor .view-line')].slice(0, 4).map((el) => el.textContent),
+        active: document.activeElement?.className,
+        caret: document.querySelector('.file-editor .cursor')?.getBoundingClientRect(),
+      })))
+      throw error
+    })
+  }
+
+  await link.click({ timeout: 15_000 })
+  await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })
+  console.log('PASS the chat link shows the requested line and column, scrolling it into view')
+  await closeTab()
+
+  await app.evaluate(({ ipcMain }, text) => {
+    ipcMain.removeHandler('files:read')
+    ipcMain.handle('files:read', async () => {
+      if (globalThis.oyakataTestDelayNextLinkFile) {
+        globalThis.oyakataTestDelayNextLinkFile = false
+        await new Promise((resolve) => { globalThis.oyakataTestReleaseLinkFile = resolve })
+        globalThis.oyakataTestReleaseLinkFile = null
+      }
+      return { text, mtimeMs: 1 }
+    })
+  }, contents)
+  const hold = async () => {
+    await app.evaluate(() => { globalThis.oyakataTestDelayNextLinkFile = true })
+    await link.click()
+    await tab.waitFor()
+    for (let i = 0; i < 40; i++) {
+      if (await app.evaluate(() => !!globalThis.oyakataTestReleaseLinkFile)) return
+      await page.waitForTimeout(100)
+    }
+    assert.fail('the linked editor read did not start')
+  }
+  const release = () => app.evaluate(() => globalThis.oyakataTestReleaseLinkFile?.())
+  await hold()
+  await switchTo('Other desk')
+  await openNormally()
+  await release()
+  await switchTo('Link desk')
+  await page.waitForFunction(position, { prefix: 'Line 1:', column: 1 }, { timeout: 5_000 })
+  console.log('PASS a pending location is discarded when switching workbenches')
+  await closeTab()
+
+  await hold()
+  await closeTab()
+  await release()
+  await openNormally()
+  console.log('PASS reopening a closed file tab does not apply its old link location')
+} finally {
+  await app.close()
+}
+

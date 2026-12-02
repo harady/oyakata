@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -72,7 +72,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('scheduled:waiting', handler)
   },
   scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
-  saveScheduledTask: (task) => ipcRenderer.invoke('scheduled:save', task),
+  saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
   removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
   runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
   onScheduledChanged: (listener) => {
@@ -97,6 +97,11 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
   showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
+  onConversationHistoryMove: (listener) => {
+    const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
+    ipcRenderer.on('window:conversation-history', handler)
+    return () => ipcRenderer.removeListener('window:conversation-history', handler)
+  },
   onOwnedTerminals: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
     ipcRenderer.on('pty:owns', handler)
@@ -106,6 +111,7 @@ const api: OyakataApi = {
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
+  hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
   readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
@@ -121,6 +127,7 @@ const api: OyakataApi = {
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
+  clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   onAttention: (listener) => {
     const handler = (_e: IpcRendererEvent, marks: AttentionMarks) => listener(marks)
     ipcRenderer.on('attention:changed', handler)
@@ -182,6 +189,7 @@ const api: OyakataApi = {
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
   stageChangeFile: (folder, stage, path, oldPath) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath),
+  stageDiffHunk: (folder, scope, path, revision, hunk) => ipcRenderer.invoke('changes:stage-hunk', folder, scope, path, revision, hunk),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
@@ -247,7 +255,7 @@ const api: OyakataApi = {
   stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean) => listener(id, data, again)
+    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
@@ -257,8 +265,16 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
+  cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
+  onCodexTurnDiff: (listener) => {
+    const receive = (_e: IpcRendererEvent, sessionId: string) => listener(sessionId)
+    ipcRenderer.on('codex:turn-diff-changed', receive)
+    return () => ipcRenderer.removeListener('codex:turn-diff-changed', receive)
+  },
   editCodexFollowUp: (sessionId, edit) => ipcRenderer.invoke('codex:follow-up-edit', sessionId, edit),
   onCodexFollowUps: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)

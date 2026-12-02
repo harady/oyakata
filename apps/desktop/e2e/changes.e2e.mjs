@@ -57,7 +57,7 @@ execFileSync('git', ['update-ref', '--stdin'], {
   input: Array.from({ length: 501 }, (_, i) => `create refs/remotes/origin/sample-${i} ${newer}\n`).join(''),
 })
 writeFileSync(join(tree, 'README.md'), '# app\n\nOne line, changed.\n')
-writeFileSync(join(tree, 'notes.md'), 'first note\nsecond note\n')
+writeFileSync(join(tree, 'notes.md'), 'first note\nsecond note line\n')
 // An ignored file, never to be read for the page.
 writeFileSync(join(repo, '.git', 'info', 'exclude'), '.env\n')
 writeFileSync(join(tree, '.env'), 'SECRET=1\n')
@@ -115,16 +115,30 @@ const until = async (page, fn, timeout = 15000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(250)) if (await fn()) return true
   return false
 }
+const writeAfterGitRead = async (path, value) => {
+  const written = await until(page, () => {
+    try {
+      writeFileSync(path, value)
+      return true
+    } catch (error) {
+      if (process.platform !== 'win32' || !['UNKNOWN', 'EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
+      return false
+    }
+  })
+  if (!written) throw new Error('Git did not release a fixture file in time')
+}
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const page = await app.firstWindow()
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+const shot = async (name, region) => {
+  const box = await region?.boundingBox()
+  const area = box && { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) }
+  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
     await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, area)
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
@@ -195,6 +209,62 @@ try {
   const readmeDiff = uncommitted.locator('.changes-file.open', { hasText: 'README.md' }).locator('.diff-box')
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
   await shot('changes-1-frame.png')
+
+  await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
+  const readmePatch = readmeDiff.locator('pre')
+  await readmePatch.press('Control+f')
+  const find = frame.getByRole('textbox', { name: 'Find in loaded diffs' })
+  await find.fill('line')
+  check('find in Changes searches loaded files', await until(page, async () =>
+    (await frame.locator('.changes-find .ts-count').textContent()) === '1 / 3' &&
+    (await readmeDiff.locator('mark').textContent()) === 'line'))
+  await find.press('Shift+Enter')
+  check('the previous result wraps into a previously loaded and collapsed file', await until(page, async () =>
+    (await frame.locator('.changes-find .ts-count').textContent()) === '3 / 3' &&
+    (await newDiff.locator('mark').textContent()) === 'line'))
+  await shot('changes-find.png', frame)
+  await find.press('Enter')
+  check('Enter wraps back to the first match', await until(page, async () => (await readmeDiff.locator('mark').count()) === 1))
+  await find.press('Escape')
+  check('Escape closes diff search and restores its opening focus', await find.count() === 0 &&
+    await readmePatch.evaluate((el) => document.activeElement === el))
+  await page.locator('.pane .xterm-helper-textarea:visible').press('Control+f')
+  const terminalFind = page.getByRole('textbox', { name: 'Find in the terminal' })
+  await terminalFind.waitFor()
+  check('a shortcut inside the terminal still opens terminal search', await find.count() === 0)
+  await terminalFind.press('Escape')
+  const collapse = frame.getByRole('button', { name: 'Collapse all diffs' })
+  check('several files are open before collapsing them together', await frame.locator('.changes-file.open').count() === 3)
+  await shot('changes-collapse-all.png', frame)
+  await collapse.click()
+  await collapse.waitFor({ state: 'hidden' })
+  check('collapse all closes the open diffs in both sections', await frame.locator('.changes-file.open').count() === 0)
+  check('focus stays in the Changes list after collapsing diffs', await frame.locator('.changes-file-row').first().evaluate(
+    (el) => document.activeElement === el))
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  await committedDiff.waitFor()
+
+  await committedDiff.locator('pre').press('Control+f')
+  await find.fill('changed')
+  const hit = readmeDiff.locator('mark')
+  check('a single search result is visible', await until(page, async () =>
+    (await frame.locator('.changes-find .ts-count').textContent()) === '1 / 1' &&
+    (await hit.textContent()) === 'changed'))
+  await collapse.click()
+  await collapse.waitFor({ state: 'hidden' })
+  check('collapse all keeps the query but closes the matching file', await hit.count() === 0 &&
+    (await find.inputValue()) === 'changed')
+  await find.press('Enter')
+  check('Enter reveals a collapsed file even when the match number stays the same', await until(page, async () =>
+    (await hit.textContent()) === 'changed'))
+  await collapse.click()
+  await collapse.waitFor({ state: 'hidden' })
+  await frame.getByRole('button', { name: 'Previous match' }).click()
+  check('the previous match button also reveals the same match', await until(page, async () =>
+    (await hit.textContent()) === 'changed'))
+  await find.press('Escape')
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  await committedDiff.waitFor()
 
   // Open diffs use the same font as the file editor and update in place.
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -362,6 +432,109 @@ try {
   check('a file replaced by a directory does not stage its children', git(tree, 'diff', '--cached', '--name-only') === 'deleted.txt')
   check('index updates run neither the hook nor the filter named by the repository', readdirSync(marks).length === 0, readdirSync(marks).join(','))
   git(repo, 'config', '--unset', 'core.hooksPath')
+  await scope.selectOption('all')
+
+  // A stale button must not apply a nearby hunk even if its immediate context still matches.
+  const hunkFile = 'hunks[1].txt'
+  const hunkPath = join(tree, hunkFile)
+  const originalLines = Array.from({ length: 30 }, (_, i) => `original line ${i + 1}`)
+  const contents = (first, last, middle = originalLines[15]) => originalLines.map((line, i) =>
+    i === 0 ? first : i === 15 ? middle : i === 29 ? last : line).join('\n') + '\n'
+  const initial = contents(originalLines[0], originalLines[29])
+  writeFileSync(hunkPath, initial)
+  git(tree, 'add', '--', `:(literal)${hunkFile}`)
+  git(tree, 'commit', '-qm', 'Tracked text for hunk staging', '--only', '--', `:(literal)${hunkFile}`)
+  const toStage = contents('first edit', 'last edit')
+  writeFileSync(hunkPath, toStage)
+  const rendered = (scope) => page.evaluate(([folder, file, scope]) =>
+    window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, scope), [tree, hunkFile, scope])
+  const applyHunk = (scope, revision, hunk) => page.evaluate(([folder, scope, file, revision, hunk]) =>
+    window.oyakata.stageDiffHunk(folder, scope, file, revision, hunk), [tree, scope, hunkFile, revision, hunk])
+  const indexText = () => git(tree, 'show', `:${hunkFile}`)
+  const stale = await rendered('unstaged')
+  writeFileSync(hunkPath, contents('first edit', 'last edit', 'another edit'))
+  check('an old hunk revision is refused even when its own context has not changed',
+    await applyHunk('unstaged', stale?.hunkRevision, 0) === 'stale' && indexText() === initial.trimEnd())
+  writeFileSync(hunkPath, toStage)
+  await scope.selectOption('unstaged')
+  const hunkRow = (section) => section.locator('.changes-file', { has: page.getByText(hunkFile, { exact: true }) })
+  await hunkRow(unstaged).locator('.changes-file-row').click()
+  const stageFirst = hunkRow(unstaged).getByRole('button', { name: 'Stage hunk from line 1' })
+  await stageFirst.waitFor()
+  await shot('changes-stage-hunk.png')
+  await stageFirst.click()
+  check('staging the first hunk leaves the rest of the file out of the index', await until(page, async () =>
+    indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage))
+  const lastOnly = await rendered('unstaged')
+  check('the remaining hunk can be staged separately', await applyHunk('unstaged', lastOnly?.hunkRevision, 0) === 'ok')
+  await scope.selectOption('staged')
+  await hunkRow(staged).locator('.changes-file-row').click()
+  await hunkRow(staged).getByRole('button', { name: 'Unstage hunk from line 1' }).click()
+  check('unstaging one hunk leaves the other staged and the working text intact', await until(page, async () =>
+    indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage))
+  git(tree, 'restore', '--staged', '--', `:(literal)${hunkFile}`)
+  await writeAfterGitRead(hunkPath, initial)
+  const spacedFile = 'spaced-lines.txt'
+  const spacedPath = join(tree, spacedFile)
+  writeFileSync(spacedPath, initial)
+  git(tree, 'add', '--', spacedFile)
+  git(tree, 'commit', '-qm', 'Tracked text for whitespace display', '--only', '--', spacedFile)
+  writeFileSync(spacedPath, contents(`  ${originalLines[0]}  `, 'original  line 30'))
+  await scope.selectOption('unstaged')
+  const spaced = unstaged.locator('.changes-file', { has: page.getByText(spacedFile, { exact: true }) })
+  await spaced.locator('.changes-file-row').click()
+  const whitespace = spaced.getByRole('button', { name: 'Hide changes to leading and trailing whitespace' })
+  await whitespace.click()
+  check('whitespace display hides outer-space edits and retains interior-space edits', await until(page, async () => {
+    const adds = await spaced.locator('.diff-line.add').allTextContents()
+    return adds.length === 1 && adds[0].includes('original  line 30') &&
+      (await spaced.getByRole('button', { name: /Stage hunk from line/ }).count()) === 0
+  }))
+  await shot('changes-whitespace.png', frame)
+  await whitespace.click()
+  check('showing all whitespace changes restores the original patch and its hunk actions', await until(page, async () =>
+    (await spaced.locator('.diff-line.add').count()) === 2 &&
+    (await spaced.getByRole('button', { name: /Stage hunk from line/ }).count()) === 2 &&
+    git(tree, 'show', `:${spacedFile}`) === initial.trimEnd()))
+  await writeAfterGitRead(spacedPath, initial)
+  const reindented = 'reindented.txt'
+  const reindentedPath = join(tree, reindented)
+  const unindented = Array.from({ length: 320 }, (_, i) => `line ${i + 1}\n`)
+  writeFileSync(reindentedPath, unindented.join(''))
+  git(tree, 'add', '--', reindented)
+  git(tree, 'commit', '-qm', 'Tracked text for truncated diffs', '--only', '--', reindented)
+  writeFileSync(reindentedPath, unindented.map((line) => '  ' + line).join(''))
+  await page.keyboard.press('Control+Shift+d')
+  await frame.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Control+Shift+d')
+  await frame.waitFor()
+  const longDiff = uncommitted.locator('.changes-file', { has: page.getByText(reindented, { exact: true }) })
+  await longDiff.locator('.changes-file-row').click()
+  const largeToggle = longDiff.getByRole('button', { name: 'Hide changes to leading and trailing whitespace' })
+  check('a truncated 320-line indentation change explains why it cannot filter whitespace', await until(page, async () =>
+    (await longDiff.getByText('This diff is truncated. Hiding whitespace-only changes is unavailable.').isVisible()) &&
+    (await largeToggle.isDisabled()) && (await largeToggle.getAttribute('aria-pressed')) === 'false'))
+  await longDiff.locator('.changes-file-row').click()
+  const bigFile = 'large tracked text.txt'
+  const bigPath = join(tree, bigFile)
+  const body = 'unchanged longer line\n'.repeat(52_000)
+  writeFileSync(bigPath, 'before\n' + body)
+  git(tree, 'add', '--', bigFile)
+  git(tree, 'commit', '-qm', 'Large tracked text', '--only', '--', bigFile)
+  writeFileSync(bigPath, 'after\n' + body)
+  const largeRow = (section) => section.locator('.changes-file', { has: page.getByText(bigFile, { exact: true }) })
+  const note = 'Hunk actions are unavailable when the index version exceeds 1 MiB.'
+  for (const [selection, section, label] of [['unstaged', unstaged, 'Stage'], ['staged', staged, 'Unstage']]) {
+    await scope.selectOption(selection)
+    const row = largeRow(section)
+    await row.locator('.changes-file-row').click()
+    check('large index content explains why it cannot ' + label.toLowerCase() + ' a hunk', await until(page, async () =>
+      (await row.getByText(note).isVisible()) && (await row.getByRole('button', { name: new RegExp(label + ' hunk from line') }).count()) === 0))
+    if (selection === 'unstaged') await shot('changes-large-hunk.png')
+    await row.getByRole('button', { name: label + ' ' + bigFile, exact: true }).click()
+    await row.waitFor({ state: 'detached' })
+  }
+  writeFileSync(bigPath, 'before\n' + body)
   await scope.selectOption('all')
 
   // A repository with no remote counts what its branch committed from its own main.

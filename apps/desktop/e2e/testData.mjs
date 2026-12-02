@@ -8,8 +8,8 @@
 // - when that check ends, however it ends (passing, failing, Ctrl+C, an uncaught error), every
 //   process that runs from or for one of its folders is ended, with all it started, by its ID,
 //   and the check fails: the app and its host should have ended them already;
-// - when a check starts (and after each in `run-all.mjs`), hosts in such folders whose check has
-//   gone (killed outright, so it could not clean up) are ended too. A check still running, as one
+// - before and after checks in `run-all.mjs` (or at startup for a standalone check), hosts in
+//   folders whose check was killed outright and could not clean up are ended too. A check still running, as one
 //   in another working copy, is left alone: its folders' owner is alive;
 // - a check's folders are removed when it ends, and folders left by checks that have gone (with
 //   nothing running in them) when the next one starts: each holds a whole data folder and a copy of
@@ -28,6 +28,7 @@ const PREFIX = 'oyakata-e2e-'
 /** The computer's temporary folder, where checks make theirs (taken before a check moves its own). */
 const BASE = tmpdir()
 const mine = []
+export const SWEEP_PARENT = 'OYAKATA_E2E_SWEEP_PARENT'
 /** How long something in a folder with no owner written down runs before it is taken as left over. */
 const UNOWNED_AGE_S = 20 * 60
 
@@ -155,12 +156,12 @@ const describe = (ps) => ps.map((p) => `${p.pid} ${p.cmd.slice(0, 160)}`).join('
 /**
  * Ends the session hosts (and what they run) of checks that have gone: in a folder of ours whose
  * owner is no longer running, or, for folders made before owners were written down, whose app (the
- * host's parent) is gone. Returns how many it ended.
+ * host's parent) is gone. Returns how many it ended, or null when the process list was unavailable.
  */
 export function endLeftovers() {
   const all = processes()
   // Not knowing what runs, nothing is taken as left over: the next check tries again.
-  if (!all) return 0
+  if (!all) return null
   const byPid = new Map(all.map((p) => [p.pid, p]))
   // The folders of ours that something runs for, found from the processes: a check removes its
   // folders as it ends, and what it left must be found even then.
@@ -281,7 +282,9 @@ function watch() {
       // Not a signal on this system.
     }
   }
-  endLeftovers()
+  // A clean sweep by the runner also serves as the next child's startup sweep.
+  // A standalone check or one after an incomplete sweep checks again before starting.
+  if (process.env[SWEEP_PARENT] !== String(process.ppid)) endLeftovers()
 }
 
 /**

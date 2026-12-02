@@ -7,6 +7,7 @@ import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
 import { openInBrowser } from './browser'
 import { toggleSide } from './rightSidebar'
+import { requestChangesFind } from './changesFind'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
 
@@ -192,11 +193,21 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
   ref.current = actions
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement && e.target.hasAttribute('data-shortcut-capture')) return
       const id = matchShortcut(e)
       if (!id) return
+      // The bracket chords are control input in a terminal (Escape and Group Separator).
+      if ((id === 'conversationBack' || id === 'conversationForward') &&
+          e.target instanceof Element && e.target.closest('.xterm')) return
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
       if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (id === 'findInTerminal' && requestChangesFind(e.target)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
       const run = windowAction ? () => window.oyakata.menuAction(windowAction) : ref.current[id]
       if (!run) return
       e.preventDefault()
@@ -205,7 +216,23 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
       if (e.repeat && !repeatsWhileHeld(id)) return
       run()
     }
+    const moveConversation = (step: -1 | 1) => {
+      if (document.querySelector('.modal-backdrop, .palette-overlay')) return
+      ref.current[step === -1 ? 'conversationBack' : 'conversationForward']?.()
+    }
+    const off = window.oyakata.onConversationHistoryMove(moveConversation)
+    // macOS delivers the side buttons to the page instead of BrowserWindow's app-command.
+    const onAuxClick = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return
+      e.preventDefault()
+      moveConversation(e.button === 3 ? -1 : 1)
+    }
+    if (window.oyakata.platform === 'darwin') window.addEventListener('auxclick', onAuxClick, true)
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    return () => {
+      off()
+      window.removeEventListener('auxclick', onAuxClick, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
   }, [])
 }

@@ -12,7 +12,7 @@ import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, 
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
-import { canStartAsChat, newSessionViewFields } from './settings.ts'
+import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
@@ -170,7 +170,9 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'open') return parseOpen(words.slice(1))
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
-  if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
+  if (target === 'session' && action === 'list') return parseListing('session list', rest, undefined)
+  if (target === 'workbench' && action === 'list') return parseListing('workbench list', rest, 'workbenches')
+  if (target === 'status') return parseListing('status', action === undefined ? [] : [action, ...rest], 'status')
   if (target === 'session' && action === 'send') return parseSessionSend(rest)
   if (target === 'session' && action === 'read') return parseSessionRead(rest)
   if (target === 'session' && action === 'watch') return parseSessionWatch(rest)
@@ -227,6 +229,13 @@ export function sessionNameTakenRefusal(state: AppState, sessionId: string, name
   const wanted = name.trim().toLowerCase()
   const other = state.sessions.find((s) => s.id !== sessionId && !s.draft && s.title.trim().toLowerCase() === wanted)
   return other ? `oyakata: another session is named "${other.title}" already (${other.id}); pick a name no other session has` : null
+}
+
+/** `oyakata session list`, `workbench list` and `status`: nothing but `--json` may follow. */
+function parseListing(command: string, rest: readonly string[], what: SessionListRequest['what']): SessionListRequest | CliReply {
+  if (rest.some((w) => w !== '--json')) return { ok: false, message: `oyakata: ${command} takes only --json` }
+  if (rest.length > 1) return { ok: false, message: 'oyakata: give --json once' }
+  return { kind: 'session-list', ...(what ? { what } : {}), ...(rest.length ? { json: true as const } : {}) }
 }
 
 /** `oyakata debug profile [--seconds <n>]`. */
@@ -390,11 +399,13 @@ export function sessionNewPermission(
   request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
   defaults: LaunchOptions,
   agentDefaults: { caller?: DefaultPermission; started?: DefaultPermission } = {},
+  /** Off: nothing that never asks may be started (see AppSettings.allowSkippingPermissions). */
+  allowSkipping = true,
 ): { permission?: string; note?: string } | { error: string } {
   // Where the agent has ended, its shell runs the command: no more than asking first, and no
   // more than the agent might (a plan mode's stays changing nothing).
   const level = sessionPermissionLevel(caller, agentDefaults.caller)
-  const limit = request.callerEnded ? Math.min(level, 1) : level
+  const limit = Math.min(request.callerEnded ? Math.min(level, 1) : level, allowSkipping ? 4 : 3)
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
@@ -479,7 +490,7 @@ export function addStartedSession(
   input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
-  const launch = input.vendor !== 'shell' ? input.launch : undefined
+  const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
   const session: Session = {
     id: input.id,
     vendor: input.vendor,
