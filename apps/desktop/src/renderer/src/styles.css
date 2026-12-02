@@ -42,7 +42,8 @@
   --v-shell: #737373;
   --v-shell-soft: #f0f0f0;
   color-scheme: light;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --default-app-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--app-font, var(--default-app-font));
   font-size: 13px;
   color: var(--ink);
 }
@@ -1001,10 +1002,10 @@ button.p-branch:hover { text-decoration: underline; }
 .diff-line { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Notes on a diff's lines, for an agent */
 .diff-line { position: relative; }
-.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 'Segoe UI', system-ui, sans-serif; cursor: pointer; opacity: 0; user-select: none; }
+.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 var(--app-font, var(--default-app-font)); cursor: pointer; opacity: 0; user-select: none; }
 .diff-note-add::before { content: '+'; }
 .diff-line:hover > .diff-note-add, .diff-note-add:focus-visible { opacity: 1; }
-.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 12px; color: var(--ink); }
+.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: var(--app-font, var(--default-app-font)); font-size: 12px; color: var(--ink); }
 .diff-notes.moved { margin: 4px 0 6px 18px; }
 .diff-note { display: block; margin: 3px 0; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel); }
 .diff-note.sent { border-left-color: var(--done); opacity: .75; }
