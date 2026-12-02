@@ -12,6 +12,8 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
@@ -313,7 +315,10 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
+    sessions: [
+      { id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true },
+      { id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 2 },
+    ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
@@ -354,6 +359,7 @@ const launch = () => electron.launch({
     TMPDIR: appTemp,
   },
 })
+let previewServer
 let app = await launch()
 try {
   const page = await app.firstWindow()
@@ -731,6 +737,57 @@ try {
   check('a turn begun meanwhile closes the menu', await until(async () => (await rewindMenu.count()) === 0 && (await page.locator('.composer .stop').count()) === 1))
   check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
   await page.locator('.composer .stop').click()
+
+  let previewRequests = 0
+  previewServer = createServer((request, response) => {
+    if (request.url === '/preview') previewRequests++
+    response.end('Local preview')
+  })
+  previewServer.listen(0, '127.0.0.1')
+  await once(previewServer, 'listening')
+  const previewUrl = `http://127.0.0.1:${previewServer.address().port}/preview`
+  const startedFile = join(work, 'preview-started')
+  const stopFile = join(work, 'preview-stop')
+  writeFileSync(join(work, 'preview-command.mjs'), `
+    import { existsSync, writeFileSync } from 'node:fs'
+    writeFileSync('preview-started', process.cwd())
+    const active = setInterval(() => { if (existsSync('preview-stop')) clearInterval(active) }, 100)
+  `)
+  const chatTab = page.locator('.pane .tab').first()
+  await chatTab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+  const commands = page.getByRole('dialog', { name: 'Quick commands' })
+  await commands.getByRole('button', { name: 'Add command…' }).click()
+  await commands.getByRole('textbox', { name: 'Name', exact: true }).fill('Local preview command')
+  await commands.getByRole('textbox', { name: 'Shell command' }).fill('node preview-command.mjs')
+  const address = commands.getByRole('textbox', { name: 'Local preview address' })
+  const saveCommand = commands.getByRole('button', { name: 'Save', exact: true })
+  for (const invalid of ['https://example.invalid', 'http://name:password@localhost/', 'http://localhost/?token=example']) {
+    await address.fill(invalid)
+    check('a preview address must be local and omit credentials and query data', await saveCommand.isDisabled(), invalid)
+  }
+  await address.fill(previewUrl)
+  await saveCommand.click()
+  check('saving a local preview does not start the command', !existsSync(startedFile) && previewRequests === 0)
+  await commands.getByRole('button', { name: 'Run Local preview command', exact: true }).click()
+  check('running the command starts it in the chat folder', await until(() =>
+    existsSync(startedFile) && readFileSync(startedFile, 'utf8') === work))
+  await chatTab.click()
+  const localPreviews = page.getByRole('region', { name: 'Local previews' })
+  await localPreviews.getByText(previewUrl, { exact: true }).waitFor()
+  check('the preview card does not connect until opened', previewRequests === 0)
+  const previewShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-local-command-preview.png'), Buffer.from(previewShot, 'base64'))
+  await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
+  check('opening the card connects to its configured address', await until(() => previewRequests > 0))
+  await chatTab.click()
+  writeFileSync(stopFile, '')
+  check('the preview card goes away when its command ends', await until(async () => (await localPreviews.count()) === 0))
   await turnEnded()
 
   const sessionId = 's_chat'
@@ -744,6 +801,48 @@ try {
     const folder = join(userData, 'sent-draft-attachments', basename(dirname(dirname(draft.path))))
     return existsSync(folder) ? readdirSync(folder).map((dir) => join(folder, dir, draft.name)) : []
   }
+
+  // A sidebar drop works when the destination chat's composer is not mounted.
+  await box.fill('Keep this draft')
+  const sidebar = page.locator('section.side-section[aria-label="Sessions"]')
+  const shellRow = sidebar.locator('.session[data-session-id="s_shell"]')
+  const chatRow = sidebar.locator('.session[data-session-id="s_chat"]')
+  await shellRow.click()
+  await page.locator('.pane .tab.on', { hasText: 'Shell' }).waitFor()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    input.id = 'sidebar-drop-file'
+    input.type = 'file'
+    input.hidden = true
+    document.body.append(input)
+  })
+  await page.locator('#sidebar-drop-file').setInputFiles(source)
+  const dragOn = (row, type) => row.evaluate((el, type) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(document.querySelector('#sidebar-drop-file').files[0])
+    return !el.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }))
+  }, type)
+  check('a shell row does not accept a file drop into a chat', !(await dragOn(shellRow, 'dragover')))
+  check('dragging a file onto a sidebar chat marks its row', await dragOn(chatRow, 'dragover') && await chatRow.getAttribute('data-file-drop') === 'true')
+  const { x, y, width, height } = await chatRow.boundingBox()
+  const rowShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
+  writeFileSync(join(shotsDir, 'sidebar-chat-file-drop.png'), Buffer.from(rowShot, 'base64'))
+  await dragOn(chatRow, 'drop')
+  await page.locator('#sidebar-drop-file').evaluate((el) => el.remove())
+  const dropped = page.getByRole('button', { name: 'Remove draft-note.txt', exact: true })
+  await dropped.waitFor()
+  check('dropping opens that chat and attaches without sending its draft', await box.inputValue() === 'Keep this draft' &&
+    (await savedAttachments(page)).length === 1 &&
+    await page.locator('.chat-user', { hasText: 'Keep this draft' }).count() === 0)
+  await dropped.click()
+  check('the dropped file can be removed from the draft', await until(async () => (await savedAttachments(page)).length === 0))
+  await box.fill('')
 
   // A locally attached file can disappear while the same composer is still open.
   const moved = join(work, 'moved-note.txt')
@@ -760,6 +859,37 @@ try {
   }, 30_000))
   check('the accepted file is removed from the draft', await until(() => !existsSync(movedDraft.path)))
   await turnEnded()
+
+  const longPaste = 'First line\n' + '資料の行\n'.repeat(3000)
+  const pasteText = (text, inline = false) => box.evaluate((el, { text, inline, mac }) => {
+    const keys = { key: 'V', ctrlKey: !mac, metaKey: mac, shiftKey: true, bubbles: true }
+    if (inline) el.dispatchEvent(new KeyboardEvent('keydown', keys))
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    const handled = !el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    if (inline) el.dispatchEvent(new KeyboardEvent('keyup', keys))
+    return handled
+  }, { text, inline, mac: process.platform === 'darwin' })
+  check('a short text paste keeps the normal inline behavior', !(await pasteText('short example')))
+  check('the alternate paste shortcut keeps long text inline', !(await pasteText(longPaste, true)))
+  await box.fill('Existing draft')
+  check('a long UTF-8 paste goes to an attachment', await pasteText(longPaste))
+  const pasted = page.getByRole('button', { name: 'Remove pasted.txt', exact: true })
+  await pasted.waitFor()
+  const pastedDraft = (await savedAttachments(page)).find((file) => file.name === 'pasted.txt')
+  check('clipboard text is saved intact with the existing draft', !!pastedDraft && !pastedDraft.image &&
+    readFileSync(pastedDraft.path, 'utf8') === longPaste && await box.inputValue() === 'Existing draft')
+  const { x: clipX, y: clipY, width: clipWidth, height: clipHeight } = await page.locator('.composer-box').boundingBox()
+  const pasteShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(clipX), y: Math.floor(clipY), width: Math.ceil(clipWidth), height: Math.ceil(clipHeight) })
+  writeFileSync(join(shotsDir, 'long-paste-attachment.png'), Buffer.from(pasteShot, 'base64'))
+  await pasted.click()
+  check('removing the attached paste clears its copy', await until(async () => (await savedAttachments(page)).length === 0))
+  await box.fill('')
 
   // Unsent files and pasted images are restored from snapshots, even if the original is gone.
   await attach(page, source)
@@ -850,6 +980,7 @@ try {
   check('stopping and removing the session deletes its draft copies', await until(() => !existsSync(closed.path)))
 } finally {
   await app.close().catch(() => {})
+  previewServer?.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
 }
 console.log(failed ? `${failed} failed` : 'all passed')
