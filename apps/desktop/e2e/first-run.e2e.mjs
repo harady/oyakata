@@ -1,0 +1,95 @@
+// End-to-end check of what the guide to a first session stands on, before it has a screen:
+// whether the app is on its first run (kept apart from the state, never for someone who has used
+// it), and whether each agent is ready, needs signing in, is not here, or cannot be told, as its
+// own CLI says (stand-ins here: a test never runs an agent's real CLI). Drives a build of the app
+// with Playwright.
+//
+//   pnpm build && node e2e/first-run.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const root = tempFolder()
+const fresh = join(root, 'fresh')
+const used = join(root, 'used')
+mkdirSync(fresh)
+mkdirSync(used)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const launch = (userData) =>
+  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+
+// Stand-ins for agents' CLIs, answering their sign-in checks as the real ones do.
+const standIn = (name, body) => {
+  const file = join(root, `${name}.mjs`)
+  writeFileSync(file, body)
+  return `node "${file}"`
+}
+const signedIn = standIn('claude-signed-in', `if (process.argv.slice(2).join(' ') === 'auth status') console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }))\n`)
+const signedOut = standIn('claude-signed-out', `if (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\n`)
+const codexSignedOut = standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)
+// A sign-in check answering in a form not known (changed, or failing).
+const unreadable = standIn('claude-unreadable', `if (process.argv.slice(2).join(' ') === 'auth status') console.log('something went wrong')\n`)
+const hangs = standIn('codex-hangs', `setInterval(() => {}, 1000)\n`)
+const missing = 'oyakata-no-such-agent-cli'
+
+let app = await launch(fresh)
+try {
+  // A data folder never used: the first run.
+  let page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  check('a data folder never used is the first run', (await page.evaluate(() => window.oyakata.firstRun())) === true)
+
+  // Each agent as its own CLI says.
+  const readiness = (vendor, command) => page.evaluate(([v, c]) => window.oyakata.checkAgent(v, c, true).then((r) => r.readiness), [vendor, command])
+  check('an agent whose CLI says it is signed in is ready', (await readiness('claude', signedIn)) === 'ready')
+  check('one whose CLI says it is signed out needs signing in', (await readiness('claude', signedOut)) === 'needs-sign-in')
+  check('so does a Codex whose CLI says it is not logged in', (await readiness('codex', codexSignedOut)) === 'needs-sign-in')
+  check('one whose sign-in check answers in a form not known cannot be told, and is not taken as ready', (await readiness('claude', unreadable)) === 'unknown')
+  check('one whose CLI is not here is not installed', (await readiness('codex', missing)) === 'not-installed')
+  const started = Date.now()
+  const timedOut = await page.evaluate(([c]) => window.oyakata.checkAgent('codex', c, true), [hangs])
+  check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null, `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
+
+  // Seen (or put off), it is not the first run any more, there or after a restart.
+  await page.evaluate(() => window.oyakata.firstRunSeen())
+  check('once the guide is seen, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
+  await app.close()
+  // Even with the state gone, the mark stands.
+  rmSync(join(fresh, 'state.json'), { force: true })
+  app = await launch(fresh)
+  page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  check('started again, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  await app.close()
+
+  // Someone who has used the app (a state is there, written before the mark existed): never the first run.
+  writeFileSync(
+    join(used, 'state.json'),
+    JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb' }),
+  )
+  app = await launch(used)
+  page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  check('someone who has used the app is not on the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
+  check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+} finally {
+  await app.close().catch(() => {})
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
