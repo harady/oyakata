@@ -177,7 +177,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         continue
       }
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
-      record({ type: 'message', role: 'user', id: 'steer-' + m.id, content: [{ type: 'input_text', text }] })
+      record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/start') {
       turn = randomUUID()
@@ -189,6 +189,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
+      // The turn ID stays unique when a new stand-in resumes the conversation.
       record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
       if (lateStart) {
         await reply('Got it: ' + text)
@@ -295,6 +296,11 @@ async function checkAdoptedHandoff() {
     const dialog = page.getByRole('dialog', { name: 'Change working location' })
     const move = dialog.getByRole('button', { name: 'Move conversation' })
     await page.waitForSelector('.chat')
+    await page.locator('.chat-list').getByText('first follow-up', { exact: true }).waitFor()
+    const composer = page.locator('.composer textarea')
+    await composer.press('ArrowUp')
+    check('a reopened chat recalls its previous prompt from the conversation', await composer.inputValue() === 'first follow-up')
+    await composer.fill('')
     await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
     await page.locator('.tab-menu').getByText('Change working location…').click()
     check('the restarted app takes up the same host and Codex server', await until(() => move.isEnabled()) && host() === hostPid && appServers() === starts)
@@ -354,6 +360,16 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  const turnsBeforeRecall = sent().filter((m) => m.method === 'turn/start' || m.method === 'turn/steer').length
+  await box.press('ArrowUp')
+  check('Up recalls the previous prompt into an empty composer', await box.inputValue() === 'hello')
+  check('recalling the prompt does not send it', sent().filter((m) => m.method === 'turn/start' || m.method === 'turn/steer').length === turnsBeforeRecall)
+  await box.fill('draft in progress')
+  await box.press('ArrowUp')
+  check('Up leaves a draft already in the composer alone', await box.inputValue() === 'draft in progress')
+  await box.fill('')
+  await box.dispatchEvent('keydown', { key: 'ArrowUp', isComposing: true })
+  check('Up does not recall a prompt while an input method is composing', await box.inputValue() === '')
   const codexUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="codex"]')
   check('the usage bar shows its limits', await until(async () => /Week\s*35%/.test(await codexUsage.innerText())), await codexUsage.innerText().catch(() => 'none'))
   await settled(page)
@@ -722,12 +738,20 @@ try {
   await box.press('Enter')
   check('further conversation goes to the fork', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === FORK && m.params.input.some((x) => x.text === 'only in the fork'))))
   check('the fork gets its answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: only in the fork')))
+  await box.press('ArrowUp')
+  check('the fork recalls its own last prompt', await box.inputValue() === 'only in the fork')
+  await box.fill('')
   await originalTab.click()
   check('the original stays in its own tab and keeps its own history', await until(async () => {
     const original = page.locator('.chat[data-session-id="s_codex"] .chat-list')
     const history = await original.innerText()
     return history.includes('Got it: hello') && !history.includes('only in the fork')
   }))
+  await box.press('ArrowUp')
+  const recalledOriginal = await box.inputValue()
+  check('the original recalls its own last prompt', recalledOriginal === 'first follow-up', recalledOriginal)
+  await box.fill('')
+
   for (const prompt of ['Keep this reply', 'Edit this prompt', 'Later prompt to leave behind']) {
     await box.fill(prompt)
     await box.press('Enter')
