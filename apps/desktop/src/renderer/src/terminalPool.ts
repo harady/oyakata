@@ -105,7 +105,7 @@ interface Entry {
 type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
-/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). */
+/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One taken over from before the app restarted is not here: its shell is not known. */
 const startedShells = new Map<string, string | undefined>()
 const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
@@ -1041,7 +1041,7 @@ const inputFreeAt = new Map<string, number>()
  */
 /** A file's path as it is typed into this session's terminal (quoted for the shell a Shell session runs), or null if it cannot be written safely. */
 export function typedPath(session: Session, path: string): string | null {
-  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShells.has(session.id) ? startedShells.get(session.id) : shellLaunch(settingsSource())?.file)
+  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShells.has(session.id) ? startedShells.get(session.id) : null)
 }
 
 export function pasteWithoutSending(sessionId: string, text: string): boolean {

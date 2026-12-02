@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pathForTerminal } from './terminalPaths.ts'
+import { pathForTerminal, windowsPathInWsl } from './terminalPaths.ts'
 
 test('a plain path is written as it is, with a space after it', () => {
   assert.equal(pathForTerminal('C:\\work\\app\\src\\main.ts', 'win32'), 'C:\\work\\app\\src\\main.ts ')
@@ -34,6 +34,20 @@ test('in Command Prompt a path with spaces is in double quotes, as single quotes
 test('in WSL or Bash the quoting is the POSIX one even on Windows', () => {
   assert.equal(pathForTerminal('/mnt/c/work/it\'s.txt', 'win32', 'wsl.exe'), "'/mnt/c/work/it'\\''s.txt' ")
   assert.equal(pathForTerminal('/work/a\\b.txt', 'win32', 'wsl.exe'), "'/work/a\\b.txt' ")
+})
+
+test('in WSL a Windows path is written as WSL reaches it', () => {
+  assert.equal(pathForTerminal('C:\\work\\spaced name.txt', 'win32', 'wsl.exe'), "'/mnt/c/work/spaced name.txt' ")
+  assert.equal(pathForTerminal('D:\\a\\b.txt', 'win32', 'wsl.exe'), '/mnt/d/a/b.txt ')
+  assert.equal(windowsPathInWsl('\\\\wsl.localhost\\Ubuntu\\home\\me\\a b.txt'), '/home/me/a b.txt')
+  assert.equal(windowsPathInWsl('\\\\server\\share\\a.txt'), null)
+  assert.equal(pathForTerminal('\\\\server\\share\\a.txt', 'win32', 'wsl.exe'), null)
+})
+
+test('when the shell is not known, only a path that needs no quoting is written', () => {
+  assert.equal(pathForTerminal('C:\\work\\plain.txt', 'win32', null), 'C:\\work\\plain.txt ')
+  assert.equal(pathForTerminal('C:\\work\\spaced name.txt', 'win32', null), null)
+  assert.equal(pathForTerminal('/work/spaced name.txt', 'linux', null), null)
 })
 
 test('a path with a line break or a control character is refused: pasted, it would press Enter', () => {
