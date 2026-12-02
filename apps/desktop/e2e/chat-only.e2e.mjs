@@ -368,7 +368,13 @@ try {
   await chatTitle.click()
   const titleInput = page.getByRole('textbox', { name: 'Session name' })
   check('one click on the selected chat title opens its name for editing', await titleInput.inputValue() === originalTitle)
-  await page.locator('.pane .tab.on').screenshot({ path: join(shotsDir, 'chat-only-rename-title.png') })
+  const renameShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-only-rename-title.png'), Buffer.from(renameShot, 'base64'))
   await titleInput.fill('A name to leave unsaved')
   await titleInput.press('Escape')
   check('Escape cancels renaming from the title', await until(async () =>
