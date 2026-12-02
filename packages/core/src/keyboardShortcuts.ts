@@ -21,6 +21,12 @@ export interface KeyPress {
   getModifierState?(key: string): boolean
 }
 
+/** The physical Yen key typing a Yen sign, without a shortcut or input method. */
+export function isTerminalYenKey(e: KeyPress): boolean {
+  return e.code === 'IntlYen' && (e.key === '¥' || e.key === '￥') &&
+    !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
+}
+
 export type ShortcutId =
   | 'newSession'
   | 'newTerminalTab'
@@ -35,6 +41,8 @@ export type ShortcutId =
   | 'nextSameKindTab'
   | 'previousSameKindTab'
   | 'recentTab'
+  | 'conversationBack'
+  | 'conversationForward'
   | 'toggleView'
   | 'cycleTranscriptView'
   | 'findInTerminal'
@@ -47,6 +55,7 @@ export type ShortcutId =
   | 'quickOpen'
   | 'copyTreeRelativePath'
   | 'copyChatWorkingDirectory'
+  | 'clearUnread'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -80,6 +89,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'previousSameKindTab', keys: 'Ctrl+Alt+[', label: 'Previous tab of the same kind', group: 'Sessions and tabs' },
   { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
   { id: 'recentTab', keys: 'Ctrl+Tab', label: 'Back to the tab shown before', group: 'Sessions and tabs' },
+  { id: 'conversationBack', keys: 'Ctrl+[', label: 'Back in conversation history', group: 'Sessions and tabs' },
+  { id: 'conversationForward', keys: 'Ctrl+]', label: 'Forward in conversation history', group: 'Sessions and tabs' },
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
@@ -104,6 +115,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
   { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },
+  { id: 'clearUnread', keys: 'Shift+Esc', label: 'Mark all sessions as read', group: 'Window' },
   { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
   { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },
   { id: 'zoomIn', keys: 'Ctrl+=', label: 'Zoom in', group: 'Window' },
@@ -144,11 +156,14 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     return letter(e, 'w') ? 'closeEditorTabs' : null
   }
   if (!ctrl) {
+    if (shift && e.key === 'Escape') return 'clearUnread'
     if (e.key === 'F11' && !shift) return 'fullScreen'
     if (e.key === 'F12' && !shift) return 'devTools'
     return null
   }
   if (e.key === 'Tab') return shift ? 'previousTab' : 'recentTab'
+  if (!shift && e.key === '[') return 'conversationBack'
+  if (!shift && e.key === ']') return 'conversationForward'
   if (!shift && isBackslash(e)) return 'splitRight'
   if (shift && isShiftBackslash(e)) return 'splitDown'
   if (shift && e.key === '}') return 'nextTab'
