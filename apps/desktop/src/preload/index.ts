@@ -189,6 +189,7 @@ const api: OyakataApi = {
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
   unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
