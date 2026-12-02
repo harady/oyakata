@@ -26,7 +26,8 @@ const page = (title, body) => `<!doctype html><html><head><title>${title}</title
 let stylesheetColor = 'red'
 const stylesheetRequests = []
 const pendingDownloads = new Map()
-const downloadPayload = Buffer.alloc(32 * 1024, 97)
+const downloadPayload = Buffer.alloc(999_990, 97)
+const downloadFirstChunk = 999_950
 const server = createServer((req, res) => {
   if (req.url === '/cache.css') {
     stylesheetRequests.push(req.headers['cache-control'])
@@ -41,8 +42,8 @@ const server = createServer((req, res) => {
       'content-disposition': `attachment; filename="${name}"`,
       'content-length': downloadPayload.length,
     })
-    res.write(downloadPayload.subarray(0, 4096))
-    pendingDownloads.set(name, () => res.end(downloadPayload.subarray(4096)))
+    res.write(downloadPayload.subarray(0, downloadFirstChunk))
+    pendingDownloads.set(name, () => res.end(downloadPayload.subarray(downloadFirstChunk)))
     res.once('close', () => pendingDownloads.delete(name))
     return
   }
@@ -316,6 +317,9 @@ try {
   check('a download shows partial progress and its save path under the initiating tab', await until(win, async () =>
     Number(await progress.getAttribute('value')) > 0 && Number(await progress.getAttribute('value')) < downloadPayload.length &&
     await report.getByText(downloads['report.txt'], { exact: true }).isVisible()))
+  check('both received and total sizes carry to the next unit', await until(win, async () =>
+    Number(await progress.getAttribute('value')) === downloadFirstChunk &&
+    await report.getByText('1.0 MB of 1.0 MB', { exact: true }).isVisible()))
   check('the other tab has no download shelf', !(await cachedPane.getByRole('list', { name: 'Downloads' }).isVisible()))
   await shot('browser-6-download.png')
   pendingDownloads.get('report.txt')()
