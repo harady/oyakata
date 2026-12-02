@@ -363,6 +363,17 @@ try {
   check('with the app’s hooks', first.includes('--settings'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
 
+  const chatTitle = page.locator('.pane .tab.on .tab-rename')
+  const originalTitle = await chatTitle.innerText()
+  await chatTitle.click()
+  const titleInput = page.getByRole('textbox', { name: 'Session name' })
+  check('one click on the selected chat title opens its name for editing', await titleInput.inputValue() === originalTitle)
+  await page.locator('.pane .tab.on').screenshot({ path: join(shotsDir, 'chat-only-rename-title.png') })
+  await titleInput.fill('A name to leave unsaved')
+  await titleInput.press('Escape')
+  check('Escape cancels renaming from the title', await until(async () =>
+    (await titleInput.count()) === 0 && await chatTitle.innerText() === originalTitle))
+
   const box = page.locator('.composer textarea')
   await box.type('Read @chapt')
   const folderPicker = page.getByRole('listbox', { name: 'Files and folders' })

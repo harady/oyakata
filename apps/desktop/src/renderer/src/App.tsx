@@ -3715,6 +3715,18 @@ function Pane(props: {
               setTimeout(() => terminals.focusSession(tab.id), 0)
             }}
           />
+        ) : on && !tab.draft && tab.vendor === 'claude' && showsChat(tab) ? (
+          <button
+            type="button"
+            className="tab-title tab-rename"
+            title={t('Rename…')}
+            onClick={(e) => {
+              e.stopPropagation()
+              setRenaming(tab.id)
+            }}
+          >
+            {tab.title}
+          </button>
         ) : (
           <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
         )}
