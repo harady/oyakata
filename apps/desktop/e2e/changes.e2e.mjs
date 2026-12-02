@@ -192,6 +192,19 @@ try {
     (await committed.locator('.changes-name').allTextContents()).join(',') + ' / ' + (await uncommitted.locator('.changes-name').allTextContents()).join(','),
   )
 
+  await comparison.selectOption('fresh-comparison')
+  await group('since fresh-comparison').waitFor()
+  git(tree, 'branch', '-D', 'fresh-comparison')
+  await page.waitForTimeout(5500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('after the selected branch is deleted, both the selector and the list return to the default', await until(page, async () =>
+    (await comparison.inputValue()) === '' &&
+    (await comparison.locator('option[value="fresh-comparison"]').count()) === 0 &&
+    (await group('since origin/main').locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md'))
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  check('opening a file again uses the default base', await until(page, async () =>
+    (await committedDiff.locator('.diff-line.add').allTextContents()).some((line) => line.includes('export const a = 1'))))
+
   // Ctrl+Shift+D hides and shows them. The tab menu does not repeat the command.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('Control+Shift+D')

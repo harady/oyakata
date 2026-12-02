@@ -122,7 +122,9 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   useEffect(() => {
     let live = true
     void window.oyakata.comparisonBranches(folder).then((branches) => {
-      if (live) setOptions({ folder, branches })
+      if (!live) return
+      setOptions({ folder, branches })
+      setChoice((current) => current?.folder === folder && !branches.includes(current.branch) ? undefined : current)
     }, () => {})
     return () => { live = false }
   }, [folder, all, optionsRequest])
