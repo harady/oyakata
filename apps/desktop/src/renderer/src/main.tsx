@@ -29,9 +29,9 @@ if (params.get('test') === '1') {
   }
 }
 
+startSpinning()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
   </StrictMode>,
 )
-startSpinning()

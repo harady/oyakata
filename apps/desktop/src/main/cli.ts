@@ -20,6 +20,7 @@ import {
   parseCliArgs,
   type CliReply,
   type SessionListRequest,
+  type SessionRenameOtherRequest,
   type SessionReadRequest,
   type SessionWatchRequest,
   type SessionCompactRequest,
@@ -90,7 +91,7 @@ export function handleCli(
   /** The folder the session was started in (see `oyakata ask`). */
   folderOf: (sessionId: string) => string | undefined = () => undefined,
   /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
-  sessions: (sessionId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  sessions: (sessionId: string, request: SessionListRequest | SessionRenameOtherRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** A session `oyakata session new` started, with what was asked of it (see sessionMail.ts). */
   started: (startedId: string, callerId: string, request: SessionNewRequest) => void = () => {},
   /** `oyakata debug profile`: starts measuring, answering at once (see debugProfile.ts). */
@@ -128,6 +129,12 @@ export function handleCli(
     const file = isAbsolute(read.file!) ? resolve(read.file!) : resolve(from!, read.file!)
     if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: --file cannot be on the network' })
     return readMessageFile(file).then((message) => (typeof message === 'string' ? sessions(sessionId, { ...read, message }) : message))
+  }
+  // Another session's name: checked by the main process, then changed by the window.
+  if (read.kind === 'session-rename-other') {
+    return sessions(sessionId, read).then((checked) =>
+      checked.ok && checked.target ? askWindow({ kind: 'session-rename', name: read.name, session: checked.target }, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message })) : checked,
+    )
   }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
   const parsed: WindowCliRequest = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read

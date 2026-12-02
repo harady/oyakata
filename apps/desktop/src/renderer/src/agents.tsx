@@ -222,6 +222,7 @@ export function SessionOptionsChips(props: {
   session: Session
   status: SessionStatus
   command: string
+  recentModels?: readonly string[]
   onApply: ApplyOptions
 }) {
   const { session, status } = props
@@ -278,7 +279,9 @@ export function SessionOptionsChips(props: {
         openRequest={modelRequest}
       >
         {(close, byKeys) => (
-          <ModelMenu session={session} check={check} running={running} apply={apply} close={close} startWithEffort={byKeys && request.which === 'effort'} info={info} />
+          <ModelMenu session={session} check={check} running={running} apply={apply} close={close}
+            recentModels={props.recentModels}
+            startWithEffort={byKeys && request.which === 'effort'} info={info} />
         )}
       </ChipMenu>
       {permissions.length > 0 && (
@@ -690,6 +693,7 @@ function ModelMenu(props: {
   running: boolean
   apply: (next: LaunchOptions) => boolean
   close: () => void
+  recentModels?: readonly string[]
   /** Opens with the effort list showing (its shortcut, Ctrl+Shift+E). */
   startWithEffort?: boolean
   /** What the running agent says about itself (its fast mode, when the session has not chosen one). */
@@ -703,6 +707,7 @@ function ModelMenu(props: {
   const all = check?.models ?? []
   const models = all.filter((m) => !m.more)
   const others = all.filter((m) => m.more)
+  const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id) ?? [])
   const defaults = check?.defaults
   // The model that runs: the chosen one, or the agent's default.
   const current = findModel(all, launch.model ?? defaults?.model)
@@ -714,11 +719,23 @@ function ModelMenu(props: {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = findModel(all, model ?? defaults?.model)
     const keepEffort = launch.effort && effortChoices(session.vendor, next).includes(launch.effort)
-    if (apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined })) close()
+    if (!apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined })) return
+    if (model && all.some((choice) => choice.id === model)) window.oyakata.rememberModel(session.vendor, model)
+    close()
   }
   const fast = launch.fast ?? props.info?.fast ?? false
   return (
     <MenuList>
+      {recent.length > 0 && (
+        <div role="group" aria-label={t('Recent models')}>
+          <p className="menu-note" aria-hidden="true">{t('Recent models')}</p>
+          {recent.map((m) => (
+            <MenuItem key={m.id} label={t(m.label)} detail={m.latest ? t('Latest {model}', { model: m.latest }) : undefined}
+              checked={launch.model === m.id} onPick={() => pickModel(m.id)} onHover={() => setSub(null)} />
+          ))}
+          <hr />
+        </div>
+      )}
       <MenuItem
         label={defaults?.model ? t('Default ({model})', { model: modelName(all, defaults.model) }) : t('Default')}
         detail={t('As configured for {agent}', { agent })}
