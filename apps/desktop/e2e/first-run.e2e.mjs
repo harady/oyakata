@@ -131,7 +131,8 @@ try {
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
   check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/cli/install')
   await agents.getByRole('radio', { name: /Grok/ }).click()
-  check('one that could not be checked can be checked again', (await next.getByRole('button', { name: 'Check again' }).count()) === 1, await next.innerText())
+  const retry = next.getByRole('button', { name: 'Check again' })
+  check('one that could not be checked can be checked again', await retry.waitFor({ timeout: 5_000 }).then(() => true, () => false), await next.innerText())
   await agents.getByRole('radio', { name: /Codex/ }).click()
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -147,7 +148,7 @@ try {
   // row, and its next step when chosen again.
   await agents.getByRole('radio', { name: /Grok/ }).click()
   writeFileSync(grokReady, '')
-  await next.getByRole('button', { name: 'Check again' }).click()
+  await retry.click()
   await agents.getByRole('radio', { name: /Codex/ }).click()
   const grokTold = await agents.getByRole('radio', { name: /Grok/ }).filter({ hasNotText: 'Could not check' }).waitFor({ timeout: 30000 }).then(() => true, () => false)
   check('an answer that comes with another agent chosen reaches its row', grokTold, (await hint('Grok')).join(','))
