@@ -3894,6 +3894,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
+  const renameFocus = useRef<HTMLElement | null>(null)
   const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
@@ -4153,6 +4154,7 @@ function Pane(props: {
             onBlur={(e) => {
               // An unchanged name is not a new choice (it would outrank a later /rename).
               if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
+              renameFocus.current = null
               setRenaming(null)
             }}
             onKeyDown={(e) => {
@@ -4163,11 +4165,14 @@ function Pane(props: {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key !== 'Enter' && e.key !== 'Escape') return
               const tabElement = e.currentTarget.parentElement
+              const backToChat = renameFocus.current
+              renameFocus.current = null
               if (e.key === 'Enter') e.currentTarget.blur()
               else setRenaming(null)
               // Restore focus to the title button once it replaces the name input.
               setTimeout(() => {
-                if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
+                if (backToChat?.isConnected) backToChat.focus()
+                else if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
                 else terminals.focusSession(tab.id)
               }, 0)
             }}
@@ -4403,10 +4408,16 @@ function Pane(props: {
                 const target = event.target
                 if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
                 const id = matchShortcut(event.nativeEvent)
-                if (id === 'pinChat') {
+                if (id === 'pinChat' || id === 'renameChat') {
                   event.preventDefault()
                   event.stopPropagation()
-                  if (!event.repeat) props.onToggleChatPin(session.id)
+                  if (!event.repeat) {
+                    if (id === 'pinChat') props.onToggleChatPin(session.id)
+                    else {
+                      renameFocus.current = target instanceof HTMLElement ? target : null
+                      setRenaming(session.id)
+                    }
+                  }
                   return
                 }
                 if (id !== 'copyChatWorkingDirectory' || session.vendor !== 'codex' || !session.cwd) return
