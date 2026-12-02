@@ -97,6 +97,11 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
   showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
+  onConversationHistoryMove: (listener) => {
+    const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
+    ipcRenderer.on('window:conversation-history', handler)
+    return () => ipcRenderer.removeListener('window:conversation-history', handler)
+  },
   onOwnedTerminals: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
     ipcRenderer.on('pty:owns', handler)

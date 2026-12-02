@@ -194,6 +194,8 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
     const onKey = (e: KeyboardEvent) => {
       const id = matchShortcut(e)
       if (!id) return
+      // Ctrl+[ is Escape in a terminal.
+      if (id === 'conversationBack' && e.target instanceof Element && e.target.closest('.xterm')) return
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
       if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
@@ -205,7 +207,23 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
       if (e.repeat && !repeatsWhileHeld(id)) return
       run()
     }
+    const moveConversation = (step: -1 | 1) => {
+      if (document.querySelector('.modal-backdrop, .palette-overlay')) return
+      ref.current[step === -1 ? 'conversationBack' : 'conversationForward']?.()
+    }
+    const off = window.oyakata.onConversationHistoryMove(moveConversation)
+    // macOS delivers the side buttons to the page instead of BrowserWindow's app-command.
+    const onAuxClick = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return
+      e.preventDefault()
+      moveConversation(e.button === 3 ? -1 : 1)
+    }
+    if (window.oyakata.platform === 'darwin') window.addEventListener('auxclick', onAuxClick, true)
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    return () => {
+      off()
+      window.removeEventListener('auxclick', onAuxClick, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
   }, [])
 }

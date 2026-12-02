@@ -2140,6 +2140,11 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   const tellMaximized = () => !w.isDestroyed() && w.webContents.send('window:maximized', w.isMaximized())
   w.on('maximize', tellMaximized)
   w.on('unmaximize', tellMaximized)
+  w.on('app-command', (event, command) => {
+    if (command !== 'browser-backward' && command !== 'browser-forward') return
+    event.preventDefault()
+    page.send('window:conversation-history', command === 'browser-backward' ? -1 : 1)
+  })
   // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
     const recolor = () => !w.isDestroyed() && w.setTitleBarOverlay(titleBarColors())

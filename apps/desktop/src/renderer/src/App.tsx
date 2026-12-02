@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -189,6 +189,7 @@ import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
+import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
@@ -1028,12 +1029,21 @@ export function App() {
   }, [])
   // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
   const recentTabs = useRef(new Map<string, string[]>()).current
+  const visits = useRef(new ConversationVisits()).current
+  const active = state ? activeWorkbench(state) : null
+  const activePane = active ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || panesOf(active.layout)[0]! : null
+  const activeId = active?.id
+  const conversationId = state?.sessions.find((s) => s.id === activePane?.sessionId &&
+    s.vendor !== 'shell' && !s.draft && !s.archived)?.id
+  useLayoutEffect(() => {
+    if (activeId && conversationId) visits.record(activeId, conversationId)
+  }, [activeId, conversationId, visits])
 
-  if (!state) return <div className="loading">{t('Loading…')}</div>
+  if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
 
-  const wb = activeWorkbench(state)
+  const wb = active
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
   const quickCommandsSession = quickCommandsTarget && sessionsById.get(quickCommandsTarget.sessionId)
   const quickCommandsFolder = quickCommandsSession && !quickCommandsSession.draft && projectFolder(quickCommandsSession)
@@ -1041,7 +1051,7 @@ export function App() {
   // The app's browser: its pages, and those whose tab is in this window's workbench (the ones it shows).
   const pagesById = new Map((state.browserPages ?? []).map((p) => [p.id, p]))
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
-  const focusedId = focusedPaneId && findPane(wb.layout, focusedPaneId) ? focusedPaneId : panesOf(wb.layout)[0]!.id
+  const focusedId = activePane.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
@@ -1077,7 +1087,7 @@ export function App() {
     focusView(shown)
   }
   // The focused pane's tabs, most recently shown first.
-  const focusedPane = findPane(wb.layout, focusedId)
+  const focusedPane = activePane
   const shownHere = focusedPane?.sessionId ?? null
   if (shownHere) {
     const order = recentTabs.get(focusedId) ?? []
@@ -1676,6 +1686,16 @@ export function App() {
     focusView(id)
   }
 
+  const moveConversation = (step: -1 | 1) => {
+    const visit = visits.move(step, ({ workbenchId, sessionId }) => {
+      const session = sessionsById.get(sessionId)
+      const workbench = state.workbenches.find((w) => w.id === workbenchId)
+      return !!session && !session.archived && !!workbench &&
+        !elsewhere.has(workbenchId) && !!paneHolding(workbench.layout, sessionId)
+    })
+    if (visit) goTo(visit.sessionId, visit.workbenchId)
+  }
+
   // What the keyboard shortcuts do here and now (see core's SHORTCUTS and useAppShortcuts).
   const openChip = (which: 'model' | 'effort' | 'permission') => () => {
     if (shownSession && !shownSession.draft) window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: shownSession.id, which } }))
@@ -1708,6 +1728,8 @@ export function App() {
     evenPanes: () => {
       if (paneProps.canClosePane) paneProps.onEvenPanes()
     },
+    conversationBack: () => moveConversation(-1),
+    conversationForward: () => moveConversation(1),
     nextTab: () => cycle(1),
     previousTab: () => cycle(-1),
     nextSameKindTab: () => cycle(1, true),

@@ -378,6 +378,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Click to fit the window': '押すとウィンドウに合わせます',
   'Click for the actual size': '押すと実寸で見ます',
   'Keyboard shortcuts': 'キーボードショートカット',
+  'Back in conversation history': '閲覧した会話を戻る',
+  'Forward in conversation history': '閲覧した会話を進む',
   'Jump to a session': 'セッションへ移動',
   'Needs attention': '確認待ち',
   'Jump to a session…': 'セッションへ移動…',

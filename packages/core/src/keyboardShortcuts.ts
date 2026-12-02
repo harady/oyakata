@@ -35,6 +35,8 @@ export type ShortcutId =
   | 'nextSameKindTab'
   | 'previousSameKindTab'
   | 'recentTab'
+  | 'conversationBack'
+  | 'conversationForward'
   | 'toggleView'
   | 'cycleTranscriptView'
   | 'findInTerminal'
@@ -80,6 +82,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'previousSameKindTab', keys: 'Ctrl+Alt+[', label: 'Previous tab of the same kind', group: 'Sessions and tabs' },
   { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
   { id: 'recentTab', keys: 'Ctrl+Tab', label: 'Back to the tab shown before', group: 'Sessions and tabs' },
+  { id: 'conversationBack', keys: 'Ctrl+[', label: 'Back in conversation history', group: 'Sessions and tabs' },
+  { id: 'conversationForward', keys: 'Ctrl+]', label: 'Forward in conversation history', group: 'Sessions and tabs' },
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
@@ -148,6 +152,8 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     return null
   }
   if (e.key === 'Tab') return shift ? 'previousTab' : 'recentTab'
+  if (!shift && e.key === '[') return 'conversationBack'
+  if (!shift && e.key === ']') return 'conversationForward'
   if (!shift && isBackslash(e)) return 'splitRight'
   if (shift && isShiftBackslash(e)) return 'splitDown'
   if (shift && e.key === '}') return 'nextTab'
