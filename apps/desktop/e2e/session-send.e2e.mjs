@@ -74,6 +74,8 @@ let dieOnPaste = false
 // message left in the box; and whether it is up now.
 let coverOnEnter = false
 let menuUp = false
+// Till when keys typed by hand are drawn late (right after a screen over the box was answered).
+let lateUntil = 0
 // What was pasted since the last Enter: an Enter on an empty input (the app presses it again
 // when nothing seems to have happened) does nothing, as in the real agents. And what was typed by
 // hand into the box after it.
@@ -117,6 +119,8 @@ process.stdin.on('data', (d) => {
     appendFileSync(out('answered'), 'answered\\n')
     process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
     box(pasted, byHand)
+    // At work, it draws keys typed right after the answer a moment later.
+    lateUntil = Date.now() + 800
   }
   // A long paste comes in pieces, its line breaks as carriage returns: wait for its end.
   if (buf.includes('\\x1b[200~') && !buf.includes('\\x1b[201~')) return
@@ -133,9 +137,14 @@ process.stdin.on('data', (d) => {
   }
   // Typed by hand into the box after a paste: shown after it.
   if (who === 'claude' && pasted && buf && !buf.includes('\\r') && !buf.includes('\\x1b')) {
-    byHand += buf
+    const keys = buf
     buf = ''
-    box(pasted, byHand)
+    const show = () => {
+      byHand += keys
+      box(pasted, byHand)
+    }
+    if (Date.now() < lateUntil) setTimeout(show, lateUntil - Date.now())
+    else show()
     return
   }
   if (!buf.includes('\\r')) return
