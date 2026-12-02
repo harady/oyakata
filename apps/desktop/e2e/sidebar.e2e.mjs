@@ -246,6 +246,12 @@ try {
     await rowMenu.waitFor()
     check(chord + ' opens the focused session menu', await rowMenu.getByRole('menuitemradio', { name: 'Rename…' }).evaluate(
       (item) => document.activeElement === item))
+    await page.keyboard.press('ArrowDown')
+    check('ArrowDown moves to the next item', await rowMenu.getByRole('menuitemradio', { name: /^Mark as/ }).evaluate(
+      (item) => document.activeElement === item))
+    await page.keyboard.press('ArrowUp')
+    check('ArrowUp goes back to the first item', await rowMenu.getByRole('menuitemradio', { name: 'Rename…' }).evaluate(
+      (item) => document.activeElement === item))
     await page.keyboard.press('Escape')
     check('closing the keyboard menu returns focus', await renamed.evaluate((el) => document.activeElement === el))
   }
