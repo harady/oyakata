@@ -134,6 +134,24 @@ try {
   assert.deepEqual(await pane.locator('.tab-title').allTextContents(), ['Worktree session', 'Shell · frontend', 'Shell · frontend', 'Active session', 'notes.txt'])
   assert.equal(await page.locator('.pane').count(), 2)
   console.log('PASS Ctrl+T opens a terminal tab in the current worktree and pane')
+
+  for (const [direction, axis] of [['right', 'x'], ['down', 'y']]) {
+    const ids = new Set(saved().sessions.map((s) => s.id))
+    await pane.getByRole('tab', { name: 'Shell · frontend' }).last().click({ button: 'right' })
+    await page.getByRole('menuitemradio', { name: 'Split terminal ' + direction, exact: true }).click()
+    const target = page.locator('.pane.focused')
+    await target.getByRole('tab', { name: 'Shell · frontend' }).waitFor()
+    const placed = await target.boundingBox()
+    const origin = await pane.boundingBox()
+    assert.ok(placed && origin && placed[axis] > origin[axis])
+    const split = () => saved().sessions.find((s) => !ids.has(s.id))
+    for (const end = Date.now() + 5000; !split() && Date.now() < end;) await delay(50)
+    assert.equal(split()?.cwd, folder)
+    assert.deepEqual(split()?.worktree, worktree)
+  }
+  assert.equal(await page.locator('.pane').count(), 4)
+  assert.equal(await pane.getByRole('tab', { name: 'Shell · frontend' }).count(), 2)
+  console.log('PASS Split terminal opens a separate configured shell right or down in the selected worktree')
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

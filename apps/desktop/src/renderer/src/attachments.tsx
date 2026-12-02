@@ -12,6 +12,9 @@ export interface PendingAttachment extends ChatAttachment {
   id: number
   name: string
   preview?: string
+  /** The saved copy; files attached from disk also keep their original path until reloaded. */
+  draft?: { id: string; path: string }
+  temporary?: boolean
 }
 
 let nextAttachmentId = 1
@@ -40,7 +43,7 @@ async function pendingAttachment(file: File): Promise<PendingAttachment | null> 
 }
 
 /** Files chosen in a dialog: they have paths already; images get a small picture. */
-function pickedAttachment(path: string): Promise<PendingAttachment> {
+export function pickedAttachment(path: string): Promise<PendingAttachment> {
   const image = isImageFile(path)
   return (image ? window.oyakata.imagePreview(path) : Promise.resolve(null)).then((preview) => ({
     id: nextAttachmentId++,
@@ -52,8 +55,8 @@ function pickedAttachment(path: string): Promise<PendingAttachment> {
 }
 
 /** A message box's attachments, with ways to add files (dropped, pasted or chosen) and take them out. */
-export function useAttachments(initial: () => PendingAttachment[] = () => []) {
-  const [attachments, setAttachments] = useState<PendingAttachment[]>(initial)
+export function useAttachments() {
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([])
   // Files still being read (a pasted image is saved first): what is sent waits for them.
   const [reading, setReading] = useState(0)
   // A file already in the box is not added twice.
@@ -71,9 +74,7 @@ export function useAttachments(initial: () => PendingAttachment[] = () => []) {
     /** True while dropped or pasted files are still being read; send once it turns false. */
     loading: reading > 0,
     addFiles: (files: readonly File[]) => add(Promise.all(files.map(pendingAttachment))),
-    addPaths: (paths: readonly string[]) => add(Promise.all(paths.map(pickedAttachment))),
     remove: (id: number) => setAttachments((now) => now.filter((a) => a.id !== id)),
-    clear: () => setAttachments([]),
   }
 }
 
@@ -124,7 +125,7 @@ export function AttachmentList(props: { attachments: readonly PendingAttachment[
   return (
     <ul className="composer-attachments" aria-label={t('Attached files')}>
       {props.attachments.map((a) => (
-        <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.path}>
+        <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.temporary ? t('This file will only be kept while the app is open.') : a.path}>
           {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
           <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
             ×

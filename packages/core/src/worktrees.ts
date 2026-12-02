@@ -103,6 +103,13 @@ export function cleanStartingPoint(value: unknown): string | undefined {
   return ref
 }
 
+/** A full or abbreviated Git object ID. The repository checks that it identifies one commit. */
+export function cleanCommitId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const id = value.trim()
+  return /^[a-f0-9]{4,64}$/i.test(id) ? id.toLowerCase() : undefined
+}
+
 /** A worktree name is plain: letters, digits and hyphens, so it is safe as a folder and a branch name. */
 export function isWorktreeName(name: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,62}$/.test(name)

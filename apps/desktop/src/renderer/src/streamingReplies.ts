@@ -9,6 +9,30 @@ const queued = new Set<string>()
 const listeners = new Set<() => void>()
 let following = false
 
+// The pieces of a reply come many to a frame, and each shown chat is drawn again for each: told
+// once a frame instead, they show as soon as now. Its end (a turn ending, stopped, the process
+// gone) is told at once. A window not drawn (hidden, minimised) has no frames: then soon after.
+let pending = false
+let frame = 0
+let timer: ReturnType<typeof setTimeout> | undefined
+const FALLBACK_MS = 250
+
+function tell(): void {
+  pending = false
+  if (frame) cancelAnimationFrame(frame)
+  if (timer) clearTimeout(timer)
+  frame = 0
+  timer = undefined
+  for (const l of listeners) l()
+}
+
+function tellSoon(): void {
+  if (pending) return
+  pending = true
+  frame = requestAnimationFrame(tell)
+  timer = setTimeout(tell, FALLBACK_MS)
+}
+
 function follow(): void {
   if (following) return
   following = true
@@ -16,21 +40,27 @@ function follow(): void {
     if (event.kind === 'send-queued') {
       if (event.pending) queued.add(sessionId)
       else queued.delete(sessionId)
-      for (const l of listeners) l()
+      tell()
       return
     }
     const was = replies.get(sessionId) ?? NO_STREAMING_REPLY
     const next = reduceStreamingReply(was, event)
     if (next === was) return
-    if (next === NO_STREAMING_REPLY) replies.delete(sessionId)
-    else replies.set(sessionId, next)
-    for (const l of listeners) l()
+    if (next === NO_STREAMING_REPLY) {
+      replies.delete(sessionId)
+      tell()
+      return
+    }
+    replies.set(sessionId, next)
+    // Pieces of text once a frame, the first of a reply at once; all else at once.
+    if (event.kind === 'text-delta' && was.blocks.length) tellSoon()
+    else tell()
   })
   // An ended process writes no more of its reply.
   window.oyakata.onExit((sessionId) => {
     const hadReply = replies.delete(sessionId)
     if (!queued.delete(sessionId) && !hadReply) return
-    for (const l of listeners) l()
+    tell()
   })
 }
 
