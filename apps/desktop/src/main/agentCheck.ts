@@ -77,7 +77,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   }
   const probe = await result
   const { models, defaults } = readVendorFiles(vendor, probe.output, cwd)
-  const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(probe), models, defaults }
+  const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
   return check
 }

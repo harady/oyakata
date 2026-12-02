@@ -326,20 +326,23 @@ export type SignInState = 'signed-in' | 'signed-out' | 'unknown'
 /**
  * Whether an agent can be started now, as its check tells (for a person starting their first
  * session, and for the lists of agents):
- * - `ready`: its CLI is here, and signed in as far as its own check tells (an agent whose check
- *   cannot tell its sign-in counts as ready: starting it shows);
+ * - `ready`: its CLI is here, and its own check says it is signed in (an agent with no such
+ *   check counts as ready: starting it shows);
  * - `needs-sign-in`: its CLI is here, and its own check says it is signed out;
  * - `not-installed`: its CLI is not here;
- * - `unknown`: not told yet (`checking`), or the check could not tell (it timed out, or the
- *   command could not be read). Never taken as not installed.
+ * - `unknown`: the check could not tell: it timed out, or the answer of a sign-in check could not
+ *   be read (its form changed, or it failed). Never taken as not installed, nor as ready;
+ * - `checking`: not told yet.
  */
 export type AgentReadiness = 'ready' | 'needs-sign-in' | 'not-installed' | 'unknown' | 'checking'
 
-export function agentReadiness(check: { installed: boolean | null; signIn: SignInState } | null | undefined): AgentReadiness {
+export function agentReadiness(vendor: VendorId, check: { installed: boolean | null; signIn: SignInState } | null | undefined): AgentReadiness {
   if (!check) return 'checking'
   if (check.installed === false) return 'not-installed'
   if (check.installed === null) return 'unknown'
-  return check.signIn === 'signed-out' ? 'needs-sign-in' : 'ready'
+  if (check.signIn === 'signed-out') return 'needs-sign-in'
+  // Only an agent with no sign-in check of its own is ready without its word.
+  return check.signIn === 'signed-in' || !signInCheckArgs(vendor) ? 'ready' : 'unknown'
 }
 
 /** The order agents are listed in by readiness: those ready first, those not here last. */
