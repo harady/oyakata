@@ -222,11 +222,12 @@ export type UpdateStatus =
   | { kind: 'failed'; message: string }
 
 export type StageChangeResult = 'ok' | 'filtered' | 'failed'
-export type StageHunkResult = StageChangeResult | 'stale'
+export type StageHunkResult = StageChangeResult | 'stale' | 'too-large'
 
 export interface ChangePatch extends RecordedPatch {
   /** A revision for the exact uncommitted text diff, when individual hunks can be staged. */
   hunkRevision?: string
+  hunkTooLarge?: true
 }
 
 /** Where the committed list and its file diffs are read from. A string is a local branch name. */
