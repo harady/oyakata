@@ -26,13 +26,23 @@ import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVi
 const REFRESH_MS = 5 * 60_000
 
 type Show = 'used' | 'left'
+type UsageDisplay = 'detailed' | 'compact'
 const SHOW_KEY = 'oyakata.usageShow'
+const DISPLAY_KEY = 'oyakata.usageDisplay'
 
 function loadShow(): Show {
   try {
     return localStorage.getItem(SHOW_KEY) === 'left' ? 'left' : 'used'
   } catch {
     return 'used'
+  }
+}
+
+function loadDisplay(): UsageDisplay {
+  try {
+    return localStorage.getItem(DISPLAY_KEY) === 'compact' ? 'compact' : 'detailed'
+  } catch {
+    return 'detailed'
   }
 }
 
@@ -70,6 +80,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [show, setShowState] = useState<Show>(loadShow)
+  const [display, setDisplayState] = useState<UsageDisplay>(loadDisplay)
   const hidden = useHiddenUsageVendors()
   const [menuLeft, setMenuLeft] = useState<number | null>(null)
   const ref = useRef<HTMLElement>(null)
@@ -95,6 +106,13 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     return () => clearInterval(timer)
   }, [refresh])
   useEffect(() => window.oyakata.onUsage(setReadings), [])
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === DISPLAY_KEY) setDisplayState(loadDisplay())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   // Reset times count down.
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
@@ -133,6 +151,15 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     setShowState(s)
     try {
       localStorage.setItem(SHOW_KEY, s)
+    } catch {
+      // Remembered for this window only.
+    }
+  }
+
+  const setDisplay = (choice: UsageDisplay) => {
+    setDisplayState(choice)
+    try {
+      localStorage.setItem(DISPLAY_KEY, choice)
     } catch {
       // Remembered for this window only.
     }
@@ -177,7 +204,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
           onClick={() => setOpen((o) => !o)}
         >
           {shown.map((u) => (
-            <VendorSummary key={u.vendor} usage={u} now={now} show={show} />
+            <VendorSummary key={u.vendor} usage={u} now={now} show={show} display={display} />
           ))}
         </button>
       )}
@@ -202,6 +229,14 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
         <div className="usage-panel" role="dialog" aria-label={t('Usage')}>
           <div className="usage-panel-head">
             <strong>{t('Usage')}</strong>
+            <span className="usage-switch" role="group" aria-label={t('Usage display')}>
+              <button className={display === 'compact' ? 'on' : ''} aria-pressed={display === 'compact'} onClick={() => setDisplay('compact')}>
+                {t('Compact')}
+              </button>
+              <button className={display === 'detailed' ? 'on' : ''} aria-pressed={display === 'detailed'} onClick={() => setDisplay('detailed')}>
+                {t('Detailed')}
+              </button>
+            </span>
             <span className="usage-switch" role="group" aria-label={t('Show')}>
               <button className={show === 'used' ? 'on' : ''} aria-pressed={show === 'used'} onClick={() => setShow('used')}>
                 {t('Used')}
@@ -215,7 +250,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
             </button>
           </div>
           {sorted.map((u) => (
-            <VendorDetail key={u.vendor} usage={u} now={now} show={show} />
+            <VendorDetail key={u.vendor} usage={u} now={now} show={show} display={display} />
           ))}
         </div>
       )}
@@ -235,14 +270,14 @@ function Meter(props: { window: UsageWindow; show: Show; small?: boolean }) {
 }
 
 /** The bar's part for one vendor: name, then each window as a small meter and a share. */
-function VendorSummary(props: { usage: VendorUsage; now: number; show: Show }) {
-  const { usage: u, now, show } = props
+function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
+  const { usage: u, now, show, display } = props
   const label = vendorById(u.vendor).label
   const all = currentWindows(u, now)
   const top = fullestWindow(u, now)
   // Many windows (Antigravity's groups of models): the bar shows the one with the least left;
   // the list shows them all.
-  const windows = all.length > 2 && top ? [top] : all
+  const windows = top && (display === 'compact' || all.length > 2) ? [top] : all
   const warn = top && usageLevel(top.usedPercent) !== 'normal'
   return (
     <span className={`usage-vendor ${warn ? 'warn' : ''}`} data-vendor={u.vendor}>
@@ -271,10 +306,12 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show }) {
 }
 
 /** One vendor in the list: plan, when read, and each window with its reset time. */
-function VendorDetail(props: { usage: VendorUsage; now: number; show: Show }) {
-  const { usage: u, now, show } = props
-  const windows = currentWindows(u, now)
-  const gone = u.windows.length - windows.length
+function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
+  const { usage: u, now, show, display } = props
+  const all = currentWindows(u, now)
+  const top = display === 'compact' ? fullestWindow(u, now) : null
+  const windows = top ? [top] : all
+  const gone = u.windows.length - all.length
   return (
     <section className="usage-card" data-vendor={u.vendor}>
       <div className="usage-card-head">
