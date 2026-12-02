@@ -34,6 +34,7 @@ export type ShortcutId =
   | 'previousTab'
   | 'recentTab'
   | 'toggleView'
+  | 'cycleTranscriptView'
   | 'findInTerminal'
   | 'changes'
   | 'sideBar'
@@ -81,6 +82,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
+  { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
   { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
@@ -142,6 +144,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (shift && letter(e, 'j')) return 'jump'
   if (!shift && letter(e, 'p')) return 'quickOpen'
+  if (!shift && letter(e, 'o')) return 'cycleTranscriptView'
   if (shift && letter(e, 'i')) return 'modelMenu'
   if (shift && letter(e, 'e')) return 'effortMenu'
   if (shift && letter(e, 'm')) return 'permissionMenu'
