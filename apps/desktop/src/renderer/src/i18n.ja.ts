@@ -746,6 +746,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Setup: {branch}': '準備：{branch}',
   'Setup command for new worktrees': '作業ブランチを作ったら走らせるコマンド',
   'Runs in a terminal in each new worktree of the project, such as installing what it needs.': 'プロジェクトの作業ブランチを新しく作るたびに、そこのターミナルで走らせます（必要なものの取り込みなど）。',
+  'The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).': '準備のコマンドでは、OYAKATA_ROOT_PATH（元の作業フォルダー）、OYAKATA_WORKTREE_PATH（新しい作業フォルダー）、OYAKATA_WORKTREE_NAME（フォルダー名）を使えます。',
   'Projects show here once they have a session, or one being set up on the New session page.': 'セッション（新しいセッションの画面で用意中のものも）があるプロジェクトが、ここに並びます。',
   'Unless the box is on, the agent starts at once, and may run tests before the setup has finished.': 'チェックを入れないとエージェントはすぐ起きるので、準備が終わる前に試験などを走らせることがあります。',
   'Setup command for {folder}': '{folder} の準備のコマンド',

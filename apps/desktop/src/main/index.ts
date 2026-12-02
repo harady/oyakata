@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
   isStatePatch,
@@ -107,7 +107,7 @@ import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
@@ -1520,9 +1520,17 @@ function registerIpc(): void {
     const command = withAgentGuide(hooked, req)
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    if (req.vendor === 'shell' && req.worktreeSetup) {
+      const made = await worktreeForSetup(cwd, req.worktreeSetup)
+      if (made) {
+        env.OYAKATA_ROOT_PATH = made.root
+        env.OYAKATA_WORKTREE_PATH = made.path
+        env.OYAKATA_WORKTREE_NAME = basename(made.path)
+      }
+    }
     const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
     const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
-    const stopped = stops.get(req.sessionId) ?? 0
     try {
       const p = await spawnTerminal(req.sessionId, {
         file,

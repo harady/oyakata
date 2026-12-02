@@ -150,6 +150,8 @@ export interface SpawnRequest {
   env?: Record<string, string>
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
   shell?: { file: string; args: string[] }
+  /** The worktree a setup shell is preparing. */
+  worktreeSetup?: SessionWorktree
   /**
    * Take up the terminal a session host left running for this session (see `adoptable`) instead of
    * starting one; the reply is not ok when there is none any more.
