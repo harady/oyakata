@@ -257,14 +257,14 @@ try {
     await focusedTab() === 'Alpha')
   await sessionName.fill('Via keyboard')
   await sessionName.press('Enter')
-  const renamed = sessionRow('Via keyboard')
-  check('finishing the keyboard rename puts focus back on its row', await renamed.evaluate((el) => document.activeElement === el))
-  await renamed.press('F2')
+  const keyboardRenamed = sessionRow('Via keyboard')
+  check('finishing the keyboard rename puts focus back on its row', await keyboardRenamed.evaluate((el) => document.activeElement === el))
+  await keyboardRenamed.press('F2')
   await sessionName.fill('Not saved')
   await sessionName.press('Escape')
-  check('canceling the keyboard rename keeps the name and row focus', await renamed.evaluate((el) => document.activeElement === el))
+  check('canceling the keyboard rename keeps the name and row focus', await keyboardRenamed.evaluate((el) => document.activeElement === el))
   for (const chord of ['Shift+F10', 'ContextMenu']) {
-    await renamed.press(chord)
+    await keyboardRenamed.press(chord)
     const rowMenu = page.getByRole('menu', { name: 'Session', exact: true })
     await rowMenu.waitFor()
     check(chord + ' opens the focused session menu', await rowMenu.getByRole('menuitemradio', { name: 'Rename…' }).evaluate(
@@ -276,7 +276,7 @@ try {
     check('ArrowUp goes back to the first item', await rowMenu.getByRole('menuitemradio', { name: 'Rename…' }).evaluate(
       (item) => document.activeElement === item))
     await page.keyboard.press('Escape')
-    check('closing the keyboard menu returns focus', await renamed.evaluate((el) => document.activeElement === el))
+    check('closing the keyboard menu returns focus', await keyboardRenamed.evaluate((el) => document.activeElement === el))
   }
   await shot('sidebar-7-split.png')
 } finally {
