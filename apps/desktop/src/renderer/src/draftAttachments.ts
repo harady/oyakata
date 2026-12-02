@@ -98,7 +98,7 @@ class AttachmentDraft {
   addFiles = (files: readonly File[]) => this.addSources(files.map((file) => async () => {
     const path = window.oyakata.pathForFile(file)
     if (path) return { path }
-    if (!PASTED_IMAGE_TYPES.has(file.type) || file.size > DRAFT_ATTACHMENT_MAX_BYTES) return null
+    if ((file.type !== 'text/plain' && !PASTED_IMAGE_TYPES.has(file.type)) || file.size > DRAFT_ATTACHMENT_MAX_BYTES) return null
     return { data: new Uint8Array(await file.arrayBuffer()), mime: file.type }
   }))
 
@@ -132,24 +132,38 @@ let watching = false
 const noSubscription = () => () => {}
 const noSnapshot = () => empty
 
-export function useSessionAttachments(sessionId: string, desktop: boolean) {
-  let draft = desktop ? drafts.get(sessionId) : undefined
-  if (desktop && !draft) {
+function attachmentDraft(sessionId: string): AttachmentDraft {
+  let draft = drafts.get(sessionId)
+  if (!draft) {
     draft = new AttachmentDraft(sessionId)
     drafts.set(sessionId, draft)
   }
+  return draft
+}
+
+function watchDraftAttachments(): void {
+  if (watching) return
+  watching = true
+  window.oyakata.onDraftAttachmentsChanged((id, closed) => {
+    const opened = drafts.get(id)
+    if (closed) {
+      opened?.close()
+      drafts.delete(id)
+    } else if (opened) void opened.reload()
+  })
+}
+
+/** Attach a drop even when the target chat has yet to mount. */
+export function attachDroppedFiles(sessionId: string, files: readonly File[]): void {
+  watchDraftAttachments()
+  attachmentDraft(sessionId).addFiles(files)
+}
+
+export function useSessionAttachments(sessionId: string, desktop: boolean) {
+  const draft = desktop ? attachmentDraft(sessionId) : undefined
   useEffect(() => {
     if (!draft) return
-    if (!watching) {
-      watching = true
-      window.oyakata.onDraftAttachmentsChanged((id, closed) => {
-        const opened = drafts.get(id)
-        if (closed) {
-          opened?.close()
-          drafts.delete(id)
-        } else if (opened) void opened.reload()
-      })
-    }
+    watchDraftAttachments()
     void draft.start()
   }, [draft])
   const state = useSyncExternalStore(draft?.subscribe ?? noSubscription, draft?.snapshot ?? noSnapshot)
