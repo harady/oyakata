@@ -363,6 +363,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Click for the actual size': '押すと実寸で見ます',
   'Keyboard shortcuts': 'キーボードショートカット',
   'Jump to a session': 'セッションへ移動',
+  'Needs attention': '確認待ち',
   'Jump to a session…': 'セッションへ移動…',
   'Search sessions by title, agent or folder': '題名・エージェント・フォルダでセッションを探す',
   'Recent sessions': '最近のセッション',
