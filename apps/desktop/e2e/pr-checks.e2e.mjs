@@ -139,6 +139,15 @@ try {
   check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))
   check('running ones show as running, when none fails', true)
 
+  const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
+  const sessionMenu = page.getByRole('menu', { name: 'Session' })
+  await row.click({ button: 'right' })
+  await sessionMenu.getByText('Copy pull request number', { exact: true }).click()
+  check('the session menu copies the pull request reference with its # sign', await until(page, async () => (await copied()) === '#7'))
+  await row.click({ button: 'right' })
+  await sessionMenu.getByText('Copy pull request link', { exact: true }).click()
+  check('the separate link action still copies the URL', await until(page, async () => (await copied()) === 'https://github.com/example/app/pull/7'))
+
   // Its list: failing and running first.
   await mark.click()
   const list = page.getByRole('dialog', { name: 'Checks of pull request #7' })

@@ -11,7 +11,9 @@ import {
   beginCompaction,
   isCompactCommand,
   pathPieces,
+  fileLinkPosition,
   fileLinkTarget,
+  type FileLinkPosition,
   isDrivePath,
   isCodexCompactCommand,
   isCodexPlanCommand,
@@ -414,7 +416,7 @@ function remarkFilePaths() {
  * relative), a click opens it the way the app opens files; until then, or when it is not
  * there, it stays plain text.
  */
-function FilePath(props: { path: string; children: ReactNode; code?: boolean }) {
+function FilePath(props: { path: string; children: ReactNode; code?: boolean; position?: FileLinkPosition }) {
   const { folder, origin } = useContext(ChatLocation)
   const [there, setThere] = useState(false)
   const [problem, setProblem] = useState('')
@@ -440,7 +442,7 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
         onClick={(e) => {
           // A double click selects a word (to quote it); it opens nothing, and never twice.
           if (e.detail > 1) return
-          void openFile(props.path, folder, origin).then((why) => setProblem(why ? t(why) : ''))
+          void openFile(props.path, folder, origin, props.position).then((why) => setProblem(why ? t(why) : ''))
         }}
         onContextMenu={(e) => showPathMenu(e, props.path, folder)}
       >
@@ -488,7 +490,7 @@ const MARKDOWN: Components = {
   td: ({ node: _node, ...props }) => <td {...props} dir="auto" />,
   a: ({ href, children }) => {
     const file = fileLinkTarget(href)
-    if (file) return <FilePath path={file}>{children}</FilePath>
+    if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{children}</FilePath>
     const webAddress = href && /^https?:\/\//i.test(href) ? href : null
     return (
       <a

@@ -73,6 +73,7 @@ import {
   closeTabsBeside,
   listedSessions,
   setSessionPinned,
+  setSessionUnread,
   unarchiveSession,
   stampArchived,
   archivedWorktreesToRemove,
@@ -93,6 +94,7 @@ import {
   parseListView,
   type GroupBy,
   type ListView,
+  type SessionGroup,
   type SortBy,
   defaultVendor,
   hasChatView,
@@ -196,7 +198,7 @@ import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BR
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type ChatFileOrigin } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
@@ -211,7 +213,7 @@ import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
-import { FileEditor, setEditorLook } from './fileEditor'
+import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
@@ -220,21 +222,23 @@ import type { DraftWorktreeAttempt } from './newSession'
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
 
-/** Whether the system is in dark mode, kept current. */
-function useSystemDark(): boolean {
-  const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+/** Whether a system appearance preference matches, kept current. */
+function useSystemAppearance(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => setDark(mq.matches)
+    const mq = window.matchMedia(query)
+    const onChange = () => setMatches(mq.matches)
     mq.addEventListener('change', onChange)
+    onChange()
     return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return dark
+  }, [query])
+  return matches
 }
 
 /** Draws the app, the window frame and every terminal in the chosen theme and text size. */
 function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
-  const systemDark = useSystemDark()
+  const systemDark = useSystemAppearance('(prefers-color-scheme: dark)')
+  const forcedColors = useSystemAppearance('(forced-colors: active)')
   const setting = themeSetting(settings)
   // Until the saved state is read, the theme the window was made in (see main.tsx), not the
   // system's: the two differ when the app is set apart from the system.
@@ -242,7 +246,7 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   const scrollback = terminalScrollback(settings)
-  const { fontFamily, lineHeight, cursor, cursorBlink } = terminalLook(settings)
+  const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
   const appFont = cleanFontFamily(settings?.appFontFamily)
   useEffect(() => {
     const root = document.documentElement.style
@@ -254,8 +258,11 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   }, [setting, loaded])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    terminals.setAppearance({ theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink })
-  }, [theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink])
+    document.documentElement.dataset.editorTheme = forcedColors
+      ? (systemDark ? 'hc-black' : 'hc-light')
+      : (theme === 'dark' ? 'vs-dark' : 'vs')
+    terminals.setAppearance({ theme, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
+  }, [theme, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {
@@ -392,6 +399,15 @@ type CommandPreview = { sessionId: string; shellId: string; workbenchId: string;
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
+  const [archiveUndo, setArchiveUndo] = useState<{ session: Session; at: number } | null>(null)
+  useEffect(() => {
+    if (!archiveUndo) return
+    const timeout = window.setTimeout(() => setArchiveUndo(null), 5000)
+    return () => window.clearTimeout(timeout)
+  }, [archiveUndo])
+  const canUndoArchive = archiveUndo && state?.sessions.some((session) =>
+    session.id === archiveUndo.session.id && session.archived && session.archivedAt === archiveUndo.at,
+  )
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
   // Sessions a rewind is under way for (see onRewind): one at a time each.
@@ -405,6 +421,18 @@ export function App() {
   const side = useSide()
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
+  const [editorJump, setEditorJump] = useState<EditorJump | null>(null)
+  const completeEditorJump = useCallback((request: EditorJump) => {
+    setEditorJump((current) => current === request ? null : current)
+  }, [])
+  useLayoutEffect(() => {
+    if (!state || !editorJump) return
+    const workbench = activeWorkbench(state)
+    if (workbench.id !== editorJump.workbenchId ||
+        findPane(workbench.layout, editorJump.paneId)?.sessionId !== fileTabId(editorJump.path)) {
+      completeEditorJump(editorJump)
+    }
+  }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
@@ -859,15 +887,14 @@ export function App() {
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
-  const openChatEditorRef = useRef<(path: string, origin: ChatFileOrigin) => void>(() => {})
+  const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
     const chatFile = (e: Event) => {
-      const { editorPath, origin } = (e as CustomEvent<{ editorPath: string; origin: ChatFileOrigin }>).detail
-      openChatEditorRef.current(editorPath, origin)
+      openChatEditorRef.current((e as CustomEvent<OpenChatEditor>).detail)
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
@@ -1098,6 +1125,21 @@ export function App() {
   useLayoutEffect(() => {
     if (activeId && conversationId) visits.record(activeId, conversationId)
   }, [activeId, conversationId, visits])
+  // The first time the app is opened (no work saved before), the new session page is opened, with
+  // which agents are ready to use: a first session is one step away. Once; closing it puts it off.
+  // (openNew is made below, once the state is there.)
+  const openNewRef = useRef<(() => void) | null>(null)
+  const firstRunAsked = useRef(false)
+  const shown = !!state && !!activePane
+  useEffect(() => {
+    if (!shown || firstRunAsked.current) return
+    firstRunAsked.current = true
+    void window.oyakata.firstRun().then((first) => {
+      if (!first || stateRef.current?.sessions.length || !openNewRef.current) return
+      openNewRef.current()
+      void window.oyakata.firstRunSeen()
+    })
+  }, [shown])
 
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
@@ -1278,17 +1320,21 @@ export function App() {
       else if (!holder) next.add(id)
       return next
     })
+    return target.id
   }
   const openFileTab = (path: string, keep: boolean) => {
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else openEditorTab(path, keep)
   }
-  openChatEditorRef.current = (path, origin) => {
+  openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
-    if (/\.html?$/i.test(path)) previewHtmlBeside(path)
-    else openEditorTab(path, false)
+    if (!position && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    else {
+      const paneId = openEditorTab(path, false)
+      setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
+    }
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
@@ -1329,6 +1375,7 @@ export function App() {
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
   }
+  openNewRef.current = openNew
   const folders = recentFolders(state.sessions)
   const keepWorktreeAttempt = (id: string, attempt?: DraftWorktreeAttempt) => {
     setWorktreeAttempts((before) => {
@@ -1934,10 +1981,13 @@ export function App() {
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
-            const title = state.sessions.find((s) => s.id === id)?.title ?? ''
-            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title }))) return
+            const session = state.sessions.find((s) => s.id === id)
+            if (!session || session.archived) return
+            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title: session.title ?? '' }))) return
+            const at = Date.now()
             terminals.dispose(id)
-            update((s) => archiveSession(s, id))
+            update((s) => archiveSession(s, id, at))
+            setArchiveUndo({ session, at })
           }}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
@@ -1950,7 +2000,12 @@ export function App() {
           onSwitch={() => setFocusedPaneId(null)}
         />
         <main className="layout-root">
-          <LayoutView node={wb.layout} {...paneProps} />
+          <EditorJumpContext.Provider value={{
+            request: editorJump,
+            complete: completeEditorJump,
+          }}>
+            <LayoutView node={wb.layout} {...paneProps} />
+          </EditorJumpContext.Provider>
         </main>
         {side.open && <RightSidebar
           folder={sideFolder}
@@ -2020,6 +2075,20 @@ export function App() {
         />
       )}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
+      {canUndoArchive && (
+        <div className="archive-undo">
+          <span role="status">{t('Archived "{title}"', { title: archiveUndo.session.title ?? '' })}</span>
+          <button type="button" className="mini" onClick={() => {
+            const { session: { id, pinned, unread }, at } = archiveUndo
+            setArchiveUndo(null)
+            update((s) => {
+              if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
+              const restored = unarchiveSession(s, id)
+              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread)
+            })
+          }}>{t('Undo')}</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -2597,11 +2666,9 @@ function Sidebar(props: {
     }
   }
   const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
-  const groups = groupSessions(listed, listView, {
-    platform: window.oyakata.platform,
-    statusOf,
-    startOfToday: new Date().setHours(0, 0, 0, 0),
-  })
+  const listContext = { platform: window.oyakata.platform, statusOf, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const groups = groupSessions(listed, listView, listContext)
+  const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
     const ranks = new Map(projectOrder.map((key, i) => [key, i]))
     const rank = (key: string) => ranks.get(key) ?? ranks.size
@@ -2794,7 +2861,7 @@ function Sidebar(props: {
             </span>
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
-          <ListViewMenu view={listView} onChange={changeListView} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
+          <ListViewMenu view={listView} onChange={changeListView} projectChoices={projectChoices} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             ＋
           </button>
@@ -2802,7 +2869,9 @@ function Sidebar(props: {
         {!isFolded('section:sessions') && (
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
-            {listed.length > 0 && groups.length === 0 && listView.statusFilter && <p className="hint">{t('No sessions match this status.')}</p>}
+            {listed.length > 0 && groups.length === 0 && (
+              <p className="hint">{t(listView.projectFilter ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
+            )}
             {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
@@ -3223,6 +3292,7 @@ function SessionRowMenu(props: {
               onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
+            <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
           </>
         )}
         <MenuItem
@@ -3246,9 +3316,16 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
 /** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
-function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; resetProjectOrder?: () => void }) {
+function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void }) {
   const { view } = props
+  const [choosingProject, setChoosingProject] = useState(false)
+  const choices = choosingProject || view.projectFilter ? props.projectChoices() : []
+  const projectLabel = view.projectFilter && (choices.find((group) => group.key === view.projectFilter)?.label ?? folderName(view.projectFilter))
   const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
+  const close = useCallback(() => {
+    setChoosingProject(false)
+    setAt(null)
+  }, [])
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -3256,22 +3333,49 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.stopPropagation()
-      setAt(null)
-      trigger.current?.focus()
+      if (choosingProject) setChoosingProject(false)
+      else {
+        close()
+        trigger.current?.focus()
+      }
     }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close()
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
-  }, [at])
+  }, [at, choosingProject, close])
+  useLayoutEffect(() => {
+    if (!at) return
+    const selector = choosingProject ? '.project-filter-back' : '.list-view-menu button'
+    ref.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+  }, [at, choosingProject])
   const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
+  const pickProject = (projectFilter?: string) => {
+    set({ projectFilter })
+    close()
+    trigger.current?.focus()
+  }
   const byName = view.sortBy === 'name'
   const filter = STATUS_FILTERS.find((g) => g.key === view.statusFilter)
   return (
     <div className="list-view-tools" ref={ref}>
+      {projectLabel && (
+        <button
+          className="session-filter"
+          aria-label={t('Clear project filter ({project})', { project: projectLabel })}
+          title={t('Clear project filter ({project})', { project: projectLabel })}
+          onClick={() => {
+            set({ projectFilter: undefined })
+            trigger.current?.focus()
+          }}
+        >
+          <span>{projectLabel}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
       {filter && (
         <button
           className="session-filter"
@@ -3294,7 +3398,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
-          if (at) return setAt(null)
+          if (at) return close()
           const r = e.currentTarget.getBoundingClientRect()
           const below = window.innerHeight - r.bottom
           const above = below < 520 && r.top > below
@@ -3311,10 +3415,29 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
         <div
           className="options-menu list-view-menu"
           role="menu"
-          aria-label={t('Group, sort and filter')}
+          aria-label={t(choosingProject ? 'Filter by project' : 'Group, sort and filter')}
+          onKeyDown={(event) => menuKeys(event.nativeEvent)}
           style={{ left: at.left, [at.above ? 'bottom' : 'top']: at.offset, maxHeight: `calc(100vh - ${at.offset + 8}px)` }}
         >
-          <MenuList>
+          {choosingProject ? (
+            <MenuList>
+              <button className="menu-item project-filter-back" role="menuitem" onClick={() => setChoosingProject(false)}>
+                ‹ {t('Back to filters')}
+              </button>
+              <MenuItem label={t('All projects')} checked={view.projectFilter === undefined} onPick={() => pickProject()} />
+              {choices.map((group) => (
+                <MenuItem
+                  key={group.key}
+                  label={group.label}
+                  detail={group.detail}
+                  checked={view.projectFilter === group.key}
+                  onPick={() => pickProject(group.key)}
+                />
+              ))}
+            </MenuList>
+          ) : <MenuList>
+            <MenuItem label={t('Filter by project')} hint={projectLabel || undefined} arrow onPick={() => setChoosingProject(true)} />
+            <hr />
             <p className="menu-heading">{t('Filter by status')}</p>
             <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
             {STATUS_FILTERS.map((g) => (
@@ -3341,7 +3464,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
               onClick={() => {
                 props.onChange(DEFAULT_LIST_VIEW)
                 props.resetProjectOrder?.()
-                setAt(null)
+                close()
                 trigger.current?.focus()
               }}
             >
@@ -3349,7 +3472,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
                 <span className="mi-label">{t('Reset to default')}</span>
               </span>
             </button>
-          </MenuList>
+          </MenuList>}
         </div>
       )}
     </div>
@@ -4124,6 +4247,8 @@ function Pane(props: {
             <FileEditor
               key={shownFile}
               tools={fileTools}
+              paneId={props.paneId}
+              workbenchId={props.workbenchId}
               path={fileTabPath(shownFile)}
               folder={props.folderOfFile(fileTabPath(shownFile))}
               onReference={props.referenceFile(fileTabPath(shownFile))}

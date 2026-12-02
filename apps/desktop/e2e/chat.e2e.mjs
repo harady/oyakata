@@ -1832,11 +1832,19 @@ try {
   // nothing is typed, though the names differ again (the resumed conversation's made-up name).
   await page.locator('.pane .tab', { hasText: 'Asked' }).click()
   await app.close()
+  const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
   page = await app.firstWindow()
   await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
-  const unhookedFrom = renames().length
-  await page.waitForTimeout(25_000)
+  // Wait for the app to see the different name and for the test agent to draw its input box
+  // before observing a full rename polling interval past the typing guard.
+  await page.waitForFunction(async (id) => {
+    const names = await window.oyakata.claudeNames()
+    return names.current.some((name) => name.sessionId === id && name.name === 'oyakata-e2e-f4')
+      && [...document.querySelectorAll('.pane .xterm-rows')].some((rows) => rows.textContent.includes('Try "fix typecheck errors"'))
+  }, saved().sessions[0].vendorSessionId, { timeout: 20_000 })
+  await advancePageTime(page, 15_000)
+  await page.waitForTimeout(RENAME_POLL_S * 1000)
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
 } finally {
   await app.close()
