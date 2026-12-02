@@ -1222,10 +1222,13 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
   let ours = pastedAt
   const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
   inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
-  // Times Enter was pressed; times in a row the box was seen holding the message, free for it; and
-  // whether a screen of Claude Code's own was over the box when last looked at.
+  // Times Enter was pressed, and when last; times in a row the box was seen holding the message,
+  // free for it, and seen empty after Enter; and whether a screen of Claude Code's own was over the
+  // box when last looked at.
   let entered = 0
+  let enteredAt = 0
   let seen = 0
+  let empty = 0
   let covered = false
   return new Promise((resolve) => {
     const end = (outcome: boolean | 'unsure') => {
@@ -1241,21 +1244,22 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
         ours = lastInputAt.get(sessionId) ?? ours
       }
       const box = claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true }))
-      // Empty after Enter: taken in.
-      if (box === true && entered) return end(true)
+      // Empty after Enter, seen so twice in a row: taken in.
+      empty = box === true && entered ? empty + 1 : 0
+      if (empty >= 2) return end(true)
       const open = selectorOpen(screenLines(sessionId)) || e.status === 'needs-approval'
       covered = box === null || open
-      seen = box === false && !open ? seen + 1 : 0
+      // Just pressed: given a moment to go before Enter is pressed again.
+      const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
+      seen = box === false && !open && !going ? seen + 1 : 0
       // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
       // the first Enter have come too soon.
       if (seen >= 2) {
         if (entered === 2) return end('unsure')
         d.term.input('\r', true)
-        ours = Date.now()
+        ours = enteredAt = Date.now()
         entered++
         seen = 0
-        setTimeout(look, SUBMIT_CHECK_MS)
-        return
       }
       if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)
       else end('unsure')
