@@ -269,6 +269,9 @@ writeFileSync(
 )
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// How long keys pressed in a terminal (the app's own as well) keep a message from being typed
+// there (MAIL_AFTER_INPUT_MS in terminalPool.ts), and a little more.
+const MAIL_AFTER_INPUT_MS = 5500
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -461,7 +464,10 @@ try {
   cue('claude', 'work')
   await until(async () => (await statusOf('Lead')) === 'Working')
   // At work, its input box free: a message goes into the turn under way at once, the answer saying
-  // so. A minute on, so the console's messages sent above count no more.
+  // so. A minute on, so the console's messages sent above count no more; and over 5 seconds after
+  // the app last typed there (Codex's answer, above), as keys pressed there count as someone typing
+  // for that long, the app's own as well.
+  await sleep(MAIL_AFTER_INPUT_MS)
   await advanceMainTime(app, 61_000)
   const joined = await send('--to', 'Lead', '--message', 'Join the turn')
   check('a message to Claude Code at work goes into the turn it is working on', joined.ok && joined.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(joined))
@@ -475,7 +481,7 @@ try {
   const leadKeys = page.locator('.pane').nth(1).locator('.xterm-helper-textarea')
   const covers = () => read('claude', 'covered').split('\n').filter(Boolean).length
   cue('claude', 'cover-on-enter')
-  await sleep(300)
+  await sleep(MAIL_AFTER_INPUT_MS)
   const overAnswer = send('--to', 'Lead', '--message', 'Answered over')
   check('a screen of its own comes over the box as Enter is pressed', await until(() => covers() === 1, 20_000), read('claude', 'paste').slice(-200))
   // A person answers once the screen shows, the app having seen it over the box by then (keys
@@ -486,7 +492,7 @@ try {
   check('answered, the box back as it was: it goes into the turn', await until(() => read('claude', 'queued').includes('Answered over'), 20_000), read('claude', 'queued').slice(-200))
   check('its sender is answered', (await overAnswer).ok, JSON.stringify(await overAnswer))
   cue('claude', 'cover-on-enter')
-  await sleep(300)
+  await sleep(MAIL_AFTER_INPUT_MS)
   const typedOver = send('--to', 'Lead', '--message', 'Typed over')
   check('a screen comes over the box again', await until(() => covers() === 2, 20_000), read('claude', 'paste').slice(-200))
   const entersThen = read('claude', 'enter').length
@@ -535,8 +541,14 @@ try {
   )
   await sleep(5000)
   check('once only', stillHeld() === 1, String(stillHeld()))
+  const entersAtChoice = read('claude', 'enter').length
   cue('claude', 'close')
-  check('once the choice is made, it goes in', await until(() => read('claude', 'paste').includes('Behind the choice'), 20_000), read('claude', 'paste').slice(-300))
+  // With its Enter: one coming late would be counted below, as the agent works on.
+  check(
+    'once the choice is made, it goes in',
+    await until(() => read('claude', 'paste').includes('Behind the choice') && read('claude', 'enter').length > entersAtChoice, 20_000),
+    read('claude', 'paste').slice(-300),
+  )
   check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'paste')), 20_000), read('codex', 'paste').slice(-300))
 
   // One that stops first, as it works, the message typed into its input box and Enter not pressed
