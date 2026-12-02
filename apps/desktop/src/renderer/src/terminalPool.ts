@@ -106,23 +106,24 @@ type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
 /** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
-const STARTED_SHELLS_KEY = 'oyakata:started-shells'
-const startedShells = new Map<string, string | undefined>(
-  (() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(STARTED_SHELLS_KEY) ?? '[]')
-      return Array.isArray(saved) ? saved.filter((x): x is [string, string] => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string').map(([id, file]) => [id, file || undefined] as [string, string | undefined]) : []
-    } catch {
-      return []
-    }
-  })(),
-)
-/** Kept past a restart, since a terminal the session host kept running is taken over with the shell it has. */
+const STARTED_SHELL_KEY = 'oyakata:started-shell:'
+const startedShells = new Map<string, string | undefined>()
+/** Kept past a restart, one key a session (windows must not overwrite each other's): a terminal the session host kept running is taken over with the shell it has. */
 function rememberStartedShell(sessionId: string, file: string | undefined): void {
   startedShells.set(sessionId, file)
   try {
-    localStorage.setItem(STARTED_SHELLS_KEY, JSON.stringify([...startedShells].map(([id, f]) => [id, f ?? ''])))
+    localStorage.setItem(STARTED_SHELL_KEY + sessionId, file ?? '')
   } catch { /* Not kept: the shell is then not known after a restart. */ }
+}
+/** The shell a Shell session's terminal was started with: undefined for the default one, null when it is not known. */
+function startedShellOf(sessionId: string): string | undefined | null {
+  if (startedShells.has(sessionId)) return startedShells.get(sessionId)
+  try {
+    const kept = localStorage.getItem(STARTED_SHELL_KEY + sessionId)
+    return kept === null ? null : kept || undefined
+  } catch {
+    return null
+  }
 }
 const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
@@ -1058,7 +1059,7 @@ const inputFreeAt = new Map<string, number>()
  */
 /** A file's path as it is typed into this session's terminal (quoted for the shell a Shell session runs), or null if it cannot be written safely. */
 export function typedPath(session: Session, path: string): string | null {
-  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShells.has(session.id) ? startedShells.get(session.id) : null)
+  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShellOf(session.id))
 }
 
 export function pasteWithoutSending(sessionId: string, text: string): boolean {

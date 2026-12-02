@@ -39,7 +39,7 @@ test('in WSL or Bash the quoting is the POSIX one even on Windows', () => {
 test('in WSL a Windows path is written as WSL reaches it', () => {
   assert.equal(pathForTerminal('C:\\work\\spaced name.txt', 'win32', 'wsl.exe'), "'/mnt/c/work/spaced name.txt' ")
   assert.equal(pathForTerminal('D:\\a\\b.txt', 'win32', 'wsl.exe'), '/mnt/d/a/b.txt ')
-  assert.equal(windowsPathInWsl('\\\\wsl.localhost\\Ubuntu\\home\\me\\a b.txt'), '/home/me/a b.txt')
+  assert.equal(windowsPathInWsl('\\\\wsl.localhost\\Ubuntu\\home\\me\\a b.txt'), null)
   assert.equal(windowsPathInWsl('\\\\server\\share\\a.txt'), null)
   assert.equal(pathForTerminal('\\\\server\\share\\a.txt', 'win32', 'wsl.exe'), null)
 })

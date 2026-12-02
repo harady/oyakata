@@ -5,12 +5,11 @@ import { quoteShellArg } from './claudeHooks.ts'
 /** The kind of data a file dragged from the file tree carries (its full path). */
 export const FILE_PATH_DRAG = 'application/x-oyakata-file-path'
 
-/** The path of a Windows file as WSL reaches it, or null for one it cannot (another computer's share). */
+/** The path of a Windows file as WSL reaches it, or null for one it cannot (a share: which distribution the terminal runs is not known). */
 export function windowsPathInWsl(path: string): string | null {
   const drive = /^([A-Za-z]):[\\/](.*)$/.exec(path)
   if (drive) return `/mnt/${drive[1]!.toLowerCase()}/${drive[2]!.replace(/\\/g, '/')}`
-  const distribution = /^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+(\\.*)?$/i.exec(path)
-  if (distribution) return (distribution[1] ?? '\\').replace(/\\/g, '/')
+  // A share (including another WSL distribution's files) is not one place the terminal's own WSL is known to reach.
   return path.startsWith('\\\\') ? null : path
 }
 
