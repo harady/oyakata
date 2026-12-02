@@ -1005,18 +1005,27 @@ try {
   // Right-click: the same menu as a path in a terminal.
   const pathMenu = page.locator('.link-menu')
   const linkLabel = await pathsReply.locator('.file-link').nth(1).innerText()
+  const fileEditors = await page.evaluate(() => window.oyakata.editors())
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await pathMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path,Copy file name`, pathItems.join(','))
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
+  const expectedPathItems = ['Open file', ...editorActions, revealFile, 'Attach to chat', 'Copy', 'Copy path', 'Copy relative path', 'Copy file name']
+  check('right-click on a path offers each available editor with the other file actions', pathItems.join(',') === expectedPathItems.join(','), pathItems.join(','))
   await shot('chat-25b-path-menu.png')
-  await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
+  await pathMenu.getByText(revealFile, { exact: true }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('Reveal shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
-  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
-  await pathMenu.locator('.menu-item', { hasText: 'Open in VS Code' }).click()
-  const edited = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('Open in VS Code opens it there', edited?.how === 'opened in VS Code' && /chat\.ts$/.test(edited.path), JSON.stringify(edited))
+  for (const editor of fileEditors) {
+    await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+    await pathMenu.getByText(`Open in ${editor.label}`, { exact: true }).click()
+    check(`Open in ${editor.label} opens it there`, await soon(async () => {
+      const edited = await app.evaluate(() => globalThis.oyakataTestOpened)
+      return edited?.how === `opened in ${editor.label}` && /chat\.ts$/.test(edited.path)
+    }))
+  }
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   const copiedPath = await app.evaluate(() => globalThis.oyakataTestClipboard)
