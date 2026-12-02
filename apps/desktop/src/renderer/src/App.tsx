@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -184,7 +184,7 @@ import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -2397,9 +2397,31 @@ function Sidebar(props: {
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
-  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const [renaming, setRenaming] = useState<string | null>(null)
+  const sessionList = useRef<HTMLElement>(null)
+  const renameReturn = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (renaming !== null || renameReturn.current === null) return
+    const id = renameReturn.current
+    renameReturn.current = null
+    sessionList.current?.querySelector<HTMLButtonElement>(`button.session[data-session-id="${CSS.escape(id)}"]`)?.focus()
+  }, [renaming])
+  const sessionKeys = (e: ReactKeyboardEvent<HTMLButtonElement>, id: string, canRename = false) => {
+    if (e.defaultPrevented || e.target !== e.currentTarget || e.nativeEvent.isComposing || e.keyCode === 229 ||
+      e.ctrlKey || e.metaKey || e.altKey) return
+    if (canRename && e.key === 'F2' && !e.shiftKey) {
+      e.preventDefault()
+      if (!e.repeat) setRenaming(id)
+    } else if ((e.key === 'F10' && e.shiftKey) || (e.key === 'ContextMenu' && !e.shiftKey)) {
+      e.preventDefault()
+      if (e.repeat) return
+      const row = e.currentTarget
+      const { left, bottom } = row.getBoundingClientRect()
+      setRowMenu({ sessionId: id, x: left, y: bottom, keyboardFrom: row })
+    }
+  }
   const [fileDropRow, setFileDropRow] = useState<string | null>(null)
   const fileDrop = (session: Session, workbenchId?: string) => {
     if (session.draft || session.archived || !showsChat(session) || props.folderGone(session)) return {}
@@ -2571,8 +2593,10 @@ function Sidebar(props: {
                           data-session-id={s.id}
                           data-vendor={s.vendor}
                           title={`${s.title}\n${t('Click to show it in this workbench')}`}
+                          aria-keyshortcuts="Shift+F10 ContextMenu"
                           {...fileDrop(s, w.id)}
                           onClick={() => props.onGoTo(s.id, w.id)}
+                          onKeyDown={(e) => sessionKeys(e, s.id)}
                           onContextMenu={(e) => {
                             e.preventDefault()
                             setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
@@ -2613,7 +2637,7 @@ function Sidebar(props: {
       )}
 
       {/* Sessions, grouped by project by default. */}
-      <section className="side-section" aria-label={t('Sessions')}>
+      <section className="side-section" aria-label={t('Sessions')} ref={sessionList}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:sessions')} onClick={() => toggleFolded('section:sessions')}>
             <span className="chevron" aria-hidden="true">
@@ -2721,9 +2745,12 @@ function Sidebar(props: {
                                 }}
                                 onKeyDown={(e) => {
                                   if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                                  if (e.key === 'Enter') e.currentTarget.blur()
-                                  if (e.key === 'Escape') {
+                                  if (e.key === 'Enter') {
+                                    renameReturn.current = s.id
+                                    e.currentTarget.blur()
+                                  } else if (e.key === 'Escape') {
                                     e.stopPropagation()
+                                    renameReturn.current = s.id
                                     setRenaming(null)
                                   }
                                 }}
@@ -2738,12 +2765,14 @@ function Sidebar(props: {
                               className={`session ${s.unread ? 'unread' : ''}`}
                               data-session-id={s.id}
                               data-vendor={s.vendor}
+                              aria-keyshortcuts="F2 Shift+F10 ContextMenu"
                               {...fileDrop(s)}
                               onClick={(e) => {
                                 // React also receives a click before the double-click event. Show the session only once.
                                 if (e.detail < 2) props.onShow(s.id, e.altKey)
                               }}
                               onDoubleClick={(e) => { if (!e.altKey) setRenaming(s.id) }}
+                              onKeyDown={(e) => sessionKeys(e, s.id, true)}
                               onContextMenu={(e) => {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
@@ -2872,6 +2901,7 @@ function Sidebar(props: {
       {rowMenu && menuSession && (
         <SessionRowMenu
           at={rowMenu}
+          keyboardFrom={rowMenu.keyboardFrom}
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
@@ -2921,13 +2951,14 @@ function WindowIcon(props: { className?: string; label: string }) {
 }
 
 /** Closes a menu on Esc (taken first: it must not reach a terminal, where it would stop the agent) or a click outside it. */
-function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void): void {
+function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void, keyboardFrom?: HTMLElement): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
       onClose()
+      keyboardFrom?.focus()
     }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
     window.addEventListener('keydown', onKey, true)
@@ -2936,7 +2967,7 @@ function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: ()
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
-  }, [ref, onClose])
+  }, [ref, onClose, keyboardFrom])
 }
 
 /** A workbench's menu in the sidebar (right-click on its row). */
@@ -2995,6 +3026,7 @@ function WorkbenchRowMenu(props: {
 /** A session's menu in the sidebar (right-click on its row). */
 function SessionRowMenu(props: {
   at: { x: number; y: number }
+  keyboardFrom?: HTMLButtonElement
   session: Session
   pullRequest?: PullRequest
   onSplit: () => void
@@ -3007,7 +3039,10 @@ function SessionRowMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
-  useMenuDismiss(ref, onClose)
+  useMenuDismiss(ref, onClose, props.keyboardFrom)
+  useLayoutEffect(() => {
+    if (props.keyboardFrom) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+  }, [props.keyboardFrom])
   const pick = (fn: () => void) => () => {
     onClose()
     fn()
@@ -3023,6 +3058,7 @@ function SessionRowMenu(props: {
       aria-label={t('Session')}
       style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top, maxHeight: `calc(100vh - ${top + 8}px)`, overflowY: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
