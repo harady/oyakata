@@ -16,6 +16,7 @@ import {
   pullRequestAsked,
   VENDORS,
   vendorById,
+  vendorProgram,
   worktreeNameFrom,
   type AgentReadiness,
   type ChatAttachment,
@@ -50,6 +51,8 @@ export function NewSessionPage(props: {
 }) {
   const { session } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
+  // Counts the agent's checks asked again, so its row reads the new answer.
+  const [checkedAgain, setCheckedAgain] = useState(0)
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
@@ -161,7 +164,7 @@ export function NewSessionPage(props: {
               {/* Those left out in the settings are not listed (unless chosen already). */}
               {VENDORS.filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
                 <AgentOption
-                  key={v.id}
+                  key={`${v.id} ${checkedAgain}`}
                   vendor={v.id}
                   command={props.commandFor(v.id)}
                   checked={v.id === session.vendor}
@@ -171,6 +174,12 @@ export function NewSessionPage(props: {
                 />
               ))}
             </div>
+            <AgentNextStep
+              key={`${session.vendor} ${props.commandFor(session.vendor)}`}
+              vendor={session.vendor}
+              command={props.commandFor(session.vendor)}
+              onCheckedAgain={() => setCheckedAgain((n) => n + 1)}
+            />
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
             {missingExtras.length > 0 && (
               <details className="other-agents">
@@ -548,6 +557,63 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
   // Its own check gave no answer: it may still start, so it is not called missing.
   unknown: () => t('Could not check'),
   checking: () => t('Checking…'),
+}
+
+/**
+ * Under the list, for the agent chosen when it cannot be started yet: what to do next, in a line,
+ * with the vendor's own page. The app runs none of it: the person signs in or installs in their
+ * own terminal. An agent whose check gave no answer can be checked again.
+ */
+function AgentNextStep(props: { vendor: VendorId; command: string; onCheckedAgain: () => void }) {
+  const { check, recheck } = useAgentCheck(props.vendor, props.command, undefined, true)
+  const v = vendorById(props.vendor)
+  const readiness = check?.readiness
+  const asked = useRef(false)
+  useEffect(() => {
+    // The row beside it reads the new answer once it has come.
+    if (asked.current && check) {
+      asked.current = false
+      props.onCheckedAgain()
+    }
+  }, [check])
+  if (!hasLaunchOptions(props.vendor) || !readiness) return null
+  const page = v.setupUrl ? (
+    <a href={v.setupUrl} target="_blank" rel="noreferrer">
+      {t('Setup guide')}
+    </a>
+  ) : null
+  if (readiness === 'needs-sign-in') {
+    return (
+      <p className="agent-next" role="note">
+        {v.signIn ? t('Run {command} in a terminal to sign in.', { command: v.signIn }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })} {page}
+      </p>
+    )
+  }
+  if (readiness === 'not-installed') {
+    return (
+      <p className="agent-next" role="note">
+        {t('{program} is not installed here.', { program: vendorProgram(props.vendor) })} {page}
+      </p>
+    )
+  }
+  if (readiness === 'unknown') {
+    return (
+      <p className="agent-next" role="note">
+        {t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            asked.current = true
+            recheck()
+          }}
+        >
+          {t('Check again')}
+        </button>
+      </p>
+    )
+  }
+  return null
 }
 
 /** One agent in the list, with whether it can be started now, in words. */

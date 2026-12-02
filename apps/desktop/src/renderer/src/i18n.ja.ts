@@ -900,6 +900,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Started in a terminal; their status is told from it. They show in the New session page once found.': 'ターミナルで動かし、状態は画面の動きから見ます。入っていると分かれば、新しいセッションの画面に出ます。',
   'Not signed in': 'サインインしていません',
   'Could not check': '確かめられませんでした',
+  'Setup guide': '公式の手順',
+  'Run {command} in a terminal to sign in.': 'ターミナルで {command} を実行して、サインインしてください。',
+  'Sign in to {program} in a terminal.': 'ターミナルで {program} にサインインしてください。',
+  '{program} is not installed here.': 'この PC には {program} が入っていません。',
+  'Could not check {program}.': '{program} が使えるか確かめられませんでした。',
   'Runs {command}': '{command} を実行します',
 
   // Settings

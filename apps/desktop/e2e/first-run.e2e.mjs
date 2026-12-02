@@ -116,6 +116,17 @@ try {
   check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
   check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
   check('one not here says it is not installed', (await hint('Antigravity')).includes('Not installed'))
+  // Chosen, one that cannot start yet says what to do next, with the vendor's own page; the app runs none of it.
+  const next = page.locator('.new-page .agent-next')
+  check('one ready needs no next step', (await next.count()) === 0)
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
+  check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://developers.openai.com/codex/cli/')
+  await agents.getByRole('radio', { name: /Antigravity/ }).click()
+  check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/cli/install')
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  check('one that could not be checked can be checked again', (await next.getByRole('button', { name: 'Check again' }).count()) === 1, await next.innerText())
+  await agents.getByRole('radio', { name: /Codex/ }).click()
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
