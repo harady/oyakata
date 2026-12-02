@@ -410,7 +410,8 @@ export function App() {
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
     chats: keptChatViews(),
     visits: visits.snapshot(),
-  })), [visits])
+    focusedPaneId,
+  })), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
@@ -463,14 +464,17 @@ export function App() {
     return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
   }, [])
   useEffect(() => {
-    const kept = window.oyakata.foldedView().then((value) => {
-      const view = value as { chats?: unknown; visits?: unknown } | null
-      if (!view) return
-      restoreChatViews(view.chats)
-      visits.restore(view.visits)
-    }, () => {})
-    void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
+    const kept = window.oyakata.foldedView().catch(() => null)
+    void Promise.all([window.oyakata.loadState(), kept]).then(([raw, value]) => {
       const read = parseState(raw, { drafts: true })
+      const view = value as { chats?: unknown; visits?: unknown; focusedPaneId?: unknown } | null
+      if (view) {
+        restoreChatViews(view.chats)
+        visits.restore(view.visits)
+        const paneId = view.focusedPaneId
+        // Restore focus before recording what is shown, so the first pane does not make a new visit.
+        if (read && typeof paneId === 'string' && findPane(activeWorkbench(read).layout, paneId)) setFocusedPaneId(paneId)
+      }
       // A session host left running ends the terminals of sessions this state does not have; a
       // state that could not be read says nothing about them.
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))

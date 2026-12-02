@@ -18,6 +18,13 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   workbenches: [
     { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_alpha', tabs: ['s_alpha', 's_beta'] } },
     { id: 'wb_docs', name: 'Docs', layout: { kind: 'pane', id: 'p_docs', sessionId: 's_docs' } },
+    { id: 'wb_split', name: 'Split desk', layout: {
+      kind: 'split', id: 'split_desk', direction: 'row', sizes: [0.5, 0.5],
+      children: [
+        { kind: 'pane', id: 'p_alpha', sessionId: 's_alpha' },
+        { kind: 'pane', id: 'p_beta', sessionId: 's_beta', tabs: ['s_beta', 's_docs'] },
+      ],
+    } },
   ],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: `node '${standIn}'` } },
@@ -82,17 +89,37 @@ try {
   console.log('PASS keys and mouse visit conversations across workbenches, preserve terminal control input, and skip closed tabs')
 
   if (process.platform === 'win32' || process.platform === 'darwin') {
-    const folded = page.waitForEvent('close', { timeout: 15_000 })
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-    await folded
-    const reopened = app.waitForEvent('window', { timeout: 15_000 })
-    await app.evaluate(() => globalThis.oyakataTestTray.open())
-    page = await reopened
+    const foldAndReopen = async () => {
+      const folded = page.waitForEvent('close', { timeout: 15_000 })
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+      await folded
+      const reopened = app.waitForEvent('window', { timeout: 15_000 })
+      await app.evaluate(() => globalThis.oyakataTestTray.open())
+      page = await reopened
+    }
+
+    await foldAndReopen()
     await expectTab('alpha')
     await selected('alpha').focus()
     await page.keyboard.press('Control+BracketRight')
     await expectTab('docs')
     console.log('PASS the same window can still go forward after folding to the tray')
+
+    await page.locator('.workbench', { has: page.getByText('Split desk', { exact: true }) }).click()
+    const splitTab = (name) => page.locator('.pane').nth(1).locator('.tab', { hasText: `Conversation ${name}` })
+    await splitTab('beta').click()
+    await splitTab('docs').click()
+    await splitTab('docs').focus()
+    await page.keyboard.press('Control+BracketLeft')
+    await expectTab('beta')
+    await expectTab('alpha')
+    await foldAndReopen()
+    await expectTab('beta')
+    await splitTab('beta').focus()
+    await page.keyboard.press('Control+BracketRight')
+    await expectTab('docs')
+    await expectTab('alpha')
+    console.log('PASS folding from the second pane preserves its forward history and both panes')
   }
 } finally {
   await app.close()
