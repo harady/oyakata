@@ -2670,14 +2670,16 @@ function Composer(props: {
             setText(e.target.value)
             picker.onCaret()
           }}
-          onBlur={(e) => rememberCaret(e.currentTarget)}
           onSelect={(e) => {
             rememberCaret(e.currentTarget)
             picker.onCaret()
           }}
           onKeyDown={onKeyDown}
           onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') keepPasteInline.current = false }}
-          onBlur={() => { keepPasteInline.current = false }}
+          onBlur={(e) => {
+            keepPasteInline.current = false
+            rememberCaret(e.currentTarget)
+          }}
           onPaste={onPaste}
         />
         {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
