@@ -1,7 +1,8 @@
 // End-to-end check that what `oyakata session send` holds for an agent at work outlives a restart:
 // kept when the app goes (the session host left running, as an update leaves it), typed in once
-// the agent, run on by the host and not taken up by any window yet, is at rest; one too old
-// dropped, its sender told; and kept as well when quitting stops the agents, typed in once the
+// the agent, run on by the host and not taken up by any window yet, is at rest (however long ago
+// it was sent: the app was gone a moment); one kept while the app was closed long ago dropped, its
+// sender told; and kept as well when quitting stops the agents, typed in once the
 // agent is started again. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/held-mail.e2e.mjs
@@ -224,9 +225,15 @@ try {
   check('what is held is still kept: the sessions let go as the app went did not drop it', heldNow()?.length === 1, JSON.stringify(heldNow()))
   check('the sender was not told it was lost', !read('codex', 'paste').includes('not delivered'), read('codex', 'paste').slice(-300))
 
-  // One held long before (the app closed a long while): too old to type in.
-  const tooOld = { to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: '[Oyakata: a test message.]\n\nToo old to deliver', at: Date.now() - 2 * 60 * 60_000 }
-  writeFileSync(heldFile, JSON.stringify({ messages: [tooOld, ...heldNow()] }))
+  // The file says when the app went (written as it went). One sent long before, in it, goes in all
+  // the same: the app was gone only a moment, and Lead ran on with the host. One kept beside it by
+  // an earlier run that went long ago (the app closed a long while): too old to type in.
+  const left = JSON.parse(readFileSync(heldFile, 'utf8'))
+  check('the file says when the app went', typeof left.savedAt === 'number' && Date.now() - left.savedAt < 60_000, String(left.savedAt))
+  const longAgo = { to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: '[Oyakata: a test message.]\n\nSent long before, the app gone a moment', at: Date.now() - 2 * 60 * 60_000 }
+  writeFileSync(heldFile, JSON.stringify({ ...left, messages: [longAgo, ...left.messages] }))
+  const tooOld = { to: 's_lead', from: { id: 's_codex', title: 'Codex lane' }, text: '[Oyakata: a test message.]\n\nToo old to deliver', at: Date.now() - 3 * 60 * 60_000 }
+  writeFileSync(join(userData, 'held-messages.json.more-1.json'), JSON.stringify({ messages: [tooOld], savedAt: Date.now() - 2 * 60 * 60_000 }))
 
   // 2. Opened again on the host left running: Lead and Codex run on there, not taken up by any window.
   {
@@ -246,8 +253,10 @@ try {
     cue('claude', 'stop')
     check('once its turn is over, the message held across the restart is typed in', await until(() => typedInLead('Kept across a restart') === 1, 30_000), read('claude', 'paste').slice(-300))
     check('and sent with Enter', await until(() => read('claude', 'enter').length > 0))
+    check('so is the one sent two hours before, the app gone only a moment', await until(() => typedInLead('Sent long before, the app gone a moment') === 1, 30_000), read('claude', 'paste').slice(-400))
     check('the one too old never reaches Lead', !read('claude', 'paste').includes('Too old to deliver'))
     check('nothing is held any more', await until(() => heldNow()?.length === 0), JSON.stringify(heldNow()))
+    check('and the file beside it is gone', await until(() => !existsSync(join(userData, 'held-messages.json.more-1.json'))))
 
     // 3. Held again, and the app quits as usual, stopping the agents.
     await until(async () => (await statusOf(run.page, 'Lead')) !== 'Working', 10_000)

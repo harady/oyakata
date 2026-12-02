@@ -5,6 +5,7 @@ import {
   KEPT_MAIL_MAX_AGE_MS,
   MAIL_BUNDLE_MAX,
   keptMailFile,
+  readKeptFiles,
   readKeptMail,
   isMailNotNow,
   sessionMailBatch,
@@ -32,6 +33,42 @@ test('those sent more than an hour ago are too old', () => {
   const read = readKeptMail(JSON.parse(keptMailFile([old, young])), NOW)
   assert.deepEqual(read.kept, [young])
   assert.deepEqual(read.tooOld, [old])
+})
+
+test('the file says when it was written', () => {
+  assert.equal(JSON.parse(keptMailFile([mail('s_a', 'hi', 1_000)], NOW)).savedAt, NOW)
+  assert.equal('savedAt' in JSON.parse(keptMailFile([mail('s_a', 'hi', 1_000)])), false)
+})
+
+test('written as the app went a moment ago: kept, however long they waited while it ran', () => {
+  const long = mail('s_a', 'waited three hours', 3 * KEPT_MAIL_MAX_AGE_MS, { id: 's_lead', title: 'Lead' })
+  const read = readKeptMail(JSON.parse(keptMailFile([long], NOW - 60_000)), NOW)
+  assert.deepEqual(read.kept, [long])
+  assert.deepEqual(read.tooOld, [])
+})
+
+test('written over an hour before (the app gone that long): too old, even one sent just before', () => {
+  const just = { ...mail('s_a', 'just before', 0), at: NOW - KEPT_MAIL_MAX_AGE_MS - 2_000 }
+  const read = readKeptMail(JSON.parse(keptMailFile([just], NOW - KEPT_MAIL_MAX_AGE_MS - 1_000)), NOW)
+  assert.deepEqual(read.kept, [])
+  assert.deepEqual(read.tooOld, [just])
+})
+
+test('written "later" than now (the clock put back): kept', () => {
+  const read = readKeptMail(JSON.parse(keptMailFile([mail('s_a', 'hi', 2 * KEPT_MAIL_MAX_AGE_MS)], NOW + KEPT_MAIL_MAX_AGE_MS)), NOW)
+  assert.equal(read.kept.length, 1)
+})
+
+test('several files: each by when it was written, each message once, in the order read', () => {
+  const a = { ...mail('s_a', 'in the file', 3 * KEPT_MAIL_MAX_AGE_MS), id: 'm1' }
+  const b = { ...mail('s_a', 'beside it, from long ago', 3 * KEPT_MAIL_MAX_AGE_MS), id: 'm2' }
+  const c = { ...mail('s_a', 'in neither saying when', 1_000), id: 'm3' }
+  const read = readKeptFiles(
+    [JSON.parse(keptMailFile([a], NOW - 1_000)), JSON.parse(keptMailFile([a, b], NOW - 2 * KEPT_MAIL_MAX_AGE_MS)), JSON.parse(keptMailFile([c]))],
+    NOW,
+  )
+  assert.deepEqual(read.kept, [a, c])
+  assert.deepEqual(read.tooOld, [b])
 })
 
 test('one sent "later" than now (the clock put back) counts from now', () => {
