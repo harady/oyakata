@@ -212,6 +212,7 @@ import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import type { DraftWorktreeAttempt } from './newSession'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -387,6 +388,7 @@ function closeFileTabs(
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
+  const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
@@ -658,6 +660,14 @@ export function App() {
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
+  useEffect(() => {
+    setWorktreeAttempts((current) => {
+      if (!current.size) return current
+      const drafts = new Set(state?.sessions.filter((s) => s.draft).map((s) => s.id))
+      if ([...current.keys()].every((id) => drafts.has(id))) return current
+      return new Map([...current].filter(([id]) => drafts.has(id)))
+    })
+  }, [state?.sessions])
 
   // Archived sessions' own worktrees, a month on (see archivedWorktreesToRemove): taken away only
   // when nothing would be lost (no changes, no ignored file differing, no commit only it has; not
@@ -1224,6 +1234,7 @@ export function App() {
       launch: newSessionDefaults(state.settings, vendor),
       cwd: opts.cwd ?? (paneCwd || undefined),
       fallbackCwd: recentFolders(state.sessions)[0],
+      preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
@@ -1234,6 +1245,14 @@ export function App() {
     if (holder) setFocusedPaneId(holder.id)
   }
   const folders = recentFolders(state.sessions)
+  const keepWorktreeAttempt = (id: string, attempt?: DraftWorktreeAttempt) => {
+    setWorktreeAttempts((before) => {
+      const after = new Map(before)
+      if (attempt) after.set(id, attempt)
+      else after.delete(id)
+      return after
+    })
+  }
 
   const paneProps = {
     workbenchId: wb.id,
@@ -1244,6 +1263,7 @@ export function App() {
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
     defaultSessionView: defaultSessionView(state.settings),
+    worktreeAttempts,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
@@ -1251,7 +1271,7 @@ export function App() {
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
+    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
       if (!session.cwd) return null
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
@@ -1264,13 +1284,22 @@ export function App() {
           : choice?.mode === 'pullRequest'
             ? { pullRequest: choice.pullRequest }
             : { name: choice?.name, from: choice?.from, commit: choice?.commit }
+        if (worktreeAttempts.get(session.id)?.creating) return null
+        const attempt = { message, view, attachments, choice, creating: true }
+        keepWorktreeAttempt(session.id, attempt)
         const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
-        if (!made.ok) return t(made.error)
-        // Closed while it was being made: nothing of it is left behind.
+          .catch(() => ({ ok: false, error: 'Could not create the worktree.' } as const))
+        // Closing the draft cancels the launch, even if Git has already begun making the checkout.
         if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
-          void window.oyakata.removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true })
+          if (made.ok) void window.oyakata.removeWorktree(made.root, made.path, made.branch, { dropBranch: true })
           return null
         }
+        if (!made.ok) {
+          const error = t(made.error)
+          keepWorktreeAttempt(session.id, { ...attempt, creating: false, error })
+          return error
+        }
+        keepWorktreeAttempt(session.id)
         worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
       } else {
         // A folder in a worktree there already: the session keeps which repository and branch it is
@@ -1732,6 +1761,8 @@ export function App() {
         <Sidebar
           state={state}
           statuses={statuses}
+          worktreeAttempts={worktreeAttempts}
+          onShowDraft={(id) => showSessionRef.current(id)}
           elsewhere={elsewhere}
           onGoTo={goTo}
           onNew={(cwd) => openNew({ cwd })}
@@ -1855,12 +1886,13 @@ type PaneProps = {
   onNewHere: (paneId: string) => void
   defaultSessionView: SessionView
   defaultSessionAgent: VendorId
+  worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onSetDefaultAgent: (vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -1924,7 +1956,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'worktreeAttempts'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -2291,6 +2323,8 @@ function AttentionDot(props: { sessions: Session[]; statuses: Record<string, Ses
 
 function Sidebar(props: {
   state: AppState
+  worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
+  onShowDraft: (id: string) => void
   statuses: Record<string, SessionStatus>
   /** Whether a session's worktree was taken away outside the app. */
   folderGone: (session: Session) => boolean
@@ -2352,6 +2386,7 @@ function Sidebar(props: {
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
+  const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -2521,6 +2556,24 @@ function Sidebar(props: {
           </ul>
         )}
       </section>
+
+      {worktreeDrafts.length > 0 && (
+        <ul className="sessions" aria-label={t('New worktrees')}>
+          {worktreeDrafts.map((s) => {
+            const attempt = props.worktreeAttempts.get(s.id)!
+            const label = attempt.creating ? t('Making a worktree…') : t('Worktree creation failed')
+            return (
+              <li key={s.id}>
+                <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
+                  <BranchIcon />
+                  <span className="s-title">{attempt.choice?.name.trim() || folderName(s.cwd)}</span>
+                  <span className="worktree-draft-status">{label}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
 
       {/* Sessions, grouped by project by default. */}
       <section className="side-section" aria-label={t('Sessions')}>
@@ -3948,6 +4001,7 @@ function Pane(props: {
             <NewSessionPage
               key={session.id}
               session={session}
+              attempt={props.draft.worktreeAttempts.get(session.id)}
               defaultView={props.draft.defaultSessionView}
               defaultAgent={props.draft.defaultSessionAgent}
               folders={props.draft.folders}

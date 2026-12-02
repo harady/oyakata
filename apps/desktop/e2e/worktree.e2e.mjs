@@ -209,6 +209,19 @@ try {
 
   // A folder that is no repository offers no worktree.
   await newSessionIn('Plain folder')
+  const folderSearch = page.getByRole('searchbox', { name: 'Filter folders' })
+  const folderChoices = page.getByRole('radiogroup', { name: 'Folder' })
+  await folderSearch.fill('no-such-folder')
+  check('an empty folder search keeps the native folder picker available', await page.getByText('No matching folders').isVisible() &&
+    await folderChoices.getByRole('button', { name: 'Choose a folder…' }).isVisible())
+  await folderSearch.fill('WORKTREES/HANDED')
+  check('folder search matches part of a path regardless of case or separators', (await folderChoices.getByRole('radio').count()) === 1 &&
+    (await folderChoices.getByRole('radio').getAttribute('title')) === handed)
+  await shot('worktree-0b-folder-search.png')
+  await folderSearch.fill('PLAIN')
+  await folderSearch.press('Enter')
+  check('Enter chooses a matching folder and clears the search', await folderSearch.inputValue() === '' &&
+    await folderChoices.getByRole('radio', { name: /plain/i }).getAttribute('aria-checked') === 'true')
   await page.waitForTimeout(800)
   check('a folder outside git offers no worktree', await worktreeChip.isDisabled())
   await page.locator('.pane .mini[title="Close the New session page"]').click()

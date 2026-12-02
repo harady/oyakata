@@ -55,8 +55,8 @@ export function pickedAttachment(path: string): Promise<PendingAttachment> {
 }
 
 /** A message box's attachments, with ways to add files (dropped, pasted or chosen) and take them out. */
-export function useAttachments() {
-  const [attachments, setAttachments] = useState<PendingAttachment[]>([])
+export function useAttachments(initial: readonly PendingAttachment[] = []) {
+  const [attachments, setAttachments] = useState<PendingAttachment[]>(() => [...initial])
   // Files still being read (a pasted image is saved first): what is sent waits for them.
   const [reading, setReading] = useState(0)
   // A file already in the box is not added twice.
