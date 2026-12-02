@@ -143,7 +143,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   // Asked about a command: the help, and nothing done (a session is never renamed "--help").
   const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
-  if (asksHelp(action) || (rest.length === 1 && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench') && action === 'help' && !rest.length)) {
+  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench') && action === 'help' && !rest.length)) {
     return { ok: true, message: CLI_HELP }
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }

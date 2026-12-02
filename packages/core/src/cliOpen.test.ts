@@ -13,6 +13,10 @@ const state = (): AppState => ({
 test('open takes one file, and no option', () => {
   assert.deepEqual(parseCliArgs(['open', 'src/index.ts']), { kind: 'open', file: 'src/index.ts' })
   assert.deepEqual(parseCliArgs(['open', '--', '--odd name']), { kind: 'open', file: '--odd name' })
+  // After --, a name that looks like a request for help is still a file.
+  assert.deepEqual(parseCliArgs(['open', '--', '--help']), { kind: 'open', file: '--help' })
+  assert.deepEqual(parseCliArgs(['open', '--', '-h']), { kind: 'open', file: '-h' })
+  assert.match((parseCliArgs(['open', '--help']) as { message: string }).message, /^Usage: oyakata/)
   for (const args of [['open'], ['open', 'a', 'b'], ['open', '--new', 'a'], ['open', '']]) {
     const answer = parseCliArgs(args) as { ok?: boolean; message?: string }
     assert.equal(answer.ok, false, args.join(' '))
