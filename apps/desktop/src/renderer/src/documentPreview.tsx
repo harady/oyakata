@@ -2,6 +2,7 @@ import { useSyncExternalStore, useCallback, useEffect, useRef, useState } from '
 import type { editor } from 'monaco-editor/editor/editor.api'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { splitFrontMatter } from '@oyakata/core'
 import { NotebookPreview } from './notebookPreview'
 import { TablePreview } from './tablePreview'
 import { t } from './i18n'
@@ -58,7 +59,18 @@ export default function DocumentPreview({ model, path }: { model: editor.ITextMo
   } else if (/\.[ct]sv$/i.test(path)) {
     content = <TablePreview text={text} tabs={/\.tsv$/i.test(path)} />
   } else {
-    content = <DocumentMarkdown text={text} path={path} />
+    const { front, body } = splitFrontMatter(text)
+    content = (
+      <>
+        {front?.trim() ? (
+          <details className="front-matter" open>
+            <summary>{t('Front matter')}</summary>
+            <pre>{front}</pre>
+          </details>
+        ) : null}
+        <DocumentMarkdown text={body} path={path} />
+      </>
+    )
   }
   return <article className="file-preview" aria-label={t('Preview')}>{content}</article>
 }
