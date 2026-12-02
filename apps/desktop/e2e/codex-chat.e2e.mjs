@@ -378,6 +378,8 @@ try {
   const historyForFind = [
     transcriptMessage('user', 'An earlier question'),
     transcriptMessage('assistant', oldMatch),
+    item({ type: 'function_call', name: 'shell_command', arguments: JSON.stringify({ command: 'ls docs', workdir: repo }), call_id: 'find_history' }),
+    item({ type: 'function_call_output', call_id: 'find_history', output: 'README.md' }),
     transcriptMessage('assistant', 'The final answer to the earlier question'),
     ...Array.from({ length: 90 }, (_, i) => [
       transcriptMessage('user', 'Following question ' + i),
@@ -397,6 +399,9 @@ try {
   check('find searches across the chat and opens the earlier folded match', await found(oldMatch) &&
     await current.evaluate((el) => el.closest('details')?.open === true) &&
     (await chat.locator('.ts-count').innerText()) === '1 / 2')
+  check('find highlights the matched words', await page.evaluate(() =>
+    Array.from(CSS.highlights.get('chat-find') ?? []).some((range) => range.toString() === '計画 [plan]')))
+  await shot('codex-chat-4-find.png')
   await finder.press('Control+g')
   check('the next match moves to the latest message', await found(newMatch) && (await chat.locator('.ts-count').innerText()) === '2 / 2')
   await finder.press('Shift+F3')
