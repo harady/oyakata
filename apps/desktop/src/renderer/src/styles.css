@@ -821,6 +821,8 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* The New session page: a page in the pane, with the agent picked from a list */
 .new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
+.worktree-draft-status { color: var(--muted); font-size: 11px; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
 .new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
 .new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
