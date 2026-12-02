@@ -2,11 +2,12 @@
 // terminals and queued turns can read its path after the composer has been cleared.
 
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFile, mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { isImageFile } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment } from '../shared/api'
 import { pastedImageExtension } from './attachments'
+import { readBoundedFile } from './readBoundedFile'
 
 const MAX_DRAFT = 64 * 1024 * 1024
 const MAX_FILES = 32
@@ -82,20 +83,10 @@ export class DraftAttachments {
       if (typeof path === 'string' && isAbsolute(path)) {
         const info = await stat(path).catch(() => null)
         if (!info?.isFile() || info.size > room) return null
-        // Bound the read even if the file changes after it was picked.
-        const handle = await open(path, 'r')
-        try {
-          const opened = await handle.stat()
-          if (!opened.isFile() || opened.size > room) return null
-          const length = opened.size
-          const bytes = Buffer.allocUnsafe(length + 1)
-          const { bytesRead } = await handle.read(bytes, 0, bytes.byteLength, 0)
-          if (bytesRead !== length) return null
-          name = basename(path)
-          content = bytes.subarray(0, bytesRead)
-        } finally {
-          await handle.close()
-        }
+        const bytes = await readBoundedFile(path, room)
+        if (!bytes) return null
+        name = basename(path)
+        content = bytes
       } else {
         const extension = pastedImageExtension(mime)
         if (!extension || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength > room) return null
