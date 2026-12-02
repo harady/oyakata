@@ -238,9 +238,10 @@ export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string,
   return { tasks: saved.tasks, runs: saved.runs }
 }
 
-/** Adds a task, or replaces the one with its ID. It is looked at from now: nothing before it runs. */
 /**
- * Saves a task. An edit of the form (`editing`) keeps whether the task is paused as it is now, and
+ * Adds a task, or replaces the one with its ID. It is looked at from now: nothing before it runs.
+ * Pausing a task drops its place in the queue: resuming it does not start the run it was waiting for.
+ * An edit of the form (`editing`) keeps whether the task is paused as it is now, and
  * does not bring back a task removed meanwhile: Pause, Resume and Remove may have happened while the
  * form was being saved.
  */
@@ -252,6 +253,7 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   const task = editing ? { ...parsed, enabled: saved.tasks[at]!.enabled } : parsed
   saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
   saved.checkedAt[task.id] = Date.now()
+  if (!task.enabled) delete saved.waiting[task.id]
   save()
   return task
 }

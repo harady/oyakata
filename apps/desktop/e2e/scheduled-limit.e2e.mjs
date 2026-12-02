@@ -63,6 +63,7 @@ writeFileSync(
   JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fakeClaude}'` } } }),
 )
 const runsOf = (id) => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs[id] ?? []
+const waiting = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).waiting ?? {}
 const started = (id) => runsOf(id).filter((r) => r.status === 'started').length
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
@@ -94,13 +95,23 @@ try {
   await sleep(1500)
   check('a removed task at work still holds its place', runsOf('t-c').length === 0, JSON.stringify(runsOf('t-c')))
 
+  // The third is paused and resumed while it waits: the run it waited for is dropped, not kept to start later.
+  check('it is waiting', 't-c' in waiting())
+  await page.evaluate((t) => window.oyakata.saveScheduledTask({ ...t, enabled: false }), task('t-c'))
+  check('paused, it no longer waits', !('t-c' in waiting()))
+  await page.evaluate((t) => window.oyakata.saveScheduledTask(t), task('t-c'))
+  check('and resumed, it does not wait for that run again', !('t-c' in waiting()))
+
   writeFileSync(release, '')
   await lookAt(new Date(2026, 11, 7, 10, 1, 20).getTime())
-  check('once they end, the third starts', await until(async () => {
-    await lookAt(new Date(2026, 11, 7, 10, 1, 40).getTime())
+  await sleep(5000)
+  await lookAt(new Date(2026, 11, 7, 10, 1, 40).getTime())
+  await sleep(1500)
+  check('and the other ran once', started('t-b') === 1, JSON.stringify(started('t-b')))
+  check('at its next time, it starts', await until(async () => {
+    await lookAt(new Date(2026, 11, 7, 11, 0, 20).getTime())
     return started('t-c') === 1
   }, 60_000), JSON.stringify(runsOf('t-c')))
-  check('and the other ran once', started('t-b') === 1, JSON.stringify(started('t-b')))
 } finally {
   await app.close().catch(() => {})
 }
