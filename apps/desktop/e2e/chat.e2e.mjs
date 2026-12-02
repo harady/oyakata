@@ -1513,7 +1513,10 @@ try {
   await rtlPasted.getByRole('button', { name: /Pasted/ }).click()
   const pastedText = rtlPasted.locator('.chat-pasted-text')
   check('expanded right-to-left pasted text follows its direction',
-    await direction(pastedText) === 'rtl' && (await pastedText.textContent()) === rtlPaste)
+    await pastedText.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return style.direction === 'rtl' && style.textAlign === 'start'
+    }) && (await pastedText.textContent()) === rtlPaste)
   const rtlBullet = chat.locator('.md ul', { hasText: 'الخيار الأول' })
   const rtlNumbered = chat.locator('.md ol', { hasText: 'ابدأ هنا' })
   check('tight Markdown lists put their markers and content on the right',

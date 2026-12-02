@@ -528,7 +528,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-pasted-head:hover { color: var(--ink); }
 .chat-pasted-toggle { margin-left: auto; }
 .chat-pasted-tag { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; text-transform: uppercase; letter-spacing: .04em; }
-.chat-pasted-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; color: var(--muted); }
+.chat-pasted-text { text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 12px; color: var(--muted); }
 .chat-pasted.open .chat-pasted-text { display: block; color: var(--ink); font-size: inherit; }
 /* Images the user attached, above their message: large, side by side at one height when several. */
 .chat-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
