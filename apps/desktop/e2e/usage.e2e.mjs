@@ -131,6 +131,21 @@ try {
   await panel.getByRole('button', { name: 'Left' }).click()
   check('Left shows what remains', (await text(claudeCard.locator('.usage-row').nth(1).locator('.usage-pct'))) === '15% left')
   check('the bar follows', (await text(claudePart)) === 'Claude 5h 66% left Week 15% left', await text(claudePart))
+  await panel.getByRole('button', { name: 'Compact', exact: true }).click()
+  check('Compact shows just the tightest window for each provider in the bar',
+    (await text(claudePart)) === 'Claude Week 15% left' && (await codexPart.locator('.usage-win').count()) === 1)
+  check('Compact keeps the share and reset time in the popover',
+    (await claudeCard.locator('.usage-row').count()) === 1
+    && (await text(claudeCard.locator('.usage-row .usage-pct'))) === '15% left'
+    && (await text(claudeCard.locator('.usage-reset'))).startsWith('Resets '))
+  check('omitting a window in Compact does not make it look expired', (await claudeCard.locator('.usage-state').count()) === 0)
+  await shot('usage-7-compact.png')
+  await page.reload()
+  await bar.locator('.usage-summary .usage-win').first().waitFor()
+  check('Compact is remembered on reload', (await text(claudePart)) === 'Claude Week 15% left', await text(claudePart))
+  await bar.locator('.usage-summary').click()
+  await panel.getByRole('button', { name: 'Detailed', exact: true }).click()
+  check('Detailed restores both windows', (await claudePart.locator('.usage-win').count()) === 2 && (await claudeCard.locator('.usage-row').count()) === 2)
   await panel.getByRole('button', { name: 'Used' }).click()
 
   // Codex signs out: the refresh button reads again.
