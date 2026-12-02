@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ChatShown } from '@oyakata/core'
+import { unified } from 'unified'
+import remarkParse from 'remark-parse'
+import remarkGfm from 'remark-gfm'
+import remarkRehype from 'remark-rehype'
+import type { ChatShown, ChatText } from '@oyakata/core'
 import { t } from './i18n'
 
 export interface ChatFindMatch {
@@ -11,6 +15,39 @@ export interface ChatFindMatch {
 
 const patternOf = (query: string) => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
 
+const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkRehype, { allowDangerousHtml: true })
+const parsedReplies = new WeakMap<ChatText, string>()
+
+interface MarkdownNode {
+  type: string
+  value?: string
+  tagName?: string
+  properties?: Record<string, unknown>
+  children?: MarkdownNode[]
+}
+
+function appendMarkdownText(node: MarkdownNode, parts: string[]): void {
+  // Like the message renderer, keep literal HTML as text and hide URLs behind link labels.
+  if (node.type === 'text' || node.type === 'raw') {
+    parts.push(node.value ?? '')
+    return
+  }
+  // Mermaid source is replaced with a diagram. The code block's header is UI, not message text.
+  const classNames = node.properties?.className
+  if (node.tagName === 'code' && Array.isArray(classNames) && classNames.includes('language-mermaid')) return
+  for (const child of node.children ?? []) appendMarkdownText(child, parts)
+}
+
+function replyText(item: ChatText): string {
+  const parsed = parsedReplies.get(item)
+  if (parsed !== undefined) return parsed
+  const parts: string[] = []
+  appendMarkdownText(markdown.runSync(markdown.parse(item.text)), parts)
+  const text = parts.join('')
+  parsedReplies.set(item, text)
+  return text
+}
+
 /** Search the conversation model, including messages in folded turns and outside the visible window. */
 function matchesOf(blocks: readonly ChatShown[], query: string): ChatFindMatch[] {
   if (!query.trim()) return []
@@ -21,7 +58,8 @@ function matchesOf(blocks: readonly ChatShown[], query: string): ChatFindMatch[]
     for (const item of messages) {
       if (item.kind !== 'user' && item.kind !== 'text') continue
       let occurrence = 0
-      for (const _ of item.text.matchAll(pattern)) results.push({ blockIndex, itemId: item.id, occurrence: occurrence++, query })
+      const text = item.kind === 'text' ? replyText(item) : item.text
+      for (const _ of text.matchAll(pattern)) results.push({ blockIndex, itemId: item.id, occurrence: occurrence++, query })
     }
   })
   return results
@@ -34,7 +72,9 @@ export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range
   let text = ''
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
-    if (!node.length || node.parentElement?.closest('button, .chat-sent-now-label')) continue
+    if (!node.length || node.parentElement?.closest(
+      'button:not(.file-link), .chat-sent-now-label, .chat-rewind, .file-link-problem, .code-lang, .diagram, .language-mermaid',
+    )) continue
     parts.push({ node, offset: text.length })
     text += node.data
   }

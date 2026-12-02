@@ -386,6 +386,7 @@ try {
       transcriptMessage('assistant', 'Following answer ' + i),
     ]).flat(),
     transcriptMessage('user', newMatch),
+    transcriptMessage('assistant', 'Visible **bold sample** with [Read docs](https://example.invalid/qa-marker).'),
   ]
   appendFileSync(file, historyForFind.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
   await showAs('Chat')
@@ -406,6 +407,15 @@ try {
   check('the next match moves to the latest message', await found(newMatch) && (await chat.locator('.ts-count').innerText()) === '2 / 2')
   await finder.press('Shift+F3')
   check('the previous match returns to the earlier message', await found(oldMatch))
+  await finder.fill('Visible bold sample')
+  check('find matches and highlights text across Markdown formatting', await found('Visible bold sample') &&
+    (await chat.locator('.ts-count').innerText()) === '1 / 1' && await page.evaluate(() =>
+      Array.from(CSS.highlights.get('chat-find') ?? []).some((range) => range.toString() === 'Visible bold sample')))
+  await finder.fill('Read docs')
+  check('find includes a link’s visible label', await found('Read docs') &&
+    (await chat.locator('.ts-count').innerText()) === '1 / 1')
+  await finder.fill('qa-marker')
+  check('find excludes a URL that occurs only in a link destination', (await chat.locator('.ts-count').innerText()) === 'No results')
   await finder.fill('no matching message')
   check('find shows when no messages match', (await chat.locator('.ts-count').innerText()) === 'No results')
   await finder.press('Escape')
