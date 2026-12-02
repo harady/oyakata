@@ -84,6 +84,7 @@ import {
   moveTab,
   paneHolding,
   tabsOf,
+  matchShortcut,
   type JumpItem,
   type SessionWorktree,
   type ShortcutId,
@@ -3918,7 +3919,19 @@ function Pane(props: {
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
-            <div className="pane-main">
+            <div
+              className="pane-main"
+              onKeyDown={chat && !isDraft && session.vendor === 'codex' && session.cwd ? (event) => {
+                if (event.defaultPrevented || matchShortcut(event.nativeEvent) !== 'copyChatWorkingDirectory') return
+                const target = event.target
+                if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+                if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
+                if (window.getSelection()?.isCollapsed === false) return
+                event.preventDefault()
+                event.stopPropagation()
+                if (!event.repeat) window.oyakata.copyText(session.cwd)
+              } : undefined}
+            >
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
               {chat && <ChatView
                 key={session.id}
